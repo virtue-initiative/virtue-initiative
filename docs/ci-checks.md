@@ -62,6 +62,7 @@ From `landing/`:
 ```bash
 bun install
 GITHUB_TOKEN=stub bun run typecheck
+bun run test
 bun run format:check
 GITHUB_TOKEN=stub bun run build
 ```

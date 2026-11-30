@@ -1,0 +1,60 @@
+---
+import { getCollection } from 'astro:content';
+import RoadmapItem from '../components/RoadmapItem.astro';
+import SiteLayout from '../layouts/SiteLayout.astro';
+import { ISSUES_URL, STATUS_INFO, groupRoadmap } from '../lib/roadmap';
+
+// How many shipped items show before the rest fold away (LAND-003).
+const SHIPPED_VISIBLE = 8;
+
+const posts = new Set((await getCollection('blog', ({ data }) => !data.draft)).map((p) => p.id));
+const items = (await getCollection('roadmap')).map((entry) => ({ ...entry.data, id: entry.id }));
+const groups = groupRoadmap(items, posts);
+---
+
+<SiteLayout
+  pageTitle="Roadmap"
+  description="What the Virtue Initiative has shipped, what we are working on, and what we plan to build next."
+>
+  <article class="help-content-card help-doc roadmap">
+    <h1>Roadmap</h1>
+    <p>
+      This is where Virtue stands and where we want to take it. It is a plan and not a promise, so
+      items can change or slip (we are a small team of volunteers). We keep it short and update it
+      as we ship.
+    </p>
+    <p>
+      Want something that is not here? Open an <a href={ISSUES_URL}>issue on GitHub</a> or tell us on
+      our <a href="https://discord.gg/4kNsbRuzQD">Discord server</a>.
+    </p>
+
+    {
+      groups.map(({ status, items }) => {
+        const info = STATUS_INFO[status];
+        const shown = status === 'shipped' ? items.slice(0, SHIPPED_VISIBLE) : items;
+        const folded = status === 'shipped' ? items.slice(SHIPPED_VISIBLE) : [];
+        return (
+          <section class="roadmap-group" aria-labelledby={`roadmap-${status}`}>
+            <h2 id={`roadmap-${status}`}>{info.heading}</h2>
+            <p class="roadmap-meaning">{info.meaning}</p>
+            <ul class="roadmap-list">
+              {shown.map((item) => (
+                <RoadmapItem item={item} />
+              ))}
+            </ul>
+            {folded.length > 0 && (
+              <details class="roadmap-older">
+                <summary>Show {folded.length} older items</summary>
+                <ul class="roadmap-list">
+                  {folded.map((item) => (
+                    <RoadmapItem item={item} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        );
+      })
+    }
+  </article>
+</SiteLayout>

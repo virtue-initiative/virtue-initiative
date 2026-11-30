@@ -35,6 +35,7 @@ repeat them.
 | `CORE`   | [`client/core/SPEC.md`](../client/core/SPEC.md)   | The shared Rust client core              |
 | `CLIENT` | [`client/SPEC.md`](../client/SPEC.md)             | What users see and do in the client apps |
 | `BATCH`  | [`batch-format/SPEC.md`](../batch-format/SPEC.md) | The encrypted batch wire format          |
+| `LAND`   | [`landing/SPEC.md`](../landing/SPEC.md)           | The public website (so far, the roadmap) |
 
 ## By component
 

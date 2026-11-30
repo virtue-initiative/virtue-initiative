@@ -1,0 +1,37 @@
+---
+import { issueUrl, monthLabel, type RoadmapEntry } from '../lib/roadmap';
+
+interface Props {
+  item: RoadmapEntry;
+}
+
+const { item } = Astro.props;
+// A shipped item's version and month, linked to its release notes when there are some (LAND-007).
+const shipped = item.shipped
+  ? [item.version, monthLabel(item.shipped)].filter(Boolean).join(' · ')
+  : undefined;
+const notesHref = item.notesSlug ? `/blog/${item.notesSlug}` : undefined;
+---
+
+<li class="roadmap-item">
+  <h3 class="roadmap-title">
+    {item.issue ? <a href={issueUrl(item.issue)}>{item.title}</a> : item.title}
+    {item.issue && <span class="roadmap-issue">#{item.issue}</span>}
+  </h3>
+  {
+    (item.area || shipped) && (
+      <p class="roadmap-meta">
+        {item.area && <span class="roadmap-area">{item.area}</span>}
+        {shipped &&
+          (notesHref ? (
+            <a href={notesHref} class="roadmap-shipped">
+              {shipped}
+            </a>
+          ) : (
+            <span class="roadmap-shipped">{shipped}</span>
+          ))}
+      </p>
+    )
+  }
+  <p class="roadmap-description">{item.description}</p>
+</li>

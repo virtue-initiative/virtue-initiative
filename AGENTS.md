@@ -23,6 +23,7 @@ Each numbered section is tagged with a stable ID scoped to its file (e.g. `API-0
 | `CORE`   | `client/core/SPEC.md`  |
 | `CLIENT` | `client/SPEC.md`       |
 | `BATCH`  | `batch-format/SPEC.md` |
+| `LAND`   | `landing/SPEC.md`      |
 
 `web/SPEC.md` and `client/SPEC.md` describe what users see and can do in the web app and the platform client apps. The others describe server, core and wire behavior.
 
