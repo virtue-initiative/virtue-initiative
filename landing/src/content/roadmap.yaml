@@ -24,7 +24,7 @@
     separately. Early results catch far more inappropriate content without flagging ordinary
     pages. It is not turned on yet.
 
-- id: self-hosted-sign-in
+- id: nonprofit-status
   title: Applying for 501(c)(3) status
   status: in-progress
   description: >-
@@ -165,7 +165,6 @@
 - id: formation-of-corp
   title: Virtue Initiative Inc. formed in NY
   status: shipped
-  area: General
   shipped: 2026-07
   description: >-
     Virtue Initiative Inc. was incorporated in New York with a three person board to oversee the work on Virtue.
@@ -215,7 +214,6 @@
 - id: start-of-project
   title: Development of Virtue Initiative began
   status: shipped
-  area: General
   shipped: 2026-02
   description: >-
     We began developing Virtue.

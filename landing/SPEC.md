@@ -8,11 +8,11 @@ The landing site is the public website at virtueinitiative.org. This spec define
 
 ## LAND-002 Roadmap page
 
-The site MUST have a roadmap page at `/roadmap`. It tells visitors what the Virtue Initiative has shipped, what it is working on, and what it plans to do next, so that someone can see where the project stands without reading GitHub.
+The site MUST have a page at `/roadmap`, called "Plans and progress" for visitors (the word "roadmap" is developer jargon, so it appears only in the URL). It tells visitors what the Virtue Initiative has shipped, what it is working on, and what it plans to do next, so that someone can see where the project stands without reading GitHub.
 
-The page MUST have a heading "Roadmap" and a short introduction. The introduction MUST say that the roadmap is a plan and not a promise, that items can change or slip, and where to send feedback (LAND-008). The page title MUST follow the site's usual pattern, "Roadmap - The Virtue Initiative", and the page MUST have a meta description.
+The page MUST have a heading "Plans and progress" and a short introduction. The introduction MUST say that the page shows plans and that plans can change or slip, and where to send feedback (LAND-008). The page title MUST follow the site's usual pattern, "Plans and Progress - The Virtue Initiative", and the page MUST have a meta description.
 
-The roadmap MUST be readable without JavaScript and MUST work on a phone-width screen.
+The page MUST be readable without JavaScript and MUST work on a phone-width screen.
 
 ## LAND-003 Statuses
 
@@ -59,7 +59,7 @@ The page MUST tell visitors how to suggest or ask for something: a link to the p
 
 ## LAND-009 Navigation and discovery
 
-The roadmap MUST be linked from the site footer. It SHOULD be linked from the home page and from the About page. The page MUST be included in the sitemap, if the site has one.
+The page MUST be linked from the site footer, with the text "Plans and progress". It SHOULD be linked from the home page and from the About page. The page MUST be included in the sitemap, if the site has one.
 
 ## LAND-010 Copy
 
