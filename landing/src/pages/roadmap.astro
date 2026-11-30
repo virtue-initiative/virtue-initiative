@@ -34,9 +34,12 @@ const groups = groupRoadmap(items, posts);
         const shown = status === 'shipped' ? items.slice(0, SHIPPED_VISIBLE) : items;
         const folded = status === 'shipped' ? items.slice(SHIPPED_VISIBLE) : [];
         return (
-          <section class="roadmap-group" aria-labelledby={`roadmap-${status}`}>
-            <h2 id={`roadmap-${status}`}>{info.heading}</h2>
-            <p class="roadmap-meaning">{info.meaning}</p>
+          <section class={`roadmap-group roadmap-${status}`} aria-labelledby={`roadmap-${status}`}>
+            <div class="roadmap-group-head">
+              <h2 id={`roadmap-${status}`}>{info.heading}</h2>
+              <span class="roadmap-count">{items.length}</span>
+              <p class="roadmap-meaning">{info.meaning}</p>
+            </div>
             <ul class="roadmap-list">
               {shown.map((item) => (
                 <RoadmapItem item={item} />
