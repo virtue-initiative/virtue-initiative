@@ -197,6 +197,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _advancedExpanded, value) && !value)
             {
                 SelfHostedServer = false;
+                ErrorText = null;
             }
         }
     }

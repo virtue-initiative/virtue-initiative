@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     // CLIENT-034: the server choice. Null until the form first shows, when it
     // starts from the last sign-in.
     private var selfHostedDraft: Boolean? = null
+    private var signInAdvancedOpen = false
     private var serverDraft = ""
     private var loginErrorView: TextView? = null
     private var loginButton: com.google.android.material.button.MaterialButton? = null
@@ -141,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SCREEN, screen.name)
         outState.putBoolean(KEY_ADVANCED_OPEN, advancedOpen)
+        outState.putBoolean(KEY_SIGN_IN_ADVANCED_OPEN, signInAdvancedOpen)
         outState.putString(KEY_EMAIL, emailDraft)
         outState.putString(KEY_DEVICE, deviceDraft)
         selfHostedDraft?.let { outState.putBoolean(KEY_SELF_HOSTED, it) }
@@ -153,6 +155,7 @@ class MainActivity : AppCompatActivity() {
     private fun restoreState(saved: Bundle) {
         screen = saved.getString(KEY_SCREEN)?.let { name -> Screen.entries.find { it.name == name } } ?: Screen.HOME
         advancedOpen = saved.getBoolean(KEY_ADVANCED_OPEN)
+        signInAdvancedOpen = saved.getBoolean(KEY_SIGN_IN_ADVANCED_OPEN)
         emailDraft = saved.getString(KEY_EMAIL).orEmpty()
         deviceDraft = saved.getString(KEY_DEVICE).orEmpty()
         selfHostedDraft = if (saved.containsKey(KEY_SELF_HOSTED)) saved.getBoolean(KEY_SELF_HOSTED) else null
@@ -673,7 +676,8 @@ class MainActivity : AppCompatActivity() {
             }
             contentDescription = getString(R.string.server_label)
         }
-        val (advancedHeader, advancedBody) = advancedSection(selfHostedDraft == true) { open ->
+        val (advancedHeader, advancedBody) = advancedSection(signInAdvancedOpen || selfHostedDraft == true) { open ->
+            signInAdvancedOpen = open
             // A hidden choice never applies: closing goes back to the default.
             if (!open) serverGroup.check(serverGroup.getChildAt(0).id)
         }
@@ -1452,6 +1456,7 @@ class MainActivity : AppCompatActivity() {
         const val KEY_SCREEN = "screen"
         const val TEST_SCREENSHOT_DELAY_SECONDS = 10
         const val KEY_ADVANCED_OPEN = "advanced_open"
+        const val KEY_SIGN_IN_ADVANCED_OPEN = "sign_in_advanced_open"
         const val KEY_EMAIL = "email"
         const val KEY_DEVICE = "device"
         const val KEY_SELF_HOSTED = "self_hosted"

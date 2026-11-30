@@ -27,11 +27,12 @@ for how to deploy the API.
 
 ## Signing in
 
-On the sign-in screen, choose **Self-hosted** under **Server** and enter your
-server's address, such as `virtue.example.org`. You can enter either the API's
-own address or the address of a web app that serves the API under `/api`. The
-app adds `https://` when you leave it out, and checks that the address answers
-as a Virtue server before it sends your email and password.
+On the sign-in screen, open **Advanced**, choose **Self-hosted** under
+**Server** and enter your server's address, such as `virtue.example.org`. You
+can enter either the API's own address or the address of a web app that serves
+the API under `/api`. The app adds `https://` when you leave it out, and checks
+that the address answers as a Virtue server before it sends your email and
+password.
 
 On Linux, add `--server`:
 
@@ -41,7 +42,8 @@ virtue login --server virtue.example.org
 
 Create your account on your own server's website first. The sign-up link in
 the apps only goes to the Virtue Initiative server, so the apps hide it while
-**Self-hosted** is chosen.
+**Self-hosted** is chosen. Closing **Advanced** goes back to the Virtue
+Initiative server.
 
 ## Changing servers
 

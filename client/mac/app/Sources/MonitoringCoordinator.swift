@@ -36,6 +36,7 @@ final class MonitoringCoordinator: ObservableObject {
         didSet {
             if !advancedExpanded {
                 serverChoice = .virtueInitiative
+                loginError = nil
             }
         }
     }

@@ -70,21 +70,17 @@ final class MonitoringCoordinator: ObservableObject {
     @Published var deviceName: String = ""
     /// The server to sign in to, and the self-hosted address (CLIENT-034).
     /// Both start from the last sign-in.
-    @Published var serverChoice: ServerChoice =
-        UserDefaults.standard.string(forKey: VirtueShared.serverAddressKey) == nil
-        ? .virtueInitiative : .selfHosted
-    @Published var serverAddress: String =
-        UserDefaults.standard.string(forKey: VirtueShared.serverAddressKey) ?? ""
+    @Published var serverChoice: ServerChoice
+    @Published var serverAddress: String
     /// Whether the sign-in form's Advanced section, which holds the server
     /// choice, is open. It starts open only for a self-hosted server, and
     /// closing it goes back to the default, so a hidden choice never applies
     /// (CLIENT-034).
-    @Published var advancedExpanded: Bool =
-        UserDefaults.standard.string(forKey: VirtueShared.serverAddressKey) != nil
-    {
+    @Published var advancedExpanded: Bool {
         didSet {
             if !advancedExpanded {
                 serverChoice = .virtueInitiative
+                loginError = nil
             }
         }
     }
@@ -135,6 +131,10 @@ final class MonitoringCoordinator: ObservableObject {
     private let dataDir: URL
 
     init() {
+        let remembered = UserDefaults.standard.string(forKey: VirtueShared.serverAddressKey)
+        serverChoice = remembered == nil ? .virtueInitiative : .selfHosted
+        serverAddress = remembered ?? ""
+        advancedExpanded = remembered != nil
         let root: URL = {
             if let groupRoot = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: VirtueShared.appGroupID
