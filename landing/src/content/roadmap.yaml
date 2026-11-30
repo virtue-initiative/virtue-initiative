@@ -14,17 +14,7 @@
   status: in-progress
   issue: 928
   description: >-
-    The apps will let you choose your own server at sign-in. The work is done and will come out in
-    the next release.
-
-- id: announcements
-  title: Announcements inside the apps
-  status: in-progress
-  issue: 927
-  description: >-
-    Today we can only tell you by email that an app needs a manual update. Soon the apps will
-    check for a short announcement when they open. This work is done too, and will come out in
-    the next release.
+    The apps will let you choose your own server at sign-in.
 
 - id: screenshot-checking
   title: Check each part of a screenshot on its own
@@ -34,14 +24,19 @@
     separately. Early results catch far more inappropriate content without flagging ordinary
     pages. It is not turned on yet.
 
+- id: self-hosted-sign-in
+  title: Applying for 501(c)(3) status
+  status: in-progress
+  description: >-
+    We are working on applying for IRS 501(c)(3) nonprofit status. We hope to be a 501(c)(3) by the end of 2027.
+
 - id: google-play
   title: Publish on Google Play
   status: planned
   area: Android
   issue: 924
   description: >-
-    Most people will find the app more easily in the store. For now, you can download it from
-    our site.
+    You will be able to download from the play store directly instead of from our website.
 
 - id: app-store
   title: Publish on the App Store
@@ -49,7 +44,7 @@
   area: iPhone
   issue: 923
   description: >-
-    The same goes for iPhone. For now, you install it from a link on our site.
+    We currently have a TestFlight public beta, but we plan to publish it to the app store soon. 
 
 - id: text-detection
   title: Catch inappropriate text
@@ -57,23 +52,15 @@
   issue: 498
   description: >-
     Our checks only look at images, so an explicit story can get through. We plan to read the
-    text on screen, flag what looks like a problem, and show which text caused the flag.
+    text on screen and flag what looks like a problem.
 
 - id: offline-locked-passwords
   title: Reach locked passwords when our site is down
-  status: planned
+  status: exploring
   issue: 688
   description: >-
-    If our site goes down today, you cannot reveal a locked password. We want each device to
-    keep its own copy, so that you can still get to it (and your partners still get the alert).
-
-- id: developer-intro
-  title: Introduce the project to developers
-  status: planned
-  area: Website
-  issue: 919
-  description: >-
-    We do not yet have a good way to show new contributors what Virtue is and how to help.
+    If our site goes down today, you cannot reveal a locked password. We might want each device to
+    keep its own copy, so that you can still get to it (and your partners still get the alert once you come back online).
 
 - id: alert-replies
   title: Reply to an alert with a short reason
@@ -81,13 +68,12 @@
   area: Web app
   issue: 894
   description: >-
-    You could tell your partners what happened, with a one-click answer like "this was not
-    questionable content" or a few words like "rough day, pray for me". It would take some
-    stress out of a false alarm. We are not sure yet how it should work.
+    We are exploring a way to send a short response to an alert to your partner from within the app as a way to preemptively reach out and maybe reduce some stress from false alarms.
+    We are not sure yet how it should work.
 
 - id: dns-filter
-  title: Suggest a DNS filter for each device
-  status: exploring
+  title: Monitoring a DNS filter for each device
+  status: in-progress
   issue: 904
   description: >-
     A DNS filter blocks chosen sites before they load. Virtue could help you set one up, check
@@ -102,29 +88,12 @@
     A partner you trust could allow or block individual apps on your device, and approve a
     request for access for a limited time.
 
-- id: sudo-audit-log
-  title: Record commands run as an administrator
-  status: exploring
-  area: Linux
-  issue: 371
-  description: >-
-    Virtue would log what is run with sudo to help spot tampering. We would like this on Mac
-    too.
-
-- id: encrypt-local-state
-  title: Encrypt the app's saved state on the device
-  status: exploring
-  issue: 628
-  description: >-
-    It is easy to write a script that edits the file where the app keeps its state. Encrypting
-    it would make that harder. We are not sure it is worth the work, so we are still weighing it.
-
 - id: chromeos
   title: Support Chromebooks
   status: exploring
   issue: 753
   description: >-
-    Virtue does not run on ChromeOS yet, and we have not worked out how it could.
+    Virtue does not run on ChromeOS yet, and we have not worked out how it would.
 
 - id: kindle-fire
   title: Support Kindle Fire
@@ -183,14 +152,6 @@
   description: >-
     The Windows, Mac and Linux apps now update themselves.
 
-- id: signed-mac-app
-  title: A signed Mac app
-  status: shipped
-  area: Mac
-  shipped: 2026-08
-  description: >-
-    The Mac app is signed, so macOS can tell it comes from us.
-
 - id: donations
   title: Donations page
   status: shipped
@@ -200,6 +161,14 @@
   description: >-
     You can give to the project with Stripe Checkout. Donations are not tax deductible yet, and
     we are working toward 501(c)(3) status.
+
+- id: formation-of-corp
+  title: Virtue Initiative Inc. formed in NY
+  status: shipped
+  area: General
+  shipped: 2026-07
+  description: >-
+    Virtue Initiative Inc. was incorporated in New York with a three person board to oversee the work on Virtue.
 
 - id: scoring-and-redaction
   title: Score screenshots and black out text
@@ -242,3 +211,11 @@
   shipped: 2026-04
   description: >-
     You can delete your account yourself.
+
+- id: start-of-project
+  title: Development of Virtue Initiative began
+  status: shipped
+  area: General
+  shipped: 2026-02
+  description: >-
+    We began developing Virtue.
