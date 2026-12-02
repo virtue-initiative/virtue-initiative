@@ -675,6 +675,7 @@ mod tests {
                 url: None,
                 level: virtue_core::AnnouncementLevel::Urgent,
             }),
+            dns_filter_domain: None,
         });
         virtue_core::store_state(&state_path, &state).unwrap();
 
