@@ -122,12 +122,17 @@ pub async fn spawn_server() -> TestServer {
 
 /// A server on an existing database file, as after a restart or an upgrade.
 pub async fn spawn_server_at(db_path: &std::path::Path) -> TestServer {
+    spawn_server_with(db_path, Duration::from_millis(2)).await
+}
+
+/// A server with the given `WRITE_BATCH_WINDOW_MS`.
+pub async fn spawn_server_with(db_path: &std::path::Path, batch_window: Duration) -> TestServer {
     let (signing_key_pem, public_key_pem) = new_signing_key_pem();
     let config = Config {
         bind_addr: "127.0.0.1:0".to_string(),
         database_path: db_path.to_string_lossy().to_string(),
         jwt_public_key_pem: public_key_pem,
-        write_batch_window: Duration::from_millis(2),
+        write_batch_window: batch_window,
     };
     let app = hash_server::router(hash_server::init(&config));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -90,7 +90,11 @@ Requests SHOULD be queued to be uploaded in a batch.
 
 See /api/SPEC.md and /hash-server/SPEC.md for details on the format.
 
-Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately.
+Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately. The first wait MUST be 1 second and each further failure MUST double it, up to 20 minutes, with up to 250 milliseconds of jitter added. After a success the next wait MUST start from 1 second again.
+
+Each hash upload MUST carry the daemon's time in whole seconds as `unix_time` (HASH-006). If the hash server rejects an event with a 400, the daemon MUST drop it. On a 409, it MUST retry the event with a higher `seq`.
+
+The first 3 batches after a login MUST upload without waiting for the batch interval. A batch the server turns out to have stored already counts as one of them.
 
 While no device credentials are stored, events MUST NOT be queued.
 
@@ -125,7 +129,7 @@ While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least
 
 When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
 
-The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against.
+The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against. A time that is not more than 1 second later than the last reported one is jitter and MUST NOT be reported.
 
 ## CORE-007 Client API
 
@@ -197,7 +201,7 @@ MUST enqueue the given event directly for hashing and batch upload, bypassing th
 
 `flush_batch_now()`
 
-MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval.
+MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval or a retry backoff.
 
 ### CORE-014 request_stop
 
@@ -248,8 +252,9 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 The daemon SHOULD track the timestamps of its own restarts, pruned to a
 rolling 10-minute window, and SHOULD alert once 20 restarts fall within that
-window, regardless of user-stop status. Alerts MUST be rate-limited to at
-most one per 30 minutes. The restart-timestamps array MUST be cleared once
+window, regardless of user-stop status. A restart exactly 10 minutes old is
+still within it. Alerts MUST be rate-limited to at most one per 30 minutes,
+and one is allowed again exactly 30 minutes after the last. The restart-timestamps array MUST be cleared once
 the threshold is reached, alert sent or not. The event SHOULD be called
 "repeated_restarts". This check MUST be skipped where `lifecycle_enabled` is
 false (see CORE-002).

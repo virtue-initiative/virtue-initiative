@@ -20,7 +20,6 @@ HASH-005    heading only, covered through its subsections
 HASH-010    heading only, covered through its subsections
 HASH-011    overview, covered through the sections it introduces
 HASH-012    implementation detail, covered through the HTTP behavior sections
-HASH-013    implementation detail, covered through the HTTP behavior sections
 HASH-015    heading only, covered through its subsections
 HASH-016    performance target, needs a benchmark rather than a test
 HASH-017    deployment and operations, not testable in CI

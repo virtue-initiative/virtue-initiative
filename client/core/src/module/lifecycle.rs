@@ -197,12 +197,11 @@ pub fn tick(
     }
 
     state.late_wakeups.push_back(diff_ms);
-    while state.late_wakeups.len() > MAX_TRACKED_WAKEUPS {
-        state.late_wakeups.pop_front();
-    }
+    let excess = state.late_wakeups.len().saturating_sub(MAX_TRACKED_WAKEUPS);
+    state.late_wakeups.drain(..excess);
 
     let max_single = state.late_wakeups.iter().copied().max().unwrap_or(0);
-    let sum_nonneg: i64 = state.late_wakeups.iter().copied().filter(|&d| d > 0).sum();
+    let sum_nonneg: i64 = state.late_wakeups.iter().map(|&d| d.max(0)).sum();
 
     if max_single > SINGLE_LATE_THRESHOLD_MS || sum_nonneg > SUM_LATE_THRESHOLD_MS {
         upload::enqueue(
@@ -1013,5 +1012,70 @@ mod tests {
             2,
             "a burst after the cooldown expires should alert again"
         );
+    }
+
+    // CORE-002: suspend evidence is not computed when a clock reads lower than before.
+    #[test]
+    fn a_clock_that_went_back_gives_no_suspend_evidence() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        let hooks = TestPlatformHooks::new();
+        hooks.set_monotonic_clock_override(Some(5_000_000));
+        tick_at(&mut state, &mut upload, &hooks, 0, 0);
+
+        hooks.set_monotonic_clock_override(Some(0));
+        tick_at(&mut state, &mut upload, &hooks, 10_000_000, 300_000);
+
+        assert!(has_late_wakeup_alert(&upload));
+    }
+
+    // CORE-006: a login or logout time 1 second or less later is jitter.
+    #[test]
+    fn a_session_time_within_a_second_is_not_reported() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        let at = |ms| SessionTimes {
+            last_login_ms: Some(ms),
+            last_logout_ms: Some(ms),
+        };
+        note_session_events(&mut state, &mut upload, at(10_000), 20_000);
+        note_session_events(&mut state, &mut upload, at(11_000), 20_000);
+        assert!(upload.pending_hash_events.is_empty());
+
+        note_session_events(&mut state, &mut upload, at(11_001), 20_000);
+        assert!(system_event(&upload, 11_001, true).is_some());
+        assert!(system_event(&upload, 11_001, false).is_some());
+    }
+
+    /// A time of day as large as real ones, so sums and differences differ.
+    const NOW_MS: i64 = 1_700_000_000_000;
+
+    // CORE-019: a restart exactly 10 minutes old is still within the window.
+    #[test]
+    fn a_restart_exactly_ten_minutes_old_still_counts() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        for _ in 1..RESTART_ALERT_THRESHOLD {
+            note_restart(&mut state, &mut upload, NOW_MS);
+        }
+        note_restart(&mut state, &mut upload, NOW_MS + RESTART_WINDOW_MS);
+        assert_eq!(repeated_restarts_alert_count(&upload), 1);
+    }
+
+    // CORE-019: another alert is allowed exactly 30 minutes after the last, not before.
+    #[test]
+    fn the_restart_alert_cooldown_ends_at_thirty_minutes() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        for (at, alerts) in [
+            (NOW_MS, 1),
+            (NOW_MS + RESTART_ALERT_COOLDOWN_MS - 1, 1),
+            (NOW_MS + RESTART_ALERT_COOLDOWN_MS, 2),
+        ] {
+            for _ in 0..RESTART_ALERT_THRESHOLD {
+                note_restart(&mut state, &mut upload, at);
+            }
+            assert_eq!(repeated_restarts_alert_count(&upload), alerts, "at {at}");
+        }
     }
 }

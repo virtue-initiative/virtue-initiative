@@ -5,6 +5,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::Method;
@@ -974,4 +975,43 @@ async fn non_version_first_segments_are_not_versions() {
         let resp = s.client.get(s.url(path)).send().await.unwrap();
         assert_ne!(resp.status(), 410, "{path}");
     }
+}
+
+// HASH-006, HASH-008, HASH-013: what a 201 or a reset reports is on disk, so a server
+// started again on the same database has it.
+#[tokio::test]
+async fn writes_survive_a_restart() {
+    let db = temp_db_path();
+    let server = spawn_server_at(&db).await;
+    for device in [DEVICE_A, DEVICE_B] {
+        assert_eq!(server.post(device, 100, 1, [1; 32]).await.status(), 201);
+        assert_eq!(server.post(device, 200, 2, [2; 32]).await.status(), 201);
+    }
+    let reset = server.delete_device(&format!("device={DEVICE_B}")).await;
+    assert_eq!(reset.status(), 200);
+    let before = [server.state(DEVICE_A).await, server.state(DEVICE_B).await];
+
+    let restarted = spawn_server_at(&db).await;
+    assert_eq!(restarted.state(DEVICE_A).await, before[0]);
+    assert_eq!(restarted.state(DEVICE_B).await, before[1]);
+}
+
+// HASH-013: writes that arrive within the batch window share one transaction, so by the
+// time the first one is answered the later one is committed too.
+#[tokio::test]
+async fn writes_within_the_batch_window_commit_together() {
+    let window = Duration::from_secs(2);
+    let server = Arc::new(spawn_server_with(&temp_db_path(), window).await);
+    let post = |device: &'static str| {
+        let server = server.clone();
+        tokio::spawn(async move { server.post(device, 100, 1, [1; 32]).await.status() })
+    };
+
+    let first = post(DEVICE_A);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let second = post(DEVICE_B);
+
+    assert_eq!(first.await.unwrap(), 201);
+    assert_eq!(server.state(DEVICE_B).await["seq"], 1);
+    assert_eq!(second.await.unwrap(), 201);
 }
