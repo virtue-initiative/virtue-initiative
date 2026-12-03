@@ -31,14 +31,8 @@ impl SessionManager {
 
         Ok(SessionStatus {
             logged_in: snapshot.logged_in,
-            // The daemon is the authority on which device is registered; the
-            // UI state file only remembers the email that was typed in.
             device_id: snapshot.core.as_ref().and_then(|s| s.device_id.clone()),
-            email: snapshot
-                .core
-                .as_ref()
-                .and_then(|s| s.account_email.clone())
-                .or(state.email),
+            email: snapshot.core.as_ref().and_then(|s| s.account_email.clone()),
             remembered_server: state.server,
         })
     }
@@ -56,7 +50,6 @@ impl SessionManager {
         save_state(
             &self.paths.ui_state_file,
             &ClientState {
-                email: Some(email.to_string()),
                 server: server.map(str::to_string),
             },
         )?;
@@ -66,15 +59,6 @@ impl SessionManager {
 
     pub fn logout_blocking(&self) -> Result<()> {
         resident_monitor::app_logout().context("logout failed")?;
-        // The server stays remembered for the next sign-in (CLIENT-034).
-        let remembered = load_state(&self.paths.ui_state_file).unwrap_or_default();
-        save_state(
-            &self.paths.ui_state_file,
-            &ClientState {
-                email: None,
-                ..remembered
-            },
-        )?;
         Ok(())
     }
 }

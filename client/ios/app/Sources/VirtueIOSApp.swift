@@ -501,7 +501,7 @@ private struct StatusDetailsView: View {
                 DetailRow(
                     kind: .good,
                     label: "Signed in",
-                    value: status?.accountEmail ?? coordinator.accountEmail ?? "Yes",
+                    value: status?.accountEmail ?? "Yes",
                     hint: "Device: \(status?.deviceName ?? UIDevice.current.name)"
                 )
             } else {

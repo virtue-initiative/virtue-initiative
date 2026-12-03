@@ -745,7 +745,6 @@ class MainActivity : AppCompatActivity() {
             if (error == null) {
                 // Show the notification now, not at the next keep-alive run (CLIENT-030).
                 ScreenshotService.start(app)
-                AccountEmailStore.save(app, email)
                 ServerAddressStore.save(app, server.ifEmpty { null })
                 Session.passwordDraft = ""
                 Session.loginError = null
@@ -802,7 +801,6 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    AccountEmailStore.clear(app)
                     VirtueAccessibilityService.pause()
                     ScreenshotService.stop(app)
                     Session.passwordDraft = ""
@@ -1307,7 +1305,7 @@ class MainActivity : AppCompatActivity() {
             EditorInfo.IME_ACTION_DONE,
             View.AUTOFILL_HINT_EMAIL_ADDRESS,
         )
-        email.setText(reportEmailDraft ?: AccountEmailStore.load(this).orEmpty())
+        email.setText(reportEmailDraft ?: accountEmail(statusJson()))
         email.doAfterTextChanged { reportEmailDraft = it?.toString().orEmpty() }
 
         val logs = MaterialCheckBox(this).apply {
@@ -1448,6 +1446,11 @@ class MainActivity : AppCompatActivity() {
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
     }
 }
+
+/** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
+internal fun accountEmail(status: JSONObject): String =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("account_email")) "" else status.optString("account_email")
 
 /**
  * What the home screen shows, so a status refresh rebuilds it only when this

@@ -65,13 +65,7 @@ pub extern "C" fn virtue_mac_native_login(
         client
             .login(&email, &password, Some(&device_name), server.as_deref())
             .context("login failed")?;
-        save_state(
-            &core.paths.ui_state_file,
-            &ClientState {
-                email: Some(email),
-                server,
-            },
-        )?;
+        save_state(&core.paths.ui_state_file, &ClientState { server })?;
         Ok(())
     })();
     into_c_result(result)
@@ -86,15 +80,7 @@ pub extern "C" fn virtue_mac_native_logout() -> *mut c_char {
             .context("failed to connect to daemon (is it running?)")?;
         client.logout().context("logout failed")?;
         // Do NOT stop the daemon — the app remains open and the user can log
-        // back in. The server stays remembered for that (CLIENT-034).
-        let remembered = remembered_state(core);
-        save_state(
-            &core.paths.ui_state_file,
-            &ClientState {
-                email: None,
-                ..remembered
-            },
-        )?;
+        // back in.
         Ok(())
     })();
     into_c_result(result)
@@ -207,12 +193,12 @@ pub extern "C" fn virtue_mac_native_get_device_id() -> *mut c_char {
     optional_string_to_c(device_id)
 }
 
-/// The email address of the currently signed-in account, persisted to
-/// `ui_state_file` at login (see `virtue_mac_native_login`), or null when
-/// signed out. Used to pre-fill the "Report an Issue" contact-email field.
+/// The core status's account email (CORE-010), read from the state file so it
+/// is there with the daemon stopped, or null when there is none. Used to
+/// pre-fill the "Report an Issue" contact-email field (CLIENT-016).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_get_account_email() -> *mut c_char {
-    let email = core().ok().and_then(|c| remembered_state(c).email);
+    let email = core().ok().and_then(|c| local_auth_state(c).account_email);
     optional_string_to_c(email)
 }
 
@@ -220,12 +206,12 @@ pub extern "C" fn virtue_mac_native_get_account_email() -> *mut c_char {
 /// server, to prefill the sign-in form (CLIENT-034).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_get_remembered_server() -> *mut c_char {
-    let server = core().ok().and_then(|c| remembered_state(c).server);
+    let server = core().ok().and_then(|c| {
+        virtue_mac_platform::config::load_state(&c.paths.ui_state_file)
+            .unwrap_or_default()
+            .server
+    });
     optional_string_to_c(server)
-}
-
-fn remembered_state(core: &MacCore) -> ClientState {
-    virtue_mac_platform::config::load_state(&core.paths.ui_state_file).unwrap_or_default()
 }
 
 /// Returns a JSON-serialized `ServiceStatus` (caller frees with

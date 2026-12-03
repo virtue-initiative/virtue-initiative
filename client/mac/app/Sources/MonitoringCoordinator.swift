@@ -425,6 +425,7 @@ final class MonitoringCoordinator: ObservableObject {
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
             coreStatus = status
+            accountEmail = status.accountEmail
         }
     }
 

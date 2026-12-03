@@ -11,8 +11,9 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use virtue_core::module::status;
 use virtue_core::testing::Scenario;
-use virtue_core::{ChosenServer, CoreError, DaemonState};
+use virtue_core::{ChosenServer, Config, CoreError, DaemonState};
 
 /// Runs the closure when dropped, including while a failed assertion unwinds.
 struct StopOnDrop<F: Fn()>(F);
@@ -330,6 +331,32 @@ fn a_login_starts_from_a_fresh_state() {
     assert_old_state_is_gone(&state);
     assert_eq!(state.auth.account_email.as_deref(), Some("new@example.org"));
     assert!(state.screenshot.enabled);
+}
+
+// CLIENT-016, CORE-010: the status computed from the state file alone, as a GUI
+// reads it with the daemon stopped, names the account until sign-out.
+#[test]
+fn status_from_the_state_file_names_the_account_until_sign_out() {
+    let mut scenario = Scenario::authenticated();
+    let email_on_disk = |scenario: &Scenario| {
+        let config = Config::new(
+            "https://api.example.org",
+            "device",
+            "platform",
+            scenario.state_dir_path().to_path_buf(),
+            Duration::from_secs(300),
+            Duration::from_secs(60),
+        );
+        status::build(&persisted(scenario), &config, false).account_email
+    };
+
+    scenario
+        .login("new@example.org", "secret", None)
+        .expect("login succeeds");
+    assert_eq!(email_on_disk(&scenario).as_deref(), Some("new@example.org"));
+
+    scenario.logout().expect("logout succeeds");
+    assert_eq!(email_on_disk(&scenario), None);
 }
 
 // CORE-008: a failed login keeps the existing session.

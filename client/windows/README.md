@@ -86,7 +86,7 @@ is also where earlier versions kept it; the first launch of a newer version move
 | ----------------------------- | -------------------------------------------- |
 | `data\event_state.json`       | The core's state (CORE-016)                  |
 | `data\logs\virtue.<date>.log` | The core's daily diagnostic log              |
-| `config\ui_state.json`        | The remembered sign-in email                 |
+| `config\ui_state.json`        | The custom server last signed in to          |
 | `ui-startup.log`              | The app's own log: startup and Store updates |
 
 ## Troubleshooting
