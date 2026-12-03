@@ -816,3 +816,231 @@ fn an_unauthorized_hash_upload_fetches_a_new_token_before_the_next_one() {
     assert_eq!(api.hash_uploads.len(), 2);
     assert_eq!(api.hash_uploads[1].hash_jwt, "fresh-token");
 }
+
+// ── The backoff schedule ─────────────────────────────────────────────────────
+
+/// A time that is not a multiple of 250 ms, so the backoff's jitter is not zero.
+const UNEVEN: i64 = T0 + 123;
+
+fn http(status: u16) -> CoreError {
+    CoreError::HttpStatus {
+        status,
+        message: String::new(),
+    }
+}
+
+// CORE-005: the wait starts at 1 second, doubles up to 20 minutes, and gets under
+// 250 ms of jitter.
+#[test]
+fn the_backoff_doubles_from_one_second_to_twenty_minutes() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("retry me"));
+
+    let mut now = UNEVEN;
+    for attempt in 0..14 {
+        scenario.api.program_hash(Err(down()));
+        scenario.at_t(now).tick();
+        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        let nominal = (1_000_i64 << attempt).min(20 * 60 * 1_000);
+        assert!(
+            (nominal..nominal + 250).contains(&(retry - now)),
+            "attempt {attempt} waits {} ms",
+            retry - now
+        );
+        now = retry;
+    }
+}
+
+// CORE-005: after a success the next wait starts from 1 second again.
+#[test]
+fn a_success_starts_the_backoff_over() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(down()));
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(T0).tick();
+    for _ in 0..2 {
+        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        scenario.at_t(retry).tick();
+    }
+    assert!(scenario.state().upload.pending_hash_events.is_empty());
+
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("two"));
+    scenario.advance(1_000).tick();
+    let wait = scenario.state().upload.hash_backoff.next_attempt_at_ms - scenario.clock.now_ms();
+    assert!((1_000..1_250).contains(&wait), "waits {wait} ms");
+}
+
+// CORE-013: flush_batch_now does not wait out a retry backoff.
+#[test]
+fn a_flush_retries_a_failed_batch_before_its_backoff_ends() {
+    let mut scenario = quiet_scenario();
+    scenario.api.program_batch(Err(down()));
+    scenario.queue_upload(dev("one")).flush_batch_now();
+    scenario.at_t(T0).tick();
+    assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+
+    scenario.flush_batch_now().advance(1).tick();
+    assert_eq!(scenario.api.state().batch_uploads.len(), 2);
+}
+
+// CORE-020: a batch with nobody to encrypt it to is not work a timer can progress.
+#[test]
+fn a_batch_without_recipients_does_not_pull_the_wakeup_earlier() {
+    let mut scenario = quiet_scenario();
+    scenario
+        .api
+        .state()
+        .default_device_settings
+        .wrapping_keys
+        .clear();
+    scenario.with_state_mut(|s| s.upload.settings.as_mut().unwrap().wrapping_keys.clear());
+    scenario.queue_upload(dev("held")).flush_batch_now();
+    scenario.at_t(T0).tick();
+
+    let state = scenario.state();
+    assert_eq!(state.upload.pending_batch_events.len(), 1);
+    assert!(state.next_wakeup_at_ms > T0 + 1_000);
+}
+
+// ── Hash server answers ──────────────────────────────────────────────────────
+
+// CORE-005: each hash upload carries the daemon's time in whole seconds.
+#[test]
+fn a_hash_upload_carries_the_time_in_seconds() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(1_234_567_890).tick();
+    assert_eq!(scenario.api.state().hash_uploads[0].unix_time, 1_234_567);
+}
+
+// CORE-005: an event the hash server rejects with a 400 is dropped.
+#[test]
+fn an_event_rejected_with_a_400_is_dropped() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(http(400)));
+    scenario.queue_upload(dev("bad"));
+    scenario.at_t(T0).tick();
+    scenario.advance(60_000).tick();
+
+    assert_eq!(scenario.api.state().hash_uploads.len(), 1);
+    assert!(queued_events(&scenario).is_empty());
+}
+
+// CORE-005: after a 409 the event is retried with a higher seq.
+#[test]
+fn an_event_refused_with_a_409_is_retried_with_a_higher_seq() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(http(409)));
+    scenario.queue_upload(dev("again"));
+    scenario.at_t(T0).tick();
+    scenario.advance(60_000).tick();
+
+    let seqs: Vec<u32> = scenario
+        .api
+        .state()
+        .hash_uploads
+        .iter()
+        .map(|h| h.seq)
+        .collect();
+    assert_eq!(seqs, [1, 2]);
+    assert!(scenario.state().upload.pending_hash_events.is_empty());
+}
+
+// CORE-005: the hash token is kept until it nears expiry, including across a failure
+// that is not the server rejecting it.
+#[test]
+fn a_fresh_hash_token_is_kept_across_an_ordinary_failure() {
+    // Late enough that two times added together exceed the token's lifetime.
+    let start = 1_000_000_000;
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(start).tick();
+    let fetches = scenario.api.state().get_device_settings_calls.len();
+    let uploads = scenario.api.state().hash_uploads.len();
+
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("two"));
+    scenario.advance(60_000).tick();
+    scenario.advance(60_000).tick();
+
+    let api = scenario.api.state();
+    // The failed attempt and its retry.
+    assert_eq!(api.hash_uploads.len(), uploads + 2);
+    assert_eq!(api.get_device_settings_calls.len(), fetches);
+}
+
+// ── The first batches after a login ──────────────────────────────────────────
+
+/// A freshly logged in scenario with no screenshots coming.
+fn logged_in() -> Scenario {
+    let mut scenario = Scenario::new();
+    scenario.at_t(T0);
+    scenario
+        .login("new@example.org", "password", None)
+        .expect("login");
+    scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(FAR_FUTURE));
+    scenario
+}
+
+/// Queues one event a second later, ticks, and returns the batch attempts so far.
+fn queue_and_tick(scenario: &mut Scenario) -> usize {
+    scenario.queue_upload(dev("event"));
+    scenario.advance(1_000).tick();
+    scenario.api.state().batch_uploads.len()
+}
+
+// CORE-005: the first 3 batches after a login do not wait for the batch interval.
+#[test]
+fn only_the_first_three_batches_after_a_login_skip_the_interval() {
+    let mut scenario = logged_in();
+    let attempts: Vec<usize> = (0..4).map(|_| queue_and_tick(&mut scenario)).collect();
+    assert_eq!(attempts, [1, 2, 3, 3]);
+}
+
+// CORE-005: a batch found to be stored already counts as one of those 3.
+#[test]
+fn an_already_stored_batch_counts_as_one_of_the_first_three() {
+    let mut scenario = logged_in();
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(already_stored(0, 0)));
+    assert_eq!(queue_and_tick(&mut scenario), 1);
+    tick_until(&mut scenario, 10, |s| {
+        s.api.state().batch_uploads.len() == 2
+    });
+    assert!(scenario.state().upload.pending_batch_events.is_empty());
+
+    // Let the backoff from those two attempts run out.
+    scenario.advance(60_000);
+    let attempts: Vec<usize> = (0..3).map(|_| queue_and_tick(&mut scenario)).collect();
+    assert_eq!(attempts, [3, 4, 4]);
+}
+
+// CORE-005: the event at the server chain's first_seq is not stored yet, so it is kept
+// even when an earlier failed attempt held it.
+#[test]
+fn already_stored_keeps_the_event_at_the_chains_first_seq() {
+    let mut scenario = quiet_scenario();
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(already_stored(3, 3)));
+    scenario
+        .queue_upload(dev("one"))
+        .queue_upload(dev("two"))
+        .flush_batch_now();
+    scenario.at_t(T0).tick();
+    scenario.queue_upload(dev("three"));
+    scenario.advance(1).tick();
+
+    tick_until(&mut scenario, 10, |s| {
+        s.api.state().batch_uploads.len() == 4
+    });
+    assert_eq!(batch_seqs(&scenario)[3], (Some(3), Some(3)));
+}
