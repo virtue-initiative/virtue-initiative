@@ -47,12 +47,6 @@ impl Sandbox {
             "systemctl",
             &format!("echo \"systemctl $*\" >> {log}\nexit {systemctl_exit}"),
         );
-        // Keeps the Cinnamon applet step off the host's real settings.
-        stub(
-            &bin,
-            "gsettings",
-            &format!("echo \"gsettings $*\" >> {log}"),
-        );
         stub(&bin, "loginctl", &format!("echo \"{uid} {user} seat0\""));
 
         Sandbox { dir }
