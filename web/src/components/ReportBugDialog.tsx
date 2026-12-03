@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
-import { useLocation } from 'preact-iso';
+import { useState } from 'preact/hooks';
 import { useSingleFlight } from '../hooks/usePromise';
 import {
   Alert,
@@ -10,9 +9,6 @@ import {
   Field,
   Input,
   Textarea,
-  hasDescription,
-  issueReportPrefill,
-  startAtTop,
   useToast,
 } from '@virtueinitiative/shared-web';
 import { api, describeError, useUser } from '../utils/api';
@@ -22,27 +18,20 @@ type ReportBugDialogProps = {
 };
 
 export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
-  const [prefill, setPrefill] = useState(issueReportPrefill);
-  const [message, setMessage] = useState(prefill);
+  const [message, setMessage] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const user = useUser();
-  const { path } = useLocation();
-
-  // A fresh description for the page now showing (WEB-064).
-  function reset() {
-    const next = issueReportPrefill();
-    setPrefill(next);
-    setMessage(next);
-    setContactEmail('');
-  }
-
-  useEffect(reset, [path]);
 
   function close() {
     dialogRef.current?.close();
+  }
+
+  function handleClose() {
+    setMessage('');
+    setContactEmail('');
   }
 
   async function handleSubmit(e: Event) {
@@ -54,6 +43,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           message,
           contact_email: contactEmail.trim() || undefined,
           platform: 'web',
+          page: window.location.origin + window.location.pathname,
         });
         pushToast('Thanks for the report — we’ll take a look.', 'success');
         close();
@@ -67,7 +57,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
   }
 
   return (
-    <Dialog dialogRef={dialogRef} onClose={reset} busy={loading}>
+    <Dialog dialogRef={dialogRef} onClose={handleClose} busy={loading}>
       <DialogHeader>Report an issue</DialogHeader>
       <form onSubmit={handleSubmit}>
         <Alert variant="info">
@@ -78,7 +68,6 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           <Textarea
             value={message}
             onInput={(e) => setMessage((e.target as HTMLTextAreaElement).value)}
-            onFocus={(e) => startAtTop(e.target as HTMLTextAreaElement, prefill)}
             placeholder="Describe what happened and what you expected instead."
             rows={5}
             required
@@ -104,11 +93,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           <Button variant="ghost" type="button" onClick={close}>
             Cancel
           </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            disabled={loading || !hasDescription(message, prefill)}
-          >
+          <Button variant="primary" type="submit" disabled={loading || !message.trim()}>
             {loading ? 'Sending…' : 'Send report'}
           </Button>
         </DialogActions>
