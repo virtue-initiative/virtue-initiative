@@ -121,16 +121,12 @@ public struct CoreServiceStatus: Decodable {
     }
 }
 
-/// Which server the sign-in form signs in to (CLIENT-034).
-public enum ServerChoice: String, Hashable, CaseIterable {
-    case virtueInitiative
-    case selfHosted
-
-    public var label: String {
-        switch self {
-        case .virtueInitiative: return "Virtue Initiative"
-        case .selfHosted: return "Self-hosted"
-        }
+/// The sign-in form's "Custom server URL" box (CLIENT-034).
+public enum CustomServer {
+    /// The server the box names, or nil, the build's default, when it is blank.
+    public static func server(fromInput input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
