@@ -35,6 +35,7 @@ async function openDialog() {
 }
 
 const description = () => screen.getByPlaceholderText(/describe what happened/i);
+const PAGE = () => `\n\nPage: ${window.location.origin}${window.location.pathname}`;
 const send = () => screen.getByRole('button', { name: /^(send report|sending…)$/i });
 
 describe('Report an issue (WEB-064)', () => {
@@ -53,6 +54,14 @@ describe('Report an issue (WEB-064)', () => {
 
     await user.type(description(), 'The page is blank');
     expect(send()).toBeEnabled();
+  });
+
+  it('starts with the page address, without its query or fragment, below space to write (WEB-064)', async () => {
+    window.history.replaceState({}, '', '/logs?token=secret#details');
+    await openDialog();
+    expect(description()).toHaveValue(`\n\nPage: ${window.location.origin}/logs`);
+    expect(send()).toBeDisabled();
+    window.history.replaceState({}, '', '/');
   });
 
   it('offers an optional contact email, and says the account email is used when it is blank (WEB-064)', async () => {
@@ -81,7 +90,11 @@ describe('Report an issue (WEB-064)', () => {
     expect(await screen.findByText(/Thanks for the report/)).toBeInTheDocument();
     expect(dialog).not.toHaveAttribute('open');
     expect(reports).toEqual([
-      { message: 'Screenshots page is blank', contact_email: 'me@elsewhere.org', platform: 'web' },
+      {
+        message: `Screenshots page is blank${PAGE()}`,
+        contact_email: 'me@elsewhere.org',
+        platform: 'web',
+      },
     ]);
   });
 
@@ -123,7 +136,7 @@ describe('Report an issue (WEB-064)', () => {
 
     expect(await screen.findByText('Too many reports')).toBeInTheDocument();
     expect(dialog).toHaveAttribute('open');
-    expect(description()).toHaveValue('Something broke');
+    expect(description()).toHaveValue(`Something broke${PAGE()}`);
     expect(screen.queryByText(/Thanks for the report/)).not.toBeInTheDocument();
   });
 });

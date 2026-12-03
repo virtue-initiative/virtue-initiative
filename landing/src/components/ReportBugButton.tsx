@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   Alert,
   Button,
@@ -8,6 +8,9 @@ import {
   Field,
   Input,
   Textarea,
+  hasDescription,
+  issueReportPrefill,
+  startAtTop,
 } from '@virtueinitiative/shared-web';
 import { API_URL } from '../lib/api-url';
 
@@ -19,18 +22,28 @@ type ReportBugButtonProps = {
 
 export function ReportBugButton({ variant, label = 'Report an issue' }: ReportBugButtonProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [prefill, setPrefill] = useState('');
   const [message, setMessage] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [openCount, setOpenCount] = useState(0);
+
+  // Shown after the prefill has rendered, so the field has it when it takes
+  // focus and the cursor can start above the page line.
+  useEffect(() => {
+    if (openCount > 0) dialogRef.current?.showModal();
+  }, [openCount]);
 
   function open() {
-    setMessage('');
+    const next = issueReportPrefill();
+    setPrefill(next);
+    setMessage(next);
     setContactEmail('');
     setError(null);
     setSent(false);
-    dialogRef.current?.showModal();
+    setOpenCount((count) => count + 1);
   }
 
   function close() {
@@ -96,6 +109,7 @@ export function ReportBugButton({ variant, label = 'Report an issue' }: ReportBu
               <Textarea
                 value={message}
                 onInput={(e) => setMessage((e.target as HTMLTextAreaElement).value)}
+                onFocus={(e: Event) => startAtTop(e.target as HTMLTextAreaElement, prefill)}
                 placeholder="Describe what happened and what you expected instead."
                 rows={5}
                 required
@@ -115,7 +129,11 @@ export function ReportBugButton({ variant, label = 'Report an issue' }: ReportBu
               <Button variant="ghost" type="button" onClick={close}>
                 Cancel
               </Button>
-              <Button variant="primary" type="submit" disabled={submitting || !message.trim()}>
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={submitting || !hasDescription(message, prefill)}
+              >
                 {submitting ? 'Sending…' : 'Send report'}
               </Button>
             </DialogActions>
