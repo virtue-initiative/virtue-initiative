@@ -639,6 +639,8 @@ The server MUST store the pair only if the account has no X-Wing key. Otherwise 
 
 On success, the server MUST respond **HTTP 204**.
 
+The release that adds this endpoint MUST end every existing web session once, so that each user signs in again and gets an X-Wing key then (WEB-075). It MUST NOT revoke device sessions.
+
 ## API-022 Partners
 
 ### API-023 `POST /partner`

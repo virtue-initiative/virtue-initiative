@@ -74,12 +74,7 @@ Some actions end on another page. Their result MUST be shown as a toast on the n
 
 ### WEB-075 X-Wing key
 
-An account whose `User` has no `xwing_pub_key` (API-002) needs an X-Wing key pair (BATCH-005), which the app creates and adds with API-073.
-
-- When such a user logs in (WEB-029) or changes their password (WEB-061), the app MUST create and add the pair using the password just entered, without asking for anything extra.
-- When a restored session (WEB-004) belongs to such a user, the app MUST ask for the password once per load. It MUST check that the password decrypts `encrypted_priv_key` before creating the pair, and MUST show an error when it does not.
-- The user MUST be able to dismiss the prompt, and the app MUST ask again the next time it loads. Once the account has an X-Wing key, the app MUST NOT ask again.
-- If the pair is rejected because the account already has one, for example from another browser, the app MUST fetch the user again and carry on.
+An account that has a key pair but no `xwing_pub_key` (API-002) needs an X-Wing key pair (BATCH-005). When such a user logs in (WEB-029), the app MUST create the pair and add it with API-073, using the password just entered and without asking for anything extra. If that fails, the login MUST still succeed. If the pair is rejected because the account already has one, for example from another browser, the app MUST fetch the user again and carry on.
 
 ## WEB-009 Loading, empty and error states
 
@@ -126,7 +121,7 @@ Logs MUST keep loading when the app is open in several tabs, including when the 
 
 ### WEB-015 Cache upgrades
 
-A cache written by an older or newer release whose layout does not match MUST be discarded and rebuilt, rather than making views fail. A brand-new cache, or one with extra tables or columns, MUST NOT be treated as mismatched. A cache written by a release that could not open X-Wing wrapped keys (BATCH-005) MUST also be discarded, so that batches it recorded as failed (WEB-018) are tried again.
+A cache written by an older or newer release whose layout does not match MUST be discarded and rebuilt, rather than making views fail. A brand-new cache, or one with extra tables or columns, MUST NOT be treated as mismatched.
 
 ## WEB-016 Decryption and verification
 

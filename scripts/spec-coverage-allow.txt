@@ -13,7 +13,7 @@ WEB-011     heading only, covered through its subsections
 WEB-022     heading only, covered through its subsections
 WEB-028     todo
 WEB-065     heading only, covered through its subsections
-WEB-075     todo: the X-Wing key prompt is not built yet (issue 972, step 4)
+WEB-075     todo: X-Wing key creation at login is not built yet (issue 972, step 4)
 
 # hash-server/SPEC.md
 HASH-001    overview, covered through the sections it introduces
