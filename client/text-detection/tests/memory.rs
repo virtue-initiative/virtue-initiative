@@ -6,12 +6,13 @@
 
 use virtue_text_detection::ScreenshotOCR;
 
-/// Recognitions run before measuring, while Vision loads its models and caches.
-const WARM_UP: usize = 5;
-const MEASURED: usize = 30;
-/// Leaking each recognition's temporary objects grows the process by several
-/// megabytes a time, well over this across `MEASURED` runs.
-const ALLOWED_GROWTH_MB: u64 = 60;
+/// Recognitions run before measuring, while Vision loads its models and fills its caches.
+const WARM_UP: usize = 20;
+const MEASURED: usize = 60;
+/// Vision reuses large buffers, so on Apple Silicon the footprint swings by up to about 110 MB
+/// from one reading to the next. Leaking each recognition's temporary objects grows the process
+/// by about 8 MB a time, well over this across `MEASURED` runs.
+const ALLOWED_GROWTH_MB: u64 = 200;
 
 fn footprint_mb() -> u64 {
     // SAFETY: `info` is a plain C struct of integers, valid when zeroed, and
