@@ -222,29 +222,18 @@ private struct SignInForm: View {
 
                 // CLIENT-034: the server is chosen here and nowhere else, so
                 // it can only change by signing out first. It sits under
-                // Advanced, closed unless the user picked a self-hosted
-                // server, so most never see it.
+                // Advanced so most users never see it.
                 DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
-                    VStack(spacing: 12) {
-                        Picker("Server", selection: $coordinator.serverChoice) {
-                            ForEach(ServerChoice.allCases, id: \.self) { choice in
-                                Text(choice.label).tag(choice)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        if coordinator.serverChoice == .selfHosted {
-                            TextField("Server address", text: $coordinator.serverAddress)
-                                .textContentType(.URL)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .submitLabel(.go)
-                                .focused($focus, equals: .server)
-                                .onSubmit { signIn() }
-                                .fieldStyle()
-                        }
-                    }
-                    .padding(.top, 8)
+                    TextField("Custom server URL", text: $coordinator.serverAddress)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .focused($focus, equals: .server)
+                        .onSubmit { signIn() }
+                        .fieldStyle()
+                        .padding(.top, 8)
                 } label: {
                     Text("Advanced")
                         .font(.subheadline)
@@ -266,8 +255,8 @@ private struct SignInForm: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // A self-hosted server's accounts are made on its own website.
-            if coordinator.serverChoice == .virtueInitiative {
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
                 Link(
                     "Don't have an account? Sign up",
                     destination: WebAppLink.url("/signup", webAppUrl: nil)

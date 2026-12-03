@@ -24,18 +24,16 @@ final class MonitoringCoordinator: ObservableObject {
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var deviceName: String = ""
-    /// The server to sign in to, and the self-hosted address (CLIENT-034).
-    /// Both start from the last sign-in.
-    @Published var serverChoice: ServerChoice = .virtueInitiative
+    /// The sign-in form's "Custom server URL" box, blank for the default
+    /// server. Starts from the last sign-in (CLIENT-034).
     @Published var serverAddress: String = ""
-    /// Whether the sign-in form's Advanced section, which holds the server
-    /// choice, is open. It starts open only for a self-hosted server, and
-    /// closing it goes back to the default, so a hidden choice never applies
+    /// Whether the sign-in form's Advanced section, which holds that box, is
+    /// open. Closing it clears the box, so a hidden value never applies
     /// (CLIENT-034).
     @Published var advancedExpanded: Bool = false {
         didSet {
             if !advancedExpanded {
-                serverChoice = .virtueInitiative
+                serverAddress = ""
                 loginError = nil
             }
         }
@@ -102,7 +100,6 @@ final class MonitoringCoordinator: ObservableObject {
         }
         refreshSessionState()
         if let server = NativeBridge.getRememberedServer() {
-            serverChoice = .selfHosted
             serverAddress = server
             advancedExpanded = true
         }
@@ -157,18 +154,7 @@ final class MonitoringCoordinator: ObservableObject {
             loginError = "Password is required"
             return
         }
-        let server: String?
-        switch serverChoice {
-        case .virtueInitiative:
-            server = nil
-        case .selfHosted:
-            let address = serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !address.isEmpty else {
-                loginError = "Server address is required"
-                return
-            }
-            server = address
-        }
+        let server = CustomServer.server(fromInput: serverAddress)
 
         loginError = nil
         isSigningIn = true
@@ -192,6 +178,8 @@ final class MonitoringCoordinator: ObservableObject {
                 return
             }
             password = ""
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if server == nil { advancedExpanded = false }
             refreshSessionState()
         }
     }
