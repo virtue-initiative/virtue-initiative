@@ -10,7 +10,6 @@ use hpke::{
     kem::{Kem as KemTrait, X25519HkdfSha256},
     setup_sender,
 };
-use rand_core::{OsRng as HpkeOsRng, TryRngCore};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
@@ -59,14 +58,9 @@ impl CryptoEngine {
             base64::engine::general_purpose::STANDARD.decode(&recipient.pub_key_base64)?;
         let public_key = <HpkeKem as KemTrait>::PublicKey::from_bytes(&public_key_bytes)
             .map_err(|_| CoreError::Crypto("invalid X25519 public key"))?;
-        let mut csprng = HpkeOsRng.unwrap_err();
-        let (encapped_key, mut sender) = setup_sender::<HpkeAead, HpkeKdf, HpkeKem, _>(
-            &OpModeS::Base,
-            &public_key,
-            b"",
-            &mut csprng,
-        )
-        .map_err(|_| CoreError::Crypto("HPKE setup failed"))?;
+        let (encapped_key, mut sender) =
+            setup_sender::<HpkeAead, HpkeKdf, HpkeKem>(&OpModeS::Base, &public_key, b"")
+                .map_err(|_| CoreError::Crypto("HPKE setup failed"))?;
         let ciphertext = sender
             .seal(batch_key, b"")
             .map_err(|_| CoreError::Crypto("HPKE encryption failed"))?;
@@ -127,7 +121,6 @@ mod tests {
     use hpke::kdf::HkdfSha256;
     use hpke::kem::{Kem as KemTrait, X25519HkdfSha256};
     use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
-    use rand_core::{OsRng as HpkeOsRng, TryRngCore};
 
     fn low_cost_params() -> HashParams {
         HashParams {
@@ -214,8 +207,7 @@ mod tests {
     // BATCH-005: wrapping the batch key for a recipient.
     #[test]
     fn wrap_and_unwrap_batch_key_round_trips() {
-        let mut csprng = HpkeOsRng.unwrap_err();
-        let (private_key, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair(&mut csprng);
+        let (private_key, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair();
         let pub_key_bytes = public_key.to_bytes();
         let pub_key_b64 = base64::engine::general_purpose::STANDARD.encode(&pub_key_bytes[..]);
 

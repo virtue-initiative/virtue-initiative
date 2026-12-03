@@ -1082,12 +1082,10 @@ mod tests {
         use hpke::kdf::HkdfSha256;
         use hpke::kem::{Kem as KemTrait, X25519HkdfSha256};
         use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
-        use rand_core::{OsRng, TryRngCore};
         use std::io::Read;
 
         let b64 = base64::engine::general_purpose::STANDARD;
-        let (private_key, public_key) =
-            <X25519HkdfSha256 as KemTrait>::gen_keypair(&mut OsRng.unwrap_err());
+        let (private_key, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair();
 
         let mut state = authenticated_state();
         state.settings.as_mut().unwrap().wrapping_keys[0].pub_key_base64 =
