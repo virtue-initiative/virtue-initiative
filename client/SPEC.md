@@ -192,11 +192,9 @@ Every app MUST let the user send a report to the Virtue Initiative team (API-042
 - A contact email is optional. GUIs prefill it from the remembered account email; Linux asks for it only when not signed in.
 - When signed in, the report MUST be attributed to this device using credentials read from disk, so it works while the daemon is down.
 - Platform details MUST be included and MUST never be empty: Linux "Linux <kernel>; <NAME> <VERSION>" from `/etc/os-release` (quotes stripped; a missing NAME drops that part; `unknown` when nothing is known); macOS "<product> <version> (Build <build>)" or "macOS (unknown version)"; Windows "<product>; <version> (Build <build>)" or "Windows (unknown version)".
-- Logs: GUIs offer a checkbox, on by default, to attach recent logs (CLIENT-017). Linux always attaches the last day of the service journal when there is one, and says how many KB it is. Logs MUST be redacted of known secrets and trimmed to the size limit, keeping the newest bytes.
+- Logs: GUIs offer a checkbox, on by default, to attach recent logs (CLIENT-017), and MUST label it with "last two days". Linux always attaches the last two days of the service journal when there is one, and says how many KB it is. Logs MUST be redacted of known secrets and trimmed to the size limit, keeping the newest bytes.
 - Linux MUST list exactly what will be sent and ask "Send this report?" (default Yes); `--yes` skips it, `--message` and `--contact-email` skip the prompts.
 - Success MUST show "Thanks, your report was sent to the Virtue Initiative team." Failure MUST show the error; GUIs keep the form open.
-
-> OPEN: the log checkbox says "last two days" on macOS and iOS and "last day" on Windows and Android, but all four attach the same files (those modified in the last 24 hours) — which wording is right?
 
 ## CLIENT-017 Diagnostic logs
 

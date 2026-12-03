@@ -1106,9 +1106,9 @@ The client SHOULD gather OS/kernel details and send it in `platform_details`.
 
 If the client omits it, the server SHOULD fill it in from the request's `User-Agent` header instead.
 
-`log_file`, when sent, SHOULD cover roughly the last day of that client's operational logs.
+`log_file`, when sent, SHOULD cover roughly the last two days of that client's operational logs.
 
-A client that attaches logs MUST warn the user what will be sent (that a day of logs is included) before submitting.
+A client that attaches logs MUST warn the user what will be sent (that up to two days of logs are included) before submitting.
 
 The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) with **HTTP 400**.
 

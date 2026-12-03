@@ -165,7 +165,7 @@
     <!-- Report an Issue -->
     <string name="report_bug_what_happened">What happened?</string>
     <string name="report_bug_contact_email_label">Email (optional)</string>
-    <string name="report_bug_attach_logs">Attach logs from the last day</string>
+    <string name="report_bug_attach_logs">Attach logs from the last two days</string>
     <string name="report_bug_attach_logs_caption">Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included. Known tokens are redacted automatically.</string>
 
     <!-- Accessibility setup guide (AccessibilitySetupGuide.kt). Words in bold

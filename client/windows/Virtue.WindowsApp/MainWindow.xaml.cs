@@ -698,14 +698,14 @@ public sealed partial class MainWindow : Window
         StyleInput(_reportEmailBox);
         column.Children.Add(_reportEmailBox);
 
-        _reportLogsCheckBox.Content = "Include the last day of diagnostic logs";
+        _reportLogsCheckBox.Content = "Include the last two days of diagnostic logs";
         _reportLogsCheckBox.IsChecked = true;
         StyleCheckBox(_reportLogsCheckBox);
         var logs = new StackPanel { Spacing = 0 };
         logs.Children.Add(_reportLogsCheckBox);
         logs.Children.Add(new TextBlock
         {
-            Text = "Includes timestamps, monitoring status, and error messages from the last day. " +
+            Text = "Includes timestamps, monitoring status, and error messages from the last two days. " +
                    "No screenshots or window titles are included. Known tokens are redacted automatically.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
