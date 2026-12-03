@@ -472,9 +472,13 @@ The client MUST send this request shape
 {
   "email": "user@example.com",
   "password_auth": Base64,
-  "timezone": "America/New_York" | undefined
+  "timezone": "America/New_York" | undefined,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
+
+`xwing_pub_key` and `encrypted_xwing_priv_key` are a new X-Wing key pair (BATCH-005), the private key encrypted under the wrapping key of the password being used. On a successful login with both, the server MUST store the pair if the account has no X-Wing key, and otherwise MUST ignore it. It MUST NOT store anything from a failed login. It SHOULD validate `xwing_pub_key` in the same way as `/signup`. The release that adds these fields MUST end every existing web session once, so that each user logs in again. It MUST NOT revoke device sessions.
 
 The server MUST check if the user exists and then check the `password_auth` against the database and return **HTTP 401** if it doesn't match.
 
@@ -556,7 +560,7 @@ The client MUST provide a request in this shape.
 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
-The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-073).
+The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
 
 The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
 
@@ -616,30 +620,6 @@ The server MUST NOT revoke device sessions.
 The server SHOULD email the user that their password changed. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
 The server MUST respond **HTTP 204**.
-
-### API-073 `POST /user/xwing-key`
-
-Adds an X-Wing key pair (BATCH-005) to an account that has none. Devices encrypt to the new public key, so a web session alone MUST NOT be enough to add it.
-
-The client MUST authenticate with a **Web Token** and send
-
-```js
-{
-  "current_password_auth": Base64,
-  "xwing_pub_key": Base64,
-  "encrypted_xwing_priv_key": Base64
-}
-```
-
-`current_password_auth` MUST be derived as for API-050. `encrypted_xwing_priv_key` MUST be the new private key encrypted under the wrapping key derived from the current password.
-
-The server MUST return **HTTP 403** if `current_password_auth` does not match. It SHOULD validate `xwing_pub_key` in the same way as `/signup`.
-
-The server MUST store the pair only if the account has no X-Wing key. Otherwise it MUST reject the request and keep the stored pair. It MUST NOT use **HTTP 401** for either rejection, since clients treat a 401 as an expired session.
-
-On success, the server MUST respond **HTTP 204**.
-
-The release that adds this endpoint MUST end every existing web session once, so that each user signs in again and gets an X-Wing key then (WEB-075). It MUST NOT revoke device sessions.
 
 ## API-022 Partners
 

@@ -72,10 +72,6 @@ When the server answers a request with a status of 500 or above, the app MUST sh
 
 Some actions end on another page. Their result MUST be shown as a toast on the next page: "Password reset successfully." after WEB-032 and "Your account has been deleted." after WEB-063. Each message MUST be shown once.
 
-### WEB-075 X-Wing key
-
-An account that has a key pair but no `xwing_pub_key` (API-002) needs an X-Wing key pair (BATCH-005). When such a user logs in (WEB-029), the app MUST create the pair and add it with API-073, using the password just entered and without asking for anything extra. If that fails, the login MUST still succeed. If the pair is rejected because the account already has one, for example from another browser, the app MUST fetch the user again and carry on.
-
 ## WEB-009 Loading, empty and error states
 
 Every view that loads data MUST distinguish three states: loading ("Loading…"), loaded and empty (a short message saying there is nothing, never a blank area), and loaded with content. It MUST NOT show the empty state while still loading.
@@ -205,6 +201,7 @@ The login, sign-up and password reset pages MUST show the product name, the line
 
 - The page MUST show **Log in** / **Sign up** tabs, an email field, a password field, a **Log in** button and a "Forgot your password?" link.
 - A failed login MUST show the server's error in an error alert on the page (API-016).
+- Every login MUST send a newly made X-Wing key pair, which the server keeps only for an account that has none (API-016).
 - On success the app MUST open the session and go to `to` or `/` (WEB-005).
 
 ### WEB-030 Sign up
