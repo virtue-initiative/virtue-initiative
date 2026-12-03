@@ -98,6 +98,11 @@ jobs:
         run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-core --features testing --tests
         working-directory: client
 
+      # The Apple OCR code only compiles here, and its memory test only runs on macOS.
+      - name: Rust tests (text detection)
+        run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-text-detection
+        working-directory: client
+
       - name: Swift tests (VirtueKit)
         run: swift test
         working-directory: client/shared-swift
