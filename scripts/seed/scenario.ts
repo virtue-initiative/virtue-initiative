@@ -32,6 +32,8 @@ export const DEV: SeedUser = {
   salt: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
   keyIkm: bytes(32, 0x42),
   keyNonce: new Uint8Array([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
+  // Sam and Jordan have none, like accounts that haven't logged in since X-Wing.
+  xwing: { seed: bytes(32, 0x77), nonce: bytes(12, 0x22) },
 };
 
 export const SAM: SeedUser = {
@@ -86,6 +88,9 @@ export interface SeedDevice {
   // The client version it last reported (API-036), or null for an old client.
   // Mixes 0.9.x and 0.10.x so the "Devices by version" preset's sort shows.
   appVersion: string | null;
+  // True for a client that wraps batch keys for X-Wing where the reader has such a key
+  // (CORE-016). The others wrap for X25519 only.
+  xwing?: boolean;
 }
 
 export const DEVICES: SeedDevice[] = [
@@ -98,6 +103,7 @@ export const DEVICES: SeedDevice[] = [
     riskiness: 0.15,
     quietDays: [],
     appVersion: '0.10.0',
+    xwing: true,
   },
   {
     idHex: 'd0000000000040008000000000000002',
@@ -117,7 +123,8 @@ export const DEVICES: SeedDevice[] = [
     form: 'desktop',
     riskiness: 1,
     quietDays: [],
-    appVersion: '0.9.2',
+    appVersion: '0.10.0',
+    xwing: true,
   },
   {
     idHex: 'd0000000000040008000000000000004',

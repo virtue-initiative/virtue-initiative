@@ -268,6 +268,7 @@ describe('Admin queries (API-055)', () => {
     expect(body.columns).not.toContain('password_hash');
     expect(body.columns).not.toContain('password_salt');
     expect(body.columns).not.toContain('encrypted_priv_key');
+    expect(body.columns).not.toContain('encrypted_xwing_priv_key');
     expect(body.rows[0]).toHaveLength(body.columns.length);
     expect(body.rows[0][body.columns.indexOf('id')]).toBe(userId);
 

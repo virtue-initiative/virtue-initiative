@@ -114,9 +114,10 @@ flowchart LR
 
 ## Keys
 
-Every account has a key pair. The private key is encrypted in the browser with a key derived
-from the password and stored on the server in that form only; the password itself is never
-sent, only a value derived from it ([`accounts-and-keys.md`](accounts-and-keys.md) follows it
+Every account has two key pairs, an X25519 one and a post-quantum X-Wing one (an account from
+before X-Wing gets the second at its next web login). The private keys are encrypted in the
+browser with a key derived from the password and stored on the server in that form only; the
+password itself is never sent, only a value derived from it ([`accounts-and-keys.md`](accounts-and-keys.md) follows it
 through every step). A device learns the public keys
 it must encrypt for, its **wrapping keys**, from the API's device settings. So adding or
 removing a partner changes who can read batches uploaded from then on, not earlier ones. A

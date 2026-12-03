@@ -32,6 +32,7 @@ import {
   PER_IMAGE_FLAG,
   PER_IMAGE_SINCE,
   USERS,
+  type SeedDevice,
 } from './scenario';
 import { hexToBytes, hexToUuid } from './util';
 
@@ -61,13 +62,16 @@ try {
     statements.push(
       DB.prepare(
         `INSERT INTO users (id, email, name, password_hash, password_salt, password_params_version,
-                            email_verified, pub_key, encrypted_priv_key)
-         VALUES (?, ?, ?, ?, ?, 'argon2id-v1', 1, ?, ?)
+                            email_verified, pub_key, encrypted_priv_key,
+                            xwing_pub_key, encrypted_xwing_priv_key)
+         VALUES (?, ?, ?, ?, ?, 'argon2id-v1', 1, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            email = excluded.email, name = excluded.name, password_hash = excluded.password_hash,
            password_salt = excluded.password_salt, password_params_version = 'argon2id-v1',
            email_verified = 1, pub_key = excluded.pub_key,
-           encrypted_priv_key = excluded.encrypted_priv_key`,
+           encrypted_priv_key = excluded.encrypted_priv_key,
+           xwing_pub_key = excluded.xwing_pub_key,
+           encrypted_xwing_priv_key = excluded.encrypted_xwing_priv_key`,
       ).bind(
         blob(user.idHex),
         user.email,
@@ -76,6 +80,8 @@ try {
         blob(account.saltHex),
         account.pubKey,
         blob(account.encryptedPrivKeyHex),
+        account.xwing?.pubKey ?? null,
+        account.xwing ? blob(account.xwing.encryptedPrivKeyHex) : null,
       ),
     );
   }
@@ -178,18 +184,24 @@ try {
       .run();
 
     // Each owner's batches are readable by the owner and everyone watching them.
-    const recipientsFor = (ownerHex: string) =>
-      [
+    const recipientsFor = (device: SeedDevice) => {
+      const ownerHex = device.owner.idHex;
+      return [
         ownerHex,
         ...PARTNERSHIPS.filter((p) => p.watching.idHex === ownerHex).map((p) => p.watcher.idHex),
-      ].map((hex) => ({ uuid: hexToUuid(hex), pubKey: accounts.get(hex)!.pubKey }));
+      ].map((hex) => {
+        const account = accounts.get(hex)!;
+        const pubKey = (device.xwing && account.xwing?.pubKey) || account.pubKey;
+        return { uuid: hexToUuid(hex), pubKey };
+      });
+    };
 
     const batches = generateBatches(now);
     const inserts: D1PreparedStatement[] = [];
     let eventCount = 0;
     for (const batch of batches) {
       const owner = batch.device.owner.idHex;
-      const built = await buildBatch(batch.events, recipientsFor(owner));
+      const built = await buildBatch(batch.events, recipientsFor(batch.device));
       const id = crypto.randomUUID();
       const { key } = batchObject(proxy.env, {
         id,

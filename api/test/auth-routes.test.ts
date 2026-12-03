@@ -17,6 +17,7 @@ import {
   publicKeyFor,
   signupAndGetCookie,
   uuidToBytes,
+  xwingKeysFor,
 } from './helpers';
 import { postPasswordReset } from './auth-helpers';
 import { installHashServerMock, seedHashState } from './hash-server-mock';
@@ -114,6 +115,7 @@ describe('Auth routes', () => {
         password_salt,
         pub_key,
         encrypted_priv_key: priv_key,
+        ...(await xwingKeysFor('alice@example.com')),
         name: 'Alice',
       }),
     });
@@ -165,6 +167,7 @@ describe('Auth routes', () => {
         password_salt: await passwordSaltFor('nope@example.com'),
         pub_key: await publicKeyFor('nope@example.com'),
         encrypted_priv_key: privateKeyFor('nope@example.com'),
+        ...(await xwingKeysFor('nope@example.com')),
       }),
     });
     expect(badRes.status).toBe(400);
@@ -234,6 +237,7 @@ describe('Auth routes', () => {
         password_salt,
         pub_key,
         encrypted_priv_key: priv_key,
+        ...(await xwingKeysFor('racer@example.com')),
       }),
     });
     expect(signupRes.status).toBe(400);
@@ -763,6 +767,7 @@ describe('Auth routes', () => {
         password_salt: newPasswordSalt,
         pub_key: newPubKey,
         encrypted_priv_key: newPrivKey,
+        ...(await xwingKeysFor('reset@example.com:new')),
       }),
     });
     expect(resetRes.status).toBe(204);
@@ -824,6 +829,8 @@ describe('Auth routes', () => {
         password_auth: newPasswordAuth,
         password_salt: newSalt,
         encrypted_priv_key: rewrappedPrivKey,
+        encrypted_xwing_priv_key: (await xwingKeysFor(`${email}:rewrapped`))
+          .encrypted_xwing_priv_key,
       });
       expect(res.status).toBe(204);
 
@@ -891,6 +898,8 @@ describe('Auth routes', () => {
         password_auth: await passwordAuthFor('new-password'),
         password_salt: await passwordSaltFor(`${email}:new`),
         encrypted_priv_key: privateKeyFor(`${email}:rewrapped`),
+        encrypted_xwing_priv_key: (await xwingKeysFor(`${email}:rewrapped`))
+          .encrypted_xwing_priv_key,
       });
       expect(res.status).toBe(403);
 
@@ -909,6 +918,8 @@ describe('Auth routes', () => {
         password_auth: await passwordAuthFor('new-password'),
         password_salt: await passwordSaltFor(`${email}:new`),
         encrypted_priv_key: privateKeyFor(`${email}:rewrapped`),
+        encrypted_xwing_priv_key: (await xwingKeysFor(`${email}:rewrapped`))
+          .encrypted_xwing_priv_key,
       };
 
       const unauthenticated = await SELF.fetch(`${BASE}/user/password`, {

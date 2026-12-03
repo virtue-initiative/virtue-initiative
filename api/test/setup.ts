@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   settings TEXT NOT NULL DEFAULT '{}',
   pub_key BLOB,
   encrypted_priv_key BLOB,
+  xwing_pub_key BLOB,
+  encrypted_xwing_priv_key BLOB,
   feature_flags TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
@@ -109,6 +111,7 @@ CREATE TABLE IF NOT EXISTS locked_passwords (
   owner_id BLOB NOT NULL,
   label TEXT NOT NULL,
   wrapped_value TEXT NOT NULL,
+  suite TEXT NOT NULL DEFAULT 'x25519',
   accessed_at INTEGER,
   deleted_at INTEGER,
   created_at INTEGER NOT NULL,
