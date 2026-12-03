@@ -10,7 +10,7 @@ import { Sidebar } from './Sidebar';
 
 const API = `http://localhost:8787/${CURRENT_API_VERSION}`;
 
-type Report = { message: string; contact_email?: string; platform: string };
+type Report = { message: string; contact_email?: string; platform: string; page?: string };
 
 /** Records what the dialog sends to the bug report endpoint (API-042). */
 function captureReports(respond: () => Response = () => new HttpResponse(null, { status: 204 })) {
@@ -81,8 +81,25 @@ describe('Report an issue (WEB-064)', () => {
     expect(await screen.findByText(/Thanks for the report/)).toBeInTheDocument();
     expect(dialog).not.toHaveAttribute('open');
     expect(reports).toEqual([
-      { message: 'Screenshots page is blank', contact_email: 'me@elsewhere.org', platform: 'web' },
+      {
+        message: 'Screenshots page is blank',
+        contact_email: 'me@elsewhere.org',
+        platform: 'web',
+        page: `${window.location.origin}/`,
+      },
     ]);
+  });
+
+  it('sends the current page without its query or fragment (WEB-064, API-042)', async () => {
+    window.history.replaceState({}, '', '/logs?token=secret#details');
+    const reports = captureReports();
+    const { user } = await openDialog();
+    await user.type(description(), 'Something broke');
+    await user.click(send());
+
+    await screen.findByText(/Thanks for the report/);
+    expect(reports[0].page).toBe(`${window.location.origin}/logs`);
+    window.history.replaceState({}, '', '/');
   });
 
   it('sends no contact email when it is left blank (WEB-064)', async () => {

@@ -459,7 +459,7 @@ Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
 
 ## WEB-064 Report an issue
 
-The dialog MUST require a description and offer an optional contact email, noting that the account email is used when it is blank (API-042). It MUST point users to the device app for problems with logs or screenshots. On success it MUST close and thank the user in a toast.
+The dialog MUST require a description and offer an optional contact email, noting that the account email is used when it is blank (API-042). The report MUST include the current page (API-042). It MUST point users to the device app for problems with logs or screenshots. On success it MUST close and thank the user in a toast.
 
 > OPEN: user-facing copy breaks the copy style checklist in a few places: em dashes in this dialog's note and success toast and in the Logs heading separator, and "Passwords do not match" has no full stop on the auth pages but has one in Settings — should these be fixed?
 

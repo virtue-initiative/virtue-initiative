@@ -229,6 +229,7 @@ export const bugReportSchema = z.object({
   platform: z.string().min(1).max(32).optional(),
   app_version: z.string().min(1).max(32).optional(),
   platform_details: z.string().min(1).max(2000).optional(),
+  page: z.url().max(2000).optional(),
 });
 export type BugReportPayload = z.infer<typeof bugReportSchema>;
 

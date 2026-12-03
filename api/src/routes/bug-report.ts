@@ -113,6 +113,7 @@ bugReport.post(
       platform: body.platform ?? (identity?.kind === 'device' ? identity.platform : undefined),
       appVersion: body.app_version,
       platformDetails,
+      page: body.page,
       hasLogAttachment: Boolean(logFile),
     });
 

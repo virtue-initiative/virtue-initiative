@@ -43,6 +43,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           message,
           contact_email: contactEmail.trim() || undefined,
           platform: 'web',
+          page: window.location.origin + window.location.pathname,
         });
         pushToast('Thanks for the report — we’ll take a look.', 'success');
         close();
