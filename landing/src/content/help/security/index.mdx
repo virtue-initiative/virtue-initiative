@@ -309,7 +309,7 @@ export async function hashPasswordAuth(passwordAuth: ArrayBuffer | Uint8Array) {
 
 The Rust client matches the browser flow with Argon2id and HKDF-SHA256("auth").
 
-Source: [`client/core/src/crypto.rs:L80-L108`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/crypto.rs#L80-L108)
+Source: [`client/core/src/crypto.rs:L74-L102`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/crypto.rs#L74-L102)
 
 ```rs
 pub fn derive_password_auth(
@@ -347,7 +347,7 @@ pub fn derive_password_auth(
 
 Each batch gets a fresh AES key, then the client HPKE-wraps that key for every recipient.
 
-Source: [`client/core/src/module/upload/batch.rs:L25-L75`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/module/upload/batch.rs#L25-L75)
+Source: [`client/core/src/module/upload/batch.rs:L25-L77`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/module/upload/batch.rs#L25-L77)
 
 ```rs
     pub fn build_upload(
@@ -390,6 +390,8 @@ Source: [`client/core/src/module/upload/batch.rs:L25-L75`](https://github.com/vi
             .collect::<CoreResult<Vec<_>>>()?;
 
         Ok(BatchUpload {
+            start_seq: None,
+            end_seq: None,
             start_time_ms,
             end_time_ms,
             bytes: encrypted,
