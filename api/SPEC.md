@@ -322,8 +322,8 @@ The client MUST provide this request shape.
   "password_salt": Base64,
   "pub_key": Base64,
   "encrypted_priv_key": Base64,
-  "xwing_pub_key": Base64 | undefined,
-  "encrypted_xwing_priv_key": Base64 | undefined,
+  "xwing_pub_key": Base64,
+  "encrypted_xwing_priv_key": Base64,
   "name": "Name" | undefined,
   "email_digest_minutes_utc": Number | undefined,
   "newsletter_opt_in": Boolean | undefined,
@@ -331,9 +331,9 @@ The client MUST provide this request shape.
 }
 ```
 
-The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST also accept a request with neither X-Wing field, as sent by older clients.
+The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST respond **HTTP 400** to a request without either X-Wing field.
 
-The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and, when sent, `xwing_pub_key` are all valid.
+The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid.
 
 If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account, already confirmed, because the signup verified the address. An existing unconfirmed row for the email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
 
@@ -424,18 +424,18 @@ The client MUST send the follow request data.
   "password_salt": Base64,
   "pub_key": Base64,
   "encrypted_priv_key": Base64,
-  "xwing_pub_key": Base64 | undefined,
-  "encrypted_xwing_priv_key": Base64 | undefined
+  "xwing_pub_key": Base64,
+  "encrypted_xwing_priv_key": Base64
 }
 ```
 
-The client MUST create both key pairs and send both, as for `/signup`.
+The client MUST create both key pairs and send both, as for `/signup`. The server MUST respond **HTTP 400** to a request without either X-Wing field, and change nothing.
 
 The server SHOULD validate the `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` in the same way as `/signup`
 
 The server MUST respond **HTTP 400** if the token is invalid or not found. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST update the user with the new information and return **HTTP 204**. When the request has no X-Wing fields, as from an older client, the server MUST clear the stored `xwing_pub_key` and `encrypted_xwing_priv_key`.
+The server MUST update the user with the new information and return **HTTP 204**.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
