@@ -46,11 +46,15 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "name": "Name" | undefined,
   "pub_key": Base64 | undefined,
   "encrypted_priv_key": Base64 | undefined,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined,
   "feature_flags": ["flag_key", ...]
 }
 ```
 
 `feature_flags` lists the keys of the flags enabled for this user (see API-061).
+
+`pub_key` and `encrypted_priv_key` are the user's X25519 key pair, and `xwing_pub_key` and `encrypted_xwing_priv_key` are the X-Wing key pair (BATCH-005). Each private key is encrypted with the password wrapping key. The X-Wing fields are absent for an account with no X-Wing key. `pub_key` MUST stay the X25519 key.
 
 **Device**
 
@@ -113,7 +117,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "wrapping_keys": [
     {
       "user_id": UUID,
-      "pub_key": Base64
+      "pub_key": Base64,
+      "xwing_pub_key": Base64 | undefined
     }
   ],
   "hash_base_url": "https://..." | null,
@@ -122,6 +127,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "announcement": DeviceAnnouncement | null
 }
 ```
+
+`xwing_pub_key` is present when that user has an X-Wing key (BATCH-005). `pub_key` MUST be the X25519 key either way.
 
 `feature_flags` lists the keys of the flags enabled for the device's owner (see API-061). `announcement` is the announcement chosen for this device (see API-068).
 
@@ -315,6 +322,8 @@ The client MUST provide this request shape.
   "password_salt": Base64,
   "pub_key": Base64,
   "encrypted_priv_key": Base64,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined,
   "name": "Name" | undefined,
   "email_digest_minutes_utc": Number | undefined,
   "newsletter_opt_in": Boolean | undefined,
@@ -322,7 +331,9 @@ The client MUST provide this request shape.
 }
 ```
 
-The server SHOULD verify that `password_auth`, `password_salt` and `pub_key` are all valid.
+The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST also accept a request with neither X-Wing field, as sent by older clients.
+
+The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and, when sent, `xwing_pub_key` are all valid.
 
 If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account, already confirmed, because the signup verified the address. An existing unconfirmed row for the email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
 
@@ -412,17 +423,21 @@ The client MUST send the follow request data.
   "password_auth": Base64,
   "password_salt": Base64,
   "pub_key": Base64,
-  "encrypted_priv_key": Base64
+  "encrypted_priv_key": Base64,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
 
-The server SHOULD validate the `password_auth`, `password_salt` and `pub_key` in the same way as `/signup`
+The client MUST create both key pairs and send both, as for `/signup`.
+
+The server SHOULD validate the `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` in the same way as `/signup`
 
 The server MUST respond **HTTP 400** if the token is invalid or not found. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST update the user with the new information and return **HTTP 204**.
+The server MUST update the user with the new information and return **HTTP 204**. When the request has no X-Wing fields, as from an older client, the server MUST clear the stored `xwing_pub_key` and `encrypted_xwing_priv_key`.
 
-Because the client cannot recover the old private key without the old password, a reset replaces the user's key pair, and the user loses the ability to decrypt batches wrapped for the old `pub_key`. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
+Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
 ### API-015 `GET /user/login-material`
 
@@ -541,7 +556,7 @@ The client MUST provide a request in this shape.
 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
-The server MUST NOT change `pub_key` or `encrypted_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050).
+The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-073).
 
 The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
 
@@ -577,19 +592,22 @@ The client MUST authenticate with a **Web Token** and send
   "current_password_auth": Base64,
   "password_auth": Base64,
   "password_salt": Base64,
-  "encrypted_priv_key": Base64
+  "encrypted_priv_key": Base64,
+  "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
 
-`current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth` and `encrypted_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
+`current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth`, `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
 
-The client MUST keep the user's existing key pair: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key. This keeps batches wrapped for the user's `pub_key` readable. The client SHOULD confirm that the current password decrypts the stored `encrypted_priv_key` and that the result matches `pub_key` before sending.
+The client MUST keep the user's existing key pairs: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key, and for an account with an X-Wing key the client MUST send `encrypted_xwing_priv_key`, the current X-Wing private key re-encrypted in the same way. This keeps batches wrapped for the user's public keys readable. Before sending, the client SHOULD confirm for each private key that the current password decrypts the stored value and that the result matches its public key.
 
-The server MUST return **HTTP 403** if `current_password_auth` does not match. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. The server SHOULD validate `password_auth`, `password_salt` and `encrypted_priv_key` in the same way as `/signup`. The server MUST NOT change `pub_key`.
+The server MUST return **HTTP 403** if `current_password_auth` does not match. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. The server SHOULD validate `password_auth`, `password_salt` and `encrypted_priv_key` in the same way as `/signup`. The server MUST NOT change `pub_key` or `xwing_pub_key`.
+
+If the account has an X-Wing key and the request has no `encrypted_xwing_priv_key`, as from an older client, the server MUST reject the request and change nothing, because that private key would stay under the old password and be lost. It MUST NOT use **HTTP 401** for this.
 
 On success, the server MUST:
 
-- update the password hash, salt, hash params version and `encrypted_priv_key` together;
+- update the password hash, salt, hash params version, `encrypted_priv_key` and, for an account with an X-Wing key, `encrypted_xwing_priv_key` together;
 - revoke every other web session of the user, keeping the session that made the request;
 - invalidate any outstanding password-reset tokens for the user.
 
@@ -598,6 +616,28 @@ The server MUST NOT revoke device sessions.
 The server SHOULD email the user that their password changed. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
 The server MUST respond **HTTP 204**.
+
+### API-073 `POST /user/xwing-key`
+
+Adds an X-Wing key pair (BATCH-005) to an account that has none. Devices encrypt to the new public key, so a web session alone MUST NOT be enough to add it.
+
+The client MUST authenticate with a **Web Token** and send
+
+```js
+{
+  "current_password_auth": Base64,
+  "xwing_pub_key": Base64,
+  "encrypted_xwing_priv_key": Base64
+}
+```
+
+`current_password_auth` MUST be derived as for API-050. `encrypted_xwing_priv_key` MUST be the new private key encrypted under the wrapping key derived from the current password.
+
+The server MUST return **HTTP 403** if `current_password_auth` does not match. It SHOULD validate `xwing_pub_key` in the same way as `/signup`.
+
+The server MUST store the pair only if the account has no X-Wing key. Otherwise it MUST reject the request and keep the stored pair. It MUST NOT use **HTTP 401** for either rejection, since clients treat a 401 as an expired session.
+
+On success, the server MUST respond **HTTP 204**.
 
 ## API-022 Partners
 
@@ -704,9 +744,9 @@ The server MUST respond **HTTP 204**.
 
 A locked password lets a user (the owner) store a secret they don't want easy access to themselves, e.g. a Screen Time passcode. Reading it is treated as a red flag: the entry is permanently marked accessed and every accepted watcher is emailed immediately, without exposing the value to them. Watchers otherwise have no visibility into it at all.
 
-The value MUST be end-to-end encrypted the same way batch keys are (see `access_keys`), sealed with HPKE for the owner's own `pub_key`.
+The value MUST be end-to-end encrypted the same way batch keys are (see `access_keys`), sealed with HPKE for one of the owner's own public keys using that key's suite (BATCH-005). The length of a sealed value does not identify the suite, so each entry MUST record it as `suite`, `"x25519"` or `"xwing"`. Entries stored without one are `"x25519"`. A client MUST seal a new entry with `xwing` when the account has an X-Wing key.
 
-This is for short secrets, not file storage. The server MUST reject `label` over 100 characters and `wrapped_value` over 1024 Base64 characters (roughly 720 plaintext bytes once HPKE overhead is subtracted) with **HTTP 400**.
+This is for short secrets, not file storage. The server MUST reject `label` over 100 characters and `wrapped_value` over 2560 Base64 characters with **HTTP 400**. This leaves room for at least 720 plaintext bytes once the HPKE overhead of either suite is subtracted.
 
 ### API-044 `POST /locked-password`
 
@@ -717,7 +757,8 @@ The client MUST send:
 ```js
 {
   "label": "Screen Time passcode",
-  "wrapped_value": Base64 // HPKE-sealed for the caller's own pub_key
+  "wrapped_value": Base64, // HPKE-sealed for the caller's own public key
+  "suite": "x25519" | "xwing" | undefined // absent means "x25519"
 }
 ```
 
@@ -755,6 +796,7 @@ The server MUST respond **HTTP 200**:
 ```js
 {
   "wrapped_value": Base64,
+  "suite": "x25519" | "xwing",
   "accessed_at": DateTime | null
 }
 ```
@@ -1177,7 +1219,7 @@ The server MUST respond **HTTP 404** for an unknown preset name.
 
 Raw `sql` MUST be a single read-only statement: it MUST begin with `SELECT` or `WITH` (ignoring comments, whitespace and case) and MUST NOT contain more than one statement. The server MUST reject anything else with **HTTP 400** before executing it. The server MUST wrap it so the parser itself guarantees a SELECT and the result is bounded to `limit` rows (a `LIMIT` clause is applied by the server, whatever the query says), and MUST report `truncated: true` when more rows matched. The same bound applies to presets.
 
-The server MUST NOT return credential or secret material from either presets or raw queries. The credential columns are at minimum `password_hash`, `password_salt`, `encrypted_priv_key`, `wrapped_value`, `access_keys`, and any column whose name ends in `token_hash`. The server MUST drop result columns with those names. Matching is by output column name only, so an alias or expression over a credential column is not hidden; this guards against accidental exposure and is not a security boundary against a determined admin. The server SHOULD render 16-byte BLOB values as UUID strings and other BLOBs as hex.
+The server MUST NOT return credential or secret material from either presets or raw queries. The credential columns are at minimum `password_hash`, `password_salt`, `encrypted_priv_key`, `encrypted_xwing_priv_key`, `wrapped_value`, `access_keys`, and any column whose name ends in `token_hash`. The server MUST drop result columns with those names. Matching is by output column name only, so an alias or expression over a credential column is not hidden; this guards against accidental exposure and is not a security boundary against a determined admin. The server SHOULD render 16-byte BLOB values as UUID strings and other BLOBs as hex.
 
 Rows read are billed, so the server SHOULD inspect the plan of raw `sql` (`EXPLAIN QUERY PLAN`, which reads no table rows) before executing it. If the plan contains a full scan of a large table (at present `batches`) and `allow_scan` is not true, the server MUST NOT execute the query and MUST respond **HTTP 400**:
 

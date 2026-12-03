@@ -13,6 +13,7 @@ WEB-011     heading only, covered through its subsections
 WEB-022     heading only, covered through its subsections
 WEB-028     todo
 WEB-065     heading only, covered through its subsections
+WEB-075     todo: the X-Wing key prompt is not built yet (issue 972, step 4)
 
 # hash-server/SPEC.md
 HASH-001    overview, covered through the sections it introduces
@@ -49,6 +50,7 @@ API-022     heading only, covered through its subsections
 API-028     heading only, covered through its subsections
 API-032     heading only, covered through its subsections
 API-039     heading only, covered through its subsections
+API-073     todo: the endpoint is not built yet (issue 972, step 4)
 
 # api-donate/SPEC.md
 DONATE-001  overview, covered through the sections it introduces

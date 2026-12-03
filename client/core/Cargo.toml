@@ -30,7 +30,7 @@ flate2 = "1.1"
 # `LockFileEx`-backed on Windows.
 fs2 = "0.4"
 hkdf = "0.12.4"
-hpke = { version = "0.15.2", default-features = false, features = ["aes", "alloc", "getrandom", "hkdfsha2", "x25519"] }
+hpke = { version = "0.15.2", default-features = false, features = ["aes", "alloc", "getrandom", "hkdfsha2", "mlkem", "x25519"] }
 # Every platform's `take_screenshot` returns PNG (`content_type: "image/png"`),
 # so PNG is the only decoder needed. WebP is encoded via the `webp` crate.
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -7,11 +7,16 @@
 // client/core/tests/vectors.rs. The TypeScript-made cases (`producer` is `ts` or
 // `ts-seed`) are regenerated with:
 //   REGENERATE_TS_VECTORS=1 bun run test -- src/utils/api/vectors.test.ts
+// That rewrites every TypeScript-made case. Add `-t hpke-xwing.json` to rewrite only the
+// X-Wing ones. The web app does not use X-Wing yet, so hpke-xwing.json and
+// xwing-draft11.json are checked against the HPKE libraries directly.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decode } from '@msgpack/msgpack';
+import { Aes256Gcm, CipherSuite, HkdfSha256 } from '@hpke/core';
+import { XWing } from '@hpke/hybridkem-x-wing';
 import {
   decompressGzip,
   decryptBatch,
@@ -121,6 +126,42 @@ async function consumeBatch(caseData: Json, endHash = caseData.end_hash_hex) {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+const XWING_ENC_LENGTH = 1120;
+const xwingKem = new XWing();
+const XWING_SUITE = new CipherSuite({
+  kem: xwingKem,
+  kdf: new HkdfSha256(),
+  aead: new Aes256Gcm(),
+});
+
+// The private key is the 32-byte seed itself (BATCH-005). Don't use deriveKeyPair, which
+// differs between this library and the Rust one.
+function xwingPrivateKey(seedHex: string) {
+  return xwingKem.deserializePrivateKey(hexToBytes(seedHex));
+}
+
+async function xwingPublicKeyHex(seedHex: string) {
+  const { publicKey } = await xwingKem.generateKeyPairDerand(hexToBytes(seedHex));
+  // The library may return the key's whole underlying buffer, so check the length.
+  const bytes = new Uint8Array(await xwingKem.serializePublicKey(publicKey));
+  expect(bytes.length).toBe(1216);
+  return bytesToHex(bytes);
+}
+
+async function openXWing(seedHex: string, envelope: Uint8Array) {
+  const opened = await XWING_SUITE.open(
+    { recipientKey: await xwingPrivateKey(seedHex), enc: envelope.slice(0, XWING_ENC_LENGTH) },
+    envelope.slice(XWING_ENC_LENGTH),
+  );
+  return new Uint8Array(opened);
+}
+
+async function sealXWing(publicKeyHex: string, plaintext: Uint8Array<ArrayBuffer>) {
+  const recipientPublicKey = await xwingKem.deserializePublicKey(hexToBytes(publicKeyHex));
+  const { enc, ct } = await XWING_SUITE.seal({ recipientPublicKey }, plaintext);
+  return new Uint8Array([...new Uint8Array(enc), ...new Uint8Array(ct)]);
+}
 
 describe('event content hash (BATCH-006)', () => {
   // verifyBatch is the only TypeScript entry point for the content hash: one event from a
@@ -268,6 +309,70 @@ describe('HPKE key wrapping (BATCH-005)', () => {
   });
 });
 
+describe('X-Wing key wrapping (BATCH-005, BATCH-008)', () => {
+  const { cases } = loadVectors('hpke-xwing.json');
+
+  it('holds envelopes from both producers and every rejection case', () => {
+    const producers = cases.filter((c) => c.expect === 'ok').map((c) => c.producer);
+    expect(new Set(producers)).toEqual(new Set(['rust', 'ts']));
+    expect(cases.filter((c) => c.expect === 'fail').map((c) => c.name)).toEqual(
+      expect.arrayContaining([
+        'wrong_recipient_key',
+        'tampered_ml_kem_encapsulation',
+        'tampered_x25519_encapsulation',
+        'tampered_ciphertext_tag',
+        'truncated_envelope',
+        'truncated_encapsulated_key',
+        'oversized_envelope',
+      ]),
+    );
+  });
+
+  it.each(cases.map((c) => [`${c.name} (${c.producer}, ${c.expect})`, c]))('%s', async (_n, c) => {
+    expect(await xwingPublicKeyHex(c.recipient_private_key_hex)).toBe(c.recipient_public_key_hex);
+    const envelope = hexToBytes(c.envelope_hex);
+    if (c.expect === 'fail') {
+      await expect(openXWing(c.recipient_private_key_hex, envelope)).rejects.toThrow();
+      return;
+    }
+    expect(envelope.length).toBe(XWING_ENC_LENGTH + c.plaintext_hex.length / 2 + 16);
+    expect(bytesToHex(await openXWing(c.recipient_private_key_hex, envelope))).toBe(
+      c.plaintext_hex,
+    );
+  });
+
+  it('wraps a batch key to a vector public key in 1,168 bytes', async () => {
+    const c = cases.find((x) => x.expect === 'ok')!;
+    const batchKey = hexToBytes('5a'.repeat(32));
+    const sealed = await sealXWing(c.recipient_public_key_hex, batchKey);
+    expect(sealed.length).toBe(1168);
+    expect(bytesToHex(await openXWing(c.recipient_private_key_hex, sealed))).toBe(
+      bytesToHex(batchKey),
+    );
+  });
+});
+
+describe('X-Wing draft vectors (BATCH-008)', () => {
+  const { cases } = loadVectors('xwing-draft11.json');
+
+  it.each(cases.map((c) => [c.name, c]))('%s', async (_name, c) => {
+    expect(xwingKem.id).toBe(0x647a);
+    expect(await xwingPublicKeyHex(c.seed_hex)).toBe(c.public_key_hex);
+
+    // The library's shared secret and enc buffers are compared whole.
+    const recipientPublicKey = await xwingKem.deserializePublicKey(hexToBytes(c.public_key_hex));
+    const encapsulated = await xwingKem.encap({ recipientPublicKey, ekm: hexToBytes(c.eseed_hex) });
+    expect(bytesToHex(new Uint8Array(encapsulated.enc))).toBe(c.ciphertext_hex);
+    expect(bytesToHex(new Uint8Array(encapsulated.sharedSecret))).toBe(c.shared_secret_hex);
+
+    const decapsulated = await xwingKem.decap({
+      recipientKey: await xwingPrivateKey(c.seed_hex),
+      enc: hexToBytes(c.ciphertext_hex),
+    });
+    expect(bytesToHex(new Uint8Array(decapsulated))).toBe(c.shared_secret_hex);
+  });
+});
+
 describe('password auth derivation (API-015, API-016)', () => {
   const { cases } = loadVectors('password-auth.json');
 
@@ -373,6 +478,29 @@ describe.skipIf(!process.env.REGENERATE_TS_VECTORS)(
         });
       }
       writeMerged('hpke.json', produced, (c) => c.producer !== 'ts');
+    });
+
+    it('hpke-xwing.json: envelopes sealed by @hpke/hybridkem-x-wing', async () => {
+      const recipient = loadVectors('hpke-xwing.json').cases.find(
+        (c) => c.producer === 'rust' && c.expect === 'ok',
+      )!;
+      const plaintext = Uint8Array.from({ length: 32 }, (_, i) => 255 - i);
+      const sealed = await sealXWing(recipient.recipient_public_key_hex, plaintext);
+      writeMerged(
+        'hpke-xwing.json',
+        [
+          {
+            name: 'ts_sealed_batch_key',
+            producer: 'ts',
+            expect: 'ok',
+            recipient_private_key_hex: recipient.recipient_private_key_hex,
+            recipient_public_key_hex: recipient.recipient_public_key_hex,
+            plaintext_hex: bytesToHex(plaintext),
+            envelope_hex: bytesToHex(sealed),
+          },
+        ],
+        (c) => c.producer !== 'ts',
+      );
     });
 
     it('batch.json: batches built by scripts/seed/batch.ts', async () => {
