@@ -89,7 +89,7 @@ export interface SeedDevice {
   // Mixes 0.9.x and 0.10.x so the "Devices by version" preset's sort shows.
   appVersion: string | null;
   // True for a client that wraps batch keys for X-Wing where the reader has such a key
-  // (CORE-016). The others wrap for X25519 only.
+  // (BATCH-005). The others stand for older clients, which wrap for X25519 only.
   xwing?: boolean;
 }
 

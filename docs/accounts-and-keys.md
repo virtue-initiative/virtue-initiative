@@ -67,7 +67,8 @@ Rust (`derive_password_auth` in `client/core/src/crypto.rs`, contract 4 in
 a login and returns a device refresh token and the device settings. Devices only ever encrypt, so
 the public keys in `wrapping_keys` are all they get. The password wrapping key and the private
 keys stay in the browser. Each entry carries the reader's X25519 key, and their X-Wing key when
-they have one. The client apps still wrap for X25519 only (issue #972).
+they have one, and the device wraps each batch key for X-Wing where there is one and for X25519
+otherwise (BATCH-005). Client apps from before X-Wing wrap for X25519 only.
 
 Every sign-in registers a new device, even on a machine that was signed in before (CORE-008,
 decision [0004](decisions/0004-every-sign-in-is-a-new-device.md)). Signing out with

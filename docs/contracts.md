@@ -74,11 +74,11 @@ ciphertext`, and a reader tells the two apart by length.
 - Rust: `client/core/src/crypto.rs`
 - TypeScript: `unwrapBatchKey` and `encryptForPublicKey` in `web/src/utils/api/crypto.ts`
 
-The web app handles both. The Rust core only handles X25519 so far (issue #972), so until it
-handles X-Wing, its tests check the X-Wing vectors (`hpke-xwing.json` and `xwing-draft11.json`)
-against the `hpke` library. The web tests run them through the web app's own functions, apart
-from the draft's, which go to `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte
-seed. The two libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
+Rust seals in both suites and never opens, so its tests open what it sealed, and the X-Wing
+vectors (`hpke-xwing.json` and `xwing-draft11.json`), with the `hpke` library. The web app seals and
+opens both. Its tests run `hpke-xwing.json` through the web app's own functions, and the draft's
+vectors through `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte seed. The two
+libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
 move a key between the two.
 
 ## Shared JSON shapes

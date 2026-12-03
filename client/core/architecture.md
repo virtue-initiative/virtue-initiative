@@ -382,7 +382,8 @@ wire:  nonce[12 bytes] || ciphertext+tag
 ```
 
 Each upload also wraps the batch key per recipient using HPKE
-(`DhkemX25519HkdfSha256 / HkdfSha256 / Aes256Gcm`). The recipient set comes from
+(`HkdfSha256 / Aes256Gcm`, with the X-Wing KEM for a recipient who has an
+X-Wing key and `DhkemX25519HkdfSha256` otherwise, BATCH-005). The recipient set comes from
 the device's `wrapping_keys`, sourced from `upload.settings` — refreshed
 opportunistically from the `settings` field embedded in every `GET /d/device` and
 `POST /d/batch` response, not from a dedicated pre-batch fetch. A partner added or
