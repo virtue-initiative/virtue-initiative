@@ -3906,6 +3906,7 @@ version = "0.0.1"
 dependencies = [
  "image",
  "leptess",
+ "libc",
  "objc2",
  "objc2-foundation",
  "objc2-vision",
