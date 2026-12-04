@@ -38,7 +38,7 @@ Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse i
 
 ## WEB-004 Session and authentication
 
-A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private key in the browser so that a reload stays signed in. While the app checks for a saved session at startup, it MUST show only "Loading…".
+A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. While the app checks for a saved session at startup, it MUST show only "Loading…".
 
 > OPEN: startup treats any failure of `GET /user` (API-019), including being offline, as signed out and shows the login page — should a network failure at startup show an error and keep the session instead?
 
@@ -121,7 +121,7 @@ A cache written by an older or newer release whose layout does not match MUST be
 
 ## WEB-016 Decryption and verification
 
-The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
 
 > OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
 
@@ -201,6 +201,7 @@ The login, sign-up and password reset pages MUST show the product name, the line
 
 - The page MUST show **Log in** / **Sign up** tabs, an email field, a password field, a **Log in** button and a "Forgot your password?" link.
 - A failed login MUST show the server's error in an error alert on the page (API-016).
+- Every login MUST send a newly made X-Wing key pair, which the server keeps only for an account that has none (API-016).
 - On success the app MUST open the session and go to `to` or `/` (WEB-005).
 
 ### WEB-030 Sign up
@@ -218,12 +219,14 @@ The emailed link opens `/signup?signup_token=…`.
 - The form MUST ask for an optional name, a password and its confirmation (WEB-021).
 - **Create account** MUST stay disabled until the user ticks agreement to the Terms of Use and Privacy Policy, both linked.
 - A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
+- The account MUST be created with both key pairs (API-010).
 - On success the user MUST be signed in and taken to `to` or `/`. The account's timezone MUST be the browser's, or UTC.
 
 ### WEB-032 Forgot and reset password
 
 - `/forgot-password` MUST explain that a reset makes logs uploaded before it unreadable, and that a user who knows their password should change it in Settings instead. Submitting MUST always say "If that email exists, a reset link has been sent." (API-012).
 - The emailed link opens `/forgot-password?token=…`. The app MUST validate it (API-013), show the email read-only, and warn that a reset creates a new encryption key pair, so earlier batches stay unreadable and devices should sign in again. An invalid token MUST show the error and disable the fields.
+- The reset MUST create both key pairs (API-014).
 - On success (API-014) the app MUST sign the user in, go to `/`, and show "Password reset successfully." (WEB-008).
 - Both pages MUST link "Back to log in".
 
@@ -411,14 +414,14 @@ Locked passwords (API-043) hold secrets the user should rarely need, such as a S
 
 ### WEB-055 Add a password
 
-**Add password** MUST open a dialog asking for a name (up to 100 characters) and a secret value (up to 150 characters). The value MUST be encrypted in the browser to the user's own public key before it is sent, so only the user can read it (API-044). If the account has no key pair, it MUST say "Your account is not set up for locked passwords yet."
+**Add password** MUST open a dialog asking for a name (up to 100 characters) and a secret value (up to 150 characters). The value MUST be encrypted in the browser to the user's own public key, the X-Wing one when the account has it, before it is sent, so only the user can read it (API-043, API-044). If the account has no key pair, it MUST say "Your account is not set up for locked passwords yet."
 
 ### WEB-056 Reveal
 
 Each card MUST show the name, when it was added, and, once revealed, an "Accessed" tag and when.
 
 - The first **Reveal** MUST confirm, saying it permanently flags the password and emails every partner, and that this can't be undone. A password already accessed MUST reveal without asking.
-- The revealed value MUST be shown with a copy button ("Copied to clipboard") and a **Hide** button (API-046).
+- The revealed value MUST be shown with a copy button ("Copied to clipboard") and a **Hide** button (API-046). The app MUST decrypt it with the private key for the entry's `suite` (API-043).
 
 ### WEB-057 Delete and restore
 
@@ -445,8 +448,8 @@ The email field MUST start with the current address. Changing the email MUST use
 The user MUST enter their current password and a new one twice (WEB-021). The form MUST explain that existing logs stay readable, other browsers are logged out, and devices stay signed in (API-050).
 
 - The app MUST refuse a new password equal to the current one, and MUST check the current password in the browser before contacting the server, showing "Current password is incorrect." when it is wrong.
-- It MUST keep the user's key pair, so that batches sealed before the change still decrypt afterwards, and this browser MUST stay signed in across a reload.
-- It MUST refuse when the private key does not match the account's public key, and change nothing.
+- It MUST keep the user's key pairs, so that batches sealed before the change still decrypt afterwards, and this browser MUST stay signed in across a reload.
+- It MUST refuse when a private key does not match its public key on the account, and change nothing.
 - On success it MUST clear the fields and say "Your password was changed."
 
 ### WEB-062 Local cache

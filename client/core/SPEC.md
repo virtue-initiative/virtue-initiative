@@ -113,6 +113,8 @@ The daemon MUST NOT hold hash uploads while it retries a batch, beyond the 200-e
 
 > Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object
 
+The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.
+
 The daemon MUST save `feature_flags` from the device settings with the rest of the settings, and MUST treat every flag as off until settings have been fetched (see /api/SPEC.md API-061).
 
 The daemon MUST send its version, from `client/version.properties`, in the `X-Virtue-Version` header of every API request, and MUST save `announcement` from the device settings with the rest of the settings (API-068).
@@ -225,7 +227,7 @@ A platform that drives the daemon with `tick_once` has no loop to service this r
 
 ## CORE-016 State persistence
 
-State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file. The file MUST record the version of its format. A missing file, or one with no version, is version 0. Every read of the file that a write may follow MUST, before the state is changed, run each upgrade step in order from the file's version up to the current version, and a write MUST record the version those steps reached, so each step runs once. The step from 0 to 1 initializes the state and MUST NOT change its data, because clients before this rule saved version 0 with data already in the version 1 format. A reset of the state, such as a logout, MUST start again from version 0 and run the same steps. A file saved by a newer client MUST keep its version, and the client MUST NOT run any upgrade step on it.
+State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file. The file MUST record the version of its format. A missing file, or one with no version, is version 0. Every read of the file that a write may follow MUST, before the state is changed, run each upgrade step in order from the file's version up to the current version, and a write MUST record the version those steps reached, so each step runs once. The step from 0 to 1 initializes the state and MUST NOT change its data, because clients before this rule saved version 0 with data already in the version 1 format. A reset of the state, such as a logout, MUST start again from version 0 and run the same steps. A file saved by a newer client MUST keep its version, and the client MUST NOT run any upgrade step on it. Recipients saved without an `xwing_pub_key`, as by clients that predate it, MUST load and are treated as having none.
 
 On platforms where more than one OS process can construct a `Daemon` against the same `state_path` concurrently (iOS: the Safari extension's own daemon and the app's on-demand daemon started to service a blocking client call), each read-modify-write of that state — whether applying a client request or running a tick — MUST be serialized against other processes by holding an OS-level advisory exclusive lock on a sibling lock file (`state_path` with its extension replaced by `.lock`) for the full span from re-reading state through persisting the result. The lock MUST be released between iterations/requests rather than held for a `Daemon`'s whole lifetime, so a process not currently mutating state cannot starve another process's access.
 

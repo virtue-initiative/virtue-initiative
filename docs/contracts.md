@@ -67,12 +67,18 @@ That one is web-only (see [`accounts-and-keys.md`](accounts-and-keys.md)).
 
 ## 5. HPKE key wrapping
 
-Each batch key is wrapped once for each reader using
-`DhkemX25519HkdfSha256 / HkdfSha256 / Aes256Gcm`. Wire format: `enc[kem.encSize bytes] ||
-ciphertext`.
+Each batch key is wrapped once for each reader using HPKE with `HkdfSha256 / Aes256Gcm` and one of
+two KEMs, `DhkemX25519HkdfSha256` or X-Wing (BATCH-005). Wire format: `enc[kem.encSize bytes] ||
+ciphertext`, and a reader tells the two apart by length.
 
 - Rust: `client/core/src/crypto.rs`
 - TypeScript: `unwrapBatchKey` and `encryptForPublicKey` in `web/src/utils/api/crypto.ts`
+
+The product code on both sides only handles X25519 so far (issue #972). Until it handles X-Wing,
+the X-Wing vectors (`hpke-xwing.json` and `xwing-draft11.json`) are checked against the libraries,
+`hpke` and `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte seed. The two
+libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
+move a key between the two.
 
 ## Shared JSON shapes
 
