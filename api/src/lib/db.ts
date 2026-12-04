@@ -445,23 +445,33 @@ export async function updateUser(
 }
 
 // API-016: stores the pair only if the account has none, so a login can't replace a key.
+// Nothing is stored if the password changed since the login checked it, because the
+// private key is encrypted under that password.
 export async function addXWingKeyIfMissing(
   db: D1Database,
   userId: string,
+  expectedPasswordHash: string,
   keys: { xwing_pub_key: ArrayBuffer; encrypted_xwing_priv_key: ArrayBuffer },
 ) {
   return db
     .prepare(
       `UPDATE users SET xwing_pub_key = ?, encrypted_xwing_priv_key = ?
-       WHERE id = ? AND xwing_pub_key IS NULL`,
+       WHERE id = ? AND password_hash = ? AND xwing_pub_key IS NULL`,
     )
-    .bind(keys.xwing_pub_key, keys.encrypted_xwing_priv_key, uuidToBytes(userId))
+    .bind(
+      keys.xwing_pub_key,
+      keys.encrypted_xwing_priv_key,
+      uuidToBytes(userId),
+      expectedPasswordHash,
+    )
     .run();
 }
 
 // API-050: swaps the password and re-wrapped private keys in one statement,
 // conditioned on the hash the caller just verified so a concurrent change
-// can't be silently overwritten. Returns false if that hash no longer matches.
+// can't be silently overwritten, and on the account still having or lacking an X-Wing
+// key, so a key a login just added isn't left without its private half. Returns false if
+// either no longer holds.
 // On success, revokes every other web session and any pending reset link.
 export async function changeUserPassword(
   db: D1Database,
@@ -483,7 +493,7 @@ export async function changeUserPassword(
       `UPDATE users
        SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
            encrypted_xwing_priv_key = ?
-       WHERE id = ? AND password_hash = ?`,
+       WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
     )
     .bind(
       input.password_hash,
@@ -493,6 +503,7 @@ export async function changeUserPassword(
       input.encrypted_xwing_priv_key,
       userIdBytes,
       input.expected_password_hash,
+      input.encrypted_xwing_priv_key ? 1 : 0,
     )
     .run();
 
