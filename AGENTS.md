@@ -23,6 +23,7 @@ Each numbered section is tagged with a stable ID scoped to its file (e.g. `API-0
 | `CORE`   | `client/core/SPEC.md`  |
 | `CLIENT` | `client/SPEC.md`       |
 | `BATCH`  | `batch-format/SPEC.md` |
+| `LAND`   | `landing/SPEC.md`      |
 
 `web/SPEC.md` and `client/SPEC.md` describe what users see and can do in the web app and the platform client apps. The others describe server, core and wire behavior.
 
@@ -84,6 +85,10 @@ Checklist for user-facing text (website, help docs, app UI copy):
 - [ ] No sentence that only restates what the next sentence already implies
 - [ ] Instructions phrased as direct commands ("Update...", "Delete...")
 - [ ] User-facing terms match what's in the UI, not internal jargon
+
+## Roadmap
+
+`landing/src/content/roadmap.yaml` is the public "Plans and progress" page (LAND-002 to LAND-007). When your change finishes or starts one of its items, update the item in the same PR. The website deploys as soon as a PR reaches `staging`, which is before the release, so don't mark an item `shipped` until a release has shipped it. Until then, say in its description that it is coming in the next release.
 
 ## Pull requests
 

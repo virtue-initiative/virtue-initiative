@@ -1,0 +1,66 @@
+# Landing Site
+
+Only the roadmap is specified so far. Other pages of the site have no sections here yet.
+
+## LAND-001 Overview
+
+The landing site is the public website at virtueinitiative.org. This spec defines the pages that people read to learn what Virtue is and where it is going. It describes what a visitor sees, not how the site is built.
+
+## LAND-002 Roadmap page
+
+The site MUST have a page at `/roadmap`, called "Plans and progress" for visitors (the word "roadmap" is developer jargon, so it appears only in the URL). It tells visitors what the Virtue Initiative has shipped, what it is working on, and what it plans to do next, so that someone can see where the project stands without reading GitHub.
+
+The page MUST have a heading "Plans and progress" and a short introduction. The introduction MUST say that the page shows plans and that plans can change or slip, and where to send feedback (LAND-008). The page title MUST follow the site's usual pattern, "Plans and Progress - The Virtue Initiative", and the page MUST have a meta description.
+
+The page MUST be readable without JavaScript and MUST work on a phone-width screen.
+
+## LAND-003 Statuses
+
+Every roadmap item MUST have exactly one status:
+
+| Status        | Meaning                                           |
+| ------------- | ------------------------------------------------- |
+| `in-progress` | Someone is working on it now.                     |
+| `planned`     | We intend to build it, and it is not started yet. |
+| `exploring`   | We are considering it and have not decided.       |
+| `shipped`     | Released to users.                                |
+
+The page MUST show items grouped by status, in this order: In progress, Planned, Exploring, Shipped. A status with no items MUST be left out. Each group MUST say in one sentence what its status means, using the meanings above in plain words, so that "Exploring" is not read as a promise. The page MUST NOT show dates or time estimates for items that are not shipped.
+
+The page MUST be a single column of grouped lists. It MUST NOT lay the statuses out as side-by-side columns, and it MUST NOT offer filters.
+
+The Shipped group SHOULD be limited to the most recent items, so that it does not push the open items far down the page.
+
+## LAND-004 Items
+
+An item MUST have a title, a status and a description of one or two sentences, written for users and not for developers. It MAY have an area label and an issue link (LAND-007). An item with the status `shipped` MUST also have the month it shipped, and MAY have the version that shipped it.
+
+An item's area, if it has one, MUST be one of: Web app, Windows, Mac, Linux, Android, iPhone, Browser extension, Server, Website. An item that covers every platform MUST have no area. The area MUST be shown on the item as a label.
+
+## LAND-005 Content source
+
+Roadmap items MUST live in the repository in one YAML file, `landing/src/content/roadmap.yaml`, with the fields of LAND-004. A file with missing or invalid fields, an unknown status or area, or a repeated item id MUST fail the build, so that a typo cannot reach the live site. Changing the roadmap is an ordinary pull request, and the page is rebuilt when it is deployed.
+
+The page MUST NOT call GitHub or any other service from the visitor's browser, and the build MUST NOT need the network to render it.
+
+## LAND-006 Ordering within a status
+
+Within `in-progress`, `planned` and `exploring`, items MUST appear in the order they are listed in the file, so that the file's author sets the priority. Shipped items MUST appear newest first, by the month shipped. Shipped items from the same month keep their order in the file.
+
+## LAND-007 Links
+
+When an item has an issue link, its title MUST link to it. The link MUST point to a `github.com/virtue-initiative/virtue-initiative` issue or pull request, and the page MUST show the number next to the title, for example "#918". Without an issue link, the title MUST be plain text. The page MUST NOT show issue state, vote counts or comments.
+
+A shipped item MUST show its month, and its version if it has one. If the site has a release notes post for the item, both MUST link to it, and if not they MUST be plain text. A release notes post is the blog post for the item's version (the post `release-0-1-9` for version 0.1.9), or the post the item names explicitly in a `notes` field for something that has no version, such as the beta release. A `notes` field that names a post that does not exist MUST fail the build.
+
+## LAND-008 Feedback
+
+The page MUST tell visitors how to suggest or ask for something: a link to the project's GitHub issues, and a link to the Discord server. The page SHOULD NOT include a voting system or a form.
+
+## LAND-009 Navigation and discovery
+
+The page MUST be linked from the site footer, with the text "Plans and progress". It SHOULD be linked from the home page and from the About page. The page MUST be included in the sitemap, if the site has one.
+
+## LAND-010 Copy
+
+All text on the roadmap page and in roadmap items MUST follow the copy style checklist in the repository's `AGENTS.md`, and MUST use the names the apps use in their UI.

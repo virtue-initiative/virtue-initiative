@@ -75,7 +75,7 @@ const AREAS: Area[] = [
   {
     name: 'landing',
     matches: (f) => under('landing/', 'shared-web/')(f) || f === 'theme.json',
-    steps: bunChecks('landing', ['typecheck', 'format:check', 'build'], landingEnv),
+    steps: bunChecks('landing', ['typecheck', 'test', 'format:check', 'build'], landingEnv),
   },
   {
     name: 'shared-web',

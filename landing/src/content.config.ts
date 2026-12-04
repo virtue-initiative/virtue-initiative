@@ -1,6 +1,7 @@
 import { defineCollection } from 'astro:content';
-import { glob } from 'astro/loaders';
+import { file, glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { parseRoadmapFile, roadmapItemSchema } from './lib/roadmap';
 
 const blog = defineCollection({
   loader: glob({ pattern: '**/*.{md,mdx}', base: './src/content/blog' }),
@@ -16,4 +17,10 @@ const blog = defineCollection({
   }),
 });
 
-export const collections = { blog };
+// The roadmap page's items (LAND-005). A bad item fails the build.
+const roadmap = defineCollection({
+  loader: file('src/content/roadmap.yaml', { parser: parseRoadmapFile }),
+  schema: roadmapItemSchema,
+});
+
+export const collections = { blog, roadmap };
