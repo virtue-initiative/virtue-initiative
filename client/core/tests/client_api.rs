@@ -14,6 +14,15 @@ use common::*;
 use virtue_core::testing::Scenario;
 use virtue_core::{ChosenServer, CoreError, DaemonState};
 
+/// Runs the closure when dropped, including while a failed assertion unwinds.
+struct StopOnDrop<F: Fn()>(F);
+
+impl<F: Fn()> Drop for StopOnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 // ── CORE-007: how the methods behave ─────────────────────────────────────────
 
 // CORE-007: a blocking request has been applied and persisted by the time it returns.
@@ -24,6 +33,8 @@ fn blocking_requests_are_persisted_before_they_return() {
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
         let daemon = &scenario.daemon;
+        // A failed assertion must still stop the loop, or the scope never ends.
+        let _stop = StopOnDrop(|| daemon.request_stop());
 
         daemon.note_user_stop("test");
         assert!(
@@ -65,6 +76,7 @@ fn flush_batch_now_returns_once_the_loop_has_applied_it() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         scenario.daemon.flush_batch_now();
         let uploaded = eventually(|| !scenario.api.state().batch_uploads.is_empty());
@@ -111,6 +123,7 @@ fn request_stop_does_not_block_and_stops_the_next_loop_that_starts() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
         let stopped = eventually(|| handle.is_finished());
         if !stopped {
             // Don't hang the test run on a loop that ignored the request.
@@ -138,6 +151,7 @@ fn login_revokes_the_existing_session_registers_a_device_and_enables_capture() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         let device_id = scenario
             .daemon
@@ -328,6 +342,7 @@ fn a_failed_login_keeps_the_existing_session() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         let result = scenario.daemon.login("me@example.org", "wrong", None, None);
         assert!(result.is_err());

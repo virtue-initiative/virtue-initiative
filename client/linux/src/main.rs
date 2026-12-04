@@ -384,7 +384,7 @@ fn report_issue(
     }
     match &logs {
         Some(logs) => println!(
-            "  - The last day of this device's operational logs ({} KB) from \
+            "  - The last two days of this device's operational logs ({} KB) from \
              `journalctl --user -u {}`: diagnostic entries only (errors, capture/upload status) \
              — no screenshots or screenshot content, and no window titles.",
             logs.len().div_ceil(1024),
@@ -420,22 +420,30 @@ fn report_issue(
     Ok(())
 }
 
-/// Best-effort last day of this device's `virtue` user-service logs, redacted
+/// The `journalctl` arguments for a report's log attachment: the service's
+/// journal for the last two days (CLIENT-016).
+fn journal_args(service: &str) -> Vec<String> {
+    [
+        "--user",
+        "-u",
+        service,
+        "--since",
+        "-2 days",
+        "--no-pager",
+        "-o",
+        "short-iso",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// Best-effort last two days of this device's `virtue` user-service logs, redacted
 /// (see `virtue_core::api::redact_secrets`) and trimmed to the API's
 /// attachment size cap (keeping the most recent bytes, since those are the
 /// most relevant to a just-encountered issue).
 fn recent_logs() -> Option<Vec<u8>> {
     let output = Command::new("journalctl")
-        .args([
-            "--user",
-            "-u",
-            &service_name(),
-            "--since",
-            "-1 day",
-            "--no-pager",
-            "-o",
-            "short-iso",
-        ])
+        .args(journal_args(&service_name()))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1313,7 +1321,8 @@ fn format_risk(risk: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cli, Commands, DaemonCommands, Tone, parse_os_release, status_headline, web_app_link,
+        Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, status_headline,
+        web_app_link,
     };
     use clap::Parser;
     use virtue_core::ServiceStatus;
@@ -1625,5 +1634,17 @@ mod tests {
             }
             other => panic!("expected daemon command, got {other:?}"),
         }
+    }
+
+    // CLIENT-016: Linux attaches the last two days of the service journal.
+    #[test]
+    fn journal_query_reaches_back_two_days() {
+        let args = journal_args("virtue.service");
+        let since = args
+            .iter()
+            .position(|a| a == "--since")
+            .expect("--since is passed");
+        assert_eq!(args[since + 1], "-2 days");
+        assert!(args.contains(&"virtue.service".to_string()));
     }
 }

@@ -38,12 +38,6 @@ start_for_user() {
   # Legacy cleanup: avoid running both service names at once.
   run_as_user "$user" "$uid" "systemctl --user disable --now virtue.service"
 
-  # Cinnamon uses the xapp-status panel applet as the StatusNotifier host.
-  # If it's missing, the daemon can run but the tray icon has nowhere to render.
-  if [ -d /usr/share/cinnamon/applets/xapp-status@cinnamon.org ]; then
-    run_as_user "$user" "$uid" "applets=\$(gsettings get org.cinnamon enabled-applets 2>/dev/null || true); case \"\$applets\" in *xapp-status@cinnamon.org*) : ;; *) trimmed=\${applets%]}; if [ \"\$trimmed\" != \"\$applets\" ]; then gsettings set org.cinnamon enabled-applets \"\$trimmed, 'panel1:right:1:xapp-status@cinnamon.org:90']\"; fi ;; esac"
-  fi
-
   # Ensure enabled state for this user.
   run_as_user "$user" "$uid" "systemctl --user enable virtue.service"
 
