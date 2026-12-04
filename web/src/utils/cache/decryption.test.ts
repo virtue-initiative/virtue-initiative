@@ -396,6 +396,19 @@ describe('batches that cannot be decrypted (WEB-018)', () => {
     },
   );
 
+  it('does not count a batch with an X-Wing key as failed while the session has no X-Wing private key, and tries it again (WEB-018)', async () => {
+    const c = KEY_A();
+    const wrappedWithXWing = Buffer.alloc(1168, 1).toString('base64');
+    served = [{ id: 'b-xwing', key: c, access_key: wrappedWithXWing }];
+    await startSession(await keyFor(c));
+    await syncAndRead();
+    expect(await stats()).toMatchObject({ failedBatches: 0, decryptedBatches: 0 });
+
+    await syncAndRead({ force: true });
+    expect(blobRequests['b-xwing']).toBe(2);
+    expect(await stats()).toMatchObject({ failedBatches: 0 });
+  });
+
   it('gives each batch download 20 seconds, and tries a timed-out batch again on the next sync (WEB-018)', async () => {
     const c = KEY_A();
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);

@@ -250,8 +250,9 @@ describe('POST /login X-Wing fields (API-016)', () => {
     expect(await getUser(cookie)).not.toHaveProperty('xwing_pub_key');
   });
 
-  it('the release ends every web session once and keeps device sessions (API-016)', async () => {
-    const { cookie } = await signupAndGetCookie(EMAIL);
+  it('the release ends the web sessions of accounts with no X-Wing key and keeps the rest (API-016)', async () => {
+    const { cookie } = await legacyAccount();
+    const keyed = await signupAndGetCookie('keyed@example.com');
     const device = await createDeviceForUser(EMAIL);
 
     const statements = endWebSessions
@@ -263,6 +264,7 @@ describe('POST /login X-Wing fields (API-016)', () => {
 
     const user = await SELF.fetch(`${BASE}/user`, { headers: cookieOnly(cookie) });
     expect(user.status).toBe(401);
+    expect(await getUser(keyed.cookie)).toMatchObject(await xwingKeysFor('keyed@example.com'));
     expect(await getWrappingKeys(device.refresh_token)).toHaveLength(1);
     expect((await login(EMAIL)).status).toBe(204);
   });
