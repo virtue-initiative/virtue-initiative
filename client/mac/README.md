@@ -65,7 +65,6 @@ capture is mocked.
 | Path                                                              | What                                            |
 | ----------------------------------------------------------------- | ----------------------------------------------- |
 | `~/Library/Application Support/virtue/state/event_state.json`     | The core's state (CORE-016)                     |
-| `~/Library/Application Support/virtue/ui_state.json`              | The custom server last signed in to             |
 | `~/Library/Logs/virtue.<date>.log`                                | The daemon's daily log (Reveal Logs in the app) |
 | `~/Library/LaunchAgents/org.virtueinitiative.virtue.daemon.plist` | The LaunchAgent that runs the daemon            |
 

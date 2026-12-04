@@ -202,7 +202,7 @@ enum NativeBridge {
         consumeOptionalString(virtue_mac_native_get_account_email())
     }
 
-    /// The self-hosted server last signed in to, or nil (CLIENT-034).
+    /// The core's remembered server, or nil for the default (CLIENT-034).
     static func getRememberedServer() -> String? {
         consumeOptionalString(virtue_mac_native_get_remembered_server())
     }

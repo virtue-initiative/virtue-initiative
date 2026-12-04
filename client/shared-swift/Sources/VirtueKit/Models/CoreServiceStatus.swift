@@ -84,6 +84,9 @@ public struct CoreServiceStatus: Decodable {
     /// The self-hosted server's web app, when the device is signed in to one
     /// that named it (CORE-028).
     public let webAppUrl: String?
+    /// The server of the last sign-in, kept across sign-out to offer at the
+    /// next one. Nil for the default server (CLIENT-034).
+    public let rememberedServer: String?
     public let hashBaseUrl: String?
     public let captureIntervalSeconds: Int64?
     public let batchWindowSeconds: Int64?
@@ -107,6 +110,7 @@ public struct CoreServiceStatus: Decodable {
         case recentErrors = "recent_errors"
         case apiBaseUrl = "api_base_url"
         case webAppUrl = "web_app_url"
+        case rememberedServer = "remembered_server"
         case hashBaseUrl = "hash_base_url"
         case captureIntervalSeconds = "capture_interval_seconds"
         case batchWindowSeconds = "batch_window_seconds"

@@ -3916,7 +3916,6 @@ dependencies = [
  "image",
  "objc2-core-foundation",
  "objc2-core-graphics",
- "serde",
  "serde_json",
  "tokio",
  "tracing",

@@ -139,13 +139,13 @@ The core MUST expose the following methods to clients. Each blocks until the loo
 
 `login(email, password, device_name?, server?) -> device_id`
 
-When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
+When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
 
 ### CORE-009 logout
 
 `logout()`
 
-MUST best-effort revoke the device session with the API, and MUST reset all persisted state to its initial value, which clears stored device credentials and queued events, returns the device to the build's default server (CORE-028) and disables screenshot capture. A logout the daemon performs because the server rejected the device MUST keep `recent_errors` (CORE-018), so that the reason stays visible. A batch upload that was in flight when the device logged out MUST have its result discarded, so that it cannot restore queued events.
+MUST best-effort revoke the device session with the API, and MUST reset all persisted state except the remembered server (CORE-008) to its initial value, which clears stored device credentials and queued events, returns the device to the build's default server (CORE-028) and disables screenshot capture. A logout the daemon performs because the server rejected the device MUST keep `recent_errors` (CORE-018), so that the reason stays visible. A batch upload that was in flight when the device logged out MUST have its result discarded, so that it cannot restore queued events.
 
 ### CORE-010 status
 
@@ -157,7 +157,7 @@ status() -> {
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, last_batch_at_ms,
   recent_errors,
-  api_base_url, web_app_url, hash_base_url, capture_interval_seconds, batch_window_seconds,
+  api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
   announcement
 }
 ```
@@ -174,6 +174,7 @@ MUST return, without blocking on the loop:
 - `recent_errors` — see CORE-018.
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
 - `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.
+- `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
 - `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
 - `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
 

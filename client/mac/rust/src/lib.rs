@@ -11,9 +11,7 @@ use virtue_core::ipc::ClientController;
 use virtue_mac_platform::capture::{
     AccessCheck, CHECK_ACCESS_TIMEOUT, check_access_in_new_process, request_screen_capture_access,
 };
-use virtue_mac_platform::config::{
-    ClientPaths, ClientState, build_core_config, read_auth_state, save_state,
-};
+use virtue_mac_platform::config::{ClientPaths, build_core_config, read_auth_state};
 use virtue_mac_platform::launch_agent;
 
 static CORE: OnceCell<MacCore> = OnceCell::new();
@@ -65,7 +63,6 @@ pub extern "C" fn virtue_mac_native_login(
         client
             .login(&email, &password, Some(&device_name), server.as_deref())
             .context("login failed")?;
-        save_state(&core.paths.ui_state_file, &ClientState { server })?;
         Ok(())
     })();
     into_c_result(result)
@@ -202,15 +199,14 @@ pub extern "C" fn virtue_mac_native_get_account_email() -> *mut c_char {
     optional_string_to_c(email)
 }
 
-/// The self-hosted server address last signed in to, or null for the default
-/// server, to prefill the sign-in form (CLIENT-034).
+/// The core's remembered server (CORE-010), read from the state file so it is
+/// there before the daemon is up, or null for the default server. Prefills the
+/// sign-in form (CLIENT-034).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_get_remembered_server() -> *mut c_char {
-    let server = core().ok().and_then(|c| {
-        virtue_mac_platform::config::load_state(&c.paths.ui_state_file)
-            .unwrap_or_default()
-            .server
-    });
+    let server = core()
+        .ok()
+        .and_then(|c| local_auth_state(c).remembered_server);
     optional_string_to_c(server)
 }
 

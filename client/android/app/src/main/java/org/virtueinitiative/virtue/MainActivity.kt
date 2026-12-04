@@ -627,7 +627,7 @@ class MainActivity : AppCompatActivity() {
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
         if (serverDraft == null) {
-            val remembered = ServerAddressStore.load(this)
+            val remembered = rememberedServer(statusJson())
             serverDraft = remembered.orEmpty()
             signInAdvancedOpen = remembered != null
         }
@@ -745,7 +745,6 @@ class MainActivity : AppCompatActivity() {
             if (error == null) {
                 // Show the notification now, not at the next keep-alive run (CLIENT-030).
                 ScreenshotService.start(app)
-                ServerAddressStore.save(app, server.ifEmpty { null })
                 Session.passwordDraft = ""
                 Session.loginError = null
             } else {
@@ -1451,6 +1450,11 @@ class MainActivity : AppCompatActivity() {
 internal fun accountEmail(status: JSONObject): String =
     // optString alone would read a JSON null as the text "null".
     if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** The server the sign-in form offers: the status's remembered server, or null (CLIENT-034). */
+internal fun rememberedServer(status: JSONObject): String? =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("remembered_server")) null else status.optString("remembered_server")
 
 /**
  * What the home screen shows, so a status refresh rebuilds it only when this

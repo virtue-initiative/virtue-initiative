@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
 use virtue_core::ipc::ClientController;
 use virtue_core::module::status;
 use virtue_core::{AuthState, Config, DaemonState, ServiceStatus};
@@ -15,7 +14,6 @@ pub struct ClientPaths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub state_dir: PathBuf,
-    pub ui_state_file: PathBuf,
     pub launch_agents_dir: PathBuf,
     pub logs_dir: PathBuf,
     pub launch_agent_file: PathBuf,
@@ -35,7 +33,6 @@ impl ClientPaths {
 
         Ok(Self {
             state_dir,
-            ui_state_file: config_dir.join("ui_state.json"),
             launch_agent_file: launch_agents_dir.join("org.virtueinitiative.virtue.daemon.plist"),
             config_dir,
             data_dir,
@@ -80,27 +77,6 @@ pub fn build_core_config(paths: &ClientPaths) -> Config {
     )
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ClientState {
-    /// The self-hosted server address last signed in to, kept across sign-out
-    /// to prefill the next sign-in. `None` is the default server (CLIENT-034).
-    pub server: Option<String>,
-}
-
-pub fn load_state(path: &Path) -> Result<ClientState> {
-    if !path.exists() {
-        return Ok(ClientState::default());
-    }
-
-    let raw = fs::read(path).with_context(|| format!("failed reading {}", path.display()))?;
-    if raw.is_empty() {
-        return Ok(ClientState::default());
-    }
-
-    serde_json::from_slice(&raw).with_context(|| format!("failed parsing {}", path.display()))
-}
-
 /// Read the daemon's persisted auth state (`event_state.json`'s `auth` key).
 /// Returns the default (logged-out) state if the file is missing or malformed.
 pub fn read_auth_state(state_dir: &Path) -> Result<AuthState> {
@@ -134,19 +110,4 @@ pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
     let state_path = paths.state_dir.join("event_state.json");
     let state: DaemonState = virtue_core::load_state(&state_path)?;
     Ok(status::build(&state, &build_core_config(paths), false))
-}
-
-pub fn save_state(path: &Path, state: &ClientState) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-
-    let tmp = path.with_extension("tmp");
-    let bytes = serde_json::to_vec_pretty(state).context("failed serializing state")?;
-    fs::write(&tmp, bytes).with_context(|| format!("failed writing {}", tmp.display()))?;
-    fs::rename(&tmp, path)
-        .with_context(|| format!("failed replacing {} with {}", path.display(), tmp.display()))?;
-
-    Ok(())
 }
