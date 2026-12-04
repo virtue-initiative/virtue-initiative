@@ -695,6 +695,22 @@ public sealed class SessionViewModelTests
         Assert.Equal("Not signed in", viewModel.AccountSummary);
     }
 
+    // CLIENT-027: a signed-in session with no known email never reads "Not signed in".
+    [Fact]
+    public async Task RefreshAsync_AccountSummaryWhenSignedInWithoutAnEmail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", null, "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, null, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal("Signed in", viewModel.AccountSummary);
+    }
+
     // CLIENT-027: the build line without a package version reads "Build unknown" before load.
     [Fact]
     public void BuildLabelText_WithNoWindowsPackageVersion()

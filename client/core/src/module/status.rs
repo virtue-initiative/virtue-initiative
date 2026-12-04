@@ -43,6 +43,7 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
             .map(|s| s.api_base_url.clone())
             .unwrap_or_else(|| config.api_base_url.clone()),
         web_app_url: server.and_then(|s| s.web_app_url.clone()),
+        remembered_server: state.auth.remembered_server.clone(),
         hash_base_url: settings.and_then(|s| s.hash_base_url.clone()),
         capture_interval_seconds: config.screenshot_interval.as_secs(),
         batch_window_seconds: config.batch_interval.as_secs(),

@@ -70,11 +70,11 @@ final class MonitoringCoordinator: ObservableObject {
     @Published var deviceName: String = ""
     /// The sign-in form's "Custom server URL" box, blank for the default
     /// server. Starts from the last sign-in (CLIENT-034).
-    @Published var serverAddress: String
+    @Published var serverAddress: String = ""
     /// Whether the sign-in form's Advanced section, which holds that box, is
     /// open. Closing it clears the box, so a hidden value never applies
     /// (CLIENT-034).
-    @Published var advancedExpanded: Bool {
+    @Published var advancedExpanded: Bool = false {
         didSet {
             if !advancedExpanded {
                 serverAddress = ""
@@ -93,7 +93,6 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
     @Published private(set) var deviceId: String = "<none>"
-    @Published private(set) var accountEmail: String?
     @Published private(set) var monitoringEnabled: Bool = VirtueShared.defaultMonitoringEnabled
     @Published private(set) var monitoringState: MonitoringState = .signedOut
     @Published private(set) var safariSetup = SafariSetupState()
@@ -129,9 +128,6 @@ final class MonitoringCoordinator: ObservableObject {
     private let dataDir: URL
 
     init() {
-        let remembered = UserDefaults.standard.string(forKey: VirtueShared.serverAddressKey)
-        serverAddress = remembered ?? ""
-        advancedExpanded = remembered != nil
         let root: URL = {
             if let groupRoot = FileManager.default.containerURL(
                 forSecurityApplicationGroupIdentifier: VirtueShared.appGroupID
@@ -155,6 +151,10 @@ final class MonitoringCoordinator: ObservableObject {
         bindAppLifecycleState()
         refreshSessionState()
         refreshCoreStatus()
+        if let server = coreStatus?.rememberedServer {
+            serverAddress = server
+            advancedExpanded = true
+        }
         refreshSafariStatus()
         startStatusRefreshTimerIfNeeded()
     }
@@ -215,15 +215,6 @@ final class MonitoringCoordinator: ObservableObject {
             // The next sign-in starts open only for a custom server (CLIENT-034).
             if server == nil { advancedExpanded = false }
             setMonitoringEnabled(true)
-            // Core's AuthState/DeviceCredentials don't carry the account email, so this
-            // is app-layer state persisted here purely to prefill the bug-report form's
-            // contact-email field — mirrors the Android client's AccountEmailStore.
-            UserDefaults.standard.set(trimmedEmail, forKey: VirtueShared.accountEmailKey)
-            if let server {
-                UserDefaults.standard.set(server, forKey: VirtueShared.serverAddressKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: VirtueShared.serverAddressKey)
-            }
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -245,7 +236,6 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             isSigningOut = false
             statusMessage = error.map { "Logout warning: \($0)" } ?? "Signed out"
-            UserDefaults.standard.removeObject(forKey: VirtueShared.accountEmailKey)
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -350,7 +340,6 @@ final class MonitoringCoordinator: ObservableObject {
         loggedIn = NativeBridge.isLoggedIn()
         deviceId = NativeBridge.getDeviceId() ?? "<none>"
         monitoringEnabled = readMonitoringEnabledPreference()
-        accountEmail = UserDefaults.standard.string(forKey: VirtueShared.accountEmailKey)
     }
 
     private func bindAppLifecycleState() {

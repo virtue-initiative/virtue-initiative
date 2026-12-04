@@ -45,6 +45,7 @@ impl Scenario {
                 server: None,
             }),
             account_email: Some("scenario@example.org".into()),
+            remembered_server: None,
         };
         let settings = DeviceSettings {
             device_id: "scenario-device".into(),

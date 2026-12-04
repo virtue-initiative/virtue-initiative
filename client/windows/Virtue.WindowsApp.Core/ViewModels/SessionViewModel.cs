@@ -102,6 +102,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _loggedIn, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoggedInText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AccountSummary)));
             }
         }
     }
@@ -143,7 +144,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string AccountSummary => !HasLoadedStatus
         ? "Loading..."
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Not signed in" : AccountEmail);
+        : !LoggedIn ? "Not signed in"
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
 
     public string EmailInput
     {

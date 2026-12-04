@@ -387,6 +387,10 @@ pub struct AuthState {
     /// existed, and cleared on logout.
     #[serde(default)]
     pub account_email: Option<String>,
+    /// The server of the last successful login as the user typed it, `None`
+    /// for the default. Logout keeps it (CORE-008, CORE-009).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
 }
 
 /// One entry in the daemon's recent-errors ring (CORE-018). `context` is a
@@ -441,6 +445,9 @@ pub struct ServiceStatus {
     /// The chosen server's web app, absent for the build's default (CORE-010).
     #[serde(default)]
     pub web_app_url: Option<String>,
+    /// The server to offer at the next sign-in (CORE-010).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
     #[serde(default)]
     pub hash_base_url: Option<String>,
     #[serde(default)]

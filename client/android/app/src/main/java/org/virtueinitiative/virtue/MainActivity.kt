@@ -627,7 +627,7 @@ class MainActivity : AppCompatActivity() {
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
         if (serverDraft == null) {
-            val remembered = ServerAddressStore.load(this)
+            val remembered = rememberedServer(statusJson())
             serverDraft = remembered.orEmpty()
             signInAdvancedOpen = remembered != null
         }
@@ -745,8 +745,6 @@ class MainActivity : AppCompatActivity() {
             if (error == null) {
                 // Show the notification now, not at the next keep-alive run (CLIENT-030).
                 ScreenshotService.start(app)
-                AccountEmailStore.save(app, email)
-                ServerAddressStore.save(app, server.ifEmpty { null })
                 Session.passwordDraft = ""
                 Session.loginError = null
             } else {
@@ -802,7 +800,6 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    AccountEmailStore.clear(app)
                     VirtueAccessibilityService.pause()
                     ScreenshotService.stop(app)
                     Session.passwordDraft = ""
@@ -1307,7 +1304,7 @@ class MainActivity : AppCompatActivity() {
             EditorInfo.IME_ACTION_DONE,
             View.AUTOFILL_HINT_EMAIL_ADDRESS,
         )
-        email.setText(reportEmailDraft ?: AccountEmailStore.load(this).orEmpty())
+        email.setText(reportEmailDraft ?: accountEmail(statusJson()))
         email.doAfterTextChanged { reportEmailDraft = it?.toString().orEmpty() }
 
         val logs = MaterialCheckBox(this).apply {
@@ -1448,6 +1445,16 @@ class MainActivity : AppCompatActivity() {
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
     }
 }
+
+/** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
+internal fun accountEmail(status: JSONObject): String =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** The server the sign-in form offers: the status's remembered server, or null (CLIENT-034). */
+internal fun rememberedServer(status: JSONObject): String? =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("remembered_server")) null else status.optString("remembered_server")
 
 /**
  * What the home screen shows, so a status refresh rebuilds it only when this

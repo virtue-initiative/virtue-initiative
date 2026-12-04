@@ -27,6 +27,7 @@ pub fn login<A: ApiTransport>(
         .filter(|name| !name.is_empty())
         .unwrap_or(device_name);
 
+    let typed_server = server.map(|address| address.trim().to_string());
     // CORE-028: a chosen server is checked before anything is sent to it.
     let server = server
         .map(|address| api.resolve_server(address))
@@ -44,6 +45,7 @@ pub fn login<A: ApiTransport>(
     // Kept so every platform's status page can name the signed-in
     // account without stashing the email separately (CORE-010).
     state.auth.account_email = Some(email.trim().to_string());
+    state.auth.remembered_server = typed_server;
     state.upload.post_login_proof_batches_remaining = POST_LOGIN_PROOF_BATCH_COUNT;
     state.upload.device_credentials = Some(registered.credentials);
     state.upload.settings = Some(registered.settings);
@@ -62,13 +64,15 @@ fn flush_pending_batch<A: ApiTransport>(upload: &mut UploadState, api: &A, now_m
     }
 }
 
-/// Logs out (best-effort server-side revoke) and resets the whole state, which
-/// also disables screenshot capture (CORE-009).
+/// Logs out (best-effort server-side revoke) and resets the whole state but the
+/// remembered server, which also disables screenshot capture (CORE-009).
 pub fn logout<A: ApiTransport>(state: &mut DaemonState, api: &A) {
     if let Some(creds) = &state.auth.device_credentials {
         let _ = api.logout(creds.api_base_url(), &creds.refresh_token);
     }
+    let remembered_server = state.auth.remembered_server.take();
     *state = DaemonState::initial();
+    state.auth.remembered_server = remembered_server;
 }
 
 #[cfg(test)]
