@@ -26,11 +26,11 @@ const references = [
     startMarker: 'export async function encryptData(',
   },
   {
-    title: 'Browser X25519 key generation',
-    description: "The web app generates the user keypair from the HPKE suite's X25519 KEM.",
+    title: 'Browser key generation',
+    description: 'The web app generates each user key pair from the KEM of an HPKE suite.',
     file: 'web/src/utils/api/crypto.ts',
     language: 'ts',
-    startMarker: 'export async function generateUserKeyPair()',
+    startMarker: 'export async function generateUserKeyPair(',
   },
   {
     title: 'Browser batch-key unwrapping',
@@ -54,6 +54,13 @@ const references = [
     file: 'client/core/src/crypto.rs',
     language: 'rs',
     startMarker: 'pub fn derive_password_auth(',
+  },
+  {
+    title: 'Native client batch-key wrapping',
+    description: 'The client wraps a batch key with X-Wing when the recipient has an X-Wing key.',
+    file: 'client/core/src/crypto.rs',
+    language: 'rs',
+    startMarker: '    pub fn wrap_batch_key_for_recipient(',
   },
   {
     title: 'Native client batch upload encryption',

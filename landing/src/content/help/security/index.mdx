@@ -8,7 +8,7 @@ order: 5
 
 import SecurityFlow from './security-flow.svg?raw';
 
-Last Updated: 2026-10-20
+Last Updated: 2026-12-04
 
 The following is a document that lays out our security model and the
 cryptography that we use.
@@ -21,27 +21,27 @@ devices to partners.
 ### Sensitive data
 
 - User email and password
-- User private/public keypair
+- User private/public key pairs
 - Low quality screenshot batches
 - Logs
 
 ### Data storage
 
-| Item                  | Place   | Format                                                                      | Access           |
-| --------------------- | ------- | --------------------------------------------------------------------------- | ---------------- |
-| Password              | Server  | `HKDF-SHA256("auth", Argon2id(pwd, salt, params))`                          | None             |
-| Email                 | Server  | Plaintext                                                                   | Partners         |
-| Private Key           | Server  | `AES-256-GCM(HKDF-SHA256("key", Argon2id(...), salt))`                      | User             |
-| Private Key           | Browser | Plaintext                                                                   | Browser          |
-| Private Key           | Device  | Plaintext                                                                   | Device           |
-| Public Key            | Server  | Plaintext (X25519)                                                          | Anyone           |
-| Batch List            | Server  | Plaintext                                                                   | Partners         |
-| Batch Key             | Server  | `HPKE(DHKEM(X25519), HKDF-SHA256, AES-256-GCM)`                             | Partners         |
-| Batches               | Server  | `AES-256-GCM(batch_key)`                                                    | Anyone with UUID |
-| Latest Batch          | Device  | Plaintext                                                                   | Device           |
-| Logs                  | Server  | Plaintext                                                                   | Partners         |
-| Logs                  | Device  | Plaintext                                                                   | Device           |
-| Locked Password Value | Server  | `HPKE(DHKEM(X25519), HKDF-SHA256, AES-256-GCM)` (sealed for the owner only) | Owner            |
+| Item                  | Place   | Format                                                 | Access           |
+| --------------------- | ------- | ------------------------------------------------------ | ---------------- |
+| Password              | Server  | `HKDF-SHA256("auth", Argon2id(pwd, salt, params))`     | None             |
+| Email                 | Server  | Plaintext                                              | Partners         |
+| Private Keys          | Server  | `AES-256-GCM(HKDF-SHA256("key", Argon2id(...), salt))` | User             |
+| Private Keys          | Browser | Plaintext, in memory                                   | Browser          |
+| Password-based Key    | Browser | Plaintext                                              | Browser          |
+| Public Keys           | Server  | Plaintext (X25519 and X-Wing)                          | Anyone           |
+| Batch List            | Server  | Plaintext                                              | Partners         |
+| Batch Key             | Server  | `HPKE(batch_key)`, one copy per reader (see **HPKE**)  | Partners         |
+| Batches               | Server  | `AES-256-GCM(batch_key)`                               | Anyone with UUID |
+| Latest Batch          | Device  | Plaintext                                              | Device           |
+| Logs                  | Server  | Plaintext                                              | Partners         |
+| Logs                  | Device  | Plaintext                                              | Device           |
+| Locked Password Value | Server  | `HPKE(value)` (sealed for the owner only)              | Owner            |
 
 ## Details
 
@@ -64,7 +64,8 @@ HKDF-SHA256(
 and the salt to the server. The server hashes it one more time
 with `SHA256` and stores it in the database.
 
-They also generate a private key and encrypt the private key with
+They also generate two key pairs (see **Key pairs**), encrypt each private key
+with
 
 ```
 AES-256-GCM(
@@ -72,43 +73,54 @@ AES-256-GCM(
 )
 ```
 
-and upload it to the server. The plaintext private key is stored in the browser
-(as a non-exportable key).
+and upload them to the server.
 
 On login, the browser/device requests the hash parameters and salt from the
 server and then produces `Argon2id(password, salt, params)`. Next it logs in
-using `HKDF-SHA256("auth", Argon2id(...))`. Next, it downloads the encrypted
-private key and decrypts it with `AES-256-GCM(HKDF-SHA256("key",
-Argon2id(...)))`. Finally, it stores the private key locally (if it is the
-browser, it stores it as a non-exportable WebCrypto key).
+using `HKDF-SHA256("auth", Argon2id(...))`. A device only needs public keys, so
+it stops there. The browser also derives `HKDF-SHA256("key", Argon2id(...))`,
+stores that key locally, and uses it to download and decrypt the private keys
+each time the page loads.
 
 ### Email addresses
 
 Email addresses are uploaded to the server on signup/login and can be viewed by
 partners. They are stored in plaintext.
 
-### Private key
+### HPKE
 
-This key is created on signup using X25519 and encrypted with the password-based
-key (see **Passwords**) before being sent to the server. It is stored in
-the browser for decrypting batch keys.
+Batch keys and locked passwords are encrypted to a public key with HPKE
+([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)), using `HKDF-SHA256`
+and `AES-256-GCM` with one of two key encapsulation methods (KEMs).
 
-On login, the browser downloads the encrypted key from the server and decrypts
-it with the user's password key, and stores it in the browser.
+| KEM    | What it is                                                                                                                                 | Public key  | Wrapped batch key |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ----------------- |
+| X-Wing | [X25519 combined with ML-KEM-768](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/11/), a post-quantum algorithm (FIPS 203) | 1,216 bytes | 1,168 bytes       |
+| X25519 | `DHKEM(X25519, HKDF-SHA256)`                                                                                                               | 32 bytes    | 80 bytes          |
 
-This key is recreated on a password reset. Changing the password from Settings
-keeps the key. The browser decrypts it with the current password key, then
-encrypts it again with the new one, so batches encrypted before the change stay
-readable.
+X-Wing is there for the day a quantum computer can break X25519. Someone who
+copies encrypted data today could otherwise decrypt it then. Opening an X-Wing
+envelope requires breaking both X25519 and ML-KEM-768. X-Wing is still an
+Internet-Draft, so we use draft 11 and test both of our implementations against
+its published test vectors.
 
-See the **Passwords** section for more information.
+### Key pairs
 
-### Public key
+Every account has an X25519 key pair and an X-Wing key pair. The two are
+generated independently, so breaking the X25519 key reveals nothing about the
+X-Wing key. Both private keys are encrypted with the password-based key (see
+**Passwords**) before being sent to the server, and both public keys are
+uploaded in plaintext. An account created before version 0.1.10 gets its X-Wing
+pair the next time its owner signs in to the web app.
 
-This key is generated alongside the private key on signup using X25519. It is
-uploaded in plaintext to the server. The devices download a list of all the
-current partners' public keys and encrypt the batch encryption key with all of
-them.
+Devices download the public keys of the owner and of every current partner, and
+encrypt each batch key for all of them. A device uses a reader's X-Wing key when
+they have one, and their X25519 key otherwise.
+
+Both pairs are recreated on a password reset. Changing the password from
+Settings keeps them. The browser decrypts the private keys with the current
+password-based key, then encrypts them again with the new one, so batches
+encrypted before the change stay readable.
 
 ### Batch list
 
@@ -131,8 +143,8 @@ encryption keys
   ...
 ```
 
-The encrypted batch key for each user is encrypted with their public key using
-`HPKE(DHKEM(X25519), HKDF-SHA256, AES-256-GCM)`.
+The batch key is encrypted separately for each reader with their public key (see
+**HPKE**).
 
 Batches and the batch items are deleted after 30 days.
 
@@ -152,12 +164,10 @@ then encrypted as a batch before being sent to the server using `AES-256-GCM`.
 
 ### Locked passwords
 
-A [locked password](/help/web/locked-passwords) value is sealed once, for the
-owner's own public key, using the same primitive as a batch key:
-
-```
-HPKE(DHKEM(X25519), HKDF-SHA256, AES-256-GCM)
-```
+A [locked password](/help/web/locked-passwords) value is sealed once, with HPKE,
+for the owner's own public key. It uses the X-Wing key when the account has one.
+A value saved before the account had an X-Wing key stays sealed with X25519,
+until you delete it and add it again.
 
 Unlike a batch key, it is never wrapped for anyone else. Partners hold no key
 that could open it, and have no endpoint that would let them try. The server
@@ -191,6 +201,16 @@ the batch.
 - We use public R2 URLs for cost reasons. The data is inaccessible without both
   the ID (which is unpredictable, ≥128 bits entropy) and the random encryption key, both of which are
   stored in the database and only accessible to partners.
+- A batch key is only protected from a quantum computer if every copy of it uses
+  X-Wing. One X25519 copy is enough to open the batch. That happens when the
+  owner or any partner has no X-Wing key yet, or when the device runs a version
+  older than 0.1.10. Sign in to the web app and update your devices to avoid
+  this.
+- The server hands devices the public keys, and we have no way yet to check them
+  independently. A malicious server could substitute a key, or withhold an X-Wing
+  key so that a device falls back to X25519.
+- Only batch keys and locked passwords use X-Wing. Our login token signatures and
+  software signing are not post-quantum.
 - Metadata about the batches is unencrypted. We consider this acceptable since
   it is only accessible to the server and the partners. Additionally, because logs are batched, the time resolution is fairly coarse.
 
@@ -214,7 +234,7 @@ The links and snippets below are generated from the current tree by `node script
 
 Argon2id output is split into `passwordAuth` and the AES wrapping key with HKDF-SHA256.
 
-Source: [`web/src/utils/api/crypto.ts:L73-L96`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L73-L96)
+Source: [`web/src/utils/api/crypto.ts:L81-L104`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L81-L104)
 
 ```ts
 export async function derivePasswordMaterial(
@@ -247,7 +267,7 @@ export async function derivePasswordMaterial(
 
 The web client encrypts the private key locally with AES-GCM before upload.
 
-Source: [`web/src/utils/api/crypto.ts:L98-L103`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L98-L103)
+Source: [`web/src/utils/api/crypto.ts:L106-L111`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L106-L111)
 
 ```ts
 export async function encryptData(key: CryptoKey, data: Uint8Array): Promise<Uint8Array> {
@@ -258,18 +278,19 @@ export async function encryptData(key: CryptoKey, data: Uint8Array): Promise<Uin
 }
 ```
 
-### Browser X25519 key generation
+### Browser key generation
 
-The web app generates the user keypair from the HPKE suite's X25519 KEM.
+The web app generates each user key pair from the KEM of an HPKE suite.
 
-Source: [`web/src/utils/api/crypto.ts:L116-L123`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L116-L123)
+Source: [`web/src/utils/api/crypto.ts:L124-L132`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L124-L132)
 
 ```ts
-export async function generateUserKeyPair() {
-  const keyPair = await HPKE_SUITE.kem.generateKeyPair();
+export async function generateUserKeyPair(suite: KeySuite = 'x25519') {
+  const { kem } = HPKE_SUITES[suite];
+  const keyPair = await kem.generateKeyPair();
   return {
-    publicKey: new Uint8Array(await HPKE_SUITE.kem.serializePublicKey(keyPair.publicKey)),
-    privateKey: new Uint8Array(await HPKE_SUITE.kem.serializePrivateKey(keyPair.privateKey)),
+    publicKey: new Uint8Array(await kem.serializePublicKey(keyPair.publicKey)),
+    privateKey: new Uint8Array(await kem.serializePrivateKey(keyPair.privateKey)),
     privateKeyHandle: keyPair.privateKey,
   };
 }
@@ -279,16 +300,24 @@ export async function generateUserKeyPair() {
 
 Batch access envelopes are opened with HPKE and imported back into WebCrypto as AES keys.
 
-Source: [`web/src/utils/api/crypto.ts:L135-L142`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L135-L142)
+Source: [`web/src/utils/api/crypto.ts:L153-L168`](https://github.com/virtue-initiative/virtue-initiative/blob/main/web/src/utils/api/crypto.ts#L153-L168)
 
 ```ts
-export async function unwrapBatchKey(privateKey: CryptoKey, encryptedKey: BufferSource) {
-  const envelope = toUint8Array(encryptedKey);
-  const enc = envelope.slice(0, HPKE_SUITE.kem.encSize);
-  const ct = envelope.slice(HPKE_SUITE.kem.encSize);
-  const rawKey = new Uint8Array(await HPKE_SUITE.open({ recipientKey: privateKey, enc }, ct));
+export async function unwrapBatchKey(
+  privateKey: CryptoKey,
+  encryptedKey: BufferSource,
+  xwingPrivateKey: CryptoKey | null = null,
+) {
+  const { byteLength } = encryptedKey;
+  if (byteLength !== 80 && byteLength !== 1168) {
+    throw new Error(`Wrapped batch key has an unknown length: ${byteLength} bytes`);
+  }
+  const suite: KeySuite = byteLength === 80 ? 'x25519' : 'xwing';
+  const key = suite === 'x25519' ? privateKey : xwingPrivateKey;
+  if (!key) throw new MissingPrivateKeyError('No X-Wing private key to open this batch key');
 
-  return importAesKey(rawKey, ['decrypt']);
+  const rawKey = await decryptForOwnKey(key, encryptedKey, suite);
+  return importAesKey(Uint8Array.from(rawKey), ['decrypt']);
 }
 ```
 
@@ -309,7 +338,7 @@ export async function hashPasswordAuth(passwordAuth: ArrayBuffer | Uint8Array) {
 
 The Rust client matches the browser flow with Argon2id and HKDF-SHA256("auth").
 
-Source: [`client/core/src/crypto.rs:L74-L102`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/crypto.rs#L74-L102)
+Source: [`client/core/src/crypto.rs:L90-L118`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/crypto.rs#L90-L118)
 
 ```rs
 pub fn derive_password_auth(
@@ -341,6 +370,29 @@ pub fn derive_password_auth(
         .map_err(|_| CoreError::Crypto("HKDF expand failed"))?;
     Ok(password_auth)
 }
+```
+
+### Native client batch-key wrapping
+
+The client wraps a batch key with X-Wing when the recipient has an X-Wing key.
+
+Source: [`client/core/src/crypto.rs:L53-L66`](https://github.com/virtue-initiative/virtue-initiative/blob/main/client/core/src/crypto.rs#L53-L66)
+
+```rs
+    pub fn wrap_batch_key_for_recipient(
+        &self,
+        recipient: &BatchRecipient,
+        batch_key: &[u8; 32],
+    ) -> CoreResult<String> {
+        match &recipient.xwing_pub_key_base64 {
+            Some(public_key) => wrap::<XWing>(public_key, batch_key, "invalid X-Wing public key"),
+            None => wrap::<X25519HkdfSha256>(
+                &recipient.pub_key_base64,
+                batch_key,
+                "invalid X25519 public key",
+            ),
+        }
+    }
 ```
 
 ### Native client batch upload encryption
