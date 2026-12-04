@@ -49,10 +49,10 @@ build never replaces itself with the stable APK.
   notification and an **Install update** button in the status card start the session from
   the foreground (a background app can't open Android's confirmation dialog). If "Install
   unknown apps" is off for Virtue, Android's dialog sends the user to that switch and comes
-  back on its own (Android 12+; on 10 and 11 the user presses Back). After that, Virtue is
+  back on its own (Android 12+; on Android 11 the user presses Back). After that, Virtue is
   its own installer of record, and Android 12+ installs later updates silently
-  (`USER_ACTION_NOT_REQUIRED` + `UPDATE_PACKAGES_WITHOUT_USER_ACTION`). Android 10 and 11
-  always ask. A silent install waits while the app is on screen.
+  (`USER_ACTION_NOT_REQUIRED` + `UPDATE_PACKAGES_WITHOUT_USER_ACTION`). Android 11
+  always asks. A silent install waits while the app is on screen.
 - Updating keeps Accessibility on; the service reconnects in the new process about a second
   after the install.
 - A self-update resets the install source, which also lifts Android's restricted-settings

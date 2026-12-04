@@ -2,12 +2,10 @@ package org.virtueinitiative.virtue
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,7 +107,6 @@ class VirtueAccessibilityService : AccessibilityService() {
         return CAPTURE_STATUS_READY
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     private fun capturePngInternal(): ByteArray? {
         if (paused) return null
 
@@ -183,7 +180,6 @@ class VirtueAccessibilityService : AccessibilityService() {
 
         @JvmStatic
         fun capturePngForDaemon(): ByteArray? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             return activeService?.capturePngInternal()
         }
     }
