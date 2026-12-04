@@ -20,7 +20,6 @@ HASH-005    heading only, covered through its subsections
 HASH-010    heading only, covered through its subsections
 HASH-011    overview, covered through the sections it introduces
 HASH-012    implementation detail, covered through the HTTP behavior sections
-HASH-013    implementation detail, covered through the HTTP behavior sections
 HASH-015    heading only, covered through its subsections
 HASH-016    performance target, needs a benchmark rather than a test
 HASH-017    deployment and operations, not testable in CI
@@ -59,3 +58,10 @@ DONATE-018  table owned by the main API, tested under API-058 to API-060
 
 # client/core/SPEC.md
 CORE-001    overview, covered through the sections it introduces
+
+# landing/SPEC.md
+LAND-001    overview, covered through the sections it introduces
+LAND-002    page markup, checked in a browser (the landing site has no page tests)
+LAND-008    page markup, checked in a browser (the landing site has no page tests)
+LAND-009    page markup, checked in a browser (the landing site has no page tests)
+LAND-010    copy, checked by reading it

@@ -129,6 +129,8 @@ pub fn redact_secrets(text: &str) -> String {
 struct DeviceRecipientResponse {
     user_id: String,
     pub_key: String,
+    #[serde(default)]
+    xwing_pub_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +163,7 @@ impl From<DeviceSettingsResponse> for DeviceSettings {
                 .map(|key| crate::model::BatchRecipient {
                     user_id: key.user_id,
                     pub_key_base64: key.pub_key,
+                    xwing_pub_key_base64: key.xwing_pub_key,
                 })
                 .collect(),
             hash_base_url: response.hash_base_url,
@@ -1062,6 +1065,30 @@ mod tests {
         let settings = DeviceSettings::from(with);
         assert!(settings.has_feature_flag("beta"));
         assert!(!settings.has_feature_flag("other"));
+    }
+
+    // CORE-005, API-002: each wrapping key keeps its `xwing_pub_key`, and a
+    // response without one still reads.
+    #[test]
+    fn wrapping_keys_keep_their_xwing_pub_key() {
+        let response: DeviceSettingsResponse = serde_json::from_str(
+            r#"{"id":"d","name":"n","platform":"p","hash_token":"t","wrapping_keys":[
+                {"user_id":"new","pub_key":"a","xwing_pub_key":"b"},
+                {"user_id":"old","pub_key":"c"}]}"#,
+        )
+        .unwrap();
+        let keys: Vec<_> = DeviceSettings::from(response)
+            .wrapping_keys
+            .into_iter()
+            .map(|k| (k.user_id, k.pub_key_base64, k.xwing_pub_key_base64))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("new".into(), "a".into(), Some("b".into())),
+                ("old".into(), "c".into(), None),
+            ]
+        );
     }
 
     /// A one-thread HTTP server on 127.0.0.1 that answers the health route

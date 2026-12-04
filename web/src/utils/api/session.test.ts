@@ -11,6 +11,7 @@ import {
   generateUserKeyPair,
   unwrapBatchKey,
 } from './crypto';
+import type { LoginPayload } from '@virtueinitiative/shared-web/types';
 import { Session } from './session';
 
 vi.mock('../cache/client', () => ({ cacheClient: null }));
@@ -35,10 +36,14 @@ type ServerState = {
   passwordAuth: string;
   encryptedPrivKey: string;
   pubKey: string;
+  // Absent for an account from before X-Wing.
+  xwingPubKey?: string;
+  encryptedXWingPrivKey?: string;
 };
 
 let state: ServerState;
 let changeRequests: Array<Record<string, string>>;
+let loginRequests: LoginPayload[];
 
 async function seedAccount(password: string): Promise<ServerState> {
   const salt = generateRandomKeyBytes(PARAMS.salt_length);
@@ -59,16 +64,28 @@ function installAccountHandlers() {
       HttpResponse.json({ password_salt: state.salt, params: PARAMS }),
     ),
     http.post(`${BASE}/login`, async ({ request }) => {
-      const body = (await request.json()) as { password_auth: string };
-      return body.password_auth === state.passwordAuth
-        ? new HttpResponse(null, { status: 204 })
-        : HttpResponse.json({ error: 'Invalid email or password' }, { status: 401 });
+      const body = (await request.json()) as LoginPayload;
+      loginRequests.push(body);
+      if (body.password_auth !== state.passwordAuth) {
+        return HttpResponse.json({ error: 'Invalid email or password' }, { status: 401 });
+      }
+      // API-016: kept only for an account that has no X-Wing key.
+      if (!state.xwingPubKey) {
+        state = {
+          ...state,
+          xwingPubKey: body.xwing_pub_key,
+          encryptedXWingPrivKey: body.encrypted_xwing_priv_key,
+        };
+      }
+      return new HttpResponse(null, { status: 204 });
     }),
     http.get(`${BASE}/user`, () =>
       HttpResponse.json({
         ...TEST_USER,
         pub_key: state.pubKey,
         encrypted_priv_key: state.encryptedPrivKey,
+        xwing_pub_key: state.xwingPubKey,
+        encrypted_xwing_priv_key: state.encryptedXWingPrivKey,
       }),
     ),
     http.post(`${BASE}/user/password`, async ({ request }) => {
@@ -82,6 +99,7 @@ function installAccountHandlers() {
         salt: body.password_salt!,
         passwordAuth: body.password_auth!,
         encryptedPrivKey: body.encrypted_priv_key!,
+        encryptedXWingPrivKey: body.encrypted_xwing_priv_key,
       };
       return new HttpResponse(null, { status: 204 });
     }),
@@ -91,11 +109,71 @@ function installAccountHandlers() {
 beforeEach(async () => {
   localStorage.clear();
   changeRequests = [];
+  loginRequests = [];
   state = await seedAccount(OLD_PASSWORD);
   installAccountHandlers();
 });
 
+/** A batch key wrapped for `publicKey` (Base64), as a device would send it. */
+function wrapBatchKeyFor(publicKey: string) {
+  return encryptForPublicKey(Uint8Array.fromBase64(publicKey), generateRandomKeyBytes());
+}
+
+async function opens(session: Session, envelope: Uint8Array<ArrayBuffer>) {
+  await expect(
+    unwrapBatchKey(session.privateKey!, envelope, session.xwingPrivateKey),
+  ).resolves.toBeTruthy();
+}
+
+describe('Session.fromLogin (WEB-029)', () => {
+  it('sends a newly made X-Wing pair on every login (WEB-029)', async () => {
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+
+    const sent = loginRequests.map((body) => body.xwing_pub_key!);
+    expect(sent.map((key) => Uint8Array.fromBase64(key).length)).toEqual([1216, 1216]);
+    expect(sent[0]).not.toBe(sent[1]);
+    for (const body of loginRequests) expect(body.encrypted_xwing_priv_key).toBeTruthy();
+  });
+
+  it('opens batch keys of both suites, with the X-Wing key the server kept, after a reload too (WEB-004, WEB-016, WEB-029)', async () => {
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    const kept = state.xwingPubKey!;
+    // A later login's pair is discarded, so the session must use the stored one.
+    const session = await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    const restored = await Session.restore();
+
+    for (const opened of [session, restored!]) {
+      await opens(opened, await wrapBatchKeyFor(kept));
+      await opens(opened, await wrapBatchKeyFor(state.pubKey));
+    }
+  });
+});
+
 describe('Session.changePassword (WEB-061)', () => {
+  it('keeps the X-Wing pair too, re-encrypted under the new password', async () => {
+    const session = await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    const { xwingPubKey, encryptedXWingPrivKey } = state;
+    const sealedBefore = await wrapBatchKeyFor(xwingPubKey!);
+
+    await session.changePassword(EMAIL, OLD_PASSWORD, NEW_PASSWORD);
+
+    expect(changeRequests[0]).not.toHaveProperty('xwing_pub_key');
+    expect(state.encryptedXWingPrivKey).not.toBe(encryptedXWingPrivKey);
+    await opens(session, sealedBefore);
+    await opens(await Session.fromLogin(EMAIL, NEW_PASSWORD), sealedBefore);
+  });
+
+  it('refuses when the X-Wing private key does not match its public key, and changes nothing', async () => {
+    const session = await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    state = { ...state, xwingPubKey: (await generateUserKeyPair('xwing')).publicKey.toBase64() };
+
+    await expect(session.changePassword(EMAIL, OLD_PASSWORD, NEW_PASSWORD)).rejects.toThrow(
+      /doesn't match/,
+    );
+    expect(changeRequests).toHaveLength(0);
+  });
+
   it('keeps the key pair so batches sealed before the change still open after it', async () => {
     const session = await Session.fromLogin(EMAIL, OLD_PASSWORD);
     const originalPubKey = state.pubKey;

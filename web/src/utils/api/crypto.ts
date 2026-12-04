@@ -1,14 +1,22 @@
 import { Aes256Gcm, CipherSuite, HkdfSha256 } from '@hpke/core';
 import { DhkemX25519HkdfSha256 } from '@hpke/dhkem-x25519';
+import { XWing } from '@hpke/hybridkem-x-wing';
 import { argon2id, createSHA256, type IHasher } from 'hash-wasm';
-import type { HashParams } from './api';
+import type { HashParams, KeySuite } from './api';
 
 const textEncoder = new TextEncoder();
-const HPKE_SUITE = new CipherSuite({
-  kem: new DhkemX25519HkdfSha256(),
-  kdf: new HkdfSha256(),
-  aead: new Aes256Gcm(),
-});
+// BATCH-005: the two HPKE suites, which differ only in the KEM.
+function hpkeSuite(kem: DhkemX25519HkdfSha256 | XWing) {
+  return new CipherSuite({ kem, kdf: new HkdfSha256(), aead: new Aes256Gcm() });
+}
+const HPKE_SUITES: Record<KeySuite, CipherSuite> = {
+  x25519: hpkeSuite(new DhkemX25519HkdfSha256()),
+  xwing: hpkeSuite(new XWing()),
+};
+
+function suiteOfPublicKey(publicKey: BufferSource): KeySuite {
+  return publicKey.byteLength === HPKE_SUITES.xwing.kem.publicKeySize ? 'xwing' : 'x25519';
+}
 
 function toUint8Array(value: ArrayBufferLike | ArrayBufferView): Uint8Array {
   if (value instanceof Uint8Array) {
@@ -113,54 +121,74 @@ export async function decryptBatch(
   return new Uint8Array(plain);
 }
 
-export async function generateUserKeyPair() {
-  const keyPair = await HPKE_SUITE.kem.generateKeyPair();
+export async function generateUserKeyPair(suite: KeySuite = 'x25519') {
+  const { kem } = HPKE_SUITES[suite];
+  const keyPair = await kem.generateKeyPair();
   return {
-    publicKey: new Uint8Array(await HPKE_SUITE.kem.serializePublicKey(keyPair.publicKey)),
-    privateKey: new Uint8Array(await HPKE_SUITE.kem.serializePrivateKey(keyPair.privateKey)),
+    publicKey: new Uint8Array(await kem.serializePublicKey(keyPair.publicKey)),
+    privateKey: new Uint8Array(await kem.serializePrivateKey(keyPair.privateKey)),
     privateKeyHandle: keyPair.privateKey,
   };
 }
 
-export async function importUserPrivateKey(privateKeyBytes: BufferSource): Promise<CryptoKey> {
-  return HPKE_SUITE.kem.deserializePrivateKey(privateKeyBytes);
+// Both suites' private keys are 32 bytes. For X-Wing that is the seed (BATCH-005).
+export async function importUserPrivateKey(
+  privateKeyBytes: BufferSource,
+  suite: KeySuite = 'x25519',
+): Promise<CryptoKey> {
+  return HPKE_SUITES[suite].kem.deserializePrivateKey(privateKeyBytes);
 }
 
 // Raw 32-byte X25519 private scalar for the user's HPKE key. Used by the native-WebCrypto
 // unwrap path (hpke-native.ts) to import the key into crypto.subtle.
 export async function exportUserPrivateKey(privateKey: CryptoKey): Promise<Uint8Array> {
-  return new Uint8Array(await HPKE_SUITE.kem.serializePrivateKey(privateKey));
+  return new Uint8Array(await HPKE_SUITES.x25519.kem.serializePrivateKey(privateKey));
 }
 
-export async function unwrapBatchKey(privateKey: CryptoKey, encryptedKey: BufferSource) {
-  const envelope = toUint8Array(encryptedKey);
-  const enc = envelope.slice(0, HPKE_SUITE.kem.encSize);
-  const ct = envelope.slice(HPKE_SUITE.kem.encSize);
-  const rawKey = new Uint8Array(await HPKE_SUITE.open({ recipientKey: privateKey, enc }, ct));
+// The session lacks the private key a batch key is wrapped for. Another session of the same
+// account may have just added it, so this says nothing about the batch (WEB-018).
+export class MissingPrivateKeyError extends Error {}
 
-  return importAesKey(rawKey, ['decrypt']);
+// BATCH-005: the length of a wrapped batch key picks the suite, and any other length fails.
+export async function unwrapBatchKey(
+  privateKey: CryptoKey,
+  encryptedKey: BufferSource,
+  xwingPrivateKey: CryptoKey | null = null,
+) {
+  const { byteLength } = encryptedKey;
+  if (byteLength !== 80 && byteLength !== 1168) {
+    throw new Error(`Wrapped batch key has an unknown length: ${byteLength} bytes`);
+  }
+  const suite: KeySuite = byteLength === 80 ? 'x25519' : 'xwing';
+  const key = suite === 'x25519' ? privateKey : xwingPrivateKey;
+  if (!key) throw new MissingPrivateKeyError('No X-Wing private key to open this batch key');
+
+  const rawKey = await decryptForOwnKey(key, encryptedKey, suite);
+  return importAesKey(Uint8Array.from(rawKey), ['decrypt']);
 }
 
-// Same envelope as unwrapBatchKey, but returns the opened plaintext bytes
-// directly instead of importing them as an AES key -- used for locked
-// passwords, which are sealed once for the owner's own pub_key rather than
-// wrapping a symmetric batch key.
+// Opens `enc || ciphertext` and returns the plaintext bytes. Locked passwords use it
+// directly, since their length doesn't tell the suite (API-043).
 export async function decryptForOwnKey(
   privateKey: CryptoKey,
   wrapped: BufferSource,
+  suite: KeySuite = 'x25519',
 ): Promise<Uint8Array> {
+  const hpke = HPKE_SUITES[suite];
   const envelope = toUint8Array(wrapped);
-  const enc = envelope.slice(0, HPKE_SUITE.kem.encSize);
-  const ct = envelope.slice(HPKE_SUITE.kem.encSize);
-  return new Uint8Array(await HPKE_SUITE.open({ recipientKey: privateKey, enc }, ct));
+  const enc = envelope.slice(0, hpke.kem.encSize);
+  const ct = envelope.slice(hpke.kem.encSize);
+  return new Uint8Array(await hpke.open({ recipientKey: privateKey, enc }, ct));
 }
 
+// Seals with the suite of the public key given, which its length tells.
 export async function encryptForPublicKey(
   publicKeyBytes: BufferSource,
   data: BufferSource,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const recipientPublicKey = await HPKE_SUITE.kem.deserializePublicKey(publicKeyBytes);
-  const { enc, ct } = await HPKE_SUITE.seal({ recipientPublicKey }, toUint8Array(data));
+  const hpke = HPKE_SUITES[suiteOfPublicKey(publicKeyBytes)];
+  const recipientPublicKey = await hpke.kem.deserializePublicKey(publicKeyBytes);
+  const { enc, ct } = await hpke.seal({ recipientPublicKey }, toUint8Array(data));
   return concatBytes(new Uint8Array(enc), new Uint8Array(ct));
 }
 
@@ -172,7 +200,7 @@ export async function privateKeyMatchesPublicKey(
 ): Promise<boolean> {
   try {
     const probe = await encryptForPublicKey(publicKeyBytes, generateRandomKeyBytes());
-    await unwrapBatchKey(privateKey, probe);
+    await decryptForOwnKey(privateKey, probe, suiteOfPublicKey(publicKeyBytes));
     return true;
   } catch {
     return false;

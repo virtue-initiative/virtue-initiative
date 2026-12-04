@@ -407,19 +407,17 @@ private struct SignInForm: View {
             .modifier(InputStyle(isFocused: focused == .deviceName))
 
             // CLIENT-034: the server is chosen here and nowhere else, so it
-            // can only change by signing out first.
-            Picker("Server", selection: $coordinator.serverChoice) {
-                ForEach(ServerChoice.allCases, id: \.self) { choice in
-                    Text(choice.label).tag(choice)
-                }
-            }
-            .pickerStyle(.segmented)
-            .font(.system(size: 13))
-            .foregroundStyle(VirtueBrand.textMuted)
-            if coordinator.serverChoice == .selfHosted {
-                TextField("Server address", text: $coordinator.serverAddress)
+            // can only change by signing out first. It sits under Advanced
+            // so most users never see it.
+            DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
+                TextField("Custom server URL", text: $coordinator.serverAddress)
                     .focused($focused, equals: .server)
                     .modifier(InputStyle(isFocused: focused == .server))
+                    .padding(.top, 8)
+            } label: {
+                Text("Advanced")
+                    .font(.system(size: 13))
+                    .foregroundStyle(VirtueBrand.textMuted)
             }
 
             Button(coordinator.isSigningIn ? "Logging In…" : "Log In", action: coordinator.login)
@@ -428,8 +426,8 @@ private struct SignInForm: View {
                 .disabled(coordinator.isSigningIn)
                 .padding(.top, 4)
 
-            // A self-hosted server's accounts are made on its own website.
-            if coordinator.serverChoice == .virtueInitiative {
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
                 Link(
                     "Don't have an account? Sign up",
                     destination: WebAppLink.url("/signup", webAppUrl: nil)

@@ -941,6 +941,7 @@ export function renderBugReportTemplate(input: {
   platform?: string | null;
   appVersion?: string | null;
   platformDetails?: string | null;
+  page?: string | null;
   hasLogAttachment?: boolean;
 }) {
   const details: string[] = [];
@@ -949,6 +950,7 @@ export function renderBugReportTemplate(input: {
   if (input.platform) details.push(`Platform: ${input.platform}`);
   if (input.appVersion) details.push(`App version: ${input.appVersion}`);
   if (input.platformDetails) details.push(`Platform details: ${input.platformDetails}`);
+  if (input.page) details.push(`Page: ${input.page}`);
   if (input.hasLogAttachment) details.push('Attached: recent-logs.txt');
 
   const text = [...details, '', input.message].join('\n');

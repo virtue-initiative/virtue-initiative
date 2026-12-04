@@ -130,6 +130,7 @@ impl Default for MockApiState {
                     user_id: "mock-user".to_string(),
                     // X25519 base point (u=9); any valid curve point works here.
                     pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+                    xwing_pub_key_base64: None,
                 }],
                 hash_base_url: None,
                 feature_flags: Vec::new(),

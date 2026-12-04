@@ -460,6 +460,7 @@ mod tests {
             wrapping_keys: vec![BatchRecipient {
                 user_id: "u".into(),
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                xwing_pub_key_base64: None,
             }],
             hash_base_url: None,
             feature_flags: Vec::new(),

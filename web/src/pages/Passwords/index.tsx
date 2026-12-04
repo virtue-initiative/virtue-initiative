@@ -102,7 +102,9 @@ function AddPasswordButton() {
       return;
     }
 
-    const pubKey = user.pub_key;
+    // API-043: the X-Wing key when the account has one.
+    const suite = user.xwing_pub_key ? 'xwing' : 'x25519';
+    const pubKey = user.xwing_pub_key ?? user.pub_key;
     await once(async () => {
       setSaving(true);
       try {
@@ -110,7 +112,7 @@ function AddPasswordButton() {
           Uint8Array.fromBase64(pubKey),
           textEncoder.encode(value),
         );
-        await api.createPassword(label, wrapped.toBase64());
+        await api.createPassword(label, wrapped.toBase64(), suite);
         close();
       } catch (err) {
         const message = describeError(err, 'Failed to create locked password');
@@ -183,12 +185,14 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       return;
     }
 
-    const privateKey = api.session.privateKey;
+    const { privateKey, xwingPrivateKey } = api.session;
     await once(async () => {
       setRevealing(true);
       try {
-        const { wrapped_value } = await api.revealPassword(password.id);
-        const plainBytes = await decryptForOwnKey(privateKey, Uint8Array.fromBase64(wrapped_value));
+        const { wrapped_value, suite } = await api.revealPassword(password.id);
+        const key = suite === 'xwing' ? xwingPrivateKey : privateKey;
+        if (!key) throw new Error('Your account is not set up for locked passwords yet.');
+        const plainBytes = await decryptForOwnKey(key, Uint8Array.fromBase64(wrapped_value), suite);
         setRevealedValue(textDecoder.decode(plainBytes));
       } catch (err) {
         const message = describeError(err, 'Failed to reveal password');

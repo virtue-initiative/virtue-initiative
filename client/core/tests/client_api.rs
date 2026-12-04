@@ -11,8 +11,18 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use virtue_core::module::status;
 use virtue_core::testing::Scenario;
-use virtue_core::{ChosenServer, CoreError, DaemonState};
+use virtue_core::{ChosenServer, Config, CoreError, DaemonState};
+
+/// Runs the closure when dropped, including while a failed assertion unwinds.
+struct StopOnDrop<F: Fn()>(F);
+
+impl<F: Fn()> Drop for StopOnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
 
 // ── CORE-007: how the methods behave ─────────────────────────────────────────
 
@@ -24,6 +34,8 @@ fn blocking_requests_are_persisted_before_they_return() {
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
         let daemon = &scenario.daemon;
+        // A failed assertion must still stop the loop, or the scope never ends.
+        let _stop = StopOnDrop(|| daemon.request_stop());
 
         daemon.note_user_stop("test");
         assert!(
@@ -65,6 +77,7 @@ fn flush_batch_now_returns_once_the_loop_has_applied_it() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         scenario.daemon.flush_batch_now();
         let uploaded = eventually(|| !scenario.api.state().batch_uploads.is_empty());
@@ -111,6 +124,7 @@ fn request_stop_does_not_block_and_stops_the_next_loop_that_starts() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
         let stopped = eventually(|| handle.is_finished());
         if !stopped {
             // Don't hang the test run on a loop that ignored the request.
@@ -138,6 +152,7 @@ fn login_revokes_the_existing_session_registers_a_device_and_enables_capture() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         let device_id = scenario
             .daemon
@@ -318,6 +333,32 @@ fn a_login_starts_from_a_fresh_state() {
     assert!(state.screenshot.enabled);
 }
 
+// CLIENT-016, CORE-010: the status computed from the state file alone, as a GUI
+// reads it with the daemon stopped, names the account until sign-out.
+#[test]
+fn status_from_the_state_file_names_the_account_until_sign_out() {
+    let mut scenario = Scenario::authenticated();
+    let email_on_disk = |scenario: &Scenario| {
+        let config = Config::new(
+            "https://api.example.org",
+            "device",
+            "platform",
+            scenario.state_dir_path().to_path_buf(),
+            Duration::from_secs(300),
+            Duration::from_secs(60),
+        );
+        status::build(&persisted(scenario), &config, false).account_email
+    };
+
+    scenario
+        .login("new@example.org", "secret", None)
+        .expect("login succeeds");
+    assert_eq!(email_on_disk(&scenario).as_deref(), Some("new@example.org"));
+
+    scenario.logout().expect("logout succeeds");
+    assert_eq!(email_on_disk(&scenario), None);
+}
+
 // CORE-008: a failed login keeps the existing session.
 #[test]
 fn a_failed_login_keeps_the_existing_session() {
@@ -328,6 +369,7 @@ fn a_failed_login_keeps_the_existing_session() {
 
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let _stop = StopOnDrop(|| scenario.daemon.request_stop());
 
         let result = scenario.daemon.login("me@example.org", "wrong", None, None);
         assert!(result.is_err());
@@ -491,6 +533,84 @@ fn a_login_to_a_server_that_does_not_resolve_keeps_the_current_session() {
     drop(api);
     assert!(scenario.status().is_authenticated);
     assert_eq!(scenario.status().web_app_url, None);
+}
+
+// CORE-008, CORE-009, CORE-010: the server is remembered as typed, less the
+// surrounding whitespace, through logout and a restart, until a login to the
+// default server.
+#[test]
+fn the_typed_server_is_remembered_until_a_login_to_the_default_one() {
+    let mut scenario = Scenario::new();
+    assert_eq!(scenario.status().remembered_server, None);
+    scenario.api.program_resolve_server(Ok(chosen_server()));
+    scenario
+        .login_to_server("me@example.org", "secret", "  virtue.example.org/ \n")
+        .expect("login succeeds");
+    let typed = Some("virtue.example.org/");
+    assert_eq!(scenario.status().remembered_server.as_deref(), typed);
+
+    scenario.logout().expect("logout succeeds");
+    assert_eq!(scenario.status().remembered_server.as_deref(), typed);
+    let mut next = restart_with(&scenario, T0, |_, _| {});
+    assert_eq!(next.status().remembered_server.as_deref(), typed);
+
+    next.login("me@example.org", "secret", None)
+        .expect("login succeeds");
+    assert_eq!(next.status().remembered_server, None);
+    next.logout().expect("logout succeeds");
+    assert_eq!(next.status().remembered_server, None);
+}
+
+// CORE-008: a failed login leaves the remembered server unchanged.
+#[test]
+fn a_failed_login_keeps_the_remembered_server() {
+    let mut scenario = Scenario::new();
+    scenario.api.program_resolve_server(Ok(chosen_server()));
+    scenario
+        .login_to_server("me@example.org", "secret", "virtue.example.org")
+        .expect("login succeeds");
+    scenario.logout().expect("logout succeeds");
+
+    scenario.api.program_resolve_server(Err(CoreError::Remote(
+        "No Virtue server found at https://nowhere.example.org.".into(),
+    )));
+    assert!(
+        scenario
+            .login_to_server("me@example.org", "secret", "nowhere.example.org")
+            .is_err()
+    );
+    scenario
+        .api
+        .program_register_device(Err(CoreError::CommandFailed("wrong password".into())));
+    assert!(scenario.login("me@example.org", "wrong", None).is_err());
+
+    assert_eq!(
+        scenario.status().remembered_server.as_deref(),
+        Some("virtue.example.org")
+    );
+}
+
+// CORE-009: the logout of a device the server rejects keeps the remembered server too.
+#[test]
+fn a_rejected_device_keeps_the_remembered_server() {
+    let mut scenario = Scenario::new();
+    scenario.api.program_resolve_server(Ok(chosen_server()));
+    scenario
+        .login_to_server("me@example.org", "secret", "virtue.example.org")
+        .expect("login succeeds");
+    scenario.api.program_batch(Err(CoreError::HttpStatus {
+        status: 401,
+        message: "gone".into(),
+    }));
+    scenario.queue_upload(dev("rejected"));
+    scenario.at_t(T0).flush_batch_now().tick();
+
+    let status = scenario.status();
+    assert!(!status.is_authenticated);
+    assert_eq!(
+        status.remembered_server.as_deref(),
+        Some("virtue.example.org")
+    );
 }
 
 // CORE-009: logout revokes the session best-effort, clears the credentials and disables capture.

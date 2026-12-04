@@ -62,6 +62,7 @@ From `landing/`:
 ```bash
 bun install
 GITHUB_TOKEN=stub bun run typecheck
+bun run test
 bun run format:check
 GITHUB_TOKEN=stub bun run build
 ```
@@ -168,6 +169,7 @@ cargo clippy --target aarch64-apple-darwin -p virtue-core --all-targets -- -D wa
 cargo clippy --target aarch64-apple-darwin -p virtue-mac --all-targets -- -D warnings
 cargo test --target aarch64-apple-darwin -p virtue-core
 cargo test --target aarch64-apple-darwin -p virtue-core --features testing --tests
+cargo test --target aarch64-apple-darwin -p virtue-text-detection
 (cd shared-swift && swift test)
 ./mac/scripts/build-dmg.sh --profile debug --arch arm64
 ```

@@ -18,6 +18,9 @@ import type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -57,6 +60,9 @@ export type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -229,10 +235,10 @@ export const api = {
     return req<LoginMaterial>(`/user/login-material?${qs.toString()}`);
   },
 
-  login: (email: string, password_auth: string, timezone?: string) =>
+  login: (payload: LoginPayload) =>
     req<void>('/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password_auth, ...(timezone ? { timezone } : {}) }),
+      body: JSON.stringify(payload),
     }),
 
   signupRequest: (email: string, to?: string, turnstileToken?: string) =>
@@ -296,15 +302,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  resetPassword: (
-    token: string,
-    payload: {
-      password_auth: string;
-      password_salt: string;
-      pub_key?: string;
-      encrypted_priv_key?: string;
-    },
-  ) =>
+  resetPassword: (token: string, payload: Omit<PasswordResetPayload, 'token'>) =>
     req<void>('/password-reset/finalize', {
       method: 'POST',
       body: JSON.stringify({ token, ...payload }),

@@ -6,11 +6,19 @@
 
 mod common;
 
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use common::*;
+use hpke::aead::AesGcm256;
+use hpke::kdf::HkdfSha256;
+use hpke::kem::{Kem, X25519HkdfSha256, XWing};
+use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
 use virtue_core::CoreError;
 use virtue_core::api::{DeviceState, UploadedBatchResponse};
 use virtue_core::model::{AnnouncementLevel, BatchRecipient, DeviceAnnouncement, DeviceSettings};
-use virtue_core::testing::Scenario;
+use virtue_core::testing::{MockApiClient, Scenario, TestPlatformHooks};
 
 /// An authenticated scenario with the next screenshot far away, so the only
 /// events are the ones a test queues.
@@ -19,6 +27,9 @@ fn quiet_scenario() -> Scenario {
     scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(FAR_FUTURE));
     scenario
 }
+
+/// The X25519 base point (u=9), a valid public key.
+const X25519_BASE_POINT: &str = "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 fn down() -> CoreError {
     CoreError::CommandFailed("server down".into())
@@ -203,10 +214,213 @@ fn a_batch_that_cannot_be_built_backs_off_like_a_failed_upload() {
     assert!(scenario.api.state().batch_uploads.is_empty());
     scenario.with_state_mut(|s| {
         s.upload.settings.as_mut().unwrap().wrapping_keys[0].pub_key_base64 =
-            "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into();
+            X25519_BASE_POINT.into();
     });
     scenario.at_t(second_retry).tick();
     assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+}
+
+// ── Access keys ──────────────────────────────────────────────────────────────
+
+/// Opens an `enc || ciphertext` access key with the suite `K` (BATCH-005).
+fn open_access_key<K: Kem>(private_key: &K::PrivateKey, wrapped: &str, enc_len: usize) -> Vec<u8> {
+    let envelope = B64.decode(wrapped).expect("standard padded base64");
+    let enc = K::EncappedKey::from_bytes(&envelope[..enc_len]).expect("encapsulated key");
+    setup_receiver::<AesGcm256, HkdfSha256, K>(&OpModeR::Base, private_key, &enc, b"")
+        .expect("receiver setup")
+        .open(&envelope[enc_len..], b"")
+        .expect("the access key opens")
+}
+
+/// A restart configuration under which no settings fetch succeeds, so the saved
+/// ones stay: the one on startup and the one for a hash token.
+fn no_settings(_: &TestPlatformHooks, api: &MockApiClient) {
+    api.program_get_device_settings(Err(down()));
+    api.program_get_device_settings(Err(down()));
+}
+
+/// `(user_id, decoded length)` of each access key in the only batch uploaded.
+fn access_key_sizes(scenario: &Scenario) -> Vec<(String, usize)> {
+    let api = scenario.api.state();
+    assert_eq!(api.batch_uploads.len(), 1);
+    api.batch_uploads[0]
+        .batch
+        .access_keys
+        .iter()
+        .map(|key| {
+            let wrapped = B64.decode(&key.hpke_key_base64).expect("base64");
+            (key.user_id.clone(), wrapped.len())
+        })
+        .collect()
+}
+
+fn xwing_recipient(user_id: &str, xwing_pub_key_base64: String) -> BatchRecipient {
+    BatchRecipient {
+        user_id: user_id.into(),
+        pub_key_base64: X25519_BASE_POINT.into(),
+        xwing_pub_key_base64: Some(xwing_pub_key_base64),
+    }
+}
+
+// CORE-005, BATCH-005: each recipient gets the batch key wrapped with X-Wing
+// when they have an X-Wing key, and with X25519 otherwise.
+#[test]
+fn each_recipient_gets_the_batch_key_in_the_suite_of_their_keys() {
+    let (_, owner_x25519_pub) = X25519HkdfSha256::gen_keypair();
+    let (owner_xwing, owner_xwing_pub) = XWing::gen_keypair();
+    let (partner_x25519, partner_x25519_pub) = X25519HkdfSha256::gen_keypair();
+
+    let mut scenario = quiet_scenario();
+    scenario.with_state_mut(|s| {
+        s.upload.settings.as_mut().unwrap().wrapping_keys = vec![
+            BatchRecipient {
+                user_id: "owner".into(),
+                pub_key_base64: B64.encode(owner_x25519_pub.to_bytes()),
+                xwing_pub_key_base64: Some(B64.encode(owner_xwing_pub.to_bytes())),
+            },
+            BatchRecipient {
+                user_id: "partner".into(),
+                pub_key_base64: B64.encode(partner_x25519_pub.to_bytes()),
+                xwing_pub_key_base64: None,
+            },
+        ];
+    });
+    scenario.queue_upload(dev("shared")).flush_batch_now();
+    scenario.at_t(T0).tick();
+
+    assert_eq!(
+        access_key_sizes(&scenario),
+        [("owner".to_string(), 1168), ("partner".to_string(), 80)]
+    );
+    let api = scenario.api.state();
+    let batch = &api.batch_uploads[0].batch;
+    let owner_key =
+        open_access_key::<XWing>(&owner_xwing, &batch.access_keys[0].hpke_key_base64, 1120);
+    let partner_key = open_access_key::<X25519HkdfSha256>(
+        &partner_x25519,
+        &batch.access_keys[1].hpke_key_base64,
+        32,
+    );
+    assert_eq!(owner_key, partner_key);
+    Aes256Gcm::new_from_slice(&owner_key)
+        .expect("32-byte batch key")
+        .decrypt(Nonce::from_slice(&batch.bytes[..12]), &batch.bytes[12..])
+        .expect("the batch key opens the batch");
+}
+
+// CORE-005: a recipient's X-Wing key is saved with the settings, so a batch
+// built after a restart without the server still uses it.
+#[test]
+fn a_saved_xwing_key_is_used_after_a_restart() {
+    let (_, xwing_pub) = XWing::gen_keypair();
+    let recipient = xwing_recipient("owner", B64.encode(xwing_pub.to_bytes()));
+
+    let first = Scenario::authenticated();
+    let second = Scenario::authenticated_with_state_dir_configured(
+        first.state_dir_path().to_path_buf(),
+        T0,
+        |_, api| api.state().default_device_settings.wrapping_keys = vec![recipient],
+    );
+    let mut third = Scenario::authenticated_with_state_dir_configured(
+        second.state_dir_path().to_path_buf(),
+        T0,
+        no_settings,
+    );
+    third.queue_upload(dev("later")).flush_batch_now();
+    third.at_t(T0).tick();
+
+    assert_eq!(access_key_sizes(&third), [("owner".to_string(), 1168)]);
+}
+
+// CORE-016: recipients saved without an `xwing_pub_key`, as by clients that
+// predate it, load and are treated as having none.
+#[test]
+fn recipients_saved_by_an_older_client_load_and_get_x25519() {
+    let first = Scenario::authenticated();
+    let old_state = serde_json::json!({
+        "version": 1,
+        "auth": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "account_email": "old@example.org",
+        },
+        "screenshot": {"enabled": true, "next_screenshot_at_ms": FAR_FUTURE},
+        "upload": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "settings": {
+                "device_id": "d",
+                "name": "old device",
+                "platform": "linux",
+                "wrapping_keys": [{"user_id": "old-owner", "pub_key_base64": X25519_BASE_POINT}],
+                "hash_base_url": null,
+            },
+            "pending_batch_events": [{"ts": T0, "risk": 0.0, "encoded": [1, 2, 3]}],
+        },
+    });
+    std::fs::write(
+        first.state_dir_path().join("event_state.json"),
+        old_state.to_string(),
+    )
+    .expect("write the old state file");
+
+    let mut second = Scenario::authenticated_with_state_dir_configured(
+        first.state_dir_path().to_path_buf(),
+        T0,
+        no_settings,
+    );
+    second.flush_batch_now();
+    second.at_t(T0).tick();
+
+    assert_eq!(access_key_sizes(&second), [("old-owner".to_string(), 80)]);
+}
+
+// CORE-005, BATCH-005: an X-Wing key that can't be used holds the batch back,
+// like a bad `pub_key`. The batch is never wrapped with X25519 instead.
+#[test]
+fn an_unusable_xwing_key_holds_the_batch_instead_of_falling_back() {
+    let (_, xwing_pub) = XWing::gen_keypair();
+    let good = xwing_pub.to_bytes().to_vec();
+    let cases = [
+        ("empty", String::new()),
+        ("not base64", "not base64!".to_string()),
+        ("an X25519 key", X25519_BASE_POINT.to_string()),
+        ("one byte short", B64.encode(&good[..1215])),
+        (
+            "one byte long",
+            B64.encode([good.as_slice(), &[0]].concat()),
+        ),
+        ("not an ML-KEM key", B64.encode([0xff_u8; 1216])),
+    ];
+
+    for (name, bad) in cases {
+        let mut scenario = quiet_scenario();
+        scenario.with_state_mut(|s| {
+            s.upload.settings.as_mut().unwrap().wrapping_keys = vec![xwing_recipient("owner", bad)];
+        });
+        scenario.queue_upload(dev("held")).flush_batch_now();
+        scenario.at_t(T0).tick();
+
+        assert!(scenario.api.state().batch_uploads.is_empty(), "{name}");
+        let state = scenario.state();
+        assert_eq!(state.upload.pending_batch_events.len(), 1, "{name}");
+        assert!(state.upload.batch_backoff.next_attempt_at_ms > T0, "{name}");
+
+        // The server gets a usable key. The device fetches it with the next event
+        // once its hash token is old, and the batch goes through.
+        scenario.api.state().default_device_settings.wrapping_keys =
+            vec![xwing_recipient("owner", B64.encode(&good))];
+        scenario
+            .at_t(T0 + 2 * 60 * 60 * 1_000)
+            .queue_upload(dev("later"))
+            .flush_batch_now()
+            .tick()
+            .advance(60_000)
+            .tick();
+        assert_eq!(
+            access_key_sizes(&scenario),
+            [("owner".to_string(), 1168)],
+            "{name}"
+        );
+    }
 }
 
 // ── The screen lock gate ─────────────────────────────────────────────────────
@@ -638,7 +852,8 @@ fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
         wrapping_keys: (0..recipients)
             .map(|i| BatchRecipient {
                 user_id: format!("user-{i}"),
-                pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                pub_key_base64: X25519_BASE_POINT.into(),
+                xwing_pub_key_base64: None,
             })
             .collect(),
         hash_base_url: None,
@@ -816,4 +1031,232 @@ fn an_unauthorized_hash_upload_fetches_a_new_token_before_the_next_one() {
     );
     assert_eq!(api.hash_uploads.len(), 2);
     assert_eq!(api.hash_uploads[1].hash_jwt, "fresh-token");
+}
+
+// ── The backoff schedule ─────────────────────────────────────────────────────
+
+/// A time that is not a multiple of 250 ms, so the backoff's jitter is not zero.
+const UNEVEN: i64 = T0 + 123;
+
+fn http(status: u16) -> CoreError {
+    CoreError::HttpStatus {
+        status,
+        message: String::new(),
+    }
+}
+
+// CORE-005: the wait starts at 1 second, doubles up to 20 minutes, and gets under
+// 250 ms of jitter.
+#[test]
+fn the_backoff_doubles_from_one_second_to_twenty_minutes() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("retry me"));
+
+    let mut now = UNEVEN;
+    for attempt in 0..14 {
+        scenario.api.program_hash(Err(down()));
+        scenario.at_t(now).tick();
+        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        let nominal = (1_000_i64 << attempt).min(20 * 60 * 1_000);
+        assert!(
+            (nominal..nominal + 250).contains(&(retry - now)),
+            "attempt {attempt} waits {} ms",
+            retry - now
+        );
+        now = retry;
+    }
+}
+
+// CORE-005: after a success the next wait starts from 1 second again.
+#[test]
+fn a_success_starts_the_backoff_over() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(down()));
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(T0).tick();
+    for _ in 0..2 {
+        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        scenario.at_t(retry).tick();
+    }
+    assert!(scenario.state().upload.pending_hash_events.is_empty());
+
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("two"));
+    scenario.advance(1_000).tick();
+    let wait = scenario.state().upload.hash_backoff.next_attempt_at_ms - scenario.clock.now_ms();
+    assert!((1_000..1_250).contains(&wait), "waits {wait} ms");
+}
+
+// CORE-013: flush_batch_now does not wait out a retry backoff.
+#[test]
+fn a_flush_retries_a_failed_batch_before_its_backoff_ends() {
+    let mut scenario = quiet_scenario();
+    scenario.api.program_batch(Err(down()));
+    scenario.queue_upload(dev("one")).flush_batch_now();
+    scenario.at_t(T0).tick();
+    assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+
+    scenario.flush_batch_now().advance(1).tick();
+    assert_eq!(scenario.api.state().batch_uploads.len(), 2);
+}
+
+// CORE-020: a batch with nobody to encrypt it to is not work a timer can progress.
+#[test]
+fn a_batch_without_recipients_does_not_pull_the_wakeup_earlier() {
+    let mut scenario = quiet_scenario();
+    scenario
+        .api
+        .state()
+        .default_device_settings
+        .wrapping_keys
+        .clear();
+    scenario.with_state_mut(|s| s.upload.settings.as_mut().unwrap().wrapping_keys.clear());
+    scenario.queue_upload(dev("held")).flush_batch_now();
+    scenario.at_t(T0).tick();
+
+    let state = scenario.state();
+    assert_eq!(state.upload.pending_batch_events.len(), 1);
+    assert!(state.next_wakeup_at_ms > T0 + 1_000);
+}
+
+// ── Hash server answers ──────────────────────────────────────────────────────
+
+// CORE-005: each hash upload carries the daemon's time in whole seconds.
+#[test]
+fn a_hash_upload_carries_the_time_in_seconds() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(1_234_567_890).tick();
+    assert_eq!(scenario.api.state().hash_uploads[0].unix_time, 1_234_567);
+}
+
+// CORE-005: an event the hash server rejects with a 400 is dropped.
+#[test]
+fn an_event_rejected_with_a_400_is_dropped() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(http(400)));
+    scenario.queue_upload(dev("bad"));
+    scenario.at_t(T0).tick();
+    scenario.advance(60_000).tick();
+
+    assert_eq!(scenario.api.state().hash_uploads.len(), 1);
+    assert!(queued_events(&scenario).is_empty());
+}
+
+// CORE-005: after a 409 the event is retried with a higher seq.
+#[test]
+fn an_event_refused_with_a_409_is_retried_with_a_higher_seq() {
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.api.program_hash(Err(http(409)));
+    scenario.queue_upload(dev("again"));
+    scenario.at_t(T0).tick();
+    scenario.advance(60_000).tick();
+
+    let seqs: Vec<u32> = scenario
+        .api
+        .state()
+        .hash_uploads
+        .iter()
+        .map(|h| h.seq)
+        .collect();
+    assert_eq!(seqs, [1, 2]);
+    assert!(scenario.state().upload.pending_hash_events.is_empty());
+}
+
+// CORE-005: the hash token is kept until it nears expiry, including across a failure
+// that is not the server rejecting it.
+#[test]
+fn a_fresh_hash_token_is_kept_across_an_ordinary_failure() {
+    // Late enough that two times added together exceed the token's lifetime.
+    let start = 1_000_000_000;
+    let mut scenario = quiet_scenario();
+    hold_batches(&mut scenario);
+    scenario.queue_upload(dev("one"));
+    scenario.at_t(start).tick();
+    let fetches = scenario.api.state().get_device_settings_calls.len();
+    let uploads = scenario.api.state().hash_uploads.len();
+
+    scenario.api.program_hash(Err(down()));
+    scenario.queue_upload(dev("two"));
+    scenario.advance(60_000).tick();
+    scenario.advance(60_000).tick();
+
+    let api = scenario.api.state();
+    // The failed attempt and its retry.
+    assert_eq!(api.hash_uploads.len(), uploads + 2);
+    assert_eq!(api.get_device_settings_calls.len(), fetches);
+}
+
+// ── The first batches after a login ──────────────────────────────────────────
+
+/// A freshly logged in scenario with no screenshots coming.
+fn logged_in() -> Scenario {
+    let mut scenario = Scenario::new();
+    scenario.at_t(T0);
+    scenario
+        .login("new@example.org", "password", None)
+        .expect("login");
+    scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(FAR_FUTURE));
+    scenario
+}
+
+/// Queues one event a second later, ticks, and returns the batch attempts so far.
+fn queue_and_tick(scenario: &mut Scenario) -> usize {
+    scenario.queue_upload(dev("event"));
+    scenario.advance(1_000).tick();
+    scenario.api.state().batch_uploads.len()
+}
+
+// CORE-005: the first 3 batches after a login do not wait for the batch interval.
+#[test]
+fn only_the_first_three_batches_after_a_login_skip_the_interval() {
+    let mut scenario = logged_in();
+    let attempts: Vec<usize> = (0..4).map(|_| queue_and_tick(&mut scenario)).collect();
+    assert_eq!(attempts, [1, 2, 3, 3]);
+}
+
+// CORE-005: a batch found to be stored already counts as one of those 3.
+#[test]
+fn an_already_stored_batch_counts_as_one_of_the_first_three() {
+    let mut scenario = logged_in();
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(already_stored(0, 0)));
+    assert_eq!(queue_and_tick(&mut scenario), 1);
+    tick_until(&mut scenario, 10, |s| {
+        s.api.state().batch_uploads.len() == 2
+    });
+    assert!(scenario.state().upload.pending_batch_events.is_empty());
+
+    // Let the backoff from those two attempts run out.
+    scenario.advance(60_000);
+    let attempts: Vec<usize> = (0..3).map(|_| queue_and_tick(&mut scenario)).collect();
+    assert_eq!(attempts, [3, 4, 4]);
+}
+
+// CORE-005: the event at the server chain's first_seq is not stored yet, so it is kept
+// even when an earlier failed attempt held it.
+#[test]
+fn already_stored_keeps_the_event_at_the_chains_first_seq() {
+    let mut scenario = quiet_scenario();
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(timed_out()));
+    scenario.api.program_batch(Err(already_stored(3, 3)));
+    scenario
+        .queue_upload(dev("one"))
+        .queue_upload(dev("two"))
+        .flush_batch_now();
+    scenario.at_t(T0).tick();
+    scenario.queue_upload(dev("three"));
+    scenario.advance(1).tick();
+
+    tick_until(&mut scenario, 10, |s| {
+        s.api.state().batch_uploads.len() == 4
+    });
+    assert_eq!(batch_seqs(&scenario)[3], (Some(3), Some(3)));
 }

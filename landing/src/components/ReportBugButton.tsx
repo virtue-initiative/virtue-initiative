@@ -49,6 +49,7 @@ export function ReportBugButton({ variant, label = 'Report an issue' }: ReportBu
           message,
           contact_email: contactEmail.trim() || undefined,
           platform: 'web',
+          page: window.location.origin + window.location.pathname,
         }),
       );
       const response = await fetch(`${API_URL}/bug-report`, { method: 'POST', body: form });

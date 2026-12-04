@@ -15,6 +15,7 @@ import {
   privateKeyFor,
   publicKeyFor,
   setWebsite,
+  xwingKeysFor,
   signupAndGetCookie,
 } from './helpers';
 import {
@@ -65,6 +66,7 @@ async function passwordBody(email: string, tag = 'new', password = 'new-password
     password_auth: await passwordAuthFor(password),
     password_salt: await passwordSaltFor(`${email}:${tag}`),
     encrypted_priv_key: privateKeyFor(`${email}:${tag}`),
+    encrypted_xwing_priv_key: (await xwingKeysFor(`${email}:${tag}`)).encrypted_xwing_priv_key,
   };
 }
 
@@ -186,6 +188,8 @@ describe('Validation (API-004)', () => {
     password_salt: Buffer.alloc(16, 2).toString('base64'),
     pub_key: Buffer.alloc(32, 3).toString('base64'),
     encrypted_priv_key: Buffer.alloc(48, 4).toString('base64'),
+    xwing_pub_key: Buffer.alloc(1216, 5).toString('base64'),
+    encrypted_xwing_priv_key: Buffer.alloc(60, 6).toString('base64'),
   };
   const dropped = <T extends Record<string, unknown>>(body: T, key: keyof T) => {
     const { [key]: _removed, ...rest } = body;
@@ -417,6 +421,7 @@ describe('Status codes (API-006)', () => {
       password_salt: await passwordSaltFor('new@example.com'),
       pub_key: await publicKeyFor('new@example.com'),
       encrypted_priv_key: privateKeyFor('new@example.com'),
+      ...(await xwingKeysFor('new@example.com')),
     });
     expect(signup.status).toBe(200);
     expect(await signup.json()).toHaveProperty('user');
@@ -556,6 +561,7 @@ describe('GET /user (API-019)', () => {
       name: 'Una User',
       pub_key: await publicKeyFor(EMAIL),
       encrypted_priv_key: privateKeyFor(EMAIL),
+      ...(await xwingKeysFor(EMAIL)),
       dns_filter_domain: null,
       feature_flags: [],
     });
@@ -1020,6 +1026,7 @@ describe('POST /user/password (API-050)', () => {
       password_salt: await passwordSaltFor('attacker'),
       pub_key: await publicKeyFor('attacker'),
       encrypted_priv_key: privateKeyFor('attacker'),
+      ...(await xwingKeysFor('attacker')),
     });
     expect(finalize.status).toBeGreaterThanOrEqual(400);
     expect((await login(EMAIL, 'new-password')).status).toBe(204);

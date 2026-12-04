@@ -27,4 +27,14 @@ final class CoreServiceStatusTests: XCTestCase {
             .info
         )
     }
+
+    // CORE-010, CLIENT-034: the server to offer at sign-in decodes from status
+    // and is absent when the core sends none.
+    func testDecodesTheRememberedServer() {
+        XCTAssertNil(decode("")?.rememberedServer)
+        XCTAssertNil(decode(",\"remembered_server\":null")?.rememberedServer)
+        XCTAssertEqual(
+            decode(",\"remembered_server\":\"virtue.example.org\"")?.rememberedServer,
+            "virtue.example.org")
+    }
 }

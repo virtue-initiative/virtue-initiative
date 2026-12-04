@@ -27,6 +27,9 @@ Starting the dev server first refreshes the release data `/download` shows
   uses.
 - `src/content/download-instructions/`: per-platform install steps shown on `/download`.
 - `src/content/blog/`: release notes and posts.
+- `src/content/roadmap.yaml`: the items on `/roadmap` (`SPEC.md`, LAND-002 to LAND-007). The
+  file's comment lists the fields. The order of open items is their priority. A bad item or a
+  `notes` field naming a missing post fails the build.
 - `scripts/build-appcast.mjs`: writes `appcast.xml`, the macOS Sparkle feed
   (`client/mac/RELEASING.md`).
 - `scripts/build-android-update.mjs`: writes `android-update.json`, the Android update feed

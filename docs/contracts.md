@@ -59,7 +59,7 @@ argon2id(password, salt=password_salt, m/t/p=params, len=32)
 then HKDF-SHA256("auth", argon_output) → Base64 string sent as password_auth
 ```
 
-The web app also derives `HKDF-SHA256("key", argon_output)` to encrypt the user's private key.
+The web app also derives `HKDF-SHA256("key", argon_output)` to encrypt the user's private keys.
 That one is web-only (see [`accounts-and-keys.md`](accounts-and-keys.md)).
 
 - Rust: `derive_password_auth` in `client/core/src/crypto.rs`
@@ -67,12 +67,19 @@ That one is web-only (see [`accounts-and-keys.md`](accounts-and-keys.md)).
 
 ## 5. HPKE key wrapping
 
-Each batch key is wrapped once for each reader using
-`DhkemX25519HkdfSha256 / HkdfSha256 / Aes256Gcm`. Wire format: `enc[kem.encSize bytes] ||
-ciphertext`.
+Each batch key is wrapped once for each reader using HPKE with `HkdfSha256 / Aes256Gcm` and one of
+two KEMs, `DhkemX25519HkdfSha256` or X-Wing (BATCH-005). Wire format: `enc[kem.encSize bytes] ||
+ciphertext`, and a reader tells the two apart by length.
 
 - Rust: `client/core/src/crypto.rs`
 - TypeScript: `unwrapBatchKey` and `encryptForPublicKey` in `web/src/utils/api/crypto.ts`
+
+Rust seals in both suites and never opens, so its tests open what it sealed, and the X-Wing
+vectors (`hpke-xwing.json` and `xwing-draft11.json`), with the `hpke` library. The web app seals and
+opens both. Its tests run `hpke-xwing.json` through the web app's own functions, and the draft's
+vectors through `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte seed. The two
+libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
+move a key between the two.
 
 ## Shared JSON shapes
 
