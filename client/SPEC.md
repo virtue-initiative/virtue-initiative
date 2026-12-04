@@ -170,10 +170,7 @@ Shared rules for every platform that updates itself:
 - Linux: removing the package MUST remove the global enablement, disable the update timer, and stop and disable the service for every logged-in user, running each user's commands as CLIENT-003 does. Upgrades run the same stop, then CLIENT-003's start.
 - macOS, Android and iOS: uninstalling is left to the OS; the apps do nothing at uninstall.
 - Windows: an MSIX uninstall runs no app code, so the app MUST keep nothing outside the package that needs cleaning up. The device state lives in the package's own folder (CLIENT-002), which the OS deletes, so a reinstall starts signed out. The `VirtueResidentWatchdog` task (CLIENT-028) is the one thing the package does not own, and it MUST expire and be deleted by Task Scheduler on its own once the app stops renewing it. A task, script or helper MUST NOT run at or after uninstall to delete files.
-
-> OPEN: no platform records anything at uninstall, so partners only notice through missing activity and check-ins — should uninstall send Monitoring Stopped by User where possible?
-
-> OPEN: macOS leaves the KeepAlive LaunchAgent plist pointing at the deleted app — should it be cleaned up?
+- Uninstalling MUST NOT try to notify partners. They learn of it from missing activity and check-ins.
 
 ## CLIENT-015 Communication between UI and daemon
 
