@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit
  *   update, never after a manual sideload), Android 12+ installs it silently
  *   with USER_ACTION_NOT_REQUIRED, from the background, and the accessibility
  *   service reconnects in the new process within about a second.
- * - Otherwise (the first update, or Android 10/11) the user has to confirm.
+ * - Otherwise (the first update, or Android 11) the user has to confirm.
  *   A background app can't open that dialog, so a notification and an
  *   in-app button lead to MainActivity, which starts the session while in the
  *   foreground. If "Install unknown apps" is off for Virtue, Android's
