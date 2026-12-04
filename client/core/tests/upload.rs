@@ -6,11 +6,19 @@
 
 mod common;
 
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use common::*;
+use hpke::aead::AesGcm256;
+use hpke::kdf::HkdfSha256;
+use hpke::kem::{Kem, X25519HkdfSha256, XWing};
+use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
 use virtue_core::CoreError;
 use virtue_core::api::{DeviceState, UploadedBatchResponse};
 use virtue_core::model::{AnnouncementLevel, BatchRecipient, DeviceAnnouncement, DeviceSettings};
-use virtue_core::testing::Scenario;
+use virtue_core::testing::{MockApiClient, Scenario, TestPlatformHooks};
 
 /// An authenticated scenario with the next screenshot far away, so the only
 /// events are the ones a test queues.
@@ -19,6 +27,9 @@ fn quiet_scenario() -> Scenario {
     scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(FAR_FUTURE));
     scenario
 }
+
+/// The X25519 base point (u=9), a valid public key.
+const X25519_BASE_POINT: &str = "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 fn down() -> CoreError {
     CoreError::CommandFailed("server down".into())
@@ -203,10 +214,213 @@ fn a_batch_that_cannot_be_built_backs_off_like_a_failed_upload() {
     assert!(scenario.api.state().batch_uploads.is_empty());
     scenario.with_state_mut(|s| {
         s.upload.settings.as_mut().unwrap().wrapping_keys[0].pub_key_base64 =
-            "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into();
+            X25519_BASE_POINT.into();
     });
     scenario.at_t(second_retry).tick();
     assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+}
+
+// ── Access keys ──────────────────────────────────────────────────────────────
+
+/// Opens an `enc || ciphertext` access key with the suite `K` (BATCH-005).
+fn open_access_key<K: Kem>(private_key: &K::PrivateKey, wrapped: &str, enc_len: usize) -> Vec<u8> {
+    let envelope = B64.decode(wrapped).expect("standard padded base64");
+    let enc = K::EncappedKey::from_bytes(&envelope[..enc_len]).expect("encapsulated key");
+    setup_receiver::<AesGcm256, HkdfSha256, K>(&OpModeR::Base, private_key, &enc, b"")
+        .expect("receiver setup")
+        .open(&envelope[enc_len..], b"")
+        .expect("the access key opens")
+}
+
+/// A restart configuration under which no settings fetch succeeds, so the saved
+/// ones stay: the one on startup and the one for a hash token.
+fn no_settings(_: &TestPlatformHooks, api: &MockApiClient) {
+    api.program_get_device_settings(Err(down()));
+    api.program_get_device_settings(Err(down()));
+}
+
+/// `(user_id, decoded length)` of each access key in the only batch uploaded.
+fn access_key_sizes(scenario: &Scenario) -> Vec<(String, usize)> {
+    let api = scenario.api.state();
+    assert_eq!(api.batch_uploads.len(), 1);
+    api.batch_uploads[0]
+        .batch
+        .access_keys
+        .iter()
+        .map(|key| {
+            let wrapped = B64.decode(&key.hpke_key_base64).expect("base64");
+            (key.user_id.clone(), wrapped.len())
+        })
+        .collect()
+}
+
+fn xwing_recipient(user_id: &str, xwing_pub_key_base64: String) -> BatchRecipient {
+    BatchRecipient {
+        user_id: user_id.into(),
+        pub_key_base64: X25519_BASE_POINT.into(),
+        xwing_pub_key_base64: Some(xwing_pub_key_base64),
+    }
+}
+
+// CORE-005, BATCH-005: each recipient gets the batch key wrapped with X-Wing
+// when they have an X-Wing key, and with X25519 otherwise.
+#[test]
+fn each_recipient_gets_the_batch_key_in_the_suite_of_their_keys() {
+    let (_, owner_x25519_pub) = X25519HkdfSha256::gen_keypair();
+    let (owner_xwing, owner_xwing_pub) = XWing::gen_keypair();
+    let (partner_x25519, partner_x25519_pub) = X25519HkdfSha256::gen_keypair();
+
+    let mut scenario = quiet_scenario();
+    scenario.with_state_mut(|s| {
+        s.upload.settings.as_mut().unwrap().wrapping_keys = vec![
+            BatchRecipient {
+                user_id: "owner".into(),
+                pub_key_base64: B64.encode(owner_x25519_pub.to_bytes()),
+                xwing_pub_key_base64: Some(B64.encode(owner_xwing_pub.to_bytes())),
+            },
+            BatchRecipient {
+                user_id: "partner".into(),
+                pub_key_base64: B64.encode(partner_x25519_pub.to_bytes()),
+                xwing_pub_key_base64: None,
+            },
+        ];
+    });
+    scenario.queue_upload(dev("shared")).flush_batch_now();
+    scenario.at_t(T0).tick();
+
+    assert_eq!(
+        access_key_sizes(&scenario),
+        [("owner".to_string(), 1168), ("partner".to_string(), 80)]
+    );
+    let api = scenario.api.state();
+    let batch = &api.batch_uploads[0].batch;
+    let owner_key =
+        open_access_key::<XWing>(&owner_xwing, &batch.access_keys[0].hpke_key_base64, 1120);
+    let partner_key = open_access_key::<X25519HkdfSha256>(
+        &partner_x25519,
+        &batch.access_keys[1].hpke_key_base64,
+        32,
+    );
+    assert_eq!(owner_key, partner_key);
+    Aes256Gcm::new_from_slice(&owner_key)
+        .expect("32-byte batch key")
+        .decrypt(Nonce::from_slice(&batch.bytes[..12]), &batch.bytes[12..])
+        .expect("the batch key opens the batch");
+}
+
+// CORE-005: a recipient's X-Wing key is saved with the settings, so a batch
+// built after a restart without the server still uses it.
+#[test]
+fn a_saved_xwing_key_is_used_after_a_restart() {
+    let (_, xwing_pub) = XWing::gen_keypair();
+    let recipient = xwing_recipient("owner", B64.encode(xwing_pub.to_bytes()));
+
+    let first = Scenario::authenticated();
+    let second = Scenario::authenticated_with_state_dir_configured(
+        first.state_dir_path().to_path_buf(),
+        T0,
+        |_, api| api.state().default_device_settings.wrapping_keys = vec![recipient],
+    );
+    let mut third = Scenario::authenticated_with_state_dir_configured(
+        second.state_dir_path().to_path_buf(),
+        T0,
+        no_settings,
+    );
+    third.queue_upload(dev("later")).flush_batch_now();
+    third.at_t(T0).tick();
+
+    assert_eq!(access_key_sizes(&third), [("owner".to_string(), 1168)]);
+}
+
+// CORE-016: recipients saved without an `xwing_pub_key`, as by clients that
+// predate it, load and are treated as having none.
+#[test]
+fn recipients_saved_by_an_older_client_load_and_get_x25519() {
+    let first = Scenario::authenticated();
+    let old_state = serde_json::json!({
+        "version": 1,
+        "auth": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "account_email": "old@example.org",
+        },
+        "screenshot": {"enabled": true, "next_screenshot_at_ms": FAR_FUTURE},
+        "upload": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "settings": {
+                "device_id": "d",
+                "name": "old device",
+                "platform": "linux",
+                "wrapping_keys": [{"user_id": "old-owner", "pub_key_base64": X25519_BASE_POINT}],
+                "hash_base_url": null,
+            },
+            "pending_batch_events": [{"ts": T0, "risk": 0.0, "encoded": [1, 2, 3]}],
+        },
+    });
+    std::fs::write(
+        first.state_dir_path().join("event_state.json"),
+        old_state.to_string(),
+    )
+    .expect("write the old state file");
+
+    let mut second = Scenario::authenticated_with_state_dir_configured(
+        first.state_dir_path().to_path_buf(),
+        T0,
+        no_settings,
+    );
+    second.flush_batch_now();
+    second.at_t(T0).tick();
+
+    assert_eq!(access_key_sizes(&second), [("old-owner".to_string(), 80)]);
+}
+
+// CORE-005, BATCH-005: an X-Wing key that can't be used holds the batch back,
+// like a bad `pub_key`. The batch is never wrapped with X25519 instead.
+#[test]
+fn an_unusable_xwing_key_holds_the_batch_instead_of_falling_back() {
+    let (_, xwing_pub) = XWing::gen_keypair();
+    let good = xwing_pub.to_bytes().to_vec();
+    let cases = [
+        ("empty", String::new()),
+        ("not base64", "not base64!".to_string()),
+        ("an X25519 key", X25519_BASE_POINT.to_string()),
+        ("one byte short", B64.encode(&good[..1215])),
+        (
+            "one byte long",
+            B64.encode([good.as_slice(), &[0]].concat()),
+        ),
+        ("not an ML-KEM key", B64.encode([0xff_u8; 1216])),
+    ];
+
+    for (name, bad) in cases {
+        let mut scenario = quiet_scenario();
+        scenario.with_state_mut(|s| {
+            s.upload.settings.as_mut().unwrap().wrapping_keys = vec![xwing_recipient("owner", bad)];
+        });
+        scenario.queue_upload(dev("held")).flush_batch_now();
+        scenario.at_t(T0).tick();
+
+        assert!(scenario.api.state().batch_uploads.is_empty(), "{name}");
+        let state = scenario.state();
+        assert_eq!(state.upload.pending_batch_events.len(), 1, "{name}");
+        assert!(state.upload.batch_backoff.next_attempt_at_ms > T0, "{name}");
+
+        // The server gets a usable key. The device fetches it with the next event
+        // once its hash token is old, and the batch goes through.
+        scenario.api.state().default_device_settings.wrapping_keys =
+            vec![xwing_recipient("owner", B64.encode(&good))];
+        scenario
+            .at_t(T0 + 2 * 60 * 60 * 1_000)
+            .queue_upload(dev("later"))
+            .flush_batch_now()
+            .tick()
+            .advance(60_000)
+            .tick();
+        assert_eq!(
+            access_key_sizes(&scenario),
+            [("owner".to_string(), 1168)],
+            "{name}"
+        );
+    }
 }
 
 // ── The screen lock gate ─────────────────────────────────────────────────────
@@ -638,7 +852,8 @@ fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
         wrapping_keys: (0..recipients)
             .map(|i| BatchRecipient {
                 user_id: format!("user-{i}"),
-                pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                pub_key_base64: X25519_BASE_POINT.into(),
+                xwing_pub_key_base64: None,
             })
             .collect(),
         hash_base_url: None,

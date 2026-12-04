@@ -362,6 +362,9 @@ impl DeviceSettings {
 pub struct BatchRecipient {
     pub user_id: String,
     pub pub_key_base64: String,
+    /// The recipient's X-Wing public key, when they have one (BATCH-005).
+    #[serde(default)]
+    pub xwing_pub_key_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

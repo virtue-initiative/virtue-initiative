@@ -227,6 +227,7 @@ mod tests {
                     .as_str()
                     .unwrap()
                     .to_string(),
+                xwing_pub_key_base64: None,
             };
             let upload = BatchBuilder::build_upload(
                 &encoded,

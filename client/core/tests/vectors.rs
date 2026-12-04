@@ -7,9 +7,10 @@
 //! the files using those same functions, so it needs `--features testing` to
 //! reach the production batch builder.
 //!
-//! Core does not wrap with X-Wing yet, so `hpke-xwing.json` and
-//! `xwing-draft11.json` are checked against the `hpke` crate directly. The
-//! ignored `generate_xwing_vectors` test rewrites the Rust-made cases of
+//! Core never opens a wrapped key, so envelopes are opened with the `hpke`
+//! crate, and `xwing-draft11.json`, which is below the level of core's
+//! functions, is checked against that crate too. The ignored
+//! `generate_xwing_vectors` test rewrites the Rust-made cases of
 //! `hpke-xwing.json` only. `xwing-draft11.json` is copied from the draft and
 //! has no generator.
 //!
@@ -31,7 +32,7 @@ use hpke::aead::AesGcm256;
 use hpke::kdf::HkdfSha256;
 use hpke::kem::{Kem as KemTrait, X25519HkdfSha256, XWing};
 use hpke::rand_core::{Infallible, TryCryptoRng, TryRng};
-use hpke::{Deserializable, OpModeR, OpModeS, Serializable, setup_receiver, setup_sender};
+use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
 use serde_bytes::{ByteBuf, Bytes};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -191,15 +192,21 @@ fn open_xwing_envelope(seed: &[u8], envelope: &[u8]) -> Result<Vec<u8>, String> 
     ctx.open(ciphertext, b"").map_err(|e| e.to_string())
 }
 
-/// Seals to a serialized X-Wing public key with the BATCH-005 suite.
-fn seal_xwing_envelope(public_key: &[u8], plaintext: &[u8]) -> Vec<u8> {
-    let public_key = XWingPublicKey::from_bytes(public_key).expect("1,216-byte X-Wing public key");
-    let (enc, mut ctx) =
-        setup_sender::<AesGcm256, HkdfSha256, XWing>(&OpModeS::Base, &public_key, b"")
-            .expect("HPKE setup");
-    let mut envelope = enc.to_bytes().to_vec();
-    envelope.extend(ctx.seal(plaintext, b"").expect("seal"));
-    envelope
+fn xwing_recipient_for(public_key: &[u8]) -> BatchRecipient {
+    BatchRecipient {
+        user_id: "vector-recipient".to_string(),
+        // Not a usable X25519 key, so only the X-Wing key can have been used.
+        pub_key_base64: String::new(),
+        xwing_pub_key_base64: Some(B64.encode(public_key)),
+    }
+}
+
+/// The production wrap of a batch key to an X-Wing public key, decoded.
+fn wrap_for_xwing(public_key: &[u8], batch_key: &[u8; 32]) -> Vec<u8> {
+    let wrapped = CryptoEngine
+        .wrap_batch_key_for_recipient(&xwing_recipient_for(public_key), batch_key)
+        .expect("wrap");
+    B64.decode(wrapped).expect("standard padded base64")
 }
 
 /// Hands out fixed bytes as randomness, to replay a draft's `eseed`.
@@ -449,6 +456,7 @@ fn production_wrap_opens_with_vector_private_keys() {
         let recipient = BatchRecipient {
             user_id: "vector".to_string(),
             pub_key_base64: B64.encode(hex_dec(s(case, "recipient_public_key_hex"))),
+            xwing_pub_key_base64: None,
         };
         let wrapped = engine
             .wrap_batch_key_for_recipient(&recipient, &batch_key)
@@ -513,7 +521,7 @@ fn xwing_envelopes_open_as_expected() {
     }
 }
 
-// BATCH-005: a batch key sealed to a vector's X-Wing public key is 1,168 bytes
+// BATCH-005: the production wrap to a vector's X-Wing public key is 1,168 bytes
 // and opens with the 32-byte private key.
 #[test]
 fn xwing_wrapped_batch_key_has_the_documented_size() {
@@ -525,7 +533,7 @@ fn xwing_wrapped_batch_key_has_the_documented_size() {
         assert_eq!(seed.len(), 32, "{name}");
         assert_eq!(public_key.len(), 1216, "{name}");
         let batch_key = CryptoEngine.generate_batch_key();
-        let envelope = seal_xwing_envelope(&public_key, &batch_key);
+        let envelope = wrap_for_xwing(&public_key, &batch_key);
         assert_eq!(envelope.len(), 1168, "{name}");
         assert_eq!(
             open_xwing_envelope(&seed, &envelope).unwrap(),
@@ -751,6 +759,7 @@ fn recipient_for(sk: &[u8]) -> BatchRecipient {
     BatchRecipient {
         user_id: "vector-recipient".to_string(),
         pub_key_base64: B64.encode(public_key_of(sk)),
+        xwing_pub_key_base64: None,
     }
 }
 
@@ -1174,8 +1183,8 @@ fn xwing_case(name: &str, expect: &str, seed: &[u8; 32], envelope: &[u8]) -> Val
 }
 
 fn xwing_cases(existing_other: Vec<Value>) -> Vec<Value> {
-    let batch_key: Vec<u8> = (0u8..32).collect();
-    let good = seal_xwing_envelope(&xwing_public_key_of(&XWING_SEED_A), &batch_key);
+    let batch_key: [u8; 32] = std::array::from_fn(|i| i as u8);
+    let good = wrap_for_xwing(&xwing_public_key_of(&XWING_SEED_A), &batch_key);
     let mut ok = xwing_case("rust_sealed_batch_key", "ok", &XWING_SEED_A, &good);
     ok["plaintext_hex"] = json!(hex_enc(&batch_key));
     let mut out = vec![ok];

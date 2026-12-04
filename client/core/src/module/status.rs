@@ -81,6 +81,7 @@ mod tests {
                 .map(|i| BatchRecipient {
                     user_id: format!("user-{i}"),
                     pub_key_base64: "key".into(),
+                    xwing_pub_key_base64: None,
                 })
                 .collect(),
             hash_base_url: Some("https://hash.example.org".into()),
