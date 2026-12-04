@@ -117,6 +117,7 @@ git show <base-sha>:client/version.properties > "${base_version_file}"
 ```
 
 Replace `<base-sha>` with the commit or branch you are targeting, for example `origin/main`.
+After changing the script, run its test, `./client/scripts/check-version-bump-test.sh`.
 
 ## TestFlight "What to Test" (`.github/workflows/testflight-notes-check.yml`)
 
