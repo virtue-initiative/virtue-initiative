@@ -145,6 +145,10 @@ export async function exportUserPrivateKey(privateKey: CryptoKey): Promise<Uint8
   return new Uint8Array(await HPKE_SUITES.x25519.kem.serializePrivateKey(privateKey));
 }
 
+// The session lacks the private key a batch key is wrapped for. Another session of the same
+// account may have just added it, so this says nothing about the batch (WEB-018).
+export class MissingPrivateKeyError extends Error {}
+
 // BATCH-005: the length of a wrapped batch key picks the suite, and any other length fails.
 export async function unwrapBatchKey(
   privateKey: CryptoKey,
@@ -157,7 +161,7 @@ export async function unwrapBatchKey(
   }
   const suite: KeySuite = byteLength === 80 ? 'x25519' : 'xwing';
   const key = suite === 'x25519' ? privateKey : xwingPrivateKey;
-  if (!key) throw new Error('No X-Wing private key to open this batch key');
+  if (!key) throw new MissingPrivateKeyError('No X-Wing private key to open this batch key');
 
   const rawKey = await decryptForOwnKey(key, encryptedKey, suite);
   return importAesKey(Uint8Array.from(rawKey), ['decrypt']);

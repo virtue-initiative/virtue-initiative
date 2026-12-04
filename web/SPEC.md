@@ -133,7 +133,7 @@ Events from a batch whose hash chain does not match (BATCH-006) MUST still be sh
 
 ### WEB-018 Batches that cannot be decrypted
 
-A batch that fails to decrypt, decompress or decode MUST be recorded as failed with its error message, MUST NOT contribute any events, and MUST NOT be tried again until the cache is cleared (BATCH-002). A batch that fails because of the network or a timeout (20 seconds per batch) MUST be tried again on the next sync.
+A batch that fails to decrypt, decompress or decode MUST be recorded as failed with its error message, MUST NOT contribute any events, and MUST NOT be tried again until the cache is cleared (BATCH-002). A batch that fails because of the network or a timeout (20 seconds per batch) MUST be tried again on the next sync. So MUST a batch whose key is wrapped with X-Wing when the session holds no X-Wing private key, since the batch itself is not at fault.
 
 > OPEN: an event inside a decrypted batch that is not a byte string, or not valid msgpack, is treated as a network-style failure and retried on every sync, rather than failing the batch permanently as BATCH-002 requires — should it count as a permanent failure?
 

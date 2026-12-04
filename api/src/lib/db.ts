@@ -758,7 +758,12 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
   }
 
   const params: SqlValue[] = ownerIds.map(uuidToBytes);
-  let query = `SELECT id, user_id, device_id, start_time, end_time, end_hash, access_keys, version, created_at
+  // D1 returns a BLOB as an array of numbers, which for every batch's wrapped keys can
+  // exhaust the Worker's memory, so access_keys is read as one hex string.
+  let query = `SELECT id, user_id, device_id, start_time, end_time, end_hash,
+                 CASE typeof(access_keys) WHEN 'blob' THEN hex(access_keys) ELSE access_keys END
+                   AS access_keys,
+                 version, created_at
                FROM batches
                WHERE user_id IN (${placeholders(ownerIds.length)})`;
 
@@ -775,9 +780,10 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
     device_id: string;
     start_time: number;
     end_time: number;
-    // BLOBs. access_keys is still JSON text on rows from before it became msgpack.
+    // A BLOB.
     end_hash: unknown;
-    access_keys: unknown;
+    // The msgpack BLOB in hex, or JSON text on rows from before it became msgpack.
+    access_keys: string;
     version: string;
     created_at: number;
   }>(db.prepare(query).bind(...params), ['id', 'user_id', 'device_id']);

@@ -53,7 +53,8 @@ Login runs the same derivation with the account's own salt. The browser asks
 stable salt, so the response looks the same whether or not the account exists), derives
 `password_auth` and the wrapping key, and sends `POST /login` (API-016). Every login also carries
 a newly made X-Wing pair, which the server keeps only if the account has none. That is how older
-accounts get one, and the release that added it ended every web session once so that they would.
+accounts get one, and the release that added it ended the web sessions of accounts without one so
+that they would.
 The server sets the `refresh_token` cookie. The browser then saves the wrapping key, fetches
 `GET /user`, and decrypts the private keys with it. On a later page load `Session.restore` repeats the last two steps
 from the saved wrapping key, so the password is typed once per browser. Logging out clears the
