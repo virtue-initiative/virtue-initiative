@@ -478,7 +478,7 @@ The client MUST send this request shape
 }
 ```
 
-`xwing_pub_key` and `encrypted_xwing_priv_key` are a new X-Wing key pair (BATCH-005), the private key encrypted under the wrapping key of the password being used. On a successful login with both, the server MUST store the pair if the account has no X-Wing key, and otherwise MUST ignore it. It MUST NOT store anything from a failed login. It SHOULD validate `xwing_pub_key` in the same way as `/signup`. The release that adds these fields MUST end every existing web session once, so that each user logs in again. It MUST NOT revoke device sessions.
+`xwing_pub_key` and `encrypted_xwing_priv_key` are a new X-Wing key pair (BATCH-005), the private key encrypted under the wrapping key of the password being used. On a successful login with both, the server MUST store the pair if the account has no X-Wing key, and otherwise MUST ignore it. It MUST NOT store anything from a failed login. It SHOULD validate `xwing_pub_key` in the same way as `/signup`. The release that adds these fields MUST end every existing web session of an account that has no X-Wing key, so that each of those users logs in again, and SHOULD do so once more after it has deployed, for sessions created by pages still running the old code. It MUST NOT revoke device sessions.
 
 The server MUST check if the user exists and then check the `password_auth` against the database and return **HTTP 401** if it doesn't match.
 

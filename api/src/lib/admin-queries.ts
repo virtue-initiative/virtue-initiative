@@ -9,6 +9,7 @@ const SECRET_COLUMNS = new Set([
   'password_hash',
   'password_salt',
   'encrypted_priv_key',
+  'encrypted_xwing_priv_key',
   'wrapped_value',
   'access_keys',
 ]);

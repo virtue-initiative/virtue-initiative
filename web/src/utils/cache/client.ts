@@ -15,6 +15,7 @@ export type CacheRequest =
       method: 'setSession';
       userId: string;
       privateKey: CryptoKey | null;
+      xwingPrivateKey: CryptoKey | null;
     }
   | { id: string; method: 'cacheQuery'; query: CacheQuery; targetUserId: string }
   | { id: string; method: 'refetch' }
@@ -87,7 +88,7 @@ export type CacheQueryUpdate = {
 export type CacheQueryCallback = (update: CacheQueryUpdate) => void;
 
 export interface CacheClient {
-  setSession(userId: string, privateKey: CryptoKey | null): void;
+  setSession(userId: string, privateKey: CryptoKey | null, xwingPrivateKey: CryptoKey | null): void;
   cacheQuery(query: CacheQuery, callback: CacheQueryCallback): void;
   refetch(): void;
   // Empty the cached data for this tab, e.g. on logout. Leaves the worker running.
@@ -686,10 +687,10 @@ export function createCacheClient(): CacheClient {
   }
 
   return {
-    setSession: (userId, privateKey) => {
+    setSession: (userId, privateKey, xwingPrivateKey) => {
       localUserId = userId;
-      lastSession = { method: 'setSession', userId, privateKey };
-      send({ id: makeId(), method: 'setSession', userId, privateKey });
+      lastSession = { method: 'setSession', userId, privateKey, xwingPrivateKey };
+      send({ id: makeId(), method: 'setSession', userId, privateKey, xwingPrivateKey });
     },
 
     cacheQuery: (query, callback) => {

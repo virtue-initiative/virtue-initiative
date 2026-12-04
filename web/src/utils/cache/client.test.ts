@@ -140,13 +140,13 @@ afterEach(() => {
 describe('cache client leader handoff (WEB-014)', () => {
   it('hands the cache to a waiting tab when the leader freezes', async () => {
     const a = openTab();
-    a.client.setSession('user-1', null);
+    a.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(0);
     const workerA = FakeWorker.all[0];
     expect(workerA).toBeDefined();
 
     const b = openTab();
-    b.client.setSession('user-1', null);
+    b.client.setSession('user-1', null, null);
     const updates: CacheQueryUpdate[] = [];
     b.client.cacheQuery({ userId: 'user-1' }, (u) => updates.push(u));
     await vi.advanceTimersByTimeAsync(1000);
@@ -183,12 +183,12 @@ describe('cache client leader handoff (WEB-014)', () => {
 
   it('steals the lock from a leader that stopped answering', async () => {
     const a = openTab();
-    a.client.setSession('user-1', null);
+    a.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(0);
     const workerA = FakeWorker.all[0];
 
     const b = openTab();
-    b.client.setSession('user-1', null);
+    b.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(1000);
 
     // Frozen without a `freeze` event: tab A still holds the lock but hears nothing.
@@ -259,12 +259,12 @@ describe('cache client leader handoff (WEB-014)', () => {
 describe('cache client liveness check (WEB-014)', () => {
   it("doesn't steal from a live leader after the follower sat idle", async () => {
     const a = openTab();
-    a.client.setSession('user-1', null);
+    a.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(0);
     const workerA = FakeWorker.all[0];
 
     const b = openTab();
-    b.client.setSession('user-1', null);
+    b.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(1000);
 
     // Nothing in flight for a long while, so B hears nothing from A.
@@ -284,7 +284,7 @@ describe('cache client session end (WEB-006)', () => {
     const handler = vi.fn();
     setUnauthorizedHandler(handler);
     const a = openTab();
-    a.client.setSession('user-1', null);
+    a.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(0);
 
     FakeWorker.all[0].reply({ type: 'unauthorized' });
@@ -294,10 +294,10 @@ describe('cache client session end (WEB-006)', () => {
   it('ends the session in a follower tab when the leader reports a 401 (WEB-006)', async () => {
     const handler = vi.fn();
     const a = openTab();
-    a.client.setSession('user-1', null);
+    a.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(0);
     const b = openTab();
-    b.client.setSession('user-1', null);
+    b.client.setSession('user-1', null, null);
     await vi.advanceTimersByTimeAsync(1000);
 
     setUnauthorizedHandler(handler);

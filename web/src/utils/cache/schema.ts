@@ -8,7 +8,8 @@
 // mismatch on open and rebuild the cache from scratch.
 //
 // Bump CACHE_SCHEMA_VERSION whenever a table's DDL changes.
-export const CACHE_SCHEMA_VERSION = 1;
+// 2: drops the failures that releases without X-Wing recorded for X-Wing batches.
+export const CACHE_SCHEMA_VERSION = 2;
 
 export type TableSchema = {
   name: string;

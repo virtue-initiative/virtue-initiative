@@ -59,7 +59,7 @@ argon2id(password, salt=password_salt, m/t/p=params, len=32)
 then HKDF-SHA256("auth", argon_output) → Base64 string sent as password_auth
 ```
 
-The web app also derives `HKDF-SHA256("key", argon_output)` to encrypt the user's private key.
+The web app also derives `HKDF-SHA256("key", argon_output)` to encrypt the user's private keys.
 That one is web-only (see [`accounts-and-keys.md`](accounts-and-keys.md)).
 
 - Rust: `derive_password_auth` in `client/core/src/crypto.rs`
@@ -74,10 +74,11 @@ ciphertext`, and a reader tells the two apart by length.
 - Rust: `client/core/src/crypto.rs`
 - TypeScript: `unwrapBatchKey` and `encryptForPublicKey` in `web/src/utils/api/crypto.ts`
 
-The product code on both sides only handles X25519 so far (issue #972). Until it handles X-Wing,
-the X-Wing vectors (`hpke-xwing.json` and `xwing-draft11.json`) are checked against the libraries,
-`hpke` and `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte seed. The two
-libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
+The web app handles both. The Rust core only handles X25519 so far (issue #972), so until it
+handles X-Wing, its tests check the X-Wing vectors (`hpke-xwing.json` and `xwing-draft11.json`)
+against the `hpke` library. The web tests run them through the web app's own functions, apart
+from the draft's, which go to `@hpke/hybridkem-x-wing`. An X-Wing private key is the raw 32-byte
+seed. The two libraries' `deriveKeyPair` functions make different keys from the same input, so don't use them to
 move a key between the two.
 
 ## Shared JSON shapes
