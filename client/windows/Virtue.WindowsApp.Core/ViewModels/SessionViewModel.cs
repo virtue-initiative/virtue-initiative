@@ -21,12 +21,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 {
     private readonly IRustInteropClient _interopClient;
     private readonly string _windowsPackageVersion;
+    private readonly Func<TimeSpan, Task> _delay;
     private string _buildLabel = "unknown";
     private bool _loggedIn;
     private string _accountEmail = string.Empty;
     private string _emailInput = string.Empty;
     private string _passwordInput = string.Empty;
     private string _deviceNameInput = string.Empty;
+    private bool _advancedExpanded;
+    private string _serverAddressInput = string.Empty;
+    private bool _hasHydratedServer;
     private string _monitorState = "loading";
     private string? _monitorError;
     private string? _deviceId;
@@ -46,9 +50,21 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private bool _isCheckingForUpdates;
     private Task _currentAction = Task.CompletedTask;
 
-    public SessionViewModel(IRustInteropClient interopClient, string? windowsPackageVersion = null)
+    /// <summary>How long Test Screenshot waits before it captures (CLIENT-008).</summary>
+    public static readonly TimeSpan TestScreenshotDelay = TimeSpan.FromSeconds(10);
+
+    /// <summary>The countdown line for <paramref name="seconds"/> left (CLIENT-008).</summary>
+    public static string TestScreenshotWaitingMessage(int seconds) =>
+        seconds == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {seconds} seconds...";
+
+    /// <param name="delay">Waits out a delay; tests pass one that doesn't really wait.</param>
+    public SessionViewModel(
+        IRustInteropClient interopClient,
+        string? windowsPackageVersion = null,
+        Func<TimeSpan, Task>? delay = null)
     {
         _interopClient = interopClient;
+        _delay = delay ?? (span => Task.Delay(span));
         _windowsPackageVersion = windowsPackageVersion?.Trim() ?? string.Empty;
         RefreshCommand = new DelegateCommand(RefreshAsync, () => !IsBusy);
         LogoutCommand = new DelegateCommand(LogoutAsync, () => !IsBusy);
@@ -86,6 +102,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _loggedIn, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoggedInText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AccountSummary)));
             }
         }
     }
@@ -127,7 +144,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string AccountSummary => !HasLoadedStatus
         ? "Loading..."
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Not signed in" : AccountEmail);
+        : !LoggedIn ? "Not signed in"
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
 
     public string EmailInput
     {
@@ -151,6 +169,52 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         get => _deviceNameInput;
         set => SetProperty(ref _deviceNameInput, value);
+    }
+
+    /// <summary>The default server's web app. A self-hosted server names its own (CLIENT-034).</summary>
+    public const string DefaultWebAppUrl = "https://app.virtueinitiative.org";
+
+    /// <summary>
+    /// Whether the sign-in form's Advanced section, which holds the "Custom
+    /// server URL" box, is open. Closing it clears the box, so a hidden value
+    /// never applies (CLIENT-034).
+    /// </summary>
+    public bool AdvancedExpanded
+    {
+        get => _advancedExpanded;
+        set
+        {
+            if (SetProperty(ref _advancedExpanded, value) && !value)
+            {
+                ServerAddressInput = string.Empty;
+                ErrorText = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The "Custom server URL" box, blank for the default server. Starts from
+    /// the last sign-in (CLIENT-034).
+    /// </summary>
+    public string ServerAddressInput
+    {
+        get => _serverAddressInput;
+        set => SetProperty(ref _serverAddressInput, value);
+    }
+
+    /// <summary>Whether sign-in goes to a server other than the default (CLIENT-034).</summary>
+    public bool HasCustomServer => !string.IsNullOrWhiteSpace(ServerAddressInput);
+
+    /// <summary>
+    /// A page of the web app: the self-hosted server's own when the status
+    /// names one, otherwise the default (CLIENT-034).
+    /// </summary>
+    public string WebAppUrl(string path)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(MonitorStatus?.WebAppUrl)
+            ? DefaultWebAppUrl
+            : MonitorStatus!.WebAppUrl!;
+        return baseUrl + path;
     }
 
     /// <summary>
@@ -434,6 +498,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             return;
         }
 
+        var server = HasCustomServer ? ServerAddressInput.Trim() : null;
+
         var deviceName = string.IsNullOrWhiteSpace(DeviceNameInput)
             ? Environment.MachineName
             : DeviceNameInput.Trim();
@@ -442,8 +508,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var email = EmailInput.Trim();
             var password = PasswordInput;
-            await Task.Run(() => _interopClient.Login(email, password, deviceName));
+            await Task.Run(() => _interopClient.Login(email, password, deviceName, server));
             PasswordInput = string.Empty;
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if (server is null)
+            {
+                AdvancedExpanded = false;
+            }
+
             await RefreshInternalAsync();
         }, "Signing in...");
     }
@@ -458,15 +530,24 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Runs a test screenshot and returns what it actually did — the interop
-    /// call only comes back once the resulting batch has landed or the wait
-    /// timed out. Null means the call failed; <see cref="ErrorText"/> says why.
+    /// Runs a test screenshot after counting down <see cref="TestScreenshotDelay"/>,
+    /// so the user can bring up the screen they want captured, and returns what it
+    /// actually did — the interop call only comes back once the resulting
+    /// batch has landed or the wait timed out. Null means the call failed;
+    /// <see cref="ErrorText"/> says why.
     /// </summary>
     public async Task<ForceCapturePayload?> ForceCaptureAsync()
     {
         ForceCapturePayload? result = null;
         await RunBusyAsync(async () =>
         {
+            for (var left = (int)TestScreenshotDelay.TotalSeconds; left > 0; left--)
+            {
+                TransitionMessage = TestScreenshotWaitingMessage(left);
+                await _delay(TimeSpan.FromSeconds(1));
+            }
+
+            TransitionMessage = "Screenshot uploading...";
             try
             {
                 result = await Task.Run(() => _interopClient.ForceScreenshotAndUpload());
@@ -477,7 +558,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 throw new InvalidOperationException($"Test screenshot failed: {ex.Message}", ex);
             }
             await RefreshInternalAsync();
-        }, "Screenshot uploading...");
+        });
         return result;
     }
 
@@ -545,6 +626,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         else if (!_hasUserEditedEmailInput)
         {
             SetEmailInput(status.Email ?? string.Empty);
+        }
+
+        // CLIENT-034: offer the last sign-in's server, once, so a refresh
+        // never undoes what the user picked.
+        if (!_hasHydratedServer)
+        {
+            _hasHydratedServer = true;
+            ServerAddressInput = status.RememberedServer ?? string.Empty;
+            AdvancedExpanded = status.RememberedServer is not null;
         }
 
         return Task.CompletedTask;

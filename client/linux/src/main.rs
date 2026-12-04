@@ -1,10 +1,11 @@
 mod capture;
 mod config;
 mod daemon;
+mod style;
 mod tray;
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
@@ -18,14 +19,17 @@ use clap::{Args, Parser, Subcommand};
 #[cfg(debug_assertions)]
 use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
-use virtue_core::{ScreenshotHooks, StatusSkipReason, Upload, UploadKind};
+use virtue_core::{
+    AnnouncementLevel, ScreenshotHooks, ServiceStatus, StatusSkipReason, Upload, UploadKind,
+};
 
 use crate::capture::{CaptureBackend, LinuxPlatformHooks, detect_backend, probe_backend};
 use crate::config::{ClientPaths, build_core_config, default_device_name, load_service_status};
 
 const BUILD_LABEL: &str = virtue_core::BUILD_LABEL;
-/// Partners are managed in the web app, not from this client.
-const PARTNERS_URL: &str = "https://app.virtueinitiative.org/partners";
+/// The default server's web app. Partners are managed there, not from this
+/// client. A self-hosted server names its own (CLIENT-034).
+const DEFAULT_WEB_APP_URL: &str = "https://app.virtueinitiative.org";
 
 /// Short summary of what this client captures, printed after login and at the end of
 /// `virtue status`. The full list lives on the linked help page; keep both in step with what
@@ -37,11 +41,16 @@ const MONITORING_SUMMARY: &[&str] = &[
 const MONITORING_HELP_URL: &str = "https://virtueinitiative.org/help/what-virtue-monitors/linux";
 
 fn print_monitoring_summary() {
-    println!("What Virtue monitors");
+    println!("{}", style::heading("What Virtue monitors"));
     for line in MONITORING_SUMMARY {
         println!("  {line}");
     }
-    println!("  Learn more: {MONITORING_HELP_URL}");
+    println!("  Learn more: {}", style::link(MONITORING_HELP_URL));
+}
+
+/// Prints a yellow "warning:" line, matching the `error:` prefix.
+fn print_warning(message: &str) {
+    println!("{} {message}", style::warn("warning:"));
 }
 
 #[derive(Debug, Parser)]
@@ -61,6 +70,9 @@ enum Commands {
         email: Option<String>,
         #[arg(long)]
         device_name: Option<String>,
+        /// Sign in to a self-hosted Virtue server at this address instead of the default
+        #[arg(long, value_name = "URL")]
+        server: Option<String>,
     },
     #[command(about = "Log out and disable monitoring on this device")]
     Logout {
@@ -72,8 +84,15 @@ enum Commands {
         #[command(subcommand)]
         command: Option<DaemonCommands>,
     },
-    #[command(about = "Show current auth, capture, and upload status")]
+    #[command(about = "Show whether monitoring is working")]
     Status {
+        /// Also show account, queue, capture and error details.
+        #[arg(long)]
+        full: bool,
+        /// Show everything --full does, plus settings, paths and logs.
+        #[arg(long)]
+        advanced: bool,
+        /// Print every field as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -84,7 +103,7 @@ enum Commands {
     },
     #[command(
         name = "test-screenshot",
-        about = "Take a screenshot and upload it now, same as Test Screenshot on other platforms"
+        about = "Take a screenshot in 10 seconds and upload it, same as Test Screenshot on other platforms"
     )]
     ForceScreenshot,
     #[command(about = "Report an issue to the Virtue Initiative team")]
@@ -161,7 +180,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("error: {err:#}");
+            eprintln!("{} {err:#}", style::error_prefix());
             ExitCode::FAILURE
         }
     }
@@ -173,12 +192,27 @@ async fn run() -> Result<()> {
     paths.ensure_dirs()?;
 
     match cli.command {
-        Commands::Login { email, device_name } => {
-            tokio::task::block_in_place(|| login(paths, email, device_name))
-        }
+        Commands::Login {
+            email,
+            device_name,
+            server,
+        } => tokio::task::block_in_place(|| login(paths, email, device_name, server)),
         Commands::Logout { yes } => tokio::task::block_in_place(|| logout(paths, yes)),
         Commands::Daemon { command } => daemon_command(paths, command).await,
-        Commands::Status { json } => tokio::task::block_in_place(|| status(paths, json)),
+        Commands::Status {
+            full,
+            advanced,
+            json,
+        } => {
+            let detail = if advanced {
+                StatusDetail::Advanced
+            } else if full {
+                StatusDetail::Full
+            } else {
+                StatusDetail::Summary
+            };
+            tokio::task::block_in_place(|| status(paths, detail, json))
+        }
         Commands::Dev { command } => tokio::task::block_in_place(|| dev(paths, command)),
         Commands::ForceScreenshot => tokio::task::block_in_place(|| force_screenshot(paths)),
         Commands::ReportIssue {
@@ -199,8 +233,24 @@ async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> 
     }
 }
 
-fn login(paths: ClientPaths, email: Option<String>, device_name: Option<String>) -> Result<()> {
-    println!("Don't have an account? Sign up at https://app.virtueinitiative.org/signup");
+fn login(
+    paths: ClientPaths,
+    email: Option<String>,
+    device_name: Option<String>,
+    server: Option<String>,
+) -> Result<()> {
+    // CLIENT-034: an empty address fails before any request, rather than
+    // quietly signing in to the default server.
+    if server.as_deref().is_some_and(|s| s.trim().is_empty()) {
+        anyhow::bail!("Server address is required");
+    }
+    // A self-hosted server's accounts are made on its own website.
+    if server.is_none() {
+        println!(
+            "Don't have an account? Sign up at {}",
+            style::link(&format!("{DEFAULT_WEB_APP_URL}/signup"))
+        );
+    }
     let email = match email {
         Some(email) => email,
         None => {
@@ -231,18 +281,28 @@ fn login(paths: ClientPaths, email: Option<String>, device_name: Option<String>)
     let mut client =
         ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
     let device_id = client
-        .login(&email, &password, Some(&device_name))
+        .login(&email, &password, Some(&device_name), server.as_deref())
         .context("login failed")?;
+    let partners_url = client
+        .get_status()
+        .map(|status| web_app_link(&status, "/partners"))
+        .unwrap_or_else(|_| format!("{DEFAULT_WEB_APP_URL}/partners"));
 
     let probe = probe_backend();
-    println!("{}", probe.guidance);
-    println!("Logged in. Device id: {device_id}");
+    println!();
+    if probe.captured_ok {
+        println!("{}", style::good(&probe.guidance));
+    } else {
+        println!("{}", style::warn(&probe.guidance));
+    }
+    println!("{} Device id: {device_id}", style::good("Logged in."));
     println!(
-        "Add partners on the Virtue website. Open {PARTNERS_URL} and select \"Invite partner\"."
+        "Add partners on the Virtue website. Open {} and select \"Invite partner\".",
+        style::link(&partners_url)
     );
     if !probe.captured_ok {
-        println!(
-            "Capture is not yet working; service will run and log missed captures until fixed."
+        print_warning(
+            "capture is not yet working; service will run and log missed captures until fixed.",
         );
     }
     println!();
@@ -252,9 +312,9 @@ fn login(paths: ClientPaths, email: Option<String>, device_name: Option<String>)
 }
 
 fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
-    println!(
-        "Warning: signing out will deactivate this device and stop monitoring. Anyone monitoring \
-         you may be alerted. Logging in again will create a new device."
+    print_warning(
+        "signing out will deactivate this device and stop monitoring. Anyone monitoring you may \
+         be alerted. Logging in again will create a new device.",
     );
 
     if !yes && !prompt_yes_no("Continue logout?", false)? {
@@ -267,7 +327,11 @@ fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
         ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
     client.logout().context("logout failed")?;
 
-    println!("Logged out. Monitoring is disabled on this device until you run `virtue login`.");
+    println!(
+        "{} Monitoring is disabled on this device until you run {}.",
+        style::good("Logged out."),
+        style::link("`virtue login`")
+    );
     Ok(())
 }
 
@@ -290,11 +354,11 @@ fn report_issue(
         return Ok(());
     }
 
-    let device_refresh_token = read_device_refresh_token(&paths);
+    let device_credentials = read_device_credentials(&paths);
 
     let contact_email = match contact_email {
         Some(email) => Some(email),
-        None if device_refresh_token.is_some() => None,
+        None if device_credentials.is_some() => None,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
             let entered = rl.readline("Contact email (optional, press Enter to skip): ")?;
@@ -306,18 +370,21 @@ fn report_issue(
     let platform_details = linux_platform_details();
     let logs = recent_logs();
 
-    println!("This report will be sent to the Virtue Initiative team and will include:");
+    println!(
+        "{}",
+        style::heading("This report will be sent to the Virtue Initiative team and will include:")
+    );
     println!("  - Your message: \"{message}\"");
     if let Some(email) = &contact_email {
         println!("  - Your contact email: {email}");
     }
     println!("  - Platform details: {platform_details}");
-    if device_refresh_token.is_some() {
+    if device_credentials.is_some() {
         println!("  - This device's identity and your account email (you're logged in)");
     }
     match &logs {
         Some(logs) => println!(
-            "  - The last day of this device's operational logs ({} KB) from \
+            "  - The last two days of this device's operational logs ({} KB) from \
              `journalctl --user -u {}`: diagnostic entries only (errors, capture/upload status) \
              — no screenshots or screenshot content, and no window titles.",
             logs.len().div_ceil(1024),
@@ -334,7 +401,7 @@ fn report_issue(
     let config = build_core_config(&paths);
     let api = virtue_core::api::HttpApiClient::new(&config)?;
     api.report_issue(
-        device_refresh_token.as_deref(),
+        device_credentials.as_ref(),
         &virtue_core::api::BugReportRequest {
             message: &message,
             contact_email: contact_email.as_deref(),
@@ -346,26 +413,37 @@ fn report_issue(
     )
     .context("failed to submit bug report")?;
 
-    println!("Thanks — your report was sent to the Virtue Initiative team.");
+    println!(
+        "{}",
+        style::good("Thanks. Your report was sent to the Virtue Initiative team.")
+    );
     Ok(())
 }
 
-/// Best-effort last day of this device's `virtue` user-service logs, redacted
+/// The `journalctl` arguments for a report's log attachment: the service's
+/// journal for the last two days (CLIENT-016).
+fn journal_args(service: &str) -> Vec<String> {
+    [
+        "--user",
+        "-u",
+        service,
+        "--since",
+        "-2 days",
+        "--no-pager",
+        "-o",
+        "short-iso",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// Best-effort last two days of this device's `virtue` user-service logs, redacted
 /// (see `virtue_core::api::redact_secrets`) and trimmed to the API's
 /// attachment size cap (keeping the most recent bytes, since those are the
 /// most relevant to a just-encountered issue).
 fn recent_logs() -> Option<Vec<u8>> {
     let output = Command::new("journalctl")
-        .args([
-            "--user",
-            "-u",
-            &service_name(),
-            "--since",
-            "-1 day",
-            "--no-pager",
-            "-o",
-            "short-iso",
-        ])
+        .args(journal_args(&service_name()))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -385,17 +463,21 @@ fn recent_logs() -> Option<Vec<u8>> {
     Some(logs)
 }
 
-/// Reads this device's refresh token straight off disk rather than through
-/// the daemon, so `report-issue` still works (anonymously otherwise) even
-/// when the daemon isn't running. See CORE-010's disk-fallback precedent in
-/// `load_service_status`.
-fn read_device_refresh_token(paths: &ClientPaths) -> Option<String> {
+/// Reads this device's credentials straight off disk rather than through the
+/// daemon, so `report-issue` still works (anonymously otherwise) even when the
+/// daemon isn't running (CLIENT-016). See CORE-010's disk-fallback precedent in
+/// `load_service_status`. They also name the server to send it to (CLIENT-034).
+fn read_device_credentials(paths: &ClientPaths) -> Option<virtue_core::DeviceCredentials> {
     let state_path = paths.state_dir.join("event_state.json");
     let state: virtue_core::DaemonState = virtue_core::load_state(&state_path).ok()?;
-    state
-        .auth
-        .device_credentials
-        .map(|creds| creds.refresh_token)
+    state.auth.device_credentials
+}
+
+/// A page of the web app, on the signed-in server's own web app when it named
+/// one (CLIENT-034).
+fn web_app_link(status: &ServiceStatus, path: &str) -> String {
+    let base = status.web_app_url.as_deref().unwrap_or(DEFAULT_WEB_APP_URL);
+    format!("{base}{path}")
 }
 
 /// Best-effort OS description for `platform_details`: kernel release plus
@@ -451,10 +533,7 @@ fn parse_os_release(contents: &str) -> (Option<String>, Option<String>) {
 
 /// Formats a UTC-ms timestamp as a local-time string plus a relative age,
 /// which is what actually answers "is this thing working right now?".
-fn format_timestamp(now_ms: i64, value: Option<i64>) -> String {
-    let Some(ms) = value else {
-        return "<none>".to_string();
-    };
+fn format_timestamp(now_ms: i64, ms: i64) -> String {
     let secs = ms / 1000;
     let stamp = chrono::DateTime::from_timestamp(secs, 0)
         .map(|dt| {
@@ -466,16 +545,29 @@ fn format_timestamp(now_ms: i64, value: Option<i64>) -> String {
     format!("{stamp} ({})", format_age(now_ms - ms))
 }
 
+/// The relative age of CLIENT-007: one unit under an hour, two after, rounded
+/// down, without a second unit of zero.
 fn format_age(delta_ms: i64) -> String {
     if delta_ms < 0 {
         return "in the future".to_string();
     }
     let secs = delta_ms / 1000;
-    match secs {
-        0..=59 => format!("{secs}s ago"),
-        60..=3599 => format!("{}m ago", secs / 60),
-        3600..=86_399 => format!("{}h ago", secs / 3600),
-        _ => format!("{}d ago", secs / 86_400),
+    let (major, minor) = match secs {
+        0..=59 => return format!("{secs}s ago"),
+        60..=3599 => return format!("{}m ago", secs / 60),
+        3600..=86_399 => (
+            format!("{}h", secs / 3600),
+            format!("{}m", secs % 3600 / 60),
+        ),
+        _ => (
+            format!("{}d", secs / 86_400),
+            format!("{}h", secs % 86_400 / 3600),
+        ),
+    };
+    if minor.starts_with('0') {
+        format!("{major} ago")
+    } else {
+        format!("{major} {minor} ago")
     }
 }
 
@@ -491,7 +583,15 @@ fn log_command() -> String {
     format!("journalctl --user -u {} --since -1h", service_name())
 }
 
-fn status(paths: ClientPaths, json: bool) -> Result<()> {
+/// How much `virtue status` prints (CLIENT-020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusDetail {
+    Summary,
+    Full,
+    Advanced,
+}
+
+fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     // Every field below comes from `load_service_status` — the shared
     // `status::build` (CORE-010), which already folds in the compile-time
     // config — so there is nothing for this command to assemble itself.
@@ -501,21 +601,24 @@ fn status(paths: ClientPaths, json: bool) -> Result<()> {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
 
-    let backend = match detect_backend() {
-        Some(CaptureBackend::Wayland) => "wayland",
-        Some(CaptureBackend::X11) => "x11",
-        None => "<unknown>",
+    // Both probe the session (D-Bus, systemctl), so only the views that show
+    // them call these.
+    let backend = || {
+        detect_backend().map(|backend| match backend {
+            CaptureBackend::Wayland => "wayland",
+            CaptureBackend::X11 => "x11",
+        })
     };
-    let service_active = is_user_service_active().unwrap_or(false);
+    let service_active = || is_user_service_active().unwrap_or(false);
 
     if json {
         let mut value = serde_json::to_value(&status)?;
         if let Some(object) = value.as_object_mut() {
             // Linux-only extras, alongside the shared `ServiceStatus` fields
             // every platform's status page renders (CORE-010).
-            object.insert("backend".into(), backend.into());
+            object.insert("backend".into(), backend().unwrap_or("<unknown>").into());
             object.insert("service_name".into(), service_name().into());
-            object.insert("service_active".into(), service_active.into());
+            object.insert("service_active".into(), service_active().into());
             object.insert(
                 "state_dir".into(),
                 paths.state_dir.display().to_string().into(),
@@ -531,106 +634,243 @@ fn status(paths: ClientPaths, json: bool) -> Result<()> {
         return Ok(());
     }
 
-    let none = "<none>".to_string();
+    let headline = status_headline(&status);
+    let painted = match headline.tone {
+        Tone::Good => style::good(headline.text),
+        Tone::Warn => style::warn(headline.text),
+        Tone::Bad => style::bad(headline.text),
+    };
+    println!("{}", style::heading(&painted));
+    // CLIENT-033. Signing out clears it with the rest of the state.
+    if let Some(announcement) = &status.announcement {
+        let label = match announcement.level {
+            AnnouncementLevel::Info => style::dim("Note:"),
+            AnnouncementLevel::Warning => style::warn("Important:"),
+            AnnouncementLevel::Urgent => style::bad("Important:"),
+        };
+        println!("{label} {}", announcement.message);
+        if let Some(url) = &announcement.url {
+            println!("{}", style::link(url));
+        }
+    }
+    let print_fix = || {
+        if !headline.fix_commands.is_empty() {
+            let commands: Vec<String> = headline
+                .fix_commands
+                .iter()
+                .map(|command| style::link(&format!("`{command}`")))
+                .collect();
+            println!("Run {} to fix this.", commands.join(", then "));
+        }
+    };
 
-    println!("Account");
-    println!("  signed in:            {}", status.is_authenticated);
-    println!(
-        "  email:                {}",
-        status.account_email.as_ref().unwrap_or(&none)
+    let row = |label: &str, value: &str| {
+        println!(
+            "  {} {value}",
+            style::dim(&format!("{:<21}", format!("{label}:")))
+        );
+    };
+
+    if detail == StatusDetail::Summary {
+        if let Some(email) = &status.account_email
+            && status.is_authenticated
+        {
+            row("signed in as", email);
+        }
+        row(
+            "last screenshot",
+            &status
+                .last_screenshot_at_ms
+                .map(|ms| format_age(now_ms - ms))
+                .unwrap_or_else(|| "None yet".to_string()),
+        );
+        row(
+            "waiting to upload",
+            &(status.pending_hash_count + status.pending_batch_count).to_string(),
+        );
+        let errors = status.recent_errors.len();
+        row(
+            "recent errors",
+            &if errors == 0 {
+                "None".to_string()
+            } else {
+                style::bad(&errors.to_string())
+            },
+        );
+        println!();
+        print_fix();
+        println!("Run {} for details.", style::link("`virtue status --full`"));
+        return Ok(());
+    }
+
+    print_fix();
+
+    let none = style::dim("<none>");
+    let unknown = style::dim("<unknown>");
+    let yes_no = |value: bool| {
+        if value {
+            style::good("yes")
+        } else {
+            style::bad("no")
+        }
+    };
+    let section = |title: &str| {
+        println!();
+        println!("{}", style::heading(title));
+    };
+    let timestamp =
+        |value: Option<i64>| value.map_or_else(|| none.clone(), |ms| format_timestamp(now_ms, ms));
+
+    section("Account");
+    row("signed in", &yes_no(status.is_authenticated));
+    row("email", status.account_email.as_deref().unwrap_or(&none));
+    row(
+        "device name",
+        status.device_name.as_deref().unwrap_or(&none),
     );
-    println!(
-        "  device name:          {}",
-        status.device_name.as_ref().unwrap_or(&none)
-    );
-    println!(
-        "  partners:             {}",
-        status
+    row(
+        "partners",
+        &status
             .partner_count
             .map(|count| count.to_string())
-            .unwrap_or_else(|| "<unknown>".to_string())
+            .unwrap_or_else(|| unknown.clone()),
     );
-    println!("  add partners at:      {PARTNERS_URL}");
-
-    println!();
-    println!("Queues");
-    println!("  waiting for hash:     {}", status.pending_hash_count);
-    println!("  waiting in batch:     {}", status.pending_batch_count);
-    println!(
-        "  last batch upload:    {}",
-        format_timestamp(now_ms, status.last_batch_at_ms)
+    row(
+        "add partners at",
+        &style::link(&web_app_link(&status, "/partners")),
     );
 
-    println!();
-    println!("Capture");
-    println!("  daemon running:       {}", status.is_running);
-    println!(
-        "  last loop:            {}",
-        format_timestamp(now_ms, status.last_loop_at_ms)
+    section("Queues");
+    row("waiting for hash", &status.pending_hash_count.to_string());
+    row("waiting in batch", &status.pending_batch_count.to_string());
+    row("last batch upload", &timestamp(status.last_batch_at_ms));
+
+    section("Capture");
+    row("daemon running", &yes_no(status.is_running));
+    row("last loop", &timestamp(status.last_loop_at_ms));
+    row(
+        "last attempt",
+        &timestamp(status.last_screenshot_attempt_at_ms),
     );
-    println!(
-        "  last attempt:         {}",
-        format_timestamp(now_ms, status.last_screenshot_attempt_at_ms)
-    );
-    println!(
-        "  last screenshot:      {}",
-        format_timestamp(now_ms, status.last_screenshot_at_ms)
-    );
-    println!(
-        "  last skip reason:     {}",
-        status
+    row("last screenshot", &timestamp(status.last_screenshot_at_ms));
+    row(
+        "last skip reason",
+        &status
             .last_skip_reason
             .as_ref()
-            .map(|reason| skip_reason_label(reason).to_string())
-            .unwrap_or_else(|| none.clone())
+            .map(|reason| style::warn(skip_reason_label(reason)))
+            .unwrap_or_else(|| none.clone()),
     );
-    println!("  capture backend:      {backend}");
+    row("capture backend", backend().unwrap_or(&unknown));
 
-    println!();
-    println!("Recent errors");
+    section("Recent errors");
     if status.recent_errors.is_empty() {
-        println!("  (none)");
+        println!("  {}", style::dim("(none)"));
     } else {
         for error in status.recent_errors.iter().take(5) {
             println!(
-                "  {} [{}] {}",
-                format_timestamp(now_ms, Some(error.at_ms)),
-                error.context,
-                error.message
+                "  {} {} {}",
+                style::dim(&format_timestamp(now_ms, error.at_ms)),
+                style::warn(&format!("[{}]", error.context)),
+                style::bad(&error.message)
             );
         }
     }
 
-    println!();
-    println!("Advanced");
-    println!(
-        "  device id:            {}",
-        status.device_id.unwrap_or(none.clone())
-    );
-    println!("  api url:              {}", status.api_base_url);
-    println!(
-        "  hash base url:        {}",
+    if detail == StatusDetail::Full {
+        println!();
+        println!(
+            "Run {} for settings, paths and logs.",
+            style::link("`virtue status --advanced`")
+        );
+        println!();
+        print_monitoring_summary();
+        return Ok(());
+    }
+
+    section("Advanced");
+    row("device id", status.device_id.as_deref().unwrap_or(&none));
+    row("api url", &status.api_base_url);
+    row(
+        "hash base url",
         status
             .hash_base_url
-            .unwrap_or_else(|| "<default>".to_string())
+            .as_deref()
+            .unwrap_or(&style::dim("<default>")),
     );
-    println!(
-        "  capture interval:     {}s",
-        status.capture_interval_seconds
+    row(
+        "capture interval",
+        &format!("{}s", status.capture_interval_seconds),
     );
-    println!("  batch window:         {}s", status.batch_window_seconds);
-    println!(
-        "  systemd service:      {} ({})",
-        service_name(),
-        if service_active { "active" } else { "inactive" }
+    row("batch window", &format!("{}s", status.batch_window_seconds));
+    row(
+        "systemd service",
+        &format!(
+            "{} ({})",
+            service_name(),
+            if service_active() {
+                style::good("active")
+            } else {
+                style::bad("inactive")
+            }
+        ),
     );
-    println!("  state dir:            {}", paths.state_dir.display());
-    println!("  logs:                 {}", log_command());
+    row("state dir", &paths.state_dir.display().to_string());
+    row("logs", &style::link(&log_command()));
 
     println!();
     print_monitoring_summary();
 
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Tone {
+    Good,
+    Warn,
+    Bad,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Headline {
+    text: &'static str,
+    tone: Tone,
+    /// The commands that fix this state, in order; empty if there is nothing to fix.
+    fix_commands: &'static [&'static str],
+}
+
+/// The one-line monitoring state `virtue status` opens with (CLIENT-006).
+fn status_headline(status: &ServiceStatus) -> Headline {
+    if !status.is_authenticated {
+        Headline {
+            text: "Signed out",
+            tone: Tone::Bad,
+            // `virtue login` talks to the daemon, so start it first if needed.
+            fix_commands: if status.is_running {
+                &["virtue login"]
+            } else {
+                &["virtue daemon start", "virtue login"]
+            },
+        }
+    } else if !status.is_running {
+        Headline {
+            text: "Monitoring stopped",
+            tone: Tone::Bad,
+            fix_commands: &["virtue daemon start"],
+        }
+    } else if status.last_screenshot_at_ms.is_some() {
+        Headline {
+            text: "Monitoring active",
+            tone: Tone::Good,
+            fix_commands: &[],
+        }
+    } else {
+        Headline {
+            text: "Waiting for the first screenshot",
+            tone: Tone::Warn,
+            fix_commands: &[],
+        }
+    }
 }
 
 fn service_name() -> String {
@@ -643,7 +883,7 @@ fn service_name() -> String {
 fn daemon_start() -> Result<()> {
     let svc = service_name();
     run_systemctl_user(["start", &svc])?;
-    println!("Started {svc}.");
+    println!("{}", style::good(&format!("Started {svc}.")));
     Ok(())
 }
 
@@ -654,7 +894,7 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    println!("Warning: stopping the daemon will alert people monitoring you.");
+    print_warning("stopping the daemon will alert people monitoring you.");
 
     if !yes && !prompt_yes_no("Continue stopping the daemon?", false)? {
         println!("Daemon stop cancelled.");
@@ -675,7 +915,7 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
 
     run_systemctl_user(["stop", &svc])?;
 
-    println!("Stopped {svc}.");
+    println!("{}", style::good(&format!("Stopped {svc}.")));
     Ok(())
 }
 
@@ -911,7 +1151,15 @@ fn dev_add_log(paths: ClientPaths, args: DeveloperEventArgs) -> Result<()> {
     Ok(())
 }
 
+/// How many seconds `test-screenshot` counts down before it captures, so the
+/// user can bring up the screen they want captured (CLIENT-008).
+const TEST_SCREENSHOT_DELAY_SECS: u32 = 10;
+
 fn force_screenshot(paths: ClientPaths) -> Result<()> {
+    // Fail now, not after the wait, when the daemon isn't running.
+    drop(connect_to_daemon(&paths)?);
+    count_down_to_screenshot();
+
     // The baseline the wait compares against: `force_capture_now` returns once
     // the capture is committed, not once its batch has landed.
     let before = {
@@ -937,8 +1185,33 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
     )
     .context("failed to read daemon status while waiting for the upload")?;
 
-    println!("{}", outcome.message());
+    let message = outcome.message();
+    if outcome == virtue_core::force_capture::ForcedCaptureOutcome::Uploaded {
+        println!("{}", style::good(message));
+    } else {
+        println!("{}", style::warn(message));
+    }
     Ok(())
+}
+
+/// On a terminal the countdown rewrites one line; piped, each second gets its own.
+fn count_down_to_screenshot() {
+    let terminal = io::stdout().is_terminal();
+    for left in (1..=TEST_SCREENSHOT_DELAY_SECS).rev() {
+        let unit = if left == 1 { "second" } else { "seconds" };
+        let line = format!("Taking screenshot in {left} {unit}...");
+        if terminal {
+            // Trailing spaces cover the longer line this one replaces.
+            print!("\r{line}  ");
+            let _ = io::stdout().flush();
+        } else {
+            println!("{line}");
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    if terminal {
+        println!();
+    }
 }
 
 fn prompt_password(label: &str) -> Result<String> {
@@ -1001,7 +1274,7 @@ fn prompt_yes_no(prompt: &str, default_yes: bool) -> Result<bool> {
     let suffix = if default_yes { "[Y/n]" } else { "[y/N]" };
 
     loop {
-        print!("{prompt} {suffix} ");
+        print!("{} {suffix} ", style::heading(prompt));
         io::stdout().flush().context("failed flushing stdout")?;
 
         let mut value = String::new();
@@ -1047,8 +1320,88 @@ fn format_risk(risk: f32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cli, Commands, DaemonCommands, parse_os_release};
+    use super::{
+        Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, status_headline,
+        web_app_link,
+    };
     use clap::Parser;
+    use virtue_core::ServiceStatus;
+
+    // CLIENT-006: the status headline, first match wins, with the fixing command for the
+    // signed-out and stopped states.
+    #[test]
+    fn status_headline_picks_first_matching_state() {
+        let signed_out = ServiceStatus {
+            is_running: true,
+            last_screenshot_at_ms: Some(1),
+            ..Default::default()
+        };
+        let headline = status_headline(&signed_out);
+        assert_eq!(headline.text, "Signed out");
+        assert_eq!(headline.fix_commands, ["virtue login"]);
+
+        // Login needs the daemon, so a signed-out user with it stopped starts it first.
+        let signed_out_stopped = ServiceStatus::default();
+        let headline = status_headline(&signed_out_stopped);
+        assert_eq!(headline.text, "Signed out");
+        assert_eq!(
+            headline.fix_commands,
+            ["virtue daemon start", "virtue login"]
+        );
+
+        let stopped = ServiceStatus {
+            is_authenticated: true,
+            last_screenshot_at_ms: Some(1),
+            ..Default::default()
+        };
+        let headline = status_headline(&stopped);
+        assert_eq!(headline.text, "Monitoring stopped");
+        assert_eq!(headline.fix_commands, ["virtue daemon start"]);
+
+        let waiting = ServiceStatus {
+            is_authenticated: true,
+            is_running: true,
+            ..Default::default()
+        };
+        let headline = status_headline(&waiting);
+        assert_eq!(headline.text, "Waiting for the first screenshot");
+        assert_eq!(headline.tone, Tone::Warn);
+        assert!(headline.fix_commands.is_empty());
+
+        let active = ServiceStatus {
+            last_screenshot_at_ms: Some(1),
+            ..waiting
+        };
+        let headline = status_headline(&active);
+        assert_eq!(headline.text, "Monitoring active");
+        assert!(headline.fix_commands.is_empty());
+    }
+
+    // CLIENT-007: ages read Ns, Nm, Nh Mm or Nd Nh ago, rounded down, without
+    // a second unit of zero.
+    #[test]
+    fn formats_relative_ages() {
+        const S: i64 = 1000;
+        const M: i64 = 60 * S;
+        const H: i64 = 60 * M;
+        const D: i64 = 24 * H;
+        let cases = [
+            (-1, "in the future"),
+            (0, "0s ago"),
+            (59 * S + 999, "59s ago"),
+            (M, "1m ago"),
+            (59 * M + 59 * S, "59m ago"),
+            (H, "1h ago"),
+            (4 * H + 54 * M, "4h 54m ago"),
+            (23 * H + 59 * M + 59 * S, "23h 59m ago"),
+            (D, "1d ago"),
+            (2 * D + 3 * H + 30 * M, "2d 3h ago"),
+            (40 * D + 10 * H, "40d 10h ago"),
+        ];
+        for (delta_ms, expected) in cases {
+            assert_eq!(super::format_age(delta_ms), expected, "{delta_ms} ms");
+        }
+    }
 
     // CLIENT-020: `virtue report-issue` parses with no flags.
     #[test]
@@ -1112,9 +1465,63 @@ mod tests {
             cli.command,
             Commands::Login {
                 email: None,
-                device_name: None
+                device_name: None,
+                server: None,
             }
         ));
+    }
+
+    // CLIENT-034: `virtue login` parses --server.
+    #[test]
+    fn cli_accepts_login_server_flag() {
+        let cli = Cli::try_parse_from(["virtue", "login", "--server", "virtue.example.org"])
+            .expect("login --server should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Login {
+                server: Some(server),
+                ..
+            } if server == "virtue.example.org"
+        ));
+    }
+
+    // CLIENT-034: an empty --server fails before any prompt or request,
+    // rather than signing in to the default server.
+    #[test]
+    fn login_with_an_empty_server_address_fails() {
+        let dir =
+            std::env::temp_dir().join(format!("virtue-linux-empty-server-{}", std::process::id()));
+        let paths = crate::config::ClientPaths {
+            config_dir: dir.clone(),
+            data_dir: dir.clone(),
+            state_dir: dir,
+        };
+        let err = super::login(
+            paths,
+            Some("me@example.org".into()),
+            Some("box".into()),
+            Some("   ".into()),
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "Server address is required");
+    }
+
+    // CLIENT-034: web app links use the server's own web app when it named one.
+    #[test]
+    fn web_app_links_follow_the_servers_web_app() {
+        let mut status = ServiceStatus {
+            is_authenticated: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            web_app_link(&status, "/partners"),
+            "https://app.virtueinitiative.org/partners"
+        );
+        status.web_app_url = Some("https://virtue.example.org".into());
+        assert_eq!(
+            web_app_link(&status, "/partners"),
+            "https://virtue.example.org/partners"
+        );
     }
 
     // CLIENT-020: `virtue login` parses --device-name.
@@ -1126,7 +1533,8 @@ mod tests {
             cli.command,
             Commands::Login {
                 email: None,
-                device_name: Some(name)
+                device_name: Some(name),
+                server: None,
             } if name == "My Box"
         ));
     }
@@ -1142,7 +1550,29 @@ mod tests {
     #[test]
     fn cli_accepts_status_command() {
         let cli = Cli::try_parse_from(["virtue", "status"]).expect("status command should parse");
-        assert!(matches!(cli.command, Commands::Status { json: false }));
+        assert!(matches!(
+            cli.command,
+            Commands::Status {
+                full: false,
+                advanced: false,
+                json: false,
+            }
+        ));
+    }
+
+    // CLIENT-020: `virtue status --full --advanced` parses.
+    #[test]
+    fn cli_accepts_status_detail_flags() {
+        let cli = Cli::try_parse_from(["virtue", "status", "--full", "--advanced"])
+            .expect("status --full --advanced should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Status {
+                full: true,
+                advanced: true,
+                json: false,
+            }
+        ));
     }
 
     // CLIENT-020: `virtue status --json` parses.
@@ -1150,7 +1580,7 @@ mod tests {
     fn cli_accepts_status_json_flag() {
         let cli = Cli::try_parse_from(["virtue", "status", "--json"])
             .expect("status --json should parse");
-        assert!(matches!(cli.command, Commands::Status { json: true }));
+        assert!(matches!(cli.command, Commands::Status { json: true, .. }));
     }
 
     // CLIENT-020: bare `virtue daemon` parses as the daemon run.
@@ -1204,5 +1634,17 @@ mod tests {
             }
             other => panic!("expected daemon command, got {other:?}"),
         }
+    }
+
+    // CLIENT-016: Linux attaches the last two days of the service journal.
+    #[test]
+    fn journal_query_reaches_back_two_days() {
+        let args = journal_args("virtue.service");
+        let since = args
+            .iter()
+            .position(|a| a == "--since")
+            .expect("--since is passed");
+        assert_eq!(args[since + 1], "-2 days");
+        assert!(args.contains(&"virtue.service".to_string()));
     }
 }

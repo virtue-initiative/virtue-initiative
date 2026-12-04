@@ -1,4 +1,5 @@
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use rand_core::{OsRng, TryRngCore};
@@ -11,7 +12,10 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::config::Config;
 use crate::crypto::derive_password_auth;
 use crate::error::{CoreError, CoreResult};
-use crate::model::{BatchUpload, DeviceCredentials, DeviceSettings, HashParams, NotifyPayload};
+use crate::model::{
+    BatchUpload, ChosenServer, DeviceAnnouncement, DeviceCredentials, DeviceSettings, HashParams,
+    NotifyPayload,
+};
 
 /// The whole codebase shares one version, tracked in `version.properties` (this crate's
 /// grandparent directory). This is that version's `/vX`/`/vX.Y` URL-prefix form
@@ -19,6 +23,11 @@ use crate::model::{BatchUpload, DeviceCredentials, DeviceSettings, HashParams, N
 /// for both the main API and the standalone hash server. Kept in sync by
 /// `scripts/update-version.sh`, which is the only thing that should ever edit this line.
 const API_VERSION: &str = "v0.1";
+
+/// Sent as `X-Virtue-Version` on every request, so the server can choose an
+/// announcement for this version (API-068, CORE-005). The crate version is the
+/// `VERSION` in `version.properties`, kept in sync by the same script.
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct UploadedBatchResponse {
@@ -120,6 +129,8 @@ pub fn redact_secrets(text: &str) -> String {
 struct DeviceRecipientResponse {
     user_id: String,
     pub_key: String,
+    #[serde(default)]
+    xwing_pub_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,6 +145,8 @@ struct DeviceSettingsResponse {
     hash_token: String,
     #[serde(default)]
     feature_flags: Vec<String>,
+    #[serde(default)]
+    announcement: Option<DeviceAnnouncement>,
 }
 
 impl From<DeviceSettingsResponse> for DeviceSettings {
@@ -148,26 +161,38 @@ impl From<DeviceSettingsResponse> for DeviceSettings {
                 .map(|key| crate::model::BatchRecipient {
                     user_id: key.user_id,
                     pub_key_base64: key.pub_key,
+                    xwing_pub_key_base64: key.xwing_pub_key,
                 })
                 .collect(),
             hash_base_url: response.hash_base_url,
             feature_flags: response.feature_flags,
+            announcement: response.announcement,
         }
     }
 }
 
+/// Every call that talks to the main API takes `api_base_url`: the session's
+/// chosen server (CORE-028), or `None` for the build's default.
 pub trait ApiTransport: Send + Sync {
-    fn logout(&self, device_refresh_token: &str) -> CoreResult<()>;
+    /// Resolves a server address the user typed into a Virtue API (CORE-028).
+    fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer>;
+    fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()>;
     fn register_device(
         &self,
+        api_base_url: Option<&str>,
         email: &str,
         password: &str,
         name: &str,
         platform: &str,
     ) -> CoreResult<RegisteredDevice>;
-    fn get_device_settings(&self, device_refresh_token: &str) -> CoreResult<DeviceState>;
+    fn get_device_settings(
+        &self,
+        api_base_url: Option<&str>,
+        device_refresh_token: &str,
+    ) -> CoreResult<DeviceState>;
     fn upload_batch(
         &self,
+        api_base_url: Option<&str>,
         device_refresh_token: &str,
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse>;
@@ -182,6 +207,13 @@ pub trait ApiTransport: Send + Sync {
         seq: u32,
         content_hash: &[u8; 32],
     ) -> CoreResult<()>;
+    /// The server's time now, from the `Date` header of the latest response
+    /// plus the time since it arrived, or `None` when no response has carried
+    /// one since the last call. Each response's time is returned once, so a
+    /// stale one is never mistaken for a fresh one. See CORE-027.
+    fn take_server_time_ms(&self) -> Option<i64> {
+        None
+    }
 }
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -190,6 +222,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct HttpApiClient {
     base_url: String,
     agent: Agent,
+    /// The latest response's `Date`, and when it arrived (CORE-027).
+    server_time: Arc<Mutex<Option<(i64, Instant)>>>,
 }
 
 impl HttpApiClient {
@@ -220,23 +254,27 @@ impl HttpApiClient {
         Ok(Self {
             base_url: config.api_base_url.trim_end_matches('/').to_string(),
             agent,
+            server_time: Arc::new(Mutex::new(None)),
         })
     }
 
-    /// `bearer_token` is the device's refresh token if this device is logged in, or
-    /// `None` to submit anonymously; `log_file` is an optional attachment, e.g. recent
-    /// client logs (the server accepts both — API-042).
+    /// `credentials` are this device's if it is logged in, so the report is
+    /// attributed to it and goes to its server (CLIENT-034), or `None` to submit
+    /// anonymously to the build's default server; `log_file` is an optional
+    /// attachment, e.g. recent client logs (the server accepts both — API-042).
     pub fn report_issue(
         &self,
-        bearer_token: Option<&str>,
+        credentials: Option<&DeviceCredentials>,
         request: &BugReportRequest,
         log_file: Option<&[u8]>,
     ) -> CoreResult<()> {
+        let api_base_url = credentials.and_then(DeviceCredentials::api_base_url);
+        let bearer_token = credentials.map(|c| c.refresh_token.as_str());
         let metadata = serde_json::to_string(request)?;
         let boundary = multipart_boundary();
         let body = encode_bug_report_multipart(&boundary, &metadata, log_file);
         let response = self
-            .post(None, "/bug-report", bearer_token)
+            .post(api_base_url, "/bug-report", bearer_token)
             .content_type(format!("multipart/form-data; boundary={boundary}"))
             .send(&body)?;
         self.expect_success(response)
@@ -244,15 +282,31 @@ impl HttpApiClient {
 }
 
 impl ApiTransport for HttpApiClient {
-    fn logout(&self, device_refresh_token: &str) -> CoreResult<()> {
+    fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
+        let url = normalize_server_address(address)?;
+        for candidate in server_candidates(&url) {
+            if let Some(web_app_url) = self.probe_health(&candidate) {
+                return Ok(ChosenServer {
+                    api_base_url: candidate,
+                    web_app_url,
+                });
+            }
+        }
+        Err(CoreError::Remote(format!(
+            "No Virtue server found at {url}."
+        )))
+    }
+
+    fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()> {
         let response = self
-            .post(None, "/d/logout", Some(device_refresh_token))
+            .post(api_base_url, "/d/logout", Some(device_refresh_token))
             .send_empty()?;
         self.expect_success(response)
     }
 
     fn register_device(
         &self,
+        api_base_url: Option<&str>,
         email: &str,
         password: &str,
         name: &str,
@@ -279,7 +333,7 @@ impl ApiTransport for HttpApiClient {
         }
 
         let material: LoginMaterialResponse = self.expect_json(
-            self.get(None, "/user/login-material", None)
+            self.get(api_base_url, "/user/login-material", None)
                 .query("email", email)
                 .call()?,
         )?;
@@ -288,7 +342,7 @@ impl ApiTransport for HttpApiClient {
         let password_auth = derive_password_auth(password, &password_salt, &material.params)?;
 
         let response: RegisterDeviceResponse = self.expect_json(
-            self.post(None, "/d/device", None)
+            self.post(api_base_url, "/d/device", None)
                 .send_json(RegisterDeviceRequest {
                     email,
                     password_auth: base64::engine::general_purpose::STANDARD.encode(password_auth),
@@ -303,15 +357,21 @@ impl ApiTransport for HttpApiClient {
             credentials: DeviceCredentials {
                 device_id: settings.device_id.clone(),
                 refresh_token: response.token,
+                // The caller decides which server the session belongs to.
+                server: None,
             },
             settings,
             hash_token,
         })
     }
 
-    fn get_device_settings(&self, device_refresh_token: &str) -> CoreResult<DeviceState> {
+    fn get_device_settings(
+        &self,
+        api_base_url: Option<&str>,
+        device_refresh_token: &str,
+    ) -> CoreResult<DeviceState> {
         let response: DeviceSettingsResponse = self.expect_json(
-            self.get(None, "/d/device", Some(device_refresh_token))
+            self.get(api_base_url, "/d/device", Some(device_refresh_token))
                 .call()?,
         )?;
         let hash_token = response.hash_token.clone();
@@ -323,6 +383,7 @@ impl ApiTransport for HttpApiClient {
 
     fn upload_batch(
         &self,
+        api_base_url: Option<&str>,
         device_refresh_token: &str,
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse> {
@@ -338,6 +399,10 @@ impl ApiTransport for HttpApiClient {
         struct BatchMetadata<'a> {
             start_time: i64,
             end_time: i64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            start_seq: Option<u32>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            end_seq: Option<u32>,
             access_keys: std::collections::BTreeMap<&'a str, &'a str>,
             event_counts: EventCounts,
             notifications: &'a [NotifyPayload],
@@ -352,6 +417,8 @@ impl ApiTransport for HttpApiClient {
         let metadata = serde_json::to_string(&BatchMetadata {
             start_time: batch.start_time_ms,
             end_time: batch.end_time_ms,
+            start_seq: batch.start_seq,
+            end_seq: batch.end_seq,
             access_keys: batch
                 .access_keys
                 .iter()
@@ -368,11 +435,17 @@ impl ApiTransport for HttpApiClient {
 
         let boundary = multipart_boundary();
         let body = encode_multipart(&boundary, &batch.bytes, &metadata);
-        let response: UploadBatchResponse = self.expect_json(
-            self.post(None, "/d/batch", Some(device_refresh_token))
-                .content_type(format!("multipart/form-data; boundary={boundary}"))
-                .send(&body)?,
-        )?;
+        let response = self
+            .post(api_base_url, "/d/batch", Some(device_refresh_token))
+            .content_type(format!("multipart/form-data; boundary={boundary}"))
+            .send(&body)?;
+        if response.status() == StatusCode::CONFLICT {
+            self.note_server_time(&response);
+            let mut response = response;
+            let body = response.body_mut().read_to_string().ok();
+            return Err(batch_conflict_error(body.as_deref()));
+        }
+        let response: UploadBatchResponse = self.expect_json(response)?;
         let hash_token = response.settings.hash_token.clone();
         Ok(UploadedBatchResponse {
             id: response.id,
@@ -401,6 +474,11 @@ impl ApiTransport for HttpApiClient {
             .send(&body)?;
         self.expect_success(response)
     }
+
+    fn take_server_time_ms(&self) -> Option<i64> {
+        let (date_ms, arrived) = self.server_time.lock().ok()?.take()?;
+        Some(date_ms + arrived.elapsed().as_millis() as i64)
+    }
 }
 
 impl HttpApiClient {
@@ -410,7 +488,10 @@ impl HttpApiClient {
         path: &str,
         bearer_token: Option<&str>,
     ) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
-        let builder = self.agent.get(self.url(base_override, path));
+        let builder = self
+            .agent
+            .get(self.url(base_override, path))
+            .header("X-Virtue-Version", APP_VERSION);
         match bearer_token {
             Some(token) => builder.header("Authorization", format!("Bearer {token}")),
             None => builder,
@@ -423,7 +504,10 @@ impl HttpApiClient {
         path: &str,
         bearer_token: Option<&str>,
     ) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
-        let builder = self.agent.post(self.url(base_override, path));
+        let builder = self
+            .agent
+            .post(self.url(base_override, path))
+            .header("X-Virtue-Version", APP_VERSION);
         match bearer_token {
             Some(token) => builder.header("Authorization", format!("Bearer {token}")),
             None => builder,
@@ -451,6 +535,7 @@ impl HttpApiClient {
     }
 
     fn ensure_success(&self, response: Response<ureq::Body>) -> CoreResult<Response<ureq::Body>> {
+        self.note_server_time(&response);
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -465,6 +550,147 @@ impl HttpApiClient {
             message,
         })
     }
+}
+
+impl HttpApiClient {
+    /// Asks `api_base_url` for the health payload (API-007). `Some` when it is
+    /// a Virtue API, holding the web app URL it named, if any.
+    fn probe_health(&self, api_base_url: &str) -> Option<Option<String>> {
+        #[derive(Deserialize)]
+        struct Health {
+            name: Option<String>,
+            app_url: Option<String>,
+        }
+        let response = self.get(Some(api_base_url), "/", None).call().ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut response = response;
+        let health: Health = response.body_mut().read_json().ok()?;
+        if health.name.as_deref() != Some(VIRTUE_API_NAME) {
+            return None;
+        }
+        // Every app opens this in a browser, so only a web address is kept.
+        Some(
+            health
+                .app_url
+                .map(|url| url.trim().trim_end_matches('/').to_string())
+                .filter(|url| {
+                    let lower = url.to_ascii_lowercase();
+                    lower.starts_with("https://") || lower.starts_with("http://")
+                }),
+        )
+    }
+
+    /// Keeps the response's `Date` for `take_server_time_ms`. An error status
+    /// still carries the server's time, so every response counts.
+    fn note_server_time(&self, response: &Response<ureq::Body>) {
+        let date_ms = response
+            .headers()
+            .get("date")
+            .and_then(|value| value.to_str().ok())
+            .and_then(parse_http_date_ms);
+        if let (Some(date_ms), Ok(mut server_time)) = (date_ms, self.server_time.lock()) {
+            // `Date` is truncated to the second, so on average the server's
+            // clock was half a second further on.
+            *server_time = Some((date_ms + 500, Instant::now()));
+        }
+    }
+}
+
+/// The `name` a Virtue API's health payload carries (API-007).
+const VIRTUE_API_NAME: &str = "Virtue Initiative API";
+
+/// Turns a server address the user typed into a URL to try (CORE-028):
+/// trimmed, `https://` assumed, and plain `http` only for this machine.
+pub fn normalize_server_address(address: &str) -> CoreResult<String> {
+    let trimmed = address.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(CoreError::Remote("Server address is required".to_string()));
+    }
+    let url = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let lower = url.to_ascii_lowercase();
+    let allowed = lower.starts_with("https://")
+        || (lower.starts_with("http://") && is_loopback(&lower["http://".len()..]));
+    if !allowed {
+        return Err(CoreError::Remote(
+            "The server address must start with https://.".to_string(),
+        ));
+    }
+    Ok(url)
+}
+
+/// True when the authority at the start of `rest` names this machine.
+fn is_loopback(rest: &str) -> bool {
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // `localhost:1@example.org` is a user name and password for
+    // `example.org`, not this machine.
+    if authority.contains('@') {
+        return false;
+    }
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.split(':').next().unwrap_or(""),
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+/// Where a Virtue API might live under `url`: the URL itself, then its
+/// `/api` path, which is where a web app that also serves the API puts it.
+fn server_candidates(url: &str) -> Vec<String> {
+    let mut candidates = vec![url.to_string()];
+    if !url.to_ascii_lowercase().ends_with("/api") {
+        candidates.push(format!("{url}/api"));
+    }
+    candidates
+}
+
+/// Parses an HTTP `Date` (IMF-fixdate, `Sun, 06 Nov 1994 08:49:37 GMT`, the
+/// only form a server may send) into milliseconds since the epoch.
+fn parse_http_date_ms(value: &str) -> Option<i64> {
+    let mut parts = value.split_whitespace();
+    let _weekday = parts.next()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    let month = match parts.next()? {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts.next()?.parse().ok()?;
+    let mut time = parts
+        .next()?
+        .split(':')
+        .map(|part| part.parse::<i64>().ok());
+    let (hour, minute, second) = (time.next()??, time.next()??, time.next()??);
+    if parts.next()? != "GMT" || time.next().is_some() {
+        return None;
+    }
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second;
+    Some(seconds * 1_000)
+}
+
+/// Days from 1970-01-01 to the given proleptic Gregorian date.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// Builds the `multipart/form-data` body `POST /d/batch` expects: the encrypted
@@ -521,6 +747,27 @@ fn multipart_boundary() -> String {
 /// Derives a non-empty error message from a non-2xx response body, falling
 /// back to a status-line-bearing message (e.g. "HTTP 502 Bad Gateway error")
 /// when the body is missing, empty, or unparseable.
+/// API-038: a 409 from `POST /d/batch` is `batch_already_stored`, which says
+/// where the hash chain now starts, or else an ordinary failure to retry.
+fn batch_conflict_error(body: Option<&str>) -> CoreError {
+    #[derive(Deserialize)]
+    struct AlreadyStored {
+        code: String,
+        first_seq: u32,
+        seq: u32,
+    }
+    match body.and_then(|body| serde_json::from_str::<AlreadyStored>(body).ok()) {
+        Some(stored) if stored.code == "batch_already_stored" => CoreError::BatchAlreadyStored {
+            first_seq: stored.first_seq,
+            seq: stored.seq,
+        },
+        _ => CoreError::HttpStatus {
+            status: StatusCode::CONFLICT.as_u16(),
+            message: error_message_from_body(StatusCode::CONFLICT, body),
+        },
+    }
+}
+
 fn error_message_from_body(status: StatusCode, body: Option<&str>) -> String {
     let fallback = body
         .filter(|s| !s.trim().is_empty())
@@ -584,6 +831,38 @@ struct ApiErrorResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // CORE-027: the server's time is read from the `Date` header.
+    #[test]
+    fn http_date_is_parsed_to_epoch_ms() {
+        assert_eq!(
+            parse_http_date_ms("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777_000)
+        );
+        assert_eq!(
+            parse_http_date_ms("Mon, 16 Nov 2026 14:58:43 GMT"),
+            Some(1_794_841_123_000)
+        );
+        assert_eq!(
+            parse_http_date_ms("Thu, 29 Feb 2024 00:00:00 GMT"),
+            Some(1_709_164_800_000)
+        );
+    }
+
+    // CORE-027: a malformed `Date` is ignored rather than misread.
+    #[test]
+    fn malformed_http_date_is_ignored() {
+        for value in [
+            "",
+            "Sunday, 06-Nov-94 08:49:37 GMT",
+            "Sun Nov  6 08:49:37 1994",
+            "Sun, 06 Nov 1994 08:49:37 PST",
+            "Sun, 06 Foo 1994 08:49:37 GMT",
+            "Sun, 06 Nov 1994 08:49 GMT",
+        ] {
+            assert_eq!(parse_http_date_ms(value), None, "{value:?}");
+        }
+    }
 
     // API-038: the batch upload request body.
     #[test]
@@ -695,6 +974,38 @@ mod tests {
         );
     }
 
+    // API-038: a batch_already_stored 409 says where the hash chain now starts.
+    #[test]
+    fn batch_conflict_error_reads_batch_already_stored() {
+        let err = batch_conflict_error(Some(
+            r#"{"error":"stored","code":"batch_already_stored","first_seq":41,"seq":42}"#,
+        ));
+        assert!(matches!(
+            err,
+            CoreError::BatchAlreadyStored {
+                first_seq: 41,
+                seq: 42
+            }
+        ));
+    }
+
+    // API-038: any other 409 from the batch upload is an ordinary failure.
+    #[test]
+    fn batch_conflict_error_treats_other_conflicts_as_failures() {
+        for body in [
+            Some(r#"{"error":"moved","code":"hash_chain_moved"}"#),
+            Some(r#"{"error":"odd","code":"batch_already_stored"}"#),
+            Some("not json"),
+            None,
+        ] {
+            let err = batch_conflict_error(body);
+            assert!(
+                matches!(err, CoreError::HttpStatus { status: 409, .. }),
+                "{body:?}"
+            );
+        }
+    }
+
     // CORE-026: API error messages.
     #[test]
     fn error_message_from_body_falls_back_on_empty_body() {
@@ -747,5 +1058,262 @@ mod tests {
         let settings = DeviceSettings::from(with);
         assert!(settings.has_feature_flag("beta"));
         assert!(!settings.has_feature_flag("other"));
+    }
+
+    // CORE-005, API-002: each wrapping key keeps its `xwing_pub_key`, and a
+    // response without one still reads.
+    #[test]
+    fn wrapping_keys_keep_their_xwing_pub_key() {
+        let response: DeviceSettingsResponse = serde_json::from_str(
+            r#"{"id":"d","name":"n","platform":"p","hash_token":"t","wrapping_keys":[
+                {"user_id":"new","pub_key":"a","xwing_pub_key":"b"},
+                {"user_id":"old","pub_key":"c"}]}"#,
+        )
+        .unwrap();
+        let keys: Vec<_> = DeviceSettings::from(response)
+            .wrapping_keys
+            .into_iter()
+            .map(|k| (k.user_id, k.pub_key_base64, k.xwing_pub_key_base64))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("new".into(), "a".into(), Some("b".into())),
+                ("old".into(), "c".into(), None),
+            ]
+        );
+    }
+
+    /// A one-thread HTTP server on 127.0.0.1 that answers the health route
+    /// with `health` under `prefix` (e.g. `""` or `"/api"`) and 404 elsewhere.
+    /// Returns its `http://127.0.0.1:<port>` URL.
+    fn serve_health(prefix: &'static str, health: &'static str) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                let _ = reader.read_line(&mut request_line);
+                let mut header = String::new();
+                while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                    header.clear();
+                }
+                let path = request_line.split_whitespace().nth(1).unwrap_or("");
+                let (status, body) = if path == format!("{prefix}/{API_VERSION}/") {
+                    ("200 OK", health)
+                } else {
+                    ("404 Not Found", r#"{"error":"Not found"}"#)
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    fn client() -> HttpApiClient {
+        let config = Config::new(
+            "https://default.example.org",
+            "d",
+            "p",
+            std::env::temp_dir(),
+            Duration::from_secs(60),
+            Duration::from_secs(60),
+        );
+        HttpApiClient::new(&config).unwrap()
+    }
+
+    const HEALTH: &str =
+        r#"{"name":"Virtue Initiative API","status":"ok","app_url":"https://app.example.org/"}"#;
+
+    // CORE-028: a server is accepted when its health payload names a Virtue API.
+    #[test]
+    fn resolve_server_accepts_a_virtue_api_and_keeps_its_web_app() {
+        let url = serve_health("", HEALTH);
+        let server = client().resolve_server(&format!("  {url}/ ")).unwrap();
+        assert_eq!(server.api_base_url, url);
+        assert_eq!(
+            server.web_app_url.as_deref(),
+            Some("https://app.example.org")
+        );
+    }
+
+    // CORE-028: the `/api` path is tried when the address itself is not the API.
+    #[test]
+    fn resolve_server_finds_the_api_under_its_api_path() {
+        let url = serve_health("/api", HEALTH);
+        let server = client().resolve_server(&url).unwrap();
+        assert_eq!(server.api_base_url, format!("{url}/api"));
+    }
+
+    // CORE-028: a server without a web app URL is still accepted.
+    #[test]
+    fn resolve_server_accepts_a_server_that_names_no_web_app() {
+        let url = serve_health("", r#"{"name":"Virtue Initiative API","status":"ok"}"#);
+        let server = client().resolve_server(&url).unwrap();
+        assert_eq!(server.web_app_url, None);
+    }
+
+    // CORE-028: a web app URL that is not a web address is dropped.
+    #[test]
+    fn resolve_server_drops_a_web_app_that_is_not_a_web_address() {
+        let url = serve_health(
+            "",
+            r#"{"name":"Virtue Initiative API","status":"ok","app_url":"file:///etc"}"#,
+        );
+        let server = client().resolve_server(&url).unwrap();
+        assert_eq!(server.web_app_url, None);
+    }
+
+    // CORE-028: something that is not a Virtue API is refused.
+    #[test]
+    fn resolve_server_refuses_a_server_that_is_not_virtue() {
+        let url = serve_health("", r#"{"name":"Something Else","status":"ok"}"#);
+        let err = client().resolve_server(&url).unwrap_err();
+        assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
+    }
+
+    // CORE-028: an unreachable server is refused with the same message.
+    #[test]
+    fn resolve_server_refuses_an_unreachable_server() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        drop(listener);
+        let err = client().resolve_server(&url).unwrap_err();
+        assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
+    }
+
+    // CORE-028: addresses are trimmed and `https://` is assumed.
+    #[test]
+    fn server_address_is_normalized() {
+        assert_eq!(
+            normalize_server_address("  virtue.example.org/ ").unwrap(),
+            "https://virtue.example.org"
+        );
+        assert_eq!(
+            normalize_server_address("https://virtue.example.org/api//").unwrap(),
+            "https://virtue.example.org/api"
+        );
+    }
+
+    // CORE-028: plain `http` is allowed only for this machine.
+    #[test]
+    fn server_address_must_use_https_unless_loopback() {
+        for ok in [
+            "http://localhost:8787",
+            "http://127.0.0.1",
+            "http://[::1]:8787/api",
+            "HTTPS://virtue.example.org",
+        ] {
+            assert!(normalize_server_address(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "http://virtue.example.org",
+            "http://localhost.example.org",
+            "http://localhost:80@virtue.example.org",
+            "http://[::1]@virtue.example.org",
+            "ftp://virtue.example.org",
+        ] {
+            assert_eq!(
+                normalize_server_address(bad).unwrap_err().to_string(),
+                "The server address must start with https://.",
+                "{bad}"
+            );
+        }
+    }
+
+    // CORE-028: the address itself is tried before its `/api` path.
+    #[test]
+    fn server_candidates_try_the_api_path_second() {
+        assert_eq!(
+            server_candidates("https://x.org"),
+            vec!["https://x.org".to_string(), "https://x.org/api".to_string()]
+        );
+        assert_eq!(
+            server_candidates("https://x.org/api"),
+            vec!["https://x.org/api".to_string()]
+        );
+    }
+
+    // CORE-005, API-068: the announcement is saved with the settings, and a
+    // level this build doesn't know reads as info rather than failing them.
+    #[test]
+    fn device_settings_carry_the_announcement() {
+        use crate::model::AnnouncementLevel;
+
+        let parse = |extra: &str| {
+            let json =
+                format!(r#"{{"id":"d","name":"n","platform":"linux","hash_token":"t"{extra}}}"#);
+            DeviceSettings::from(serde_json::from_str::<DeviceSettingsResponse>(&json).unwrap())
+        };
+
+        assert_eq!(parse("").announcement, None);
+        assert_eq!(parse(r#","announcement":null"#).announcement, None);
+        assert_eq!(
+            parse(r#","announcement":{"message":"Update","url":"https://x.org","level":"urgent"}"#)
+                .announcement,
+            Some(DeviceAnnouncement {
+                message: "Update".into(),
+                url: Some("https://x.org".into()),
+                level: AnnouncementLevel::Urgent,
+            })
+        );
+        let future = parse(r#","announcement":{"message":"Hi","url":null,"level":"sparkly"}"#);
+        assert_eq!(future.announcement.unwrap().level, AnnouncementLevel::Info);
+    }
+
+    // CORE-005: every API request carries the app version.
+    #[test]
+    fn requests_send_the_app_version_header() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+            }
+            let body = r#"{"id":"d","name":"n","platform":"linux","hash_token":"t"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            String::from_utf8_lossy(&request).to_lowercase()
+        });
+
+        let config = Config::new(
+            format!("http://127.0.0.1:{port}"),
+            "test-device",
+            "linux",
+            std::path::PathBuf::from("/tmp/virtue-api-version-test"),
+            Duration::from_secs(300),
+            Duration::from_secs(60),
+        );
+        HttpApiClient::new(&config)
+            .unwrap()
+            .get_device_settings(None, "dst_token")
+            .unwrap();
+
+        let request = server.join().unwrap();
+        assert!(
+            request.contains(&format!("\r\nx-virtue-version: {APP_VERSION}\r\n")),
+            "{request}"
+        );
     }
 }

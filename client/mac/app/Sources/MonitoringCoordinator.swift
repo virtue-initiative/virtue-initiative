@@ -24,6 +24,20 @@ final class MonitoringCoordinator: ObservableObject {
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var deviceName: String = ""
+    /// The sign-in form's "Custom server URL" box, blank for the default
+    /// server. Starts from the last sign-in (CLIENT-034).
+    @Published var serverAddress: String = ""
+    /// Whether the sign-in form's Advanced section, which holds that box, is
+    /// open. Closing it clears the box, so a hidden value never applies
+    /// (CLIENT-034).
+    @Published var advancedExpanded: Bool = false {
+        didSet {
+            if !advancedExpanded {
+                serverAddress = ""
+                loginError = nil
+            }
+        }
+    }
 
     @Published private(set) var loggedIn: Bool = false
     @Published private(set) var isSigningIn: Bool = false
@@ -85,6 +99,10 @@ final class MonitoringCoordinator: ObservableObject {
             unexpectedStopMessage = "Core initialization failed: \(initError)"
         }
         refreshSessionState()
+        if let server = NativeBridge.getRememberedServer() {
+            serverAddress = server
+            advancedExpanded = true
+        }
         // Ask for Screen Recording right away, before sign-in, so the first
         // screenshot after sign-in is never a failed one (issue #632).
         requestPermissionIfNeeded()
@@ -136,6 +154,7 @@ final class MonitoringCoordinator: ObservableObject {
             loginError = "Password is required"
             return
         }
+        let server = CustomServer.server(fromInput: serverAddress)
 
         loginError = nil
         isSigningIn = true
@@ -150,7 +169,8 @@ final class MonitoringCoordinator: ObservableObject {
         Task {
             let error = await Task.detached(priority: .userInitiated) {
                 NativeBridge.login(
-                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName)
+                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
+                    server: server)
             }.value
             isSigningIn = false
             if let error {
@@ -158,6 +178,8 @@ final class MonitoringCoordinator: ObservableObject {
                 return
             }
             password = ""
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if server == nil { advancedExpanded = false }
             refreshSessionState()
         }
     }
@@ -211,9 +233,18 @@ final class MonitoringCoordinator: ObservableObject {
         }
     }
 
-    /// Forces an immediate screenshot capture, bypassing the normal
-    /// interval-due gate (still honors the locked/screensaver and
-    /// fingerprint-dedup gates), then waits for the resulting batch to reach
+    /// How many seconds Test Screenshot counts down before it captures, so the
+    /// user can bring up the screen they want captured (CLIENT-008).
+    static let testScreenshotDelaySeconds = 10
+
+    static func testScreenshotWaitingMessage(_ seconds: Int) -> String {
+        let unit = seconds == 1 ? "second" : "seconds"
+        return "Taking screenshot in \(seconds) \(unit)…"
+    }
+
+    /// After counting down `testScreenshotDelaySeconds`, forces a screenshot capture,
+    /// bypassing the normal interval-due gate (still honors the
+    /// locked/screensaver and fingerprint-dedup gates), then waits for the resulting batch to reach
     /// the server so the confirmation reflects what actually happened — a
     /// gated capture and an upload still in flight each say so. Shows a
     /// transient message that clears itself after a few seconds, rather than
@@ -223,8 +254,12 @@ final class MonitoringCoordinator: ObservableObject {
             return
         }
         isForceCapturing = true
-        forceCaptureMessage = "Screenshot uploading…"
         Task {
+            for left in stride(from: Self.testScreenshotDelaySeconds, to: 0, by: -1) {
+                forceCaptureMessage = Self.testScreenshotWaitingMessage(left)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            forceCaptureMessage = "Screenshot uploading…"
             let result = await Task.detached(priority: .userInitiated) {
                 NativeBridge.forceCapture()
             }.value
@@ -390,6 +425,7 @@ final class MonitoringCoordinator: ObservableObject {
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
             coreStatus = status
+            accountEmail = status.accountEmail
         }
     }
 
@@ -520,6 +556,13 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     private func loginErrorMessage(_ raw: String) -> String {
+        // CLIENT-034: the server was never reached, so the email and password
+        // aren't the problem. Show the core's own message (CORE-028).
+        for marker in ["No Virtue server found", "The server address must", "Server address is"] {
+            if let range = raw.range(of: marker) {
+                return "Login failed: \(raw[range.lowerBound...])"
+            }
+        }
         let lower = raw.lowercased()
         if lower.contains("unauthorized") || lower.contains("bad request")
             || lower.contains("login failed")
@@ -529,18 +572,11 @@ final class MonitoringCoordinator: ObservableObject {
         return "Login failed: \(raw)"
     }
 
-    /// Local time plus a relative age — "when did this last work?" is the
-    /// question every timestamp on the status sheet is really answering.
+    /// Local time plus a relative age (CLIENT-007) — "when did this last
+    /// work?" is the question every timestamp on the status sheet is really
+    /// answering.
     func formatStatusTimestamp(_ timestampMs: Int64?) -> String {
-        guard let timestampMs else { return "<none>" }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestampMs) / 1000)
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .medium
-        let relative = RelativeDateTimeFormatter()
-        relative.unitsStyle = .short
-        return
-            "\(formatter.string(from: date)) (\(relative.localizedString(for: date, relativeTo: Date())))"
+        StatusTimestamp.full(timestampMs)
     }
 
     /// Where this app's daemon writes its rolling log files — surfaced on the

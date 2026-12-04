@@ -7,12 +7,8 @@ import {
   requestSignup,
   useSetAPIClient,
 } from '../../utils/api';
-import {
-  derivePasswordMaterial,
-  encryptData,
-  generateRandomKeyBytes,
-  generateUserKeyPair,
-} from '../../utils/api/crypto';
+import { derivePasswordMaterial, generateRandomKeyBytes } from '../../utils/api/crypto';
+import { newAccountKeys } from '../../utils/api/session';
 import './style.css';
 import {
   Alert,
@@ -44,11 +40,24 @@ function navigate(path: string, replace = false) {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/**
+ * WEB-005: `to` comes from `URLSearchParams`, which has already decoded it once, so it is
+ * used as given. Only a path on this site is allowed: a single leading `/`, not `//` or
+ * `/\`, and no control characters (browsers strip them, which could turn `/\t/x` into `//x`).
+ * Anything else is dropped, which sends the user to `/`.
+ */
+function sameSitePath(to: string | null): string {
+  if (!to || !to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) return '';
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(to)) return '';
+  return to;
+}
+
 export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' }) {
   const setClient = useSetAPIClient();
   const toParam = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return new URLSearchParams(window.location.search).get('to') ?? '';
+    return sameSitePath(new URLSearchParams(window.location.search).get('to'));
   }, []);
   const signupToken = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -149,9 +158,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
       if (authMode === 'login') {
         const client = await login(email, password);
-        if (toParam) {
-          navigate(decodeURIComponent(toParam), true);
-        }
+        navigate(toParam || '/', true);
         setClient(client);
       } else if (authMode === 'signup') {
         await requestSignup(email, toParam || undefined, turnstileToken);
@@ -184,7 +191,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         setName('');
         setPassword('');
         setConfirm('');
-        navigate(toParam ? decodeURIComponent(toParam) : '/', true);
+        navigate(toParam || '/', true);
       } else if (authMode === 'forgot') {
         await api.requestPasswordReset(email);
         setStatus('If that email exists, a reset link has been sent.');
@@ -202,8 +209,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         if (lengthError) {
           throw new Error(lengthError);
         }
-        const rotatedKeys = await buildResetKeyMaterial(password);
-        await api.resetPassword(resetToken, rotatedKeys.payload);
+        await api.resetPassword(resetToken, await buildResetKeyMaterial(password));
         const client = await login(email, password);
         setClient(client);
         if (typeof window !== 'undefined') {
@@ -238,16 +244,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       passwordSalt,
       params,
     );
-    const keyPair = await generateUserKeyPair();
+    const keys = await newAccountKeys(wrappingKey);
 
     return {
-      wrappingKey,
-      payload: {
-        password_auth: passwordAuth.toBase64(),
-        password_salt: passwordSalt.toBase64(),
-        pub_key: keyPair.publicKey.toBase64(),
-        encrypted_priv_key: (await encryptData(wrappingKey, keyPair.privateKey)).toBase64(),
-      },
+      password_auth: passwordAuth.toBase64(),
+      password_salt: passwordSalt.toBase64(),
+      ...keys.fields,
     };
   }
 

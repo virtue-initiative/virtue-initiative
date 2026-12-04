@@ -22,23 +22,23 @@ A signed-in user MUST be able to reach these pages:
 | `/invite-accept?partner_token=…`                             | Invite acceptance (WEB-053)  |
 | `/verify-email?token=…`                                      | Email verification (WEB-033) |
 
-Each page MUST have a heading naming it. `/logs/gallery` and `/logs/:userId/gallery` MUST keep working as aliases of the gallery view, so old links still open. Any other path MUST show the 404 page (WEB-070).
+Each page MUST have a heading naming it, and the browser tab title MUST name it too: "<page> - The Virtue Initiative", for example "Partners - The Virtue Initiative". `/logs/gallery` and `/logs/:userId/gallery` MUST keep working as aliases of the gallery view, so old links still open. Any other path MUST show the 404 page (WEB-070).
 
 Signed-out routing is defined in WEB-005.
 
 ### WEB-003 Sidebar
 
-Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse into a menu that closes after navigating.
+Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse into a menu that closes after navigating, on Escape, and when the window widens to the full sidebar. While that menu is open, the keyboard MUST NOT reach the page behind it and the page MUST NOT scroll.
 
 - **Devices**, **Partners** and **Passwords** links MUST show a count when it is above zero: the user's own devices, accepted partners in both directions, and locked passwords that are not deleted.
 - Clicking **Devices** or **Partners** MUST refresh that page's data (WEB-012), even when already on it.
 - **Reports** MUST list "My report" and one "<name>'s report" per accepted watched person. **Logs** MUST list "My logs" and one "<name>'s logs" per accepted watched person. `<name>` is the person's name, or their email when they have none. The link for the current page MUST be marked active.
-- The account button MUST show the user's name, else their email, else "Account". It MUST open a menu with **Settings**, **Help** (opens the help site in a new tab), **Report an issue** (WEB-064) and **Log out** (WEB-007).
+- The account button MUST show the user's name, else their email, else "Account". It MUST open a menu with **Settings**, **Help** (opens the help site in a new tab), **Report an issue** (WEB-064) and **Log out** (WEB-007). The menu MUST close on Escape, and its items MUST NOT be reachable by keyboard while it is closed. The avatar's initials MUST be whole characters, so a name ending in an emoji never shows half of one.
 - There MUST NOT be a link to Admin (WEB-026).
 
 ## WEB-004 Session and authentication
 
-A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private key in the browser so that a reload stays signed in. While the app checks for a saved session at startup, it MUST show only "Loading…".
+A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. While the app checks for a saved session at startup, it MUST show only "Loading…".
 
 > OPEN: startup treats any failure of `GET /user` (API-019), including being offline, as signed out and shows the login page — should a network failure at startup show an error and keep the session instead?
 
@@ -46,7 +46,7 @@ A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or rese
 
 A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` and `/verify-email`. Any other path MUST redirect to `/login?to=<path and query>`.
 
-- After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`.
+- After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`. It MUST use `to` exactly as the query gives it, and only when it is a path on this site (a single leading `/`); any other `to` MUST be treated as `/`.
 - Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`. A sign-up request MUST pass `to` to the server so that the emailed link returns there (API-009).
 - A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`.
 
@@ -54,7 +54,7 @@ A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` a
 
 ### WEB-006 Expired or invalid session
 
-When any request is answered with HTTP 401 (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail.
+When any request, including the log sync (WEB-040), is answered with HTTP 401 (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail.
 
 > OPEN: the login page does not say why the user was sent there — should it show "Your session is invalid or expired. Please log in again."?
 
@@ -121,7 +121,7 @@ A cache written by an older or newer release whose layout does not match MUST be
 
 ## WEB-016 Decryption and verification
 
-The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
 
 > OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
 
@@ -133,7 +133,7 @@ Events from a batch whose hash chain does not match (BATCH-006) MUST still be sh
 
 ### WEB-018 Batches that cannot be decrypted
 
-A batch that fails to decrypt, decompress or decode MUST be recorded as failed with its error message, MUST NOT contribute any events, and MUST NOT be tried again until the cache is cleared (BATCH-002). A batch that fails because of the network or a timeout (20 seconds per batch) MUST be tried again on the next sync.
+A batch that fails to decrypt, decompress or decode MUST be recorded as failed with its error message, MUST NOT contribute any events, and MUST NOT be tried again until the cache is cleared (BATCH-002). A batch that fails because of the network or a timeout (20 seconds per batch) MUST be tried again on the next sync. So MUST a batch whose key is wrapped with X-Wing when the session holds no X-Wing private key, since the batch itself is not at fault.
 
 > OPEN: an event inside a decrypted batch that is not a byte string, or not valid msgpack, is treated as a network-style failure and retried on every sync, rather than failing the batch permanently as BATCH-002 requires — should it count as a permanent failure?
 
@@ -147,13 +147,13 @@ Wherever a device is listed, its status from API-029 MUST be shown as a tag: "On
 
 An action that deletes data or ends a relationship MUST ask for confirmation in a dialog that names what is affected, with **Cancel** and a danger-styled confirm button. This covers deleting a device, removing a partner or pending invite, revealing a locked password for the first time, deleting or permanently deleting a locked password, deleting the account, and deleting a feature flag.
 
-- While the action runs, its buttons MUST be disabled and the confirm button MUST say what is happening (for example "Deleting…").
+- While the action runs, its buttons MUST be disabled and the confirm button MUST say what is happening (for example "Deleting…"). A second click, however quick, MUST NOT run the action again.
 - If it fails, the app MUST show the error and MUST leave everything as it was. The item MUST NOT disappear until the server confirms.
 - Restoring a locked password, clearing the cache and removing a feature flag override MUST NOT ask for confirmation.
 
 ## WEB-021 Forms and new passwords
 
-A submit button MUST be disabled while its form is submitting, and MUST say so ("Saving…", "Sending…", "Please wait…"). Required fields MUST be marked required so the browser blocks an empty submit.
+A submit button MUST be disabled while its form is submitting, and MUST say so ("Saving…", "Sending…", "Please wait…"). A second submit, however quick, MUST NOT send the form again, and a dialog MUST NOT close on Escape while its form is submitting. Required fields MUST be marked required so the browser blocks an empty submit.
 
 Wherever the user chooses a new password (WEB-031, WEB-032, WEB-061):
 
@@ -201,6 +201,7 @@ The login, sign-up and password reset pages MUST show the product name, the line
 
 - The page MUST show **Log in** / **Sign up** tabs, an email field, a password field, a **Log in** button and a "Forgot your password?" link.
 - A failed login MUST show the server's error in an error alert on the page (API-016).
+- Every login MUST send a newly made X-Wing key pair, which the server keeps only for an account that has none (API-016).
 - On success the app MUST open the session and go to `to` or `/` (WEB-005).
 
 ### WEB-030 Sign up
@@ -218,12 +219,14 @@ The emailed link opens `/signup?signup_token=…`.
 - The form MUST ask for an optional name, a password and its confirmation (WEB-021).
 - **Create account** MUST stay disabled until the user ticks agreement to the Terms of Use and Privacy Policy, both linked.
 - A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
+- The account MUST be created with both key pairs (API-010).
 - On success the user MUST be signed in and taken to `to` or `/`. The account's timezone MUST be the browser's, or UTC.
 
 ### WEB-032 Forgot and reset password
 
 - `/forgot-password` MUST explain that a reset makes logs uploaded before it unreadable, and that a user who knows their password should change it in Settings instead. Submitting MUST always say "If that email exists, a reset link has been sent." (API-012).
 - The emailed link opens `/forgot-password?token=…`. The app MUST validate it (API-013), show the email read-only, and warn that a reset creates a new encryption key pair, so earlier batches stay unreadable and devices should sign in again. An invalid token MUST show the error and disable the fields.
+- The reset MUST create both key pairs (API-014).
 - On success (API-014) the app MUST sign the user in, go to `/`, and show "Password reset successfully." (WEB-008).
 - Both pages MUST link "Back to log in".
 
@@ -256,13 +259,11 @@ Each card MUST show the device's name, status tag (WEB-019), platform, **Last up
 
 ## WEB-038 Logs
 
-Logs shows events for one person: the user (`/logs`, "My logs") or a watched person (`/logs/:userId`, "<name>'s logs"). The heading MUST add " — <device name>" when one device is selected, and MUST add the "Deactivated" tag when that device is logged out. While the device and partner lists load on a watched person's page, the heading MUST say "Loading…".
-
-> OPEN: for a `:userId` the user does not watch, the heading shows the first 8 characters of the ID and the page simply finds no logs, whereas Report says the report isn't available — should Logs say the same?
+Logs shows events for one person: the user (`/logs`, "My logs") or a watched person (`/logs/:userId`, "<name>'s logs"). The heading MUST add " — <device name>" when one device is selected, and MUST add the "Deactivated" tag when that device is logged out. While the device and partner lists load on a watched person's page, the heading MUST say "Loading…". For a `:userId` the user does not watch, it MUST say "These logs aren't available. You can only see logs for people you monitor." in place of the filters and logs.
 
 ### WEB-039 Filters
 
-Filters MUST live in the URL, so a link or reload keeps them and the back button undoes them. A filter at its default MUST be left out of the URL.
+Filters MUST live in the URL, so a link or reload keeps them and the back button undoes them. A filter at its default MUST be left out of the URL, and a filter with an unknown value MUST be treated as its default.
 
 - **Date range** (`range`): "Past day" (default), "Past week" or "Past month", always ending today.
 - **Device** (`device_id`): "All devices" or one of the person's devices. A `device_id` that is not one of their devices MUST be dropped once the lists load.
@@ -270,7 +271,7 @@ Filters MUST live in the URL, so a link or reload keeps them and the back button
 - **Type** (`type`): All, or one category from WEB-041.
 - **Show skipped screenshots** (`show_skipped`): off by default. While off, "Screenshot Skipped" events MUST be hidden unless the Type filter is "Screenshot Skipped".
 
-On narrow screens the same filters MUST be available from an **Edit Search** button. When the filters match nothing, the view MUST say "No logs found."
+On narrow screens the same filters MUST be available from an **Edit search** button. When the filters match nothing, the view MUST say "No logs found."
 
 > OPEN: "today" is taken as the UTC date but the range bounds are local midnight, so east of UTC the morning's logs fall outside "Past day" until the UTC date changes — should the range use the local date, as Report does?
 
@@ -335,7 +336,7 @@ The report summarises flagged activity for one person over one day or week: the 
 ### WEB-046 Period and date
 
 - **Daily** (default) covers one local calendar day. **Weekly** covers the seven days ending on the chosen date. Both live in the URL (`period`, `date`).
-- The date MUST default to today. A missing, malformed or future date MUST be treated as today.
+- The date MUST default to today. A missing, malformed, nonexistent (such as `2026-02-30`) or future date MUST be treated as today.
 - Previous and next buttons MUST move by a day or a week. **Next** MUST be disabled on the current period. The date button MUST open a date picker that cannot go past today.
 - The heading MUST read "<Month Dayth, Year> activity report" or "Activity report for the week of <Month Dayth, Year>".
 - For the current period the report MUST note that it is incomplete, with a link to the previous period's report.
@@ -413,14 +414,14 @@ Locked passwords (API-043) hold secrets the user should rarely need, such as a S
 
 ### WEB-055 Add a password
 
-**Add password** MUST open a dialog asking for a name (up to 100 characters) and a secret value (up to 150 characters). The value MUST be encrypted in the browser to the user's own public key before it is sent, so only the user can read it (API-044). If the account has no key pair, it MUST say "Your account is not set up for locked passwords yet."
+**Add password** MUST open a dialog asking for a name (up to 100 characters) and a secret value (up to 150 characters). The value MUST be encrypted in the browser to the user's own public key, the X-Wing one when the account has it, before it is sent, so only the user can read it (API-043, API-044). If the account has no key pair, it MUST say "Your account is not set up for locked passwords yet."
 
 ### WEB-056 Reveal
 
 Each card MUST show the name, when it was added, and, once revealed, an "Accessed" tag and when.
 
 - The first **Reveal** MUST confirm, saying it permanently flags the password and emails every partner, and that this can't be undone. A password already accessed MUST reveal without asking.
-- The revealed value MUST be shown with a copy button ("Copied to clipboard") and a **Hide** button (API-046).
+- The revealed value MUST be shown with a copy button ("Copied to clipboard") and a **Hide** button (API-046). The app MUST decrypt it with the private key for the entry's `suite` (API-043).
 
 ### WEB-057 Delete and restore
 
@@ -447,8 +448,8 @@ The email field MUST start with the current address. Changing the email MUST use
 The user MUST enter their current password and a new one twice (WEB-021). The form MUST explain that existing logs stay readable, other browsers are logged out, and devices stay signed in (API-050).
 
 - The app MUST refuse a new password equal to the current one, and MUST check the current password in the browser before contacting the server, showing "Current password is incorrect." when it is wrong.
-- It MUST keep the user's key pair, so that batches sealed before the change still decrypt afterwards, and this browser MUST stay signed in across a reload.
-- It MUST refuse when the private key does not match the account's public key, and change nothing.
+- It MUST keep the user's key pairs, so that batches sealed before the change still decrypt afterwards, and this browser MUST stay signed in across a reload.
+- It MUST refuse when a private key does not match its public key on the account, and change nothing.
 - On success it MUST clear the fields and say "Your password was changed."
 
 ### WEB-062 Local cache
@@ -461,7 +462,7 @@ Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
 
 ## WEB-064 Report an issue
 
-The dialog MUST require a description and offer an optional contact email, noting that the account email is used when it is blank (API-042). It MUST point users to the device app for problems with logs or screenshots. On success it MUST close and thank the user in a toast.
+The dialog MUST require a description and offer an optional contact email, noting that the account email is used when it is blank (API-042). The report MUST include the current page (API-042). It MUST point users to the device app for problems with logs or screenshots. On success it MUST close and thank the user in a toast.
 
 > OPEN: user-facing copy breaks the copy style checklist in a few places: em dashes in this dialog's note and success toast and in the Logs heading separator, and "Passwords do not match" has no full stop on the auth pages but has one in Settings — should these be fixed?
 
@@ -497,6 +498,14 @@ The section MUST list every flag (API-062) with its key, rollout ("Overrides onl
 - Each flag's rollout and description MUST be editable, with **Save** enabled only when changed.
 - The admin MUST be able to set an override on or off by user email, and remove one (API-065).
 - **Delete flag** MUST confirm that it turns off for everyone and loses its overrides (API-064).
+
+### WEB-072 Announcements
+
+The section MUST list every announcement (API-069), newest first, with its message, link, level ("Info", "Warning" or "Urgent"), platforms ("All platforms" when unset), version rule ("Versions below N", or "All versions" when unset) and when it was created. With none it MUST say "No announcements. Devices show nothing."
+
+- A new announcement MUST take a message of 1 to 280 characters, an optional https link, a level (default Info), a choice of platforms (default all) and an optional "show only below version" (API-070).
+- The form MUST say that devices pick it up when they next fetch their settings, about once an hour.
+- **Delete** MUST confirm before it removes the announcement from every device (API-071).
 
 ## WEB-070 Page not found
 

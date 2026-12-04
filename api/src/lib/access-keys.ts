@@ -6,13 +6,6 @@ import { bytesToUuid, uuidToBytes } from './db';
 // stored as msgpack([[user id (16 bytes), wrapped key], ...]), which is about a
 // third smaller than the `{ "<uuid>": "<base64>" }` JSON the device uploads.
 
-function toBytes(value: unknown): Uint8Array | null {
-  if (value instanceof Uint8Array) return value;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (Array.isArray(value)) return Uint8Array.from(value as number[]);
-  return null;
-}
-
 export function encodeAccessKeys(accessKeys: Record<string, string>): Uint8Array {
   return encode(
     Object.entries(accessKeys).map(([userId, wrappedKey]) => [
@@ -27,17 +20,16 @@ export function encodeAccessKeys(accessKeys: Record<string, string>): Uint8Array
  * stored value that can't be decoded also gives null, so the batch is left out, but it
  * is logged with `batchId`: it means a corrupt row, not a batch the user can't read.
  */
-export function wrappedKeyForUser(stored: unknown, userId: string, batchId: string): string | null {
+export function wrappedKeyForUser(stored: string, userId: string, batchId: string): string | null {
   try {
     // Rows written before the column became msgpack hold the uploaded JSON as
     // text. They age out with the 30-day batch retention.
-    if (typeof stored === 'string') {
+    if (stored.startsWith('{')) {
       return (JSON.parse(stored) as Record<string, string>)[userId] ?? null;
     }
 
-    const bytes = toBytes(stored);
-    if (!bytes) throw new Error(`unexpected access_keys value of type ${typeof stored}`);
-
+    // Otherwise the msgpack, in the hex that listBatches reads it as.
+    const bytes = Buffer.from(stored, 'hex');
     for (const [id, wrappedKey] of decode(bytes) as Array<[Uint8Array, Uint8Array]>) {
       if (bytesToUuid(id) === userId) {
         return encodeBase64(wrappedKey) ?? null;

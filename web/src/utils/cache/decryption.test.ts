@@ -10,7 +10,7 @@ import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import { server } from '../../mocks/server';
 import { TEST_USER } from '../../mocks/fixtures';
-import { importUserPrivateKey } from '../api/crypto';
+import { encryptForPublicKey, generateUserKeyPair, importUserPrivateKey } from '../api/crypto';
 import type { FeedLog } from '../../pages/Logs/types';
 
 vi.mock('@sqlite.org/sqlite-wasm', async () => {
@@ -171,9 +171,17 @@ async function syncAndRead(options: { force?: boolean; deviceId?: string } = {})
   return done() as { logs: FeedLog[]; error?: { kind: string; message: string } };
 }
 
-async function startSession(key: CryptoKey | null) {
+async function startSession(key: CryptoKey | null, xwingKey: CryptoKey | null = null) {
   // setSession kicks off a forced sync, so it also resets the 1 minute freshness window.
-  await send({ method: 'setSession', userId: VIEWER, privateKey: key });
+  // A real message is a structured clone, which strips the library keys' prototypes.
+  await send(
+    structuredClone({
+      method: 'setSession',
+      userId: VIEWER,
+      privateKey: key,
+      xwingPrivateKey: xwingKey,
+    }),
+  );
 }
 
 async function stats(extra: Msg = {}) {
@@ -388,6 +396,19 @@ describe('batches that cannot be decrypted (WEB-018)', () => {
     },
   );
 
+  it('does not count a batch with an X-Wing key as failed while the session has no X-Wing private key, and tries it again (WEB-018)', async () => {
+    const c = KEY_A();
+    const wrappedWithXWing = Buffer.alloc(1168, 1).toString('base64');
+    served = [{ id: 'b-xwing', key: c, access_key: wrappedWithXWing }];
+    await startSession(await keyFor(c));
+    await syncAndRead();
+    expect(await stats()).toMatchObject({ failedBatches: 0, decryptedBatches: 0 });
+
+    await syncAndRead({ force: true });
+    expect(blobRequests['b-xwing']).toBe(2);
+    expect(await stats()).toMatchObject({ failedBatches: 0 });
+  });
+
   it('gives each batch download 20 seconds, and tries a timed-out batch again on the next sync (WEB-018)', async () => {
     const c = KEY_A();
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
@@ -431,5 +452,38 @@ describe('batches that cannot be decrypted (WEB-018)', () => {
     expect(device1).toMatchObject({ totalBatches: 2, decryptedBatches: 0, failedBatches: 2 });
     expect(device1.totalEvents).toBe(0);
     expect(device1.failureReasons).toEqual([{ error: all.failureReasons[0].error, count: 2 }]);
+  });
+});
+
+describe('X-Wing batches (BATCH-005, WEB-016)', () => {
+  const source = KEY_A() as VectorCase & { batch_key_hex: string };
+
+  /** The vector's batch, with its batch key wrapped for `publicKey` instead. */
+  async function rewrapped(id: string, publicKey: Uint8Array<ArrayBuffer>): Promise<ServedBatch> {
+    const batchKey = hexToBytes(source.batch_key_hex);
+    const wrapped = await encryptForPublicKey(publicKey, batchKey);
+    return { id, device_id: 'device-2', key: source, access_key: wrapped.toBase64() };
+  }
+
+  it('decrypts and verifies batches of both suites in one sync (BATCH-005, WEB-016)', async () => {
+    const xwing = await generateUserKeyPair('xwing');
+    served = [{ id: 'old', key: source }, await rewrapped('new', xwing.publicKey)];
+
+    await startSession(await keyFor(source), xwing.privateKeyHandle);
+    const { logs } = await syncAndRead();
+
+    expect(await stats()).toMatchObject({ decryptedBatches: 2, failedBatches: 0 });
+    expect(logs).toHaveLength(2 * source.events.length);
+    expect(logs.every((l) => l.batch_status === 'verified')).toBe(true);
+  });
+
+  it('fails a wrapped key of any other length (BATCH-005)', async () => {
+    const padded = new Uint8Array([...Uint8Array.fromBase64(source.access_key_base64), 0]);
+    served = [{ id: 'odd', key: source, access_key: padded.toBase64() }];
+
+    await startSession(await keyFor(source), (await generateUserKeyPair('xwing')).privateKeyHandle);
+    await settle();
+
+    expect(await stats()).toMatchObject({ decryptedBatches: 0, failedBatches: 1 });
   });
 });

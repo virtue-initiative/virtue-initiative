@@ -42,8 +42,10 @@ impl Scenario {
             device_credentials: Some(DeviceCredentials {
                 device_id: "scenario-device".into(),
                 refresh_token: "scenario-device-refresh".into(),
+                server: None,
             }),
             account_email: Some("scenario@example.org".into()),
+            remembered_server: None,
         };
         let settings = DeviceSettings {
             device_id: "scenario-device".into(),
@@ -53,9 +55,11 @@ impl Scenario {
                 user_id: "scenario-user".into(),
                 // X25519 base point (u=9); any valid curve point works here.
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                xwing_pub_key_base64: None,
             }],
             hash_base_url: None,
             feature_flags: Vec::new(),
+            announcement: None,
         };
         Self::build(Some(auth), Some(settings))
     }
@@ -98,6 +102,8 @@ impl Scenario {
         if let Some(ref s) = settings {
             api.state().default_device_settings = s.clone();
         }
+        // Like a real server's `Date` header (CORE-027).
+        api.serve_time(clock.clone(), 0);
         let api_handle = api.clone();
         let rng = TestRandomSource::new();
         configure(&platform, &api_handle);
@@ -162,7 +168,7 @@ impl Scenario {
     /// Run one tick at the current clock time, single-threaded (no
     /// `run_forever` loop thread involved).
     pub fn tick(&mut self) -> &mut Self {
-        self.daemon.tick_once_for_test(self.clock.now_ms());
+        self.daemon.tick_once_for_test();
         self
     }
 
@@ -179,7 +185,17 @@ impl Scenario {
         password: &str,
         device_name: Option<&str>,
     ) -> CoreResult<String> {
-        self.daemon.test_login(email, password, device_name)
+        self.daemon.test_login(email, password, device_name, None)
+    }
+
+    /// Logs in to a server the user chose (CORE-028).
+    pub fn login_to_server(
+        &mut self,
+        email: &str,
+        password: &str,
+        server: &str,
+    ) -> CoreResult<String> {
+        self.daemon.test_login(email, password, None, Some(server))
     }
 
     pub fn logout(&mut self) -> CoreResult<()> {

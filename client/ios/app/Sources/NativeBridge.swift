@@ -12,7 +12,8 @@ private func virtue_ios_native_init(
 private func virtue_ios_native_login(
     _ email: UnsafePointer<CChar>?,
     _ password: UnsafePointer<CChar>?,
-    _ deviceName: UnsafePointer<CChar>?
+    _ deviceName: UnsafePointer<CChar>?,
+    _ server: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -104,12 +105,12 @@ enum NativeBridge {
     /// daemon's `run_forever()` loop thread, so it must be running in this
     /// process for the call to complete. Unlike Android (one process), the
     /// Safari extension is a *separate OS process* that runs its own
-    /// independent `Daemon` against the same on-disk state file with no
-    /// cross-process locking — so this process's loop is started only for
-    /// the duration of the calls that need it (ref-counted, to tolerate
-    /// overlapping calls) and stopped immediately after, rather than left
-    /// running continuously, to keep the window where both processes could
-    /// tick — and race each other's writes — as small as possible.
+    /// independent `Daemon` against the same on-disk state file. The two
+    /// take turns through the state file's lock (CORE-016), but the
+    /// extension does the monitoring, so this process's loop is started
+    /// only for the duration of the calls that need it (ref-counted, to
+    /// tolerate overlapping calls) and stopped immediately after, rather
+    /// than left running continuously.
     private static func withDaemonLoop<T>(_ body: () -> T) -> T {
         daemonLock.lock()
         daemonLoopRefCount += 1
@@ -148,14 +149,22 @@ enum NativeBridge {
         }
     }
 
-    static func login(email: String, password: String, deviceName: String) -> String? {
+    /// `server` is a self-hosted server address, or nil for the default
+    /// server (CLIENT-034).
+    static func login(email: String, password: String, deviceName: String, server: String?)
+        -> String?
+    {
         withDaemonLoop {
             callReturningError {
                 email.withCString { emailCString in
                     password.withCString { passwordCString in
                         deviceName.withCString { deviceNameCString in
-                            virtue_ios_native_login(
-                                emailCString, passwordCString, deviceNameCString)
+                            // An empty address means the default server.
+                            (server ?? "").withCString { serverCString in
+                                virtue_ios_native_login(
+                                    emailCString, passwordCString, deviceNameCString,
+                                    serverCString)
+                            }
                         }
                     }
                 }

@@ -6,6 +6,7 @@ import { authenticateWebSession } from '../middleware/auth';
 import { rateLimitByDevice, rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
+  addXWingKeyIfMissing,
   changeUserPassword,
   createEmailToken,
   createSessionRecord,
@@ -112,11 +113,22 @@ function base64NonEmpty(label: string) {
   });
 }
 
+// BATCH-005: the size of each suite's public key.
+const xwingPubKey = base64Bytes(1216, 'xwing_pub_key');
+const encryptedXWingPrivKey = base64NonEmpty('encrypted_xwing_priv_key');
+
 const keyMaterialSchema = z.object({
   password_auth: base64Bytes(32, 'password_auth'),
   password_salt: base64Bytes(CURRENT_HASH_PARAMS.salt_length, 'password_salt'),
   pub_key: base64Bytes(32, 'pub_key'),
   encrypted_priv_key: base64NonEmpty('encrypted_priv_key'),
+  xwing_pub_key: xwingPubKey,
+  encrypted_xwing_priv_key: encryptedXWingPrivKey,
+});
+
+const loginKeyMaterialSchema = z.object({
+  xwing_pub_key: xwingPubKey.optional(),
+  encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
 });
 
 const changePasswordMaterialSchema = z.object({
@@ -124,6 +136,7 @@ const changePasswordMaterialSchema = z.object({
   password_auth: base64Bytes(32, 'password_auth'),
   password_salt: base64Bytes(CURRENT_HASH_PARAMS.salt_length, 'password_salt'),
   encrypted_priv_key: base64NonEmpty('encrypted_priv_key'),
+  encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
 });
 
 function invalidRequestData(
@@ -419,6 +432,8 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     password_salt,
     pub_key,
     encrypted_priv_key,
+    xwing_pub_key,
+    encrypted_xwing_priv_key,
     name,
     newsletter_opt_in,
     timezone,
@@ -445,6 +460,8 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     password_salt,
     pub_key,
     encrypted_priv_key,
+    xwing_pub_key,
+    encrypted_xwing_priv_key,
   });
   if (!decoded.success) {
     return invalidRequestData(c, decoded.error);
@@ -461,6 +478,8 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     passwordParamsVersion: HASH_PARAMS_VERSION,
     pub_key: decoded.data.pub_key,
     encrypted_priv_key: decoded.data.encrypted_priv_key,
+    xwing_pub_key: decoded.data.xwing_pub_key,
+    encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
     name,
     email_verified: true,
     timezone: isValidTimezone(timezone) ? timezone : undefined,
@@ -490,6 +509,10 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
 
 auth.post('/login', validateZ('json', loginSchema), async (c) => {
   const { email, password_auth, timezone } = c.req.valid('json');
+  const keys = loginKeyMaterialSchema.safeParse(c.req.valid('json'));
+  if (!keys.success) {
+    return invalidRequestData(c, keys.error);
+  }
   const result = await verifyUserCredentials(c.env.DB, email, password_auth);
 
   if (result.status === 'invalid') {
@@ -505,6 +528,15 @@ auth.post('/login', validateZ('json', loginSchema), async (c) => {
   // API-016: an unknown timezone is ignored rather than failing the login.
   if (isValidTimezone(timezone)) {
     await updateUser(c.env.DB, user.id, { settings: { timezone } });
+  }
+
+  // API-016: gives an account from before X-Wing its key, now that the password is proven.
+  const { xwing_pub_key, encrypted_xwing_priv_key } = keys.data;
+  if (xwing_pub_key && encrypted_xwing_priv_key) {
+    await addXWingKeyIfMissing(c.env.DB, user.id, user.password_hash, {
+      xwing_pub_key,
+      encrypted_xwing_priv_key,
+    });
   }
 
   await fillNewsletterLocation(c.env, user.email, requestLocation(c.req.raw));
@@ -630,12 +662,18 @@ auth.post(
       return c.json({ error: 'Current password is incorrect' }, 403);
     }
 
+    // API-050: without it, that private key would stay under the old password and be lost.
+    if (user.xwing_pub_key && !decoded.data.encrypted_xwing_priv_key) {
+      return c.json({ error: 'Reload this page, then change your password again.' }, 400);
+    }
+
     const changed = await changeUserPassword(c.env.DB, userId, {
       expected_password_hash: user.password_hash,
       password_hash: await hashPasswordAuth(decoded.data.password_auth),
       password_salt: decoded.data.password_salt,
       password_params_version: HASH_PARAMS_VERSION,
       encrypted_priv_key: decoded.data.encrypted_priv_key,
+      encrypted_xwing_priv_key: user.xwing_pub_key ? decoded.data.encrypted_xwing_priv_key! : null,
       keep_refresh_token_hash: c.get('sessionTokenHash'),
     });
     if (!changed) {
@@ -767,7 +805,15 @@ auth.post('/password-reset/validate', validateZ('json', passwordResetValidateSch
 });
 
 auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), async (c) => {
-  const { token, password_auth, password_salt, pub_key, encrypted_priv_key } = c.req.valid('json');
+  const {
+    token,
+    password_auth,
+    password_salt,
+    pub_key,
+    encrypted_priv_key,
+    xwing_pub_key,
+    encrypted_xwing_priv_key,
+  } = c.req.valid('json');
   const record = await getValidTokenRecord(c.env.DB, token, 'password_reset');
 
   if (!record || !record.user_id) {
@@ -784,6 +830,8 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
     password_salt,
     pub_key,
     encrypted_priv_key,
+    xwing_pub_key,
+    encrypted_xwing_priv_key,
   });
   if (!decoded.success) {
     return invalidRequestData(c, decoded.error);
@@ -795,6 +843,8 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
     password_params_version: HASH_PARAMS_VERSION,
     pub_key: decoded.data.pub_key,
     encrypted_priv_key: decoded.data.encrypted_priv_key,
+    xwing_pub_key: decoded.data.xwing_pub_key,
+    encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
   });
   await consumeEmailToken(c.env.DB, record, Date.now());
 

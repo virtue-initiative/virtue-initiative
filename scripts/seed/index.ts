@@ -11,9 +11,9 @@
 // to the current time. Re-run it (`just seed`) whenever the sample week gets
 // stale, then use "Clear cache" in the web app so it drops the old batches.
 //
-// Writes go straight to the same local state `wrangler dev --env staging
-// --local` reads (api/.wrangler/state/v3), through wrangler's platform proxy,
-// so no servers need to be running.
+// Writes go straight to the same local state `cf dev --mode staging` reads
+// (api/.cloudflare/state/v3), through wrangler's platform proxy, so no servers
+// need to be running.
 import type { D1Database, D1PreparedStatement, R2Bucket } from '@cloudflare/workers-types';
 import { getPlatformProxy } from 'wrangler';
 import { dirname, join } from 'path';
@@ -21,6 +21,7 @@ import { fileURLToPath } from 'url';
 import { encodeAccessKeys } from '../../api/src/lib/access-keys';
 import { batchObject } from '../../api/src/lib/batch-url';
 import { CURRENT_API_VERSION } from '../../shared-web/api-version';
+import { writeWranglerConfig } from '../cf-config';
 import { deriveAccount, PASSWORD, type AccountMaterial } from './accounts';
 import { buildBatch } from './batch';
 import {
@@ -31,6 +32,7 @@ import {
   PER_IMAGE_FLAG,
   PER_IMAGE_SINCE,
   USERS,
+  type SeedDevice,
 } from './scenario';
 import { hexToBytes, hexToUuid } from './util';
 
@@ -45,9 +47,8 @@ for (const user of USERS) {
 }
 
 const proxy = await getPlatformProxy<Env>({
-  configPath: join(ROOT, 'api', 'wrangler.json'),
-  environment: 'staging',
-  persist: { path: join(ROOT, 'api', '.wrangler', 'state', 'v3') },
+  configPath: await writeWranglerConfig('api', 'staging'),
+  persist: { path: join(ROOT, 'api', '.cloudflare', 'state', 'v3') },
 });
 const { DB, BUCKET } = proxy.env;
 const blob = (hex: string) => hexToBytes(hex);
@@ -61,13 +62,16 @@ try {
     statements.push(
       DB.prepare(
         `INSERT INTO users (id, email, name, password_hash, password_salt, password_params_version,
-                            email_verified, pub_key, encrypted_priv_key)
-         VALUES (?, ?, ?, ?, ?, 'argon2id-v1', 1, ?, ?)
+                            email_verified, pub_key, encrypted_priv_key,
+                            xwing_pub_key, encrypted_xwing_priv_key)
+         VALUES (?, ?, ?, ?, ?, 'argon2id-v1', 1, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            email = excluded.email, name = excluded.name, password_hash = excluded.password_hash,
            password_salt = excluded.password_salt, password_params_version = 'argon2id-v1',
            email_verified = 1, pub_key = excluded.pub_key,
-           encrypted_priv_key = excluded.encrypted_priv_key`,
+           encrypted_priv_key = excluded.encrypted_priv_key,
+           xwing_pub_key = excluded.xwing_pub_key,
+           encrypted_xwing_priv_key = excluded.encrypted_xwing_priv_key`,
       ).bind(
         blob(user.idHex),
         user.email,
@@ -76,6 +80,8 @@ try {
         blob(account.saltHex),
         account.pubKey,
         blob(account.encryptedPrivKeyHex),
+        account.xwing?.pubKey ?? null,
+        account.xwing ? blob(account.xwing.encryptedPrivKeyHex) : null,
       ),
     );
   }
@@ -113,12 +119,19 @@ try {
     for (const device of DEVICES) {
       statements.push(
         DB.prepare(
-          `INSERT INTO devices (id, owner, name, platform, enabled, created_at, deleted_at)
-           VALUES (?, ?, ?, ?, 1, ?, NULL)
+          `INSERT INTO devices (id, owner, name, platform, app_version, enabled, created_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, NULL)
            ON CONFLICT(id) DO UPDATE SET
              owner = excluded.owner, name = excluded.name, platform = excluded.platform,
-             enabled = 1, deleted_at = NULL`,
-        ).bind(blob(device.idHex), blob(device.owner.idHex), device.name, device.platform, now),
+             app_version = excluded.app_version, enabled = 1, deleted_at = NULL`,
+        ).bind(
+          blob(device.idHex),
+          blob(device.owner.idHex),
+          device.name,
+          device.platform,
+          device.appVersion,
+          now,
+        ),
       );
     }
 
@@ -171,18 +184,24 @@ try {
       .run();
 
     // Each owner's batches are readable by the owner and everyone watching them.
-    const recipientsFor = (ownerHex: string) =>
-      [
+    const recipientsFor = (device: SeedDevice) => {
+      const ownerHex = device.owner.idHex;
+      return [
         ownerHex,
         ...PARTNERSHIPS.filter((p) => p.watching.idHex === ownerHex).map((p) => p.watcher.idHex),
-      ].map((hex) => ({ uuid: hexToUuid(hex), pubKey: accounts.get(hex)!.pubKey }));
+      ].map((hex) => {
+        const account = accounts.get(hex)!;
+        const pubKey = (device.xwing && account.xwing?.pubKey) || account.pubKey;
+        return { uuid: hexToUuid(hex), pubKey };
+      });
+    };
 
     const batches = generateBatches(now);
     const inserts: D1PreparedStatement[] = [];
     let eventCount = 0;
     for (const batch of batches) {
       const owner = batch.device.owner.idHex;
-      const built = await buildBatch(batch.events, recipientsFor(owner));
+      const built = await buildBatch(batch.events, recipientsFor(batch.device));
       const id = crypto.randomUUID();
       const { key } = batchObject(proxy.env, {
         id,

@@ -1,4 +1,5 @@
 import type { FeedLog } from '../../pages/Logs/types';
+import { reportUnauthorized } from '../api/api';
 
 export type CacheQuery = {
   userId?: string;
@@ -14,6 +15,7 @@ export type CacheRequest =
       method: 'setSession';
       userId: string;
       privateKey: CryptoKey | null;
+      xwingPrivateKey: CryptoKey | null;
     }
   | { id: string; method: 'cacheQuery'; query: CacheQuery; targetUserId: string }
   | { id: string; method: 'refetch' }
@@ -86,7 +88,7 @@ export type CacheQueryUpdate = {
 export type CacheQueryCallback = (update: CacheQueryUpdate) => void;
 
 export interface CacheClient {
-  setSession(userId: string, privateKey: CryptoKey | null): void;
+  setSession(userId: string, privateKey: CryptoKey | null, xwingPrivateKey: CryptoKey | null): void;
   cacheQuery(query: CacheQuery, callback: CacheQueryCallback): void;
   refetch(): void;
   // Empty the cached data for this tab, e.g. on logout. Leaves the worker running.
@@ -500,8 +502,11 @@ export function createCacheClient(): CacheClient {
     }
 
     leaderWorker.onmessage = (e: MessageEvent) => {
-      const data = e.data as CacheResponse | CacheChunk | CacheProgress;
-      if ('type' in data && data.type === 'queryChunk') {
+      const data = e.data as CacheResponse | CacheChunk | CacheProgress | { type: 'unauthorized' };
+      if ('type' in data && data.type === 'unauthorized') {
+        reportUnauthorized();
+        channel.postMessage(data);
+      } else if ('type' in data && data.type === 'queryChunk') {
         handleChunk(data as CacheChunk);
         channel.postMessage(data);
       } else if ('type' in data && data.type === 'queryProgress') {
@@ -607,6 +612,11 @@ export function createCacheClient(): CacheClient {
       }
       return;
     }
+    if (data?.type === 'unauthorized') {
+      lastLeaderSeen = Date.now();
+      reportUnauthorized();
+      return;
+    }
     if (data?.type === 'queryChunk') {
       lastLeaderSeen = Date.now();
       handleChunk(data as unknown as CacheChunk);
@@ -677,10 +687,10 @@ export function createCacheClient(): CacheClient {
   }
 
   return {
-    setSession: (userId, privateKey) => {
+    setSession: (userId, privateKey, xwingPrivateKey) => {
       localUserId = userId;
-      lastSession = { method: 'setSession', userId, privateKey };
-      send({ id: makeId(), method: 'setSession', userId, privateKey });
+      lastSession = { method: 'setSession', userId, privateKey, xwingPrivateKey };
+      send({ id: makeId(), method: 'setSession', userId, privateKey, xwingPrivateKey });
     },
 
     cacheQuery: (query, callback) => {

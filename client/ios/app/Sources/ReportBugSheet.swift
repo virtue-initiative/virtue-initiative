@@ -78,7 +78,7 @@ struct ReportBugSheet: View {
         .navigationBarBackButtonHidden(isSending)
         .onAppear {
             if contactEmail.isEmpty {
-                contactEmail = coordinator.accountEmail ?? ""
+                contactEmail = coordinator.coreStatus?.accountEmail ?? ""
             }
         }
     }

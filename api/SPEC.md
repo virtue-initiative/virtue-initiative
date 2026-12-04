@@ -46,11 +46,15 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "name": "Name" | undefined,
   "pub_key": Base64 | undefined,
   "encrypted_priv_key": Base64 | undefined,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined,
   "feature_flags": ["flag_key", ...]
 }
 ```
 
 `feature_flags` lists the keys of the flags enabled for this user (see API-061).
+
+`pub_key` and `encrypted_priv_key` are the user's X25519 key pair, and `xwing_pub_key` and `encrypted_xwing_priv_key` are the X-Wing key pair (BATCH-005). Each private key is encrypted with the password wrapping key. The X-Wing fields are absent for an account with no X-Wing key. `pub_key` MUST stay the X25519 key.
 
 **Device**
 
@@ -113,16 +117,44 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "wrapping_keys": [
     {
       "user_id": UUID,
-      "pub_key": Base64
+      "pub_key": Base64,
+      "xwing_pub_key": Base64 | undefined
     }
   ],
   "hash_base_url": "https://..." | null,
   "hash_token": HashServerToken,
-  "feature_flags": ["flag_key", ...]
+  "feature_flags": ["flag_key", ...],
+  "announcement": DeviceAnnouncement | null
 }
 ```
 
-`feature_flags` lists the keys of the flags enabled for the device's owner (see API-061).
+`xwing_pub_key` is present when that user has an X-Wing key (BATCH-005). `pub_key` MUST be the X25519 key either way.
+
+`feature_flags` lists the keys of the flags enabled for the device's owner (see API-061). `announcement` is the announcement chosen for this device (see API-068).
+
+**DeviceAnnouncement**
+
+```js
+{
+  "message": "Version 0.2.0 is out. Update by hand to keep monitoring.",
+  "url": "https://..." | null,
+  "level": "info" | "warning" | "urgent"
+}
+```
+
+**Announcement**
+
+```js
+{
+  "id": UUID,
+  "message": "...",
+  "url": "https://..." | null,
+  "level": "info" | "warning" | "urgent",
+  "platforms": ["windows", "macos", ...] | null, // null means every platform
+  "below_version": "0.2.0" | null,                // null means every version
+  "created_at": DateTime
+}
+```
 
 **FeatureFlag**
 
@@ -238,11 +270,12 @@ MUST NOT require authentication. MUST return this shape:
   "name": "Virtue Initiative API",
   "version": "1.0.0",
   "commit": "51e8a2690a19adcfdbd62494cc8b2b83f24c560b",
-  "status": "ok"
+  "status": "ok",
+  "app_url": "https://app.virtueinitiative.org"
 }
 ```
 
-The version SHOULD match the version of the codebase.
+The version SHOULD match the version of the codebase. `app_url` MUST be the web app URL this server's emails link to, so a client signed in to a self-hosted server can link to the right website (CORE-028).
 
 The same payload MUST also be served at `/api`.
 
@@ -289,6 +322,8 @@ The client MUST provide this request shape.
   "password_salt": Base64,
   "pub_key": Base64,
   "encrypted_priv_key": Base64,
+  "xwing_pub_key": Base64,
+  "encrypted_xwing_priv_key": Base64,
   "name": "Name" | undefined,
   "email_digest_minutes_utc": Number | undefined,
   "newsletter_opt_in": Boolean | undefined,
@@ -296,7 +331,9 @@ The client MUST provide this request shape.
 }
 ```
 
-The server SHOULD verify that `password_auth`, `password_salt` and `pub_key` are all valid.
+The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST respond **HTTP 400** to a request without either X-Wing field.
+
+The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid.
 
 If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account, already confirmed, because the signup verified the address. An existing unconfirmed row for the email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
 
@@ -386,17 +423,21 @@ The client MUST send the follow request data.
   "password_auth": Base64,
   "password_salt": Base64,
   "pub_key": Base64,
-  "encrypted_priv_key": Base64
+  "encrypted_priv_key": Base64,
+  "xwing_pub_key": Base64,
+  "encrypted_xwing_priv_key": Base64
 }
 ```
 
-The server SHOULD validate the `password_auth`, `password_salt` and `pub_key` in the same way as `/signup`
+The client MUST create both key pairs and send both, as for `/signup`. The server MUST respond **HTTP 400** to a request without either X-Wing field, and change nothing.
+
+The server SHOULD validate the `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` in the same way as `/signup`
 
 The server MUST respond **HTTP 400** if the token is invalid or not found. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
 The server MUST update the user with the new information and return **HTTP 204**.
 
-Because the client cannot recover the old private key without the old password, a reset replaces the user's key pair, and the user loses the ability to decrypt batches wrapped for the old `pub_key`. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
+Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
 ### API-015 `GET /user/login-material`
 
@@ -431,9 +472,13 @@ The client MUST send this request shape
 {
   "email": "user@example.com",
   "password_auth": Base64,
-  "timezone": "America/New_York" | undefined
+  "timezone": "America/New_York" | undefined,
+  "xwing_pub_key": Base64 | undefined,
+  "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
+
+`xwing_pub_key` and `encrypted_xwing_priv_key` are a new X-Wing key pair (BATCH-005), the private key encrypted under the wrapping key of the password being used. On a successful login with both, the server MUST store the pair if the account has no X-Wing key, and otherwise MUST ignore it. It MUST NOT store anything from a failed login. It SHOULD validate `xwing_pub_key` in the same way as `/signup`. The release that adds these fields MUST end every existing web session of an account that has no X-Wing key, so that each of those users logs in again, and SHOULD do so once more after it has deployed, for sessions created by pages still running the old code. It MUST NOT revoke device sessions.
 
 The server MUST check if the user exists and then check the `password_auth` against the database and return **HTTP 401** if it doesn't match.
 
@@ -515,7 +560,7 @@ The client MUST provide a request in this shape.
 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
-The server MUST NOT change `pub_key` or `encrypted_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050).
+The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
 
 The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
 
@@ -551,19 +596,22 @@ The client MUST authenticate with a **Web Token** and send
   "current_password_auth": Base64,
   "password_auth": Base64,
   "password_salt": Base64,
-  "encrypted_priv_key": Base64
+  "encrypted_priv_key": Base64,
+  "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
 
-`current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth` and `encrypted_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
+`current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth`, `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
 
-The client MUST keep the user's existing key pair: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key. This keeps batches wrapped for the user's `pub_key` readable. The client SHOULD confirm that the current password decrypts the stored `encrypted_priv_key` and that the result matches `pub_key` before sending.
+The client MUST keep the user's existing key pairs: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key, and for an account with an X-Wing key the client MUST send `encrypted_xwing_priv_key`, the current X-Wing private key re-encrypted in the same way. This keeps batches wrapped for the user's public keys readable. Before sending, the client SHOULD confirm for each private key that the current password decrypts the stored value and that the result matches its public key.
 
-The server MUST return **HTTP 403** if `current_password_auth` does not match. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. The server SHOULD validate `password_auth`, `password_salt` and `encrypted_priv_key` in the same way as `/signup`. The server MUST NOT change `pub_key`.
+The server MUST return **HTTP 403** if `current_password_auth` does not match. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. The server SHOULD validate `password_auth`, `password_salt` and `encrypted_priv_key` in the same way as `/signup`. The server MUST NOT change `pub_key` or `xwing_pub_key`.
+
+If the account has an X-Wing key and the request has no `encrypted_xwing_priv_key`, as from an older client, the server MUST reject the request and change nothing, because that private key would stay under the old password and be lost. It MUST NOT use **HTTP 401** for this.
 
 On success, the server MUST:
 
-- update the password hash, salt, hash params version and `encrypted_priv_key` together;
+- update the password hash, salt, hash params version, `encrypted_priv_key` and, for an account with an X-Wing key, `encrypted_xwing_priv_key` together;
 - revoke every other web session of the user, keeping the session that made the request;
 - invalidate any outstanding password-reset tokens for the user.
 
@@ -587,6 +635,8 @@ The client MUST authenticate with a **Web Token** and send
 ```
 
 The server SHOULD send a partner request email to the provided email address.
+
+The server MUST compare and store `email` trimmed and lowercased. If it is the user's own email, the server MUST respond **HTTP 400**.
 
 If `replace_id` is provided, it MUST name a partnership the user owns that has not been accepted, otherwise the server MUST respond **HTTP 404**. The server MUST delete that partnership and its invite token before creating the new one. This is how a failed invite is resent.
 
@@ -676,9 +726,9 @@ The server MUST respond **HTTP 204**.
 
 A locked password lets a user (the owner) store a secret they don't want easy access to themselves, e.g. a Screen Time passcode. Reading it is treated as a red flag: the entry is permanently marked accessed and every accepted watcher is emailed immediately, without exposing the value to them. Watchers otherwise have no visibility into it at all.
 
-The value MUST be end-to-end encrypted the same way batch keys are (see `access_keys`), sealed with HPKE for the owner's own `pub_key`.
+The value MUST be end-to-end encrypted the same way batch keys are (see `access_keys`), sealed with HPKE for one of the owner's own public keys using that key's suite (BATCH-005). The length of a sealed value does not identify the suite, so each entry MUST record it as `suite`, `"x25519"` or `"xwing"`. Entries stored without one are `"x25519"`. A client MUST seal a new entry with `xwing` when the account has an X-Wing key.
 
-This is for short secrets, not file storage. The server MUST reject `label` over 100 characters and `wrapped_value` over 1024 Base64 characters (roughly 720 plaintext bytes once HPKE overhead is subtracted) with **HTTP 400**.
+This is for short secrets, not file storage. The server MUST reject `label` over 100 characters and `wrapped_value` over 2560 Base64 characters with **HTTP 400**. This leaves room for at least 720 plaintext bytes once the HPKE overhead of either suite is subtracted.
 
 ### API-044 `POST /locked-password`
 
@@ -689,7 +739,8 @@ The client MUST send:
 ```js
 {
   "label": "Screen Time passcode",
-  "wrapped_value": Base64 // HPKE-sealed for the caller's own pub_key
+  "wrapped_value": Base64, // HPKE-sealed for the caller's own public key
+  "suite": "x25519" | "xwing" | undefined // absent means "x25519"
 }
 ```
 
@@ -727,6 +778,7 @@ The server MUST respond **HTTP 200**:
 ```js
 {
   "wrapped_value": Base64,
+  "suite": "x25519" | "xwing",
   "accessed_at": DateTime | null
 }
 ```
@@ -835,6 +887,8 @@ The server MUST validate the login (see `POST /login`) and create a long lived r
 
 It should also return the device settings (see `GET /d/device`)
 
+The server MUST store the client's version from the `X-Virtue-Version` header (API-068) on the new device, or none when the header is absent or not a valid version.
+
 On success, it must return **HTTP 200** with
 
 ```js
@@ -853,6 +907,8 @@ The server SHOULD create a fresh JWT hash server token (see the hash server spec
 ```js
 DeviceSettings;
 ```
+
+A client fetches its settings first thing whenever it starts (CORE-005), so this is where a version change after an update usually shows up. The server MUST store the client's version (API-068) on the device when it differs from the stored one, and MUST NOT write to the device when it is the same or the header is absent or not a valid version. `POST /d/batch` MUST store it the same way, since a client that starts offline may not fetch its settings again until it next starts. A failure to store the version MUST NOT fail either request.
 
 ### API-037 `POST /d/logout`
 
@@ -873,6 +929,8 @@ The client MUST send a multipart form request:
     {
       "start_time": DateTime,
       "end_time": DateTime,
+      "start_seq": positive int | undefined,
+      "end_seq": positive int | undefined,
       "access_keys`: {
         "<user_id UUID>": Base64 // hpke_key
       },
@@ -898,6 +956,19 @@ The client MUST send a multipart form request:
 The server MUST upload the file to object storage and store the metadata in the database.
 
 The server MUST take `end_hash` from the hash server's current hash for the device (see `hash-server/SPEC.md`). If that is not 64 hexadecimal characters, the server MUST respond **HTTP 502** and MUST NOT store the batch. After storing the batch the server MUST reset the device's hash state. If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404**.
+
+The client SHOULD send `start_seq` and `end_seq`, the hash server `seq` (HASH-006) of the batch's first and last event, and MUST send both or neither, with `start_seq` no greater than `end_seq`. They let the server tell a batch it already stored, whose response the device did not get, from a new one. When they are sent, the server MUST check them against the device's hash state before storing the batch, treating a `first_seq` the hash server does not report as 0:
+
+- If the hash state's `seq` is 0, or its `first_seq` is not 0 and is greater than `start_seq`, the batch begins with events the server already stored and reset. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `batch_already_stored` and the hash state's `first_seq` and `seq`.
+- If the hash state's `seq` is greater than `end_seq`, the device hashed events after it built this batch, which happens only while an earlier attempt is still in flight. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `hash_chain_moved`.
+- Otherwise the server MUST store the batch, and MUST then reset the hash state only if its `seq` is still the one it read (HASH-008). If it is not, the server MUST delete the batch and its object and respond **HTTP 409** with `code` `hash_chain_moved`, because the stored `end_hash` no longer ends the chain.
+
+```js
+// HTTP 409
+{ "error": string, "code": "batch_already_stored", "first_seq": int, "seq": int }
+```
+
+Without `start_seq` and `end_seq`, the server MUST store the batch and reset the hash state unconditionally, as for clients that predate them.
 
 For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
 
@@ -991,6 +1062,10 @@ A failure to build or send one watcher's digest MUST NOT stop the server from se
 
 The server MUST limit how fast it sends digests, so that digests and the other email sent during the job stay under the email provider's sending rate.
 
+### API-067 Email delivery retries
+
+When a send to the email provider fails with any 5xx status, the server SHOULD retry it a few times with backoff before treating the send as failed, whatever the response body is. This includes statuses such as 520 that Cloudflare returns when the connection to the provider fails.
+
 ### API-058 `POST /newsletter`
 
 The newsletter list lives in the donations worker's database (`newsletter_signups`), which this server reaches through its `DONATE_DB` binding. Each row is an email with the country (ISO 3166-1 alpha-2) and region (ISO 3166-2 subdivision code, e.g. a US state) that Cloudflare reports for the request that added it, which MAY be absent. Each row also has a random, unguessable `token` that its confirmation and unsubscribe links carry. Newsletters MUST only be sent to rows that are confirmed and not unsubscribed.
@@ -1044,7 +1119,8 @@ The client MUST send a multipart form request:
       "contact_email": "user@example.com" | undefined,
       "platform": "linux" | "windows" | "mac" | "android" | "ios" | "web" | undefined,
       "app_version": "1.2.3" | undefined,
-      "platform_details": "Linux 6.8.0-60-lowlatency; Ubuntu 24.04" | undefined
+      "platform_details": "Linux 6.8.0-60-lowlatency; Ubuntu 24.04" | undefined,
+      "page": "https://app.virtueinitiative.org/partners" | undefined
     }
     ```
 - `log_file`: recent client log excerpt (e.g. plain text), undefined if the client has none to offer
@@ -1055,15 +1131,17 @@ The client SHOULD gather OS/kernel details and send it in `platform_details`.
 
 If the client omits it, the server SHOULD fill it in from the request's `User-Agent` header instead.
 
-`log_file`, when sent, SHOULD cover roughly the last day of that client's operational logs.
+A report made from a web page SHOULD send that page's address as `page`, without its query string or fragment, since either can carry a token.
 
-A client that attaches logs MUST warn the user what will be sent (that a day of logs is included) before submitting.
+`log_file`, when sent, SHOULD cover roughly the last two days of that client's operational logs.
+
+A client that attaches logs MUST warn the user what will be sent (that up to two days of logs are included) before submitting.
 
 The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) with **HTTP 400**.
 
 The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
 
-The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details` if available, and, when authenticated, the reporting user's or device's identity.
+The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity.
 
 The server SHOULD set the Reply-To header to the `contact_email` or the email of the authenticated account.
 
@@ -1126,7 +1204,7 @@ The server MUST respond **HTTP 404** for an unknown preset name.
 
 Raw `sql` MUST be a single read-only statement: it MUST begin with `SELECT` or `WITH` (ignoring comments, whitespace and case) and MUST NOT contain more than one statement. The server MUST reject anything else with **HTTP 400** before executing it. The server MUST wrap it so the parser itself guarantees a SELECT and the result is bounded to `limit` rows (a `LIMIT` clause is applied by the server, whatever the query says), and MUST report `truncated: true` when more rows matched. The same bound applies to presets.
 
-The server MUST NOT return credential or secret material from either presets or raw queries. The credential columns are at minimum `password_hash`, `password_salt`, `encrypted_priv_key`, `wrapped_value`, `access_keys`, and any column whose name ends in `token_hash`. The server MUST drop result columns with those names. Matching is by output column name only, so an alias or expression over a credential column is not hidden; this guards against accidental exposure and is not a security boundary against a determined admin. The server SHOULD render 16-byte BLOB values as UUID strings and other BLOBs as hex.
+The server MUST NOT return credential or secret material from either presets or raw queries. The credential columns are at minimum `password_hash`, `password_salt`, `encrypted_priv_key`, `encrypted_xwing_priv_key`, `wrapped_value`, `access_keys`, and any column whose name ends in `token_hash`. The server MUST drop result columns with those names. Matching is by output column name only, so an alias or expression over a credential column is not hidden; this guards against accidental exposure and is not a security boundary against a determined admin. The server SHOULD render 16-byte BLOB values as UUID strings and other BLOBs as hex.
 
 Rows read are billed, so the server SHOULD inspect the plan of raw `sql` (`EXPLAIN QUERY PLAN`, which reads no table rows) before executing it. If the plan contains a full scan of a large table (at present `batches`) and `allow_scan` is not true, the server MUST NOT execute the query and MUST respond **HTTP 400**:
 
@@ -1207,3 +1285,43 @@ The server MUST set the override for the user with that email, or remove it when
 This previews every email template rendered with made-up data, inside a mock email client. Only used in dev. The server MUST serve it only when `EMAIL_DELIVERY_MODE` is `log`, which only a local dev environment sets. Otherwise it MUST respond **HTTP 404**.
 
 The query `t` selects a template by ID, defaulting to the first. With `raw=html` or `raw=text`, the server MUST respond with that template's HTML or plain text body alone. Otherwise it MUST respond with a page that lists the templates and shows the selected one, with its subject, sender and recipient, as HTML or plain text, at desktop or mobile width.
+
+## API-068 Announcements
+
+Announcements tell people using the client apps something they need to know, such as that they must update by hand. The server MUST choose a device's announcement and send it as `announcement` in `DeviceSettings`; clients only display it (CLIENT-033). It therefore reaches a device whenever the device next fetches its settings (CORE-005).
+
+A client SHOULD send its app version, such as `0.1.9`, in an `X-Virtue-Version` header on every request. A valid version is 1 to 32 letters, digits, `.`, `+` or `-`, starting with a digit. Versions MUST compare as dot-separated whole numbers, with a missing part counting as 0, ignoring anything from the first character that is neither a digit nor a dot (so `0.2.0-dev` compares as `0.2.0`). A request with no version, or one that is not valid, MUST count as lower than every version, since only clients older than this header send none.
+
+An announcement applies to a device when its `platforms` is `null` or contains the device's platform, and its `below_version` is `null` or the device's version is lower than it. When several apply, the server MUST send the newest. When none applies, `announcement` MUST be `null`.
+
+Choosing an announcement MUST NOT write to the database. The server MAY cache the announcement table in memory for up to 60 seconds, and a server instance that changes an announcement SHOULD drop its own cache.
+
+Every route in this section is an admin route: API-051's authentication and **HTTP 403** rules apply.
+
+### API-069 `GET /admin/announcements`
+
+The server MUST return every announcement, newest first:
+
+```js
+// array of Announcement
+```
+
+### API-070 `POST /admin/announcements`
+
+The client MUST send:
+
+```js
+{
+  "message": "...",
+  "url": "https://..." | null | undefined,
+  "level": "info" | "warning" | "urgent",
+  "platforms": ["windows", ...] | null | undefined,
+  "below_version": "0.2.0" | null | undefined
+}
+```
+
+`message` MUST be 1 to 280 characters after trimming. `url` MUST be an `https` URL. `platforms` MUST NOT be empty, and each MUST be one of `linux`, `macos`, `windows`, `android` or `ios`. `below_version` MUST be one or more whole numbers separated by dots. The server MUST respond **HTTP 400** otherwise, and **HTTP 200** with the created `Announcement`.
+
+### API-071 `DELETE /admin/announcements/:id`
+
+The server MUST delete the announcement, so that no device is sent it from then on. It MUST respond **HTTP 404** for an unknown id and otherwise **HTTP 204**.
