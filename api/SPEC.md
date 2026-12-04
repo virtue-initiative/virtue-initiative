@@ -173,12 +173,13 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 
 **AnalyticsMetrics**
 
-Headline numbers computed over the whole database (see API-051). Every field is a raw count; ratios such as devices per person are derived by the client and MUST NOT be stored.
+Headline numbers computed over the whole database (see API-051). Every field is a raw count; ratios such as devices per person are derived by the client and MUST NOT be stored. Snapshots stored before a field was added MAY omit it.
 
 ```js
 {
   "users": { "total": Number, "verified": Number, "new_1d": Number, "new_7d": Number, "new_30d": Number },
   "active_users": { "d1": Number, "d7": Number, "d30": Number },
+  "uploading_users": { "d1": Number, "d7": Number, "d30": Number },
   "active_devices": { "d1": Number, "d7": Number, "d30": Number },
   "devices": {
     "total": Number,
@@ -187,7 +188,8 @@ Headline numbers computed over the whole database (see API-051). Every field is 
   },
   "batches": { "total": Number, "d1": Number, "d7": Number },
   "partners": { "total": Number, "accepted": Number, "pending": Number, "watched_users": Number },
-  "locked_passwords": { "total": Number }
+  "locked_passwords": { "total": Number },
+  "newsletter": { "subscribers": Number }
 }
 ```
 
@@ -1160,12 +1162,14 @@ The server MUST compute an `AnalyticsMetrics` snapshot once per UTC day on a sch
 Metric definitions:
 
 - `users.new_*`: accounts whose `created_at` falls in the trailing window (1, 7, or 30 days).
-- `active_users.*`: distinct users that own at least one batch uploaded in the trailing window. Activity is defined by device uploads only; web sessions MUST NOT be tracked for this purpose because it would add a database write per request.
-- `active_devices.*`: distinct devices with at least one batch uploaded in the trailing window. Active devices per active user is `active_devices.dN / active_users.dN` for the same window, derived by the client.
+- `uploading_users.*`: distinct users that own at least one batch uploaded in the trailing window (1, 7, or 30 days).
+- `active_users.*`: distinct users in `uploading_users` for the trailing window, plus any user who is an accepted partner watching one of them, each counted once. Pending partnerships MUST NOT count. Activity is defined by device uploads and accepted partnerships only; web sessions MUST NOT be tracked for this purpose because it would add a database write per request.
+- `active_devices.*`: distinct devices with at least one batch uploaded in the trailing window. Active devices per uploading user is `active_devices.dN / uploading_users.dN` for the same window, derived by the client (falling back to `active_users.dN` on snapshots stored before `uploading_users` existed).
 - `devices.total`: devices that are not soft-deleted. `devices.owners`: distinct users with at least one live device. `devices.by_platform` counts live devices per platform string.
 - `partners.watched_users`: distinct watched users with at least one accepted partnership.
 - Devices per person is `devices.total / devices.owners` and partners per person is `partners.accepted / partners.watched_users`, each over people who have at least one, and 0 when the denominator is 0. Clients compute these from the counts.
 - `locked_passwords.total`: entries that are not soft-deleted.
+- `newsletter.subscribers`: rows in `newsletter_signups` (`DONATE_DB`, see API-058 to API-060) that are confirmed and not unsubscribed (`confirmed_at IS NOT NULL AND unsubscribed_at IS NULL`).
 
 ### API-052 `GET /admin/analytics?days=[days]`
 

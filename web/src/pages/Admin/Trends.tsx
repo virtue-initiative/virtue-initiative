@@ -144,6 +144,17 @@ function TrendChart({
   hoveredDay: string | null;
   onHover: (day: string | null) => void;
 }) {
+  if (points.length === 0) {
+    return (
+      <figure class="admin-trend" data-key={variable.key}>
+        <figcaption class="admin-trend-caption">
+          <span class="admin-trend-label">{variable.label}</span>
+        </figcaption>
+        <p class="empty">Not recorded in these snapshots.</p>
+      </figure>
+    );
+  }
+
   const first = points[0];
   const last = points[points.length - 1];
   const span = Math.max(last.t - first.t, 1);
@@ -260,9 +271,12 @@ function TrendTable({
           {snapshots.map((snapshot) => (
             <tr key={snapshot.day}>
               <td>{snapshot.day}</td>
-              {variables.map((variable) => (
-                <td key={variable.key}>{formatTrendValue(variable.read(snapshot.metrics))}</td>
-              ))}
+              {variables.map((variable) => {
+                const value = variable.read(snapshot.metrics);
+                return (
+                  <td key={variable.key}>{value === undefined ? '' : formatTrendValue(value)}</td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
