@@ -71,13 +71,13 @@
     A DNS filter blocks chosen sites before they load. Virtue could help you set one up, check
     that the device is still using it, and tell your partner if it stops.
 
-- id: partner-app-rules
-  title: Let partners manage app rules
+- id: app-rules
+  title: Set custom app rules
   status: exploring
   area: Web app
   issue: 901
   description: >-
-    A partner you trust could allow or block individual apps on your device, and approve a
+    You could allow or block individual apps on your device or have a partner approve a
     request for access for a limited time.
 
 - id: chromeos
