@@ -472,11 +472,11 @@ For admins only (WEB-026, API-051).
 
 ### WEB-066 Latest snapshot
 
-The page MUST show the newest analytics snapshot (API-052) as tiles: Users, Active users, Active devices, Devices, Batches, Partners and Locked passwords, each with its detail line, including per-person ratios computed from the counts. It MUST say when the snapshot was computed. With none it MUST say "No snapshot yet. Refresh data to compute one now." **Refresh data** MUST compute a new snapshot (API-053) and show it at once.
+The page MUST show the newest analytics snapshot (API-052) as tiles: Users, Active users, Active devices, Devices, Batches, Partners, Locked passwords and Newsletter, each with its detail line, including per-person ratios computed from the counts. Active devices per uploading user MUST use `uploading_users.d7` when present and fall back to `active_users.d7` on earlier snapshots. If an earlier snapshot lacks `newsletter`, the page MUST NOT crash or show a zero for it. It MUST say when the snapshot was computed. With none it MUST say "No snapshot yet. Refresh data to compute one now." **Refresh data** MUST compute a new snapshot (API-053) and show it at once.
 
 ### WEB-067 History
 
-The History section MUST show 90 days of snapshots, one chart per variable with its own y-axis rounded up to 1, 2 or 5 times a power of ten. Variables MUST include each count, the derived ratios, and one "Devices on <platform>" per platform seen. Points MUST be placed by date, oldest first. Hovering a day MUST show every chart's value for it.
+The History section MUST show 90 days of snapshots, one chart per variable with its own y-axis rounded up to 1, 2 or 5 times a power of ten. Variables MUST include each count, the derived ratios, and one "Devices on <platform>" per platform seen. Snapshots lacking `uploading_users` MUST fall back to `active_users` for uploading user counts and the active-devices ratio. Snapshots lacking `newsletter` MUST be omitted from the newsletter series and left blank in the table rather than shown as zero, and if no snapshot has it the chart MUST NOT crash. Points MUST be placed by date, oldest first. Hovering a day MUST show every chart's value for it.
 
 - The admin MUST be able to hide and show variables, all at once or one by one. The choice MUST be remembered in this browser. With all hidden it MUST say "Every variable is hidden. Pick some above."
 - A **Table** view MUST show the same variables by day. Whole numbers MUST be shown with grouping ("9,001") and ratios with two decimals ("1.50").

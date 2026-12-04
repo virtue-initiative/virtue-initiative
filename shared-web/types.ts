@@ -336,6 +336,8 @@ export const analyticsMetricsSchema = z.object({
     new_30d: z.number(),
   }),
   active_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
+  // Added later; older stored snapshots omit this and used `active_users` for uploaders.
+  uploading_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }).optional(),
   active_devices: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
   devices: z.object({
     total: z.number(),
@@ -350,6 +352,8 @@ export const analyticsMetricsSchema = z.object({
     watched_users: z.number(),
   }),
   locked_passwords: z.object({ total: z.number() }),
+  // Added later; older stored snapshots omit this.
+  newsletter: z.object({ subscribers: z.number() }).optional(),
 });
 export type AnalyticsMetrics = z.infer<typeof analyticsMetricsSchema>;
 

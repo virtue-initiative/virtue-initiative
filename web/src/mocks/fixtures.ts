@@ -71,7 +71,8 @@ export const TEST_ANALYTICS_SNAPSHOT: AnalyticsSnapshot = {
   created_at: Date.now() - 3_600_000,
   metrics: {
     users: { total: 42, verified: 40, new_1d: 1, new_7d: 5, new_30d: 12 },
-    active_users: { d1: 9, d7: 17, d30: 25 },
+    active_users: { d1: 12, d7: 23, d30: 31 },
+    uploading_users: { d1: 9, d7: 17, d30: 25 },
     active_devices: { d1: 12, d7: 34, d30: 40 },
     devices: {
       total: 63,
@@ -81,6 +82,7 @@ export const TEST_ANALYTICS_SNAPSHOT: AnalyticsSnapshot = {
     batches: { total: 9001, d1: 120, d7: 800 },
     partners: { total: 30, accepted: 24, pending: 6, watched_users: 20 },
     locked_passwords: { total: 7 },
+    newsletter: { subscribers: 128 },
   },
 };
 
