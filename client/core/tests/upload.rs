@@ -404,12 +404,17 @@ fn an_unusable_xwing_key_holds_the_batch_instead_of_falling_back() {
         assert_eq!(state.upload.pending_batch_events.len(), 1, "{name}");
         assert!(state.upload.batch_backoff.next_attempt_at_ms > T0, "{name}");
 
-        // A usable key lets the batch through.
-        scenario.with_state_mut(|s| {
-            s.upload.settings.as_mut().unwrap().wrapping_keys =
-                vec![xwing_recipient("owner", B64.encode(&good))];
-        });
-        scenario.flush_batch_now().advance(1).tick();
+        // The server gets a usable key. The device fetches it with the next event
+        // once its hash token is old, and the batch goes through.
+        scenario.api.state().default_device_settings.wrapping_keys =
+            vec![xwing_recipient("owner", B64.encode(&good))];
+        scenario
+            .at_t(T0 + 2 * 60 * 60 * 1_000)
+            .queue_upload(dev("later"))
+            .flush_batch_now()
+            .tick()
+            .advance(60_000)
+            .tick();
         assert_eq!(
             access_key_sizes(&scenario),
             [("owner".to_string(), 1168)],
