@@ -48,19 +48,11 @@
 
 - id: text-detection
   title: Catch inappropriate text
-  status: planned
+  status: exploring
   issue: 498
   description: >-
-    Our checks only look at images, so an explicit story can get through. We plan to read the
+    Our checks only look at images, so an explicit story can get through. We might read the
     text on screen and flag what looks like a problem.
-
-- id: offline-locked-passwords
-  title: Reach locked passwords when our site is down
-  status: exploring
-  issue: 688
-  description: >-
-    If our site goes down today, you cannot reveal a locked password. We might want each device to
-    keep its own copy, so that you can still get to it (and your partners still get the alert once you come back online).
 
 - id: alert-replies
   title: Reply to an alert with a short reason

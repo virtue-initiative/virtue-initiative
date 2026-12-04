@@ -86,6 +86,10 @@ Checklist for user-facing text (website, help docs, app UI copy):
 - [ ] Instructions phrased as direct commands ("Update...", "Delete...")
 - [ ] User-facing terms match what's in the UI, not internal jargon
 
+## Roadmap
+
+`landing/src/content/roadmap.yaml` is the public "Plans and progress" page (LAND-002 to LAND-007). When your change finishes or starts one of its items, update the item in the same PR. The website deploys as soon as a PR reaches `staging`, which is before the release, so don't mark an item `shipped` until a release has shipped it. Until then, say in its description that it is coming in the next release.
+
 ## Pull requests
 
 When creating a PR, follow the template at `.github/PULL_REQUEST_TEMPLATE.md`. Fill in every section: summary, changes (type of change + components touched), and testing.
