@@ -533,7 +533,10 @@ auth.post('/login', validateZ('json', loginSchema), async (c) => {
   // API-016: gives an account from before X-Wing its key, now that the password is proven.
   const { xwing_pub_key, encrypted_xwing_priv_key } = keys.data;
   if (xwing_pub_key && encrypted_xwing_priv_key) {
-    await addXWingKeyIfMissing(c.env.DB, user.id, { xwing_pub_key, encrypted_xwing_priv_key });
+    await addXWingKeyIfMissing(c.env.DB, user.id, user.password_hash, {
+      xwing_pub_key,
+      encrypted_xwing_priv_key,
+    });
   }
 
   await fillNewsletterLocation(c.env, user.email, requestLocation(c.req.raw));

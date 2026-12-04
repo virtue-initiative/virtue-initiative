@@ -1,5 +1,12 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { env, fetchMock, SELF } from 'cloudflare:test';
+import {
+  createExecutionContext,
+  env,
+  fetchMock,
+  SELF,
+  waitOnExecutionContext,
+} from 'cloudflare:test';
+import worker from '../src/index';
 import endWebSessions from '../src/schema/migrations/0026_end_web_sessions.sql?raw';
 import {
   BASE,
@@ -36,6 +43,55 @@ beforeAll(() => {
 });
 
 beforeEach(clearDB);
+
+/**
+ * Sends `request` with `meanwhile` run just before the first statement matching `sql` is
+ * executed, which is how a second request lands in the middle of the first.
+ */
+async function sendWithRequestInBetween(
+  request: Request,
+  sql: RegExp,
+  meanwhile: () => Promise<void>,
+) {
+  let pending: (() => Promise<void>) | null = meanwhile;
+  const hooked = (statement: D1PreparedStatement, query: string): D1PreparedStatement =>
+    new Proxy(statement, {
+      get(target, name) {
+        if (name === 'bind') {
+          return (...args: unknown[]) => hooked(target.bind(...args), query);
+        }
+        if (name === 'run' && sql.test(query)) {
+          return async () => {
+            const run = pending;
+            pending = null;
+            await run?.();
+            return target.run();
+          };
+        }
+        const value = Reflect.get(target, name);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  const db = new Proxy(env.DB, {
+    get(target, name) {
+      if (name === 'prepare') return (query: string) => hooked(target.prepare(query), query);
+      const value = Reflect.get(target, name);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request, { ...env, DB: db }, ctx);
+  await waitOnExecutionContext(ctx);
+  expect(pending).toBeNull();
+  return res;
+}
+
+const jsonRequest = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  new Request(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
 
 const EMAIL = 'user@example.com';
 const XWING_FIELDS = ['xwing_pub_key', 'encrypted_xwing_priv_key'] as const;
@@ -285,4 +341,49 @@ describe('POST /user/password with an X-Wing key (API-050)', () => {
       expect((await login(EMAIL, 'new-password')).status).toBe(204);
     },
   );
+});
+
+describe('a password change and a first X-Wing login at the same time', () => {
+  const changeBody = async () => ({
+    current_password_auth: await passwordAuthFor('password123'),
+    password_auth: await passwordAuthFor('new-password'),
+    password_salt: await passwordSaltFor(`${EMAIL}:new`),
+    encrypted_priv_key: privateKeyFor(`${EMAIL}:new`),
+  });
+  const loginBody = async () => ({
+    email: EMAIL,
+    password_auth: await passwordAuthFor('password123'),
+    ...(await xwingKeysFor('other-browser')),
+  });
+
+  it('refuses the change if a login added a key after the account was read (API-050)', async () => {
+    const { cookie } = await legacyAccount();
+    const res = await sendWithRequestInBetween(
+      jsonRequest('/user/password', await changeBody(), cookieOnly(cookie)),
+      /UPDATE users\s+SET password_hash/,
+      async () => {
+        expect((await postJson('/login', await loginBody())).status).toBe(204);
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await getUser(cookie)).toMatchObject({
+      encrypted_priv_key: privateKeyFor(EMAIL),
+      ...(await xwingKeysFor('other-browser')),
+    });
+  });
+
+  it('stores no key from a login whose password was changed before the key was saved (API-016)', async () => {
+    const { cookie } = await legacyAccount();
+    await sendWithRequestInBetween(
+      jsonRequest('/login', await loginBody()),
+      /UPDATE users SET xwing_pub_key/,
+      async () => {
+        expect(
+          (await postJson('/user/password', await changeBody(), cookieOnly(cookie))).status,
+        ).toBe(204);
+      },
+    );
+    const user = await getUser(cookie);
+    for (const name of XWING_FIELDS) expect(user).not.toHaveProperty(name);
+  });
 });
