@@ -8,7 +8,7 @@ order: 5
 
 import SecurityFlow from './security-flow.svg?raw';
 
-Last Updated: 2026-12-04
+Last Updated: 2026-12-05
 
 The following is a document that lays out our security model and the
 cryptography that we use.
@@ -39,7 +39,8 @@ devices to partners.
 | Batch Key             | Server  | `HPKE(batch_key)`, one copy per reader (see **HPKE**)  | Partners         |
 | Batches               | Server  | `AES-256-GCM(batch_key)`                               | Anyone with UUID |
 | Latest Batch          | Device  | Plaintext                                              | Device           |
-| Logs                  | Server  | Plaintext                                              | Partners         |
+| Decrypted Logs        | Browser | Plaintext, screenshots included, until you sign out    | Browser          |
+| Tamper Alerts         | Server  | Plaintext                                              | Partners         |
 | Logs                  | Device  | Plaintext                                              | Device           |
 | Locked Password Value | Server  | `HPKE(value)` (sealed for the owner only)              | Owner            |
 
@@ -80,7 +81,8 @@ server and then produces `Argon2id(password, salt, params)`. Next it logs in
 using `HKDF-SHA256("auth", Argon2id(...))`. A device only needs public keys, so
 it stops there. The browser also derives `HKDF-SHA256("key", Argon2id(...))`,
 stores that key locally, and uses it to download and decrypt the private keys
-each time the page loads.
+each time the page loads. Anyone with access to your browser profile can read that
+stored key.
 
 ### Email addresses
 
@@ -91,7 +93,7 @@ partners. They are stored in plaintext.
 
 Batch keys and locked passwords are encrypted to a public key with HPKE
 ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)), using `HKDF-SHA256`
-and `AES-256-GCM` with one of two key encapsulation methods (KEMs).
+and `AES-256-GCM` with one of two key encapsulation mechanisms (KEMs).
 
 | KEM    | What it is                                                                                                                                 | Public key  | Wrapped batch key |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ----------------- |
@@ -106,12 +108,13 @@ its published test vectors.
 
 ### Key pairs
 
-Every account has an X25519 key pair and an X-Wing key pair. The two are
+An account has an X25519 key pair and an X-Wing key pair. The two are
 generated independently, so breaking the X25519 key reveals nothing about the
 X-Wing key. Both private keys are encrypted with the password-based key (see
 **Passwords**) before being sent to the server, and both public keys are
-uploaded in plaintext. An account created before version 0.1.10 gets its X-Wing
-pair the next time its owner signs in to the web app.
+uploaded in plaintext. An account created before version 0.1.10 has only the X25519
+pair until its owner signs in to the web app again. The web app signs such
+accounts out once so that this happens.
 
 Devices download the public keys of the owner and of every current partner, and
 encrypt each batch key for all of them. A device uses a reader's X-Wing key when
@@ -154,7 +157,7 @@ Batches and the batch items are deleted after 30 days.
 ### Batches
 
 Encrypted batches are stored in publicly accessible object storage. Their
-URLs look like `/[user]/[batch id]`.
+URLs look like `/user/[user id]/batches/[batch id].enc`.
 
 They are encrypted with a random key (32 bytes, CSPRNG) which is stored (encrypted) in the
 database (see **Batch list**).
@@ -166,8 +169,9 @@ then encrypted as a batch before being sent to the server using `AES-256-GCM`.
 
 A [locked password](/help/web/locked-passwords) value is sealed once, with HPKE,
 for the owner's own public key. It uses the X-Wing key when the account has one.
-A value saved before the account had an X-Wing key stays sealed with X25519,
-until you delete it and add it again.
+A value saved before the account had an X-Wing key stays sealed with X25519. To
+move it to X-Wing, add it again and delete the old entry. Revealing the old
+value to do this alerts your partners as usual.
 
 Unlike a batch key, it is never wrapped for anyone else. Partners hold no key
 that could open it, and have no endpoint that would let them try. The server
@@ -183,10 +187,11 @@ screenshots before they are uploaded).
 The verification hash looks like this:
 
 ```
-SHA256(SHA256(log_n) || SHA256(SHA256(log_n-1) || SHA256(....)))
+state_0 = 32 zero bytes
+state_n = SHA256(state_n-1 || SHA256(log_n))
 ```
 
-For every log the client uploads, it also sends `SHA256(log)`, and the server combines it with the running hash as shown above. The partner can verify that the batch is
+For every log, the client sends `SHA256(log)`, and the server combines it with the running hash as shown above. The state starts again from zero after each batch. The partner can verify that the batch is
 correct by doing the same process on their end when downloading and decrypting
 the batch.
 
@@ -205,12 +210,14 @@ the batch.
   X-Wing. One X25519 copy is enough to open the batch. That happens when the
   owner or any partner has no X-Wing key yet, or when the device runs a version
   older than 0.1.10. Sign in to the web app and update your devices to avoid
-  this.
+  this for new batches. Batches uploaded before then, and locked passwords saved
+  before your account had an X-Wing key, stay protected by X25519 only.
 - The server hands devices the public keys, and we have no way yet to check them
-  independently. A malicious server could substitute a key, or withhold an X-Wing
-  key so that a device falls back to X25519.
-- Only batch keys and locked passwords use X-Wing. Our login token signatures and
-  software signing are not post-quantum.
+  independently. A malicious server could substitute a key, add one of its own, or
+  withhold an X-Wing key so that a device falls back to X25519.
+- Only batch keys and locked passwords use X-Wing. Our login token signatures,
+  software signing and the encrypted connections from devices to our servers are
+  not post-quantum.
 - Metadata about the batches is unencrypted. We consider this acceptable since
   it is only accessible to the server and the partners. Additionally, because logs are batched, the time resolution is fairly coarse.
 
