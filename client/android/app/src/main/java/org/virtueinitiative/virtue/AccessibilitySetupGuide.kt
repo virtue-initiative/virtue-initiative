@@ -329,14 +329,14 @@ object AccessibilitySetupGuide {
         )
     }
 
-    // Screenshots are grouped by the Settings design they show: Android 10–11,
+    // Screenshots are grouped by the Settings design they show: Android 11,
     // 12, 13–14, 15–16 and 17+.
     private fun listImage() = when {
         Build.VERSION.SDK_INT >= 37 -> R.drawable.a11y_list_v17
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_list_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_list_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_list_v12
-        else -> R.drawable.a11y_list_v10
+        else -> R.drawable.a11y_list_v11
     }
 
     private fun warningImage() = when {
@@ -357,7 +357,7 @@ object AccessibilitySetupGuide {
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_toggle_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_toggle_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_toggle_v12
-        else -> R.drawable.a11y_toggle_v10
+        else -> R.drawable.a11y_toggle_v11
     }
 
     private fun allowImage() = when {
@@ -365,7 +365,7 @@ object AccessibilitySetupGuide {
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_allow_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_allow_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_allow_v12
-        else -> R.drawable.a11y_allow_v10
+        else -> R.drawable.a11y_allow_v11
     }
 
     private fun bodyText(context: Context, text: CharSequence) = TextView(context).apply {
