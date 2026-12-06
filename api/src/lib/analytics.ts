@@ -8,6 +8,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type CountRow = { n: number };
 type PlatformRow = { platform: string; n: number };
+type WindowCountsRow = {
+  d1: number;
+  d7: number;
+  d30: number;
+};
 type BatchStatsRow = {
   total: number;
   d1: number;
@@ -27,6 +32,7 @@ function count(result: D1Result<unknown>): number {
 
 export async function computeAnalyticsMetrics(
   db: D1Database,
+  donateDb: D1Database,
   now = Date.now(),
 ): Promise<AnalyticsMetrics> {
   const since1d = now - DAY_MS;
@@ -34,58 +40,94 @@ export async function computeAnalyticsMetrics(
   const since30d = now - 30 * DAY_MS;
 
   const [
-    usersTotal,
-    usersVerified,
-    usersNew1d,
-    usersNew7d,
-    usersNew30d,
-    devicesTotal,
-    devicesOwners,
-    devicesByPlatform,
-    batchStats,
-    partnersTotal,
-    partnersAccepted,
-    partnersPending,
-    partnersWatchedUsers,
-    lockedPasswordsTotal,
-  ] = await db.batch([
-    db.prepare('SELECT COUNT(*) AS n FROM users'),
-    db.prepare('SELECT COUNT(*) AS n FROM users WHERE email_verified = 1'),
-    db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since1d),
-    db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since7d),
-    db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since30d),
-    db.prepare('SELECT COUNT(*) AS n FROM devices WHERE deleted_at IS NULL'),
-    db.prepare('SELECT COUNT(DISTINCT owner) AS n FROM devices WHERE deleted_at IS NULL'),
-    db.prepare(
-      'SELECT platform, COUNT(*) AS n FROM devices WHERE deleted_at IS NULL GROUP BY platform',
-    ),
-    // Every batch figure in one pass. Batches are only kept for 30 days, so each
-    // of these would read most of the table if it ran as its own query.
-    db
+    [
+      usersTotal,
+      usersVerified,
+      usersNew1d,
+      usersNew7d,
+      usersNew30d,
+      devicesTotal,
+      devicesOwners,
+      devicesByPlatform,
+      batchStats,
+      activeUsersStats,
+      partnersTotal,
+      partnersAccepted,
+      partnersPending,
+      partnersWatchedUsers,
+      lockedPasswordsTotal,
+    ],
+    newsletterSubscribers,
+  ] = await Promise.all([
+    db.batch([
+      db.prepare('SELECT COUNT(*) AS n FROM users'),
+      db.prepare('SELECT COUNT(*) AS n FROM users WHERE email_verified = 1'),
+      db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since1d),
+      db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since7d),
+      db.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at > ?').bind(since30d),
+      db.prepare('SELECT COUNT(*) AS n FROM devices WHERE deleted_at IS NULL'),
+      db.prepare('SELECT COUNT(DISTINCT owner) AS n FROM devices WHERE deleted_at IS NULL'),
+      db.prepare(
+        'SELECT platform, COUNT(*) AS n FROM devices WHERE deleted_at IS NULL GROUP BY platform',
+      ),
+      // Every batch figure in one pass. Batches are only kept for 30 days, so each
+      // of these would read most of the table if it ran as its own query.
+      db
+        .prepare(
+          `SELECT COUNT(*) AS total,
+                  COUNT(CASE WHEN created_at > ?1 THEN 1 END) AS d1,
+                  COUNT(CASE WHEN created_at > ?2 THEN 1 END) AS d7,
+                  COUNT(DISTINCT CASE WHEN created_at > ?1 THEN user_id END) AS users_d1,
+                  COUNT(DISTINCT CASE WHEN created_at > ?2 THEN user_id END) AS users_d7,
+                  COUNT(DISTINCT CASE WHEN created_at > ?3 THEN user_id END) AS users_d30,
+                  COUNT(DISTINCT CASE WHEN created_at > ?1 THEN device_id END) AS devices_d1,
+                  COUNT(DISTINCT CASE WHEN created_at > ?2 THEN device_id END) AS devices_d7,
+                  COUNT(DISTINCT CASE WHEN created_at > ?3 THEN device_id END) AS devices_d30
+           FROM batches`,
+        )
+        .bind(since1d, since7d, since30d),
+      // Uploaders plus accepted partners watching an uploader, deduplicated across windows.
+      db
+        .prepare(
+          `WITH uploaders AS (
+             SELECT user_id, MAX(created_at) AS last_at
+             FROM batches
+             GROUP BY user_id
+           ),
+           active AS (
+             SELECT user_id AS id, last_at
+             FROM uploaders
+             UNION ALL
+             SELECT p.watcher_user_id AS id, u.last_at
+             FROM uploaders u
+             JOIN partners p ON p.watching_user_id = u.user_id
+             WHERE p.status = 'accepted' AND p.watcher_user_id IS NOT NULL
+           )
+           SELECT COUNT(DISTINCT CASE WHEN last_at > ?1 THEN id END) AS d1,
+                  COUNT(DISTINCT CASE WHEN last_at > ?2 THEN id END) AS d7,
+                  COUNT(DISTINCT CASE WHEN last_at > ?3 THEN id END) AS d30
+           FROM active`,
+        )
+        .bind(since1d, since7d, since30d),
+      db.prepare('SELECT COUNT(*) AS n FROM partners'),
+      db.prepare("SELECT COUNT(*) AS n FROM partners WHERE status = 'accepted'"),
+      db.prepare("SELECT COUNT(*) AS n FROM partners WHERE status = 'pending'"),
+      db.prepare(
+        "SELECT COUNT(DISTINCT watching_user_id) AS n FROM partners WHERE status = 'accepted'",
+      ),
+      db.prepare('SELECT COUNT(*) AS n FROM locked_passwords WHERE deleted_at IS NULL'),
+    ]),
+    // Same filter as api-donate/scripts/newsletter.ts.
+    donateDb
       .prepare(
-        `SELECT COUNT(*) AS total,
-                COUNT(CASE WHEN created_at > ?1 THEN 1 END) AS d1,
-                COUNT(CASE WHEN created_at > ?2 THEN 1 END) AS d7,
-                COUNT(DISTINCT CASE WHEN created_at > ?1 THEN user_id END) AS users_d1,
-                COUNT(DISTINCT CASE WHEN created_at > ?2 THEN user_id END) AS users_d7,
-                COUNT(DISTINCT CASE WHEN created_at > ?3 THEN user_id END) AS users_d30,
-                COUNT(DISTINCT CASE WHEN created_at > ?1 THEN device_id END) AS devices_d1,
-                COUNT(DISTINCT CASE WHEN created_at > ?2 THEN device_id END) AS devices_d7,
-                COUNT(DISTINCT CASE WHEN created_at > ?3 THEN device_id END) AS devices_d30
-         FROM batches`,
+        'SELECT COUNT(*) AS n FROM newsletter_signups WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL',
       )
-      .bind(since1d, since7d, since30d),
-    db.prepare('SELECT COUNT(*) AS n FROM partners'),
-    db.prepare("SELECT COUNT(*) AS n FROM partners WHERE status = 'accepted'"),
-    db.prepare("SELECT COUNT(*) AS n FROM partners WHERE status = 'pending'"),
-    db.prepare(
-      "SELECT COUNT(DISTINCT watching_user_id) AS n FROM partners WHERE status = 'accepted'",
-    ),
-    db.prepare('SELECT COUNT(*) AS n FROM locked_passwords WHERE deleted_at IS NULL'),
+      .all(),
   ]);
 
   const users = count(usersTotal);
   const batches = batchStats.results[0] as BatchStatsRow;
+  const activeUsers = activeUsersStats.results[0] as WindowCountsRow;
 
   const byPlatform: Record<string, number> = {};
   for (const row of devicesByPlatform.results as PlatformRow[]) {
@@ -101,6 +143,11 @@ export async function computeAnalyticsMetrics(
       new_30d: count(usersNew30d),
     },
     active_users: {
+      d1: activeUsers.d1,
+      d7: activeUsers.d7,
+      d30: activeUsers.d30,
+    },
+    uploading_users: {
       d1: batches.users_d1,
       d7: batches.users_d7,
       d30: batches.users_d30,
@@ -129,6 +176,9 @@ export async function computeAnalyticsMetrics(
     locked_passwords: {
       total: count(lockedPasswordsTotal),
     },
+    newsletter: {
+      subscribers: count(newsletterSubscribers),
+    },
   };
 }
 
@@ -137,7 +187,7 @@ export function utcDay(now: number) {
 }
 
 export async function snapshotAnalytics(env: Env, now = Date.now()): Promise<AnalyticsSnapshot> {
-  const metrics = await computeAnalyticsMetrics(env.DB, now);
+  const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, now);
   const snapshot: AnalyticsSnapshot = { day: utcDay(now), metrics, created_at: now };
   await upsertAnalyticsSnapshot(env.DB, {
     day: snapshot.day,

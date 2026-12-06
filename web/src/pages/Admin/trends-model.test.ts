@@ -19,6 +19,22 @@ describe('trendVariables (WEB-067)', () => {
       byKey.get('derived.active_devices_per_active_user')!.read(TEST_ANALYTICS_SNAPSHOT.metrics),
     ).toBe(2);
   });
+
+  it('falls back to active_users on old snapshots without uploading_users', () => {
+    const byKey = new Map(trendVariables([]).map((v) => [v.key, v]));
+    const { uploading_users: _, ...legacyMetrics } = TEST_ANALYTICS_SNAPSHOT.metrics;
+    const oldMetrics = { ...legacyMetrics, active_users: { d1: 9, d7: 17, d30: 25 } };
+    expect(byKey.get('uploading_users.d7')!.read(oldMetrics)).toBe(17);
+    expect(byKey.get('derived.active_devices_per_active_user')!.read(oldMetrics)).toBe(2);
+  });
+
+  it('reads newsletter subscribers when present and returns undefined when missing', () => {
+    const byKey = new Map(trendVariables([]).map((v) => [v.key, v]));
+    const variable = byKey.get('newsletter.subscribers')!;
+    expect(variable.read(TEST_ANALYTICS_SNAPSHOT.metrics)).toBe(128);
+    const { newsletter: _, ...oldMetrics } = TEST_ANALYTICS_SNAPSHOT.metrics;
+    expect(variable.read(oldMetrics)).toBeUndefined();
+  });
 });
 
 describe('seriesFor (WEB-067)', () => {
@@ -40,6 +56,16 @@ describe('seriesFor (WEB-067)', () => {
       ['2026-09-18', 42],
     ]);
     expect(series[1].t - series[0].t).toBe(3 * 24 * 60 * 60 * 1000);
+  });
+
+  it('omits old snapshots that lack a field rather than recording a zero', () => {
+    const newsletter = trendVariables([]).find((v) => v.key === 'newsletter.subscribers')!;
+    const { newsletter: _, ...oldMetrics } = TEST_ANALYTICS_SNAPSHOT.metrics;
+    const series = seriesFor(newsletter, [
+      { ...TEST_ANALYTICS_SNAPSHOT, day: '2026-09-18' },
+      { ...TEST_ANALYTICS_SNAPSHOT, day: '2026-09-17', metrics: oldMetrics },
+    ]);
+    expect(series.map((p) => [p.day, p.value])).toEqual([['2026-09-18', 128]]);
   });
 });
 
