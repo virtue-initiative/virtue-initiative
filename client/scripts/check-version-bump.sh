@@ -78,7 +78,7 @@ head_android_version_code="$(version_property "${HEAD_VERSION_FILE}" "ANDROID_VE
 base_apple_build_number="$(version_property "${BASE_VERSION_FILE}" "APPLE_BUILD_NUMBER")"
 head_apple_build_number="$(version_property "${HEAD_VERSION_FILE}" "APPLE_BUILD_NUMBER")"
 
-if [[ "$(semver_to_numeric "${head_version}")" -le "$(semver_to_numeric "${base_version}")" ]]; then
+if ! [[ "$(semver_to_numeric "${head_version}")" > "$(semver_to_numeric "${base_version}")" ]]; then
   echo "VERSION must increase for pull requests into main. Base=${base_version}, head=${head_version}." >&2
   exit 1
 fi
