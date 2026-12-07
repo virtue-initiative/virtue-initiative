@@ -123,8 +123,9 @@ function readIssue(path: string): Issue {
     const postUrl = `${urls.landing}/blog/${slug}`;
     return {
       subject: meta.subject || meta.title,
-      // The author signs off the email, as the byline does on the blog.
-      markdown: `# ${meta.title}\n\n${body}${meta.author ? `\n\n${meta.author}` : ''}`,
+      // The author signs off the email, as the byline does on the blog. The two trailing spaces
+      // make the name start a new line in the same paragraph.
+      markdown: `# ${meta.title}\n\n${body}${meta.author ? `\n\nThanks for reading,  \n${meta.author}` : ''}`,
       baseUrl: inFolder ? `${postUrl}/` : `${urls.landing}/blog/`,
       postUrl,
       name: slug,
