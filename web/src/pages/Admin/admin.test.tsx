@@ -4,7 +4,11 @@ import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server';
-import { TEST_ANALYTICS_SNAPSHOT, TEST_FEATURE_FLAG } from '../../mocks/fixtures';
+import {
+  TEST_ANALYTICS_SNAPSHOT,
+  TEST_ANNOUNCEMENT,
+  TEST_FEATURE_FLAG,
+} from '../../mocks/fixtures';
 import { renderWithClient } from '../../test-utils';
 import { Admin } from './index';
 
@@ -40,17 +44,59 @@ describe('Admin', () => {
 
     expect(await screen.findByRole('heading', { name: /^admin$/i })).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelectorAll('.admin-stat')).toHaveLength(7);
+      expect(document.querySelectorAll('.admin-stat')).toHaveLength(8);
     });
     const tiles = document.querySelectorAll('.admin-stat');
     expect(tiles[0]).toHaveTextContent('Users');
     expect(tiles[0]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.users.total));
+    expect(tiles[1]).toHaveTextContent('Active users');
+    expect(tiles[1]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.active_users.d7));
     expect(tiles[4]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.batches.total));
-    // Ratios are computed from the stored counts: 34 active devices / 17 active users,
+    expect(tiles[7]).toHaveTextContent('Newsletter');
+    expect(tiles[7]).toHaveTextContent(
+      String(TEST_ANALYTICS_SNAPSHOT.metrics.newsletter!.subscribers),
+    );
+    // Ratios are computed from the stored counts: 34 active devices / 17 uploading users,
     // 63 devices / 42 owners, 24 partners / 20 people.
-    expect(tiles[2]).toHaveTextContent('2 per active user');
+    expect(tiles[2]).toHaveTextContent('2 per uploading user');
     expect(tiles[3]).toHaveTextContent('1.5 per person with any');
     expect(tiles[5]).toHaveTextContent('1.2 per person with any');
+  });
+
+  it('handles old snapshots without uploading_users or newsletter (WEB-066, WEB-067)', async () => {
+    const {
+      uploading_users: _u,
+      newsletter: _n,
+      ...legacyMetrics
+    } = TEST_ANALYTICS_SNAPSHOT.metrics;
+    const oldSnapshot = {
+      ...TEST_ANALYTICS_SNAPSHOT,
+      day: '2026-09-17',
+      metrics: { ...legacyMetrics, active_users: { d1: 9, d7: 17, d30: 25 } },
+    };
+    server.use(http.get(`${BASE}/admin/analytics`, () => HttpResponse.json([oldSnapshot])));
+
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.admin-stat')).toHaveLength(7);
+    });
+    expect(document.querySelectorAll('.admin-stat')[2]).toHaveTextContent('2 per uploading user');
+    for (const tile of document.querySelectorAll('.admin-stat')) {
+      expect(tile).not.toHaveTextContent('Newsletter');
+    }
+    const newsletterChart = document.querySelector('[data-key="newsletter.subscribers"]');
+    expect(newsletterChart).toHaveTextContent('Not recorded in these snapshots.');
+
+    await user.click(screen.getByRole('button', { name: /^table$/i }));
+    const headers = Array.from(document.querySelectorAll('.admin-table thead th')).map(
+      (th) => th.textContent,
+    );
+    const newsletterCol = headers.indexOf('Newsletter subscribers');
+    expect(newsletterCol).toBeGreaterThan(0);
+    const rowCells = document.querySelectorAll('.admin-table tbody tr td');
+    expect(rowCells[newsletterCol]?.textContent).toBe('');
   });
 
   it('draws one chart per variable and lets any be hidden or shown (WEB-067)', async () => {
@@ -64,6 +110,9 @@ describe('Admin', () => {
     // Fixed variables plus one per platform in the fixture (android, linux).
     expect(screen.getByRole('img', { name: /^Devices on linux, 30 on/ })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^Batches, 9,001 on/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /^Newsletter subscribers, 128 on/ }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'Batches' }));
     expect(document.querySelectorAll('.admin-trend')).toHaveLength(count - 1);
@@ -347,6 +396,90 @@ describe('Admin', () => {
     await waitFor(() => {
       expect(deleted).toBe(TEST_FEATURE_FLAG.key);
       expect(screen.getByText(/no feature flags yet/i)).toBeInTheDocument();
+    });
+  });
+
+  it('lists announcements with their level, platforms and version rule (WEB-072)', async () => {
+    renderWithClient(<Admin />);
+
+    expect(await screen.findByText(TEST_ANNOUNCEMENT.message)).toBeInTheDocument();
+    expect(screen.getByText('Urgent')).toBeInTheDocument();
+    expect(screen.getByText('Windows, macOS')).toBeInTheDocument();
+    expect(screen.getByText('Versions below 0.2.0')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: TEST_ANNOUNCEMENT.url! })).toHaveAttribute(
+      'href',
+      TEST_ANNOUNCEMENT.url,
+    );
+  });
+
+  it('says so when there are no announcements (WEB-072)', async () => {
+    server.use(http.get(`${BASE}/admin/announcements`, () => HttpResponse.json([])));
+    renderWithClient(<Admin />);
+
+    expect(await screen.findByText('No announcements. Devices show nothing.')).toBeInTheDocument();
+  });
+
+  it('creates an announcement for chosen platforms (WEB-072)', async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${BASE}/admin/announcements`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          ...TEST_ANNOUNCEMENT,
+          id: '00000000-0000-4000-8000-00000000a002',
+          message: 'Please update',
+          url: null,
+          level: 'warning',
+          platforms: ['android'],
+          below_version: '0.2.0',
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await user.type(await screen.findByLabelText('Message'), '  Please update  ');
+    await user.selectOptions(screen.getByLabelText('Level'), 'warning');
+    await user.type(screen.getByLabelText('Show only below version'), '0.2.0');
+    await user.click(screen.getByLabelText('All platforms'));
+    const create = screen.getByRole('button', { name: /create announcement/i });
+    expect(create).toBeDisabled();
+    await user.click(screen.getByLabelText('Android'));
+    await user.click(create);
+
+    await waitFor(() => {
+      expect(body).toEqual({
+        message: 'Please update',
+        url: null,
+        level: 'warning',
+        platforms: ['android'],
+        below_version: '0.2.0',
+      });
+      expect(screen.getByText('Please update')).toBeInTheDocument();
+    });
+  });
+
+  it('deletes an announcement after confirming (WEB-072, WEB-020)', async () => {
+    let deleted: unknown;
+    server.use(
+      http.delete(`${BASE}/admin/announcements/:id`, ({ params }) => {
+        deleted = params.id;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await screen.findByText(TEST_ANNOUNCEMENT.message);
+    await user.click(screen.getByRole('button', { name: /^delete$/i }));
+    expect(deleted).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: /^delete announcement$/i }));
+
+    await waitFor(() => {
+      expect(deleted).toBe(TEST_ANNOUNCEMENT.id);
+      expect(screen.getByText('No announcements. Devices show nothing.')).toBeInTheDocument();
     });
   });
 });

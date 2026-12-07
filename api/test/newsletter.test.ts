@@ -9,6 +9,7 @@ import {
   passwordSaltFor,
   privateKeyFor,
   publicKeyFor,
+  xwingKeysFor,
   signupAndGetCookie,
   TEST_TURNSTILE_TOKEN,
 } from './helpers';
@@ -49,6 +50,7 @@ async function signUp(email: string, newsletterOptIn: boolean) {
       password_salt: await passwordSaltFor(email),
       pub_key: await publicKeyFor(email),
       encrypted_priv_key: privateKeyFor(email),
+      ...(await xwingKeysFor(email)),
       newsletter_opt_in: newsletterOptIn,
     }),
     cf: CALIFORNIA,

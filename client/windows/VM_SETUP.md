@@ -4,11 +4,11 @@ This guide assumes:
 
 - Linux host with `virt-manager` / libvirt
 - one Windows VM used for both build and GUI testing
-- repo path on Linux: `/home/jeff/code/virtue-initiative`
+- commands are run from your checkout of this repo on Linux
 
-The Windows build path now targets:
+The Windows build produces:
 
-- Rust backend artifact (`virtue_windows.dll`)
+- the Rust library (`virtue_windows.dll`)
 - C# WinUI 3 resident app in `client/windows/`
 - MSIX output built remotely over SSH
 
@@ -84,7 +84,7 @@ When first-login setup requires internet but no adapter is detected:
 In a Linux terminal:
 
 ```bash
-cd /home/jeff/code/virtue-initiative/client/windows/scripts
+cd client/windows/scripts
 python3 -m http.server 8765 --bind 0.0.0.0
 ```
 
@@ -161,7 +161,6 @@ ssh win11 'echo connected'
 ## 5) Run the first remote smoke build
 
 ```bash
-cd /home/jeff/code/virtue-initiative
 ./client/windows/scripts/remote-windows-build.sh \
   --build-host win11 \
   --mode smoke
@@ -187,13 +186,13 @@ The full run log is saved locally under:
   --build-host win11 \
   --mode msix \
   --profile Debug \
-  --version 0.1.9-dev
+  --version 0.1.10-dev
 ```
 
 By default, the package remains on the Windows VM at:
 
-- `C:\virtue-build\src\client\windows\dist\virtue-windows-0.1.9-dev.msix`
-- `C:\virtue-build\src\client\windows\dist\virtue-windows-0.1.9-dev-setup.zip`
+- `C:\virtue-build\src\client\windows\dist\virtue-windows-0.1.10-dev.msix`
+- `C:\virtue-build\src\client\windows\dist\virtue-windows-0.1.10-dev-setup.zip`
 
 ## 7) Optional direct Windows build checks
 
@@ -204,7 +203,7 @@ cd C:\virtue-build\src\client
 cargo build --target x86_64-pc-windows-msvc -p virtue-core
 cargo build --target x86_64-pc-windows-msvc -p virtue-windows
 dotnet test .\windows\Virtue.WindowsApp.Tests\Virtue.WindowsApp.Tests.csproj -c Debug
-.\windows\scripts\build-msix.ps1 -Profile Debug -Version 0.1.9-dev
+.\windows\scripts\build-msix.ps1 -Profile Debug -Version 0.1.10-dev
 ```
 
 ## 8) Optional: per-worktree builds on a Dev Drive

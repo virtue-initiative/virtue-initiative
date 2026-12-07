@@ -4,7 +4,8 @@
 //   each event:  msgpack({ts, risk?, type, data?})
 //   payload:     msgpack([eventBytes, ...]) → gzip → AES-256-GCM(batchKey)
 //   wire:        nonce[12] || ciphertext+tag
-//   access_keys: {recipientUuid: base64(HPKE seal of batchKey to their pub_key)}
+//   access_keys: {recipientUuid: base64(HPKE seal of batchKey to one of their public keys,
+//                with that key's suite (BATCH-005))}
 //   end_hash:    hash chain from 32 zero bytes, state = sha256(state || sha256(eventBytes))
 //
 // The end_hash is what the hash server would hold at upload time. The web

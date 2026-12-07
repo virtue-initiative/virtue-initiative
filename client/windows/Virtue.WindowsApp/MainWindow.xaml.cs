@@ -31,9 +31,9 @@ namespace Virtue.WindowsApp;
 public sealed partial class MainWindow : Window
 {
     private const string WebsiteNavigateUrl = "https://virtueinitiative.org";
-    private const string SignUpNavigateUrl = "https://app.virtueinitiative.org/signup";
-    // Partners are managed in the web app, not from this client.
-    private const string PartnersNavigateUrl = "https://app.virtueinitiative.org/partners";
+    // A custom server's accounts are made on its own website (CLIENT-034),
+    // so this only shows for the default server.
+    private const string SignUpNavigateUrl = SessionViewModel.DefaultWebAppUrl + "/signup";
 
     // Short summary; the full list is on the linked help page. Keep both in step
     // with what the monitor actually does (core SPEC CORE-003, CORE-004).
@@ -61,6 +61,9 @@ public sealed partial class MainWindow : Window
     private static readonly SolidColorBrush NeutralBrush = HexBrush("#A8A290");
     private static readonly SolidColorBrush OnAccentBrush = new(Colors.White);
     private static readonly SolidColorBrush ToastBrush = HexBrush("#1B1A16");
+    // Announcement backgrounds (CLIENT-033), the same on every platform.
+    private static readonly SolidColorBrush AnnouncementWarningBrush = HexBrush("#C2410C");
+    private static readonly SolidColorBrush AnnouncementUrgentBrush = HexBrush("#B91C1C");
 
     private enum Screen
     {
@@ -125,14 +128,20 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _headline = new();
     private readonly TextBlock _sentence = new();
     private readonly Button _partnersButton = CreatePrimaryButton(string.Empty);
-    private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an Issue");
-    private readonly Button _stopButton = CreateSecondaryButton("Stop Monitoring");
+    private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an issue");
+    private readonly Button _stopButton = CreateSecondaryButton("Stop monitoring");
     private readonly InfoBar _homeError = CreateErrorBar();
+    private readonly Border _announcementHost = new();
+    private AnnouncementPayload? _shownAnnouncement;
     private readonly InfoBar _signInError = CreateErrorBar();
     private readonly TextBox _emailTextBox = new();
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
-    private readonly Button _signInButton = CreatePrimaryButton("Sign In");
+    private readonly TextBox _serverAddressTextBox = new();
+    private readonly Button _signInAdvancedToggle = new();
+    private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
+    private HyperlinkButton? _signUpLink;
+    private readonly Button _signInButton = CreatePrimaryButton("Sign in");
     private string? _ringKey;
 
     // Sub-screens. Status Details is built once and updated in place, so the
@@ -158,7 +167,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _reportEmailBox = new();
     private readonly CheckBox _reportLogsCheckBox = new();
     private readonly InfoBar _reportError = CreateErrorBar();
-    private readonly Button _sendReportButton = CreatePrimaryButton("Send Report");
+    private readonly Button _sendReportButton = CreatePrimaryButton("Send report");
 
     public MainWindow(SessionViewModel viewModel)
     {
@@ -435,7 +444,31 @@ public sealed partial class MainWindow : Window
         StyleInput(_deviceNameTextBox);
         _signInPanel.Children.Add(_deviceNameTextBox);
 
-        foreach (var input in new Control[] { _emailTextBox, _passwordBox, _deviceNameTextBox })
+        // CLIENT-034: the server is chosen here and nowhere else, so it can
+        // only change by signing out first. It sits under Advanced so most
+        // users never see it.
+        // Styled like the Advanced toggle in Status Details.
+        var advancedLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        advancedLabel.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
+        advancedLabel.Children.Add(_signInAdvancedChevron);
+        _signInAdvancedToggle.Content = advancedLabel;
+        _signInAdvancedToggle.Padding = new Thickness(4, 6, 6, 6);
+        StyleQuietButton(_signInAdvancedToggle);
+        _signInAdvancedToggle.Click += (_, _) => ViewModel.AdvancedExpanded = !ViewModel.AdvancedExpanded;
+        _signInPanel.Children.Add(_signInAdvancedToggle);
+
+        _serverAddressTextBox.PlaceholderText = "Custom server URL";
+        _serverAddressTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Url) } };
+        _serverAddressTextBox.TextChanged += (_, _) =>
+        {
+            ViewModel.ServerAddressInput = _serverAddressTextBox.Text;
+            ClearStaleError();
+        };
+        AutomationProperties.SetName(_serverAddressTextBox, "Custom server URL");
+        StyleInput(_serverAddressTextBox);
+        _signInPanel.Children.Add(_serverAddressTextBox);
+
+        foreach (var input in new Control[] { _emailTextBox, _passwordBox, _deviceNameTextBox, _serverAddressTextBox })
         {
             input.KeyDown += async (_, e) =>
             {
@@ -454,6 +487,7 @@ public sealed partial class MainWindow : Window
 
         var signUpLink = CreateLink("Don't have an account? Sign up", SignUpNavigateUrl);
         signUpLink.HorizontalAlignment = HorizontalAlignment.Center;
+        _signUpLink = signUpLink;
         _signInPanel.Children.Add(signUpLink);
         _signInPanel.Children.Add(_signInError);
         return _signInPanel;
@@ -534,7 +568,8 @@ public sealed partial class MainWindow : Window
         _sentence.HorizontalAlignment = HorizontalAlignment.Center;
         _statusPanel.Children.Add(_sentence);
 
-        _partnersButton.Click += (_, _) => OpenInBrowser(PartnersNavigateUrl);
+        // Partners are managed in the web app, not from this client.
+        _partnersButton.Click += (_, _) => OpenInBrowser(ViewModel.WebAppUrl("/partners"));
         _reportFromHomeButton.Click += (_, _) => Navigate(Screen.Report);
         _stopButton.Click += async (_, _) =>
         {
@@ -552,6 +587,12 @@ public sealed partial class MainWindow : Window
         }
         _statusPanel.Children.Add(actions);
 
+        // CLIENT-033: below the main actions.
+        _announcementHost.Width = 280;
+        _announcementHost.Margin = new Thickness(0, 6, 0, 0);
+        _announcementHost.Visibility = Visibility.Collapsed;
+        _statusPanel.Children.Add(_announcementHost);
+
         _homeError.Margin = new Thickness(0, 6, 0, 0);
         _homeError.Width = 320;
         _statusPanel.Children.Add(_homeError);
@@ -563,26 +604,26 @@ public sealed partial class MainWindow : Window
         menu.Items.Clear();
         if (ViewModel.LoggedIn)
         {
-            var test = CreateMenuItem("Test Screenshot", "");
+            var test = CreateMenuItem("Test screenshot", "");
             test.IsEnabled = !ViewModel.IsBusy;
             test.Click += async (_, _) => await ForceCaptureAsync();
             menu.Items.Add(test);
             menu.Items.Add(new MenuFlyoutSeparator());
         }
 
-        var details = CreateMenuItem("Status Details", "");
+        var details = CreateMenuItem("Status details", "");
         details.Click += (_, _) => Navigate(Screen.Details);
         menu.Items.Add(details);
 
-        var monitors = CreateMenuItem("What Virtue Monitors", "");
+        var monitors = CreateMenuItem("What Virtue monitors", "");
         monitors.Click += (_, _) => Navigate(Screen.Monitors);
         menu.Items.Add(monitors);
 
-        var report = CreateMenuItem("Report an Issue", "");
+        var report = CreateMenuItem("Report an issue", "");
         report.Click += (_, _) => Navigate(Screen.Report);
         menu.Items.Add(report);
 
-        var updates = CreateMenuItem("Check for Updates", "");
+        var updates = CreateMenuItem("Check for updates", "");
         updates.Click += (_, _) =>
         {
             _watchingUpdateCheck = true;
@@ -593,7 +634,7 @@ public sealed partial class MainWindow : Window
         if (ViewModel.LoggedIn)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            var signOut = CreateMenuItem("Sign Out", "");
+            var signOut = CreateMenuItem("Sign out", "");
             signOut.Foreground = BadBrush;
             signOut.Resources["MenuFlyoutItemForeground"] = BadBrush;
             signOut.Resources["MenuFlyoutItemForegroundPointerOver"] = BadBrush;
@@ -657,14 +698,14 @@ public sealed partial class MainWindow : Window
         StyleInput(_reportEmailBox);
         column.Children.Add(_reportEmailBox);
 
-        _reportLogsCheckBox.Content = "Include the last day of diagnostic logs";
+        _reportLogsCheckBox.Content = "Include the last two days of diagnostic logs";
         _reportLogsCheckBox.IsChecked = true;
         StyleCheckBox(_reportLogsCheckBox);
         var logs = new StackPanel { Spacing = 0 };
         logs.Children.Add(_reportLogsCheckBox);
         logs.Children.Add(new TextBlock
         {
-            Text = "Includes timestamps, monitoring status, and error messages from the last day. " +
+            Text = "Includes timestamps, monitoring status, and error messages from the last two days. " +
                    "No screenshots or window titles are included. Known tokens are redacted automatically.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
@@ -793,9 +834,9 @@ public sealed partial class MainWindow : Window
         _backTitle.Visibility = VisibleIf(screen != Screen.Home);
         _screenTitle.Text = screen switch
         {
-            Screen.Details => "Status Details",
-            Screen.Monitors => "What Virtue Monitors",
-            Screen.Report => "Report an Issue",
+            Screen.Details => "Status details",
+            Screen.Monitors => "What Virtue monitors",
+            Screen.Report => "Report an issue",
             _ => string.Empty,
         };
 
@@ -977,6 +1018,16 @@ public sealed partial class MainWindow : Window
         _reportFromHomeButton.Visibility = VisibleIf(signedIn && needsAttention);
         _stopButton.Visibility = VisibleIf(signedIn);
 
+        // CLIENT-033. Rebuilt only when it changes, since button colors are
+        // fixed once its template is applied.
+        var announcement = signedIn ? ViewModel.MonitorStatus?.Announcement : null;
+        if (announcement != _shownAnnouncement)
+        {
+            _shownAnnouncement = announcement;
+            _announcementHost.Child = announcement is null ? null : CreateAnnouncement(announcement);
+        }
+        _announcementHost.Visibility = VisibleIf(announcement is not null);
+
         var busy = ViewModel.IsBusy;
         // While an action runs others are ignored (CLIENT-027).
         _stopButton.IsEnabled = !busy;
@@ -984,9 +1035,9 @@ public sealed partial class MainWindow : Window
         _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
         _signInButton.IsEnabled = !busy;
-        _signInButton.Content = busy && ViewModel.TransitionMessage == "Signing in..." ? "Signing in..." : "Sign In";
+        _signInButton.Content = busy && ViewModel.TransitionMessage == "Signing in..." ? "Signing in..." : "Sign in";
         _sendReportButton.IsEnabled = !busy;
-        _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send Report";
+        _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send report";
 
         var error = _errorScreen == _screen ? ViewModel.ErrorText : null;
         SetError(_signInError, _screen == Screen.Home && signedOut ? error : null);
@@ -1005,6 +1056,22 @@ public sealed partial class MainWindow : Window
         if (_emailTextBox.Text != ViewModel.EmailInput)
         {
             _emailTextBox.Text = ViewModel.EmailInput;
+        }
+
+        var advanced = ViewModel.AdvancedExpanded;
+        _serverAddressTextBox.Visibility = VisibleIf(advanced);
+        // Segoe Fluent Icons ChevronUp and ChevronDown, as in Status Details.
+        _signInAdvancedChevron.Glyph = advanced ? "\uE70E" : "\uE70D";
+        AutomationProperties.SetName(_signInAdvancedToggle, advanced ? "Hide advanced" : "Show advanced");
+
+        if (_signUpLink is not null)
+        {
+            _signUpLink.Visibility = VisibleIf(!ViewModel.HasCustomServer);
+        }
+
+        if (_serverAddressTextBox.Text != ViewModel.ServerAddressInput)
+        {
+            _serverAddressTextBox.Text = ViewModel.ServerAddressInput;
         }
 
         if (_passwordBox.Password != ViewModel.PasswordInput)
@@ -1121,7 +1188,7 @@ public sealed partial class MainWindow : Window
     {
         _showAdvanced = open;
         _advancedChevron.Glyph = open ? "" : "";
-        AutomationProperties.SetName(_advancedToggle, open ? "Hide Advanced" : "Show Advanced");
+        AutomationProperties.SetName(_advancedToggle, open ? "Hide advanced" : "Show advanced");
         _advancedGroup.Root.Visibility = VisibleIf(open);
     }
 
@@ -1140,7 +1207,7 @@ public sealed partial class MainWindow : Window
         var rows = new List<RowSpec>();
         if (ViewModel.LastScreenshotAtMs is long last)
         {
-            rows.Add(new RowSpec(StatusKind.Good, "Last screenshot", SessionViewModel.FormatShortTime(last)));
+            rows.Add(new RowSpec(StatusKind.Good, "Last screenshot", StatusTimestamp.Short(last)));
         }
         else if (signedIn)
         {
@@ -1200,7 +1267,7 @@ public sealed partial class MainWindow : Window
             // day and as neutral after that.
             var newest = errors.OrderByDescending(e => e.AtMs).First();
             var recent = DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(newest.AtMs) < TimeSpan.FromDays(1);
-            return new RowSpec(recent ? StatusKind.Warn : StatusKind.Neutral, "Last problem", SessionViewModel.FormatShortTime(newest.AtMs), newest.Message);
+            return new RowSpec(recent ? StatusKind.Warn : StatusKind.Neutral, "Last problem", StatusTimestamp.Short(newest.AtMs), newest.Message);
         }
 
         return status is null
@@ -1269,7 +1336,7 @@ public sealed partial class MainWindow : Window
         {
             // The interop call waited for the batch, so `result.Message` says
             // what really happened: uploaded, gated, or still in flight.
-            await ShowMessageAsync(result.Outcome == "uploaded" ? "Screenshot Uploaded" : "Test Screenshot", result.Message);
+            await ShowMessageAsync(result.Outcome == "uploaded" ? "Screenshot uploaded" : "Test screenshot", result.Message);
         }
     }
 
@@ -1298,7 +1365,7 @@ public sealed partial class MainWindow : Window
         }
 
         _reportDraftOpen = false;
-        await ShowMessageAsync("Report Sent", "Thanks, your report was sent to the Virtue Initiative team.");
+        await ShowMessageAsync("Report sent", "Thanks, your report was sent to the Virtue Initiative team.");
         // Only leave the form; the user may have moved on while it sent.
         if (_screen == Screen.Report)
         {
@@ -1312,7 +1379,7 @@ public sealed partial class MainWindow : Window
             "Stop monitoring and close Virtue?",
             "This will stop monitoring on this device and close the main window and tray app.",
             "People monitoring you may be alerted.",
-            "Stop Monitoring");
+            "Stop monitoring");
     }
 
     private async Task<bool> ShowLogoutConfirmationAsync()
@@ -1321,7 +1388,7 @@ public sealed partial class MainWindow : Window
             "Sign out of Virtue?",
             "Signing out will deactivate this device and stop monitoring. Logging in again will create a new device.",
             "Anyone monitoring you may be alerted.",
-            "Sign Out");
+            "Sign out");
     }
 
     /// <summary>
@@ -1751,6 +1818,56 @@ public sealed partial class MainWindow : Window
         return link;
     }
 
+    // CLIENT-033: info reads as a small link (or muted text without one);
+    // warning and urgent sit on an orange or red background. With a url,
+    // clicking it opens the url.
+    private static UIElement CreateAnnouncement(AnnouncementPayload announcement)
+    {
+        var prominent = announcement.Level is "warning" or "urgent";
+        Uri? url = Uri.TryCreate(announcement.Url, UriKind.Absolute, out var parsed) ? parsed : null;
+        var box = new Border
+        {
+            Background = announcement.Level switch
+            {
+                "urgent" => AnnouncementUrgentBrush,
+                "warning" => AnnouncementWarningBrush,
+                _ => null,
+            },
+            CornerRadius = new CornerRadius(6),
+            Padding = prominent ? new Thickness(14, 10, 14, 10) : new Thickness(0, 4, 0, 4),
+            Child = new TextBlock
+            {
+                Text = announcement.Message,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = prominent ? TextAlignment.Left : TextAlignment.Center,
+                FontSize = prominent ? 14 : 12,
+                FontWeight = prominent ? FontWeights.Medium : FontWeights.Normal,
+                Foreground = prominent ? OnAccentBrush : url is null ? TextMutedBrush : LinkBrush,
+                TextDecorations = url is null
+                    ? Windows.UI.Text.TextDecorations.None
+                    : Windows.UI.Text.TextDecorations.Underline,
+            },
+        };
+        if (url is null)
+        {
+            return box;
+        }
+
+        var button = new Button
+        {
+            Content = box,
+            Padding = new Thickness(0),
+            CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        StyleQuietButton(button);
+        AutomationProperties.SetName(button, announcement.Message);
+        ToolTipService.SetToolTip(button, url.AbsoluteUri);
+        button.Click += (_, _) => OpenInBrowser(url.AbsoluteUri);
+        return button;
+    }
+
     private static InfoBar CreateErrorBar() =>
         new()
         {
@@ -1984,23 +2101,7 @@ public sealed partial class MainWindow : Window
         string.IsNullOrWhiteSpace(value) ? "<none>" : value;
 
     /// <summary>Local time with a relative age (CLIENT-007).</summary>
-    private static string FormatTimestamp(long? value)
-    {
-        if (!value.HasValue)
-        {
-            return "<none>";
-        }
-
-        var at = DateTimeOffset.FromUnixTimeMilliseconds(value.Value);
-        var age = DateTimeOffset.UtcNow - at;
-        var ageText = age.TotalSeconds < 0
-            ? "in the future"
-            : age.TotalSeconds < 60 ? $"{(int)age.TotalSeconds}s ago"
-            : age.TotalMinutes < 60 ? $"{(int)age.TotalMinutes}m ago"
-            : age.TotalHours < 24 ? $"{(int)age.TotalHours}h ago"
-            : $"{(int)age.TotalDays}d ago";
-        return $"{at.ToLocalTime():yyyy-MM-dd HH:mm:ss} ({ageText})";
-    }
+    private static string FormatTimestamp(long? value) => StatusTimestamp.Full(value);
 
     private static SolidColorBrush HexBrush(string value) => new(ColorFromHex(value));
 

@@ -2,12 +2,10 @@ package org.virtueinitiative.virtue
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +25,12 @@ class VirtueAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         activeService = this
         Log.i(TAG, "Accessibility service connected")
+        // Back on: the notification stops saying Accessibility is off, and a
+        // signed-in user who never saw it gets it now (CLIENT-030).
+        if (NativeBridge.ensureInitialized(this) == null && NativeBridge.nativeIsLoggedIn()) {
+            ScreenshotService.start(this)
+            ScreenshotService.refreshNotification()
+        }
 
         val initError = NativeBridge.ensureInitialized(this)
         if (initError != null) {
@@ -53,9 +57,22 @@ class VirtueAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        val wasRunning = !paused && daemonJob?.isActive == true
+        // Tell partners while the loop can still send it (CLIENT-030). Only
+        // when the setting really is off: a rebind or a uiautomator dump also
+        // destroys the service and must stay silent.
+        if (wasRunning && !MonitoringNotice.accessibilitySettingOn(applicationContext)) {
+            Log.i(TAG, "Accessibility turned off, recording a user stop")
+            val t = Thread { runCatching { NativeBridge.nativeNoteUserStop("accessibility_off") } }
+            t.start()
+            // Bounded: onDestroy runs on the main thread. The foreground
+            // service keeps the process alive if the note needs longer.
+            t.join(1000)
+        }
         stopDaemonLoop()
         scope.cancel()
         activeService = null
+        ScreenshotService.refreshNotification()
         super.onDestroy()
         Log.i(TAG, "Accessibility service destroyed")
     }
@@ -90,7 +107,6 @@ class VirtueAccessibilityService : AccessibilityService() {
         return CAPTURE_STATUS_READY
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     private fun capturePngInternal(): ByteArray? {
         if (paused) return null
 
@@ -164,7 +180,6 @@ class VirtueAccessibilityService : AccessibilityService() {
 
         @JvmStatic
         fun capturePngForDaemon(): ByteArray? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
             return activeService?.capturePngInternal()
         }
     }

@@ -233,6 +233,12 @@ pub struct LogEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchUpload {
+    /// The hash server `seq` of the batch's first and last event, when every
+    /// event has one (API-038). Set by `plan_batch`, not the builder.
+    #[serde(default)]
+    pub start_seq: Option<u32>,
+    #[serde(default)]
+    pub end_seq: Option<u32>,
     pub start_time_ms: i64,
     pub end_time_ms: i64,
     #[serde(with = "serde_bytes")]
@@ -277,6 +283,27 @@ pub struct BatchAccessKey {
 pub struct DeviceCredentials {
     pub device_id: String,
     pub refresh_token: String,
+    /// The server the user chose at login (CORE-028). `None` is the build's
+    /// default, which is also what every session from before this field reads as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ChosenServer>,
+}
+
+impl DeviceCredentials {
+    /// The API base URL this session's requests go to, or `None` for the
+    /// build's default.
+    pub fn api_base_url(&self) -> Option<&str> {
+        self.server.as_ref().map(|s| s.api_base_url.as_str())
+    }
+}
+
+/// A server other than the build's default, as resolved at login (CORE-028).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChosenServer {
+    pub api_base_url: String,
+    /// The web app the server's emails link to (API-007), when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_app_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,6 +321,35 @@ pub struct DeviceSettings {
     /// not listed is off, as is every flag before settings are first fetched.
     #[serde(default)]
     pub feature_flags: Vec<String>,
+    /// The announcement the server chose for this device (API-068), shown by
+    /// every client through `ServiceStatus.announcement` (CLIENT-033).
+    #[serde(default)]
+    pub announcement: Option<DeviceAnnouncement>,
+}
+
+/// A message for the person using this device, such as a request to update by
+/// hand (API-068). The core only passes it through for the client to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceAnnouncement {
+    pub message: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub level: AnnouncementLevel,
+}
+
+/// How prominently a client shows an announcement (CLIENT-033). A level a newer
+/// server sends that this build doesn't know reads as `Info`, so it can never
+/// make the device settings unreadable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnnouncementLevel {
+    Warning,
+    Urgent,
+    // Last, because serde only allows `other` on the last variant.
+    #[default]
+    #[serde(other)]
+    Info,
 }
 
 impl DeviceSettings {
@@ -306,6 +362,9 @@ impl DeviceSettings {
 pub struct BatchRecipient {
     pub user_id: String,
     pub pub_key_base64: String,
+    /// The recipient's X-Wing public key, when they have one (BATCH-005).
+    #[serde(default)]
+    pub xwing_pub_key_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,6 +387,10 @@ pub struct AuthState {
     /// existed, and cleared on logout.
     #[serde(default)]
     pub account_email: Option<String>,
+    /// The server of the last successful login as the user typed it, `None`
+    /// for the default. Logout keeps it (CORE-008, CORE-009).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
 }
 
 /// One entry in the daemon's recent-errors ring (CORE-018). `context` is a
@@ -379,12 +442,20 @@ pub struct ServiceStatus {
     pub recent_errors: Vec<StatusError>,
     #[serde(default)]
     pub api_base_url: String,
+    /// The chosen server's web app, absent for the build's default (CORE-010).
+    #[serde(default)]
+    pub web_app_url: Option<String>,
+    /// The server to offer at the next sign-in (CORE-010).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
     #[serde(default)]
     pub hash_base_url: Option<String>,
     #[serde(default)]
     pub capture_interval_seconds: u64,
     #[serde(default)]
     pub batch_window_seconds: u64,
+    #[serde(default)]
+    pub announcement: Option<DeviceAnnouncement>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,6 +468,20 @@ pub struct LoopOutcome {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // CORE-028: credentials saved before a server could be chosen use the default.
+    #[test]
+    fn credentials_without_a_server_use_the_default() {
+        let creds: DeviceCredentials =
+            serde_json::from_value(json!({ "device_id": "d", "refresh_token": "r" })).unwrap();
+        assert_eq!(creds.server, None);
+        assert_eq!(creds.api_base_url(), None);
+        assert_eq!(
+            serde_json::to_value(&creds).unwrap(),
+            json!({ "device_id": "d", "refresh_token": "r" }),
+            "the default server adds nothing to the state file"
+        );
+    }
 
     // BATCH-003: event type and data encoding.
     #[test]

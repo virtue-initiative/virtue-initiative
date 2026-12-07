@@ -19,7 +19,9 @@ permissions:
 jobs:
   core:
     name: Rust core (cargo-mutants)
-    runs-on: ubuntu-latest
+    # Pinned for the same reason as client-linux.yml: leptonica-sys 0.4.9 does not
+    # build on ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - name: Checkout

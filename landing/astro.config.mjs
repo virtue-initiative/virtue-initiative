@@ -8,6 +8,8 @@ import sitemap from '@astrojs/sitemap';
 
 import mermaid from 'astro-mermaid';
 
+import blogAssets from './blog-assets.mjs';
+
 // Pages that exist but shouldn't be offered to search engines: the 404 page
 // and the post-checkout thank-you page.
 const EXCLUDED_FROM_SITEMAP = new Set([
@@ -22,8 +24,20 @@ const EXCLUDED_FROM_SITEMAP = new Set([
   '/newsletter/error',
 ]);
 
+const DOCS = 'https://github.com/virtue-initiative/virtue-initiative/blob/staging';
+
 export default defineConfig({
   site: 'https://virtueinitiative.org',
+  // The developer pages moved out of /help into the repo's docs (#921).
+  redirects: {
+    '/help/developer': '/help',
+    '/help/developer/security': '/help/security',
+    '/help/developer/lifecycle': `${DOCS}/client/core/tampering.md`,
+    '/help/developer/tamper-controls': `${DOCS}/client/core/tampering.md`,
+    '/help/developer/testing': `${DOCS}/docs/manual-testing.md`,
+    '/help/developer/overrides': `${DOCS}/docs/development.md`,
+    '/help/web': '/help/topics/activity',
+  },
   trailingSlash: 'never',
   build: {
     format: 'file',
@@ -62,6 +76,7 @@ export default defineConfig({
       },
     }),
     mdx(),
+    blogAssets(),
     preact({ compat: true }),
     // Writes sitemap-index.xml + sitemap-0.xml against `site`, which
     // src/pages/robots.txt.ts advertises to crawlers.

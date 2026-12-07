@@ -33,6 +33,9 @@ export const userSchema = z.object({
   name: z.string().optional(),
   pub_key: z.string().optional(),
   encrypted_priv_key: z.string().optional(),
+  // The X-Wing key pair, absent for an account with none (API-002).
+  xwing_pub_key: z.string().optional(),
+  encrypted_xwing_priv_key: z.string().optional(),
   // Keys of the flags enabled for this user (API-061). A key not listed is off.
   feature_flags: z.array(z.string()),
 });
@@ -145,6 +148,8 @@ export const signupSchema = z.object({
   password_salt: z.base64(),
   pub_key: z.base64(),
   encrypted_priv_key: z.base64(),
+  xwing_pub_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64(),
   name: z.string().min(1).optional(),
   newsletter_opt_in: z.boolean().optional(),
   timezone: z.string().optional(),
@@ -161,6 +166,9 @@ export const loginSchema = z.object({
   email: z.email(),
   password_auth: z.base64(),
   timezone: z.string().optional(),
+  // A new X-Wing key pair, kept only for an account that has none (API-016).
+  xwing_pub_key: z.base64().optional(),
+  encrypted_xwing_priv_key: z.base64().optional(),
 });
 export type LoginPayload = z.infer<typeof loginSchema>;
 
@@ -179,6 +187,8 @@ export const passwordResetSchema = z.object({
   password_salt: z.base64(),
   pub_key: z.base64(),
   encrypted_priv_key: z.base64(),
+  xwing_pub_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64(),
 });
 export type PasswordResetPayload = z.infer<typeof passwordResetSchema>;
 
@@ -217,6 +227,7 @@ export const changePasswordSchema = z.object({
   password_auth: z.base64(),
   password_salt: z.base64(),
   encrypted_priv_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64().optional(),
 });
 export type ChangePasswordPayload = z.infer<typeof changePasswordSchema>;
 
@@ -229,11 +240,13 @@ export const bugReportSchema = z.object({
   platform: z.string().min(1).max(32).optional(),
   app_version: z.string().min(1).max(32).optional(),
   platform_details: z.string().min(1).max(2000).optional(),
+  page: z.url().max(2000).optional(),
 });
 export type BugReportPayload = z.infer<typeof bugReportSchema>;
 
 export const createPartnerSchema = z.object({
-  email: z.email(),
+  // API-023: compared and stored trimmed and lowercased.
+  email: z.string().trim().toLowerCase().pipe(z.email()),
   replace_id: z.uuid().optional(),
 });
 export type CreatePartnerPayload = z.infer<typeof createPartnerSchema>;
@@ -246,13 +259,17 @@ export const updateDeviceSchema = z
   .refine((data) => Object.keys(data).length > 0, { message: 'No fields to update' });
 export type UpdateDevicePayload = z.infer<typeof updateDeviceSchema>;
 
+// The HPKE suite a value is sealed with (BATCH-005).
+export const keySuiteSchema = z.enum(['x25519', 'xwing']);
+export type KeySuite = z.infer<typeof keySuiteSchema>;
+
 export const createLockedPasswordSchema = z.object({
   label: z.string().min(1).max(100),
-  // Sealed value only, capped well below anything file-sized: an HPKE seal
-  // adds a fixed 48 bytes of overhead (32-byte enc + 16-byte AES-GCM tag), so
-  // 1024 base64 chars (768 raw bytes) still allows a plaintext secret up to
-  // ~720 bytes, generous for a password or passphrase.
-  wrapped_value: z.base64().max(1024),
+  // Sealed value only, capped well below anything file-sized. An X-Wing seal adds 1,136
+  // bytes (1,120-byte enc + 16-byte AES-GCM tag), so 2560 base64 chars (1,920 raw bytes)
+  // still allows a plaintext secret of over 720 bytes (API-043).
+  wrapped_value: z.base64().max(2560),
+  suite: keySuiteSchema.optional(),
 });
 export type CreateLockedPasswordPayload = z.infer<typeof createLockedPasswordSchema>;
 
@@ -303,6 +320,7 @@ export type CreateLockedPasswordResponse = z.infer<typeof createLockedPasswordRe
 
 export const revealLockedPasswordResponseSchema = z.object({
   wrapped_value: z.string(),
+  suite: keySuiteSchema,
   accessed_at: z.number().nullable(),
 });
 export type RevealLockedPasswordResponse = z.infer<typeof revealLockedPasswordResponseSchema>;
@@ -318,6 +336,8 @@ export const analyticsMetricsSchema = z.object({
     new_30d: z.number(),
   }),
   active_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
+  // Added later; older stored snapshots omit this and used `active_users` for uploaders.
+  uploading_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }).optional(),
   active_devices: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
   devices: z.object({
     total: z.number(),
@@ -332,6 +352,8 @@ export const analyticsMetricsSchema = z.object({
     watched_users: z.number(),
   }),
   locked_passwords: z.object({ total: z.number() }),
+  // Added later; older stored snapshots omit this.
+  newsletter: z.object({ subscribers: z.number() }).optional(),
 });
 export type AnalyticsMetrics = z.infer<typeof analyticsMetricsSchema>;
 
@@ -409,3 +431,43 @@ export const setFeatureFlagOverrideSchema = z.object({
   enabled: z.boolean().nullable(),
 });
 export type SetFeatureFlagOverridePayload = z.infer<typeof setFeatureFlagOverrideSchema>;
+
+// ── Announcements (api/SPEC.md API-068) ──────────────────────────────────────
+
+export const announcementLevelSchema = z.enum(['info', 'warning', 'urgent']);
+export type AnnouncementLevel = z.infer<typeof announcementLevelSchema>;
+
+export const announcementPlatforms = ['linux', 'macos', 'windows', 'android', 'ios'] as const;
+export type AnnouncementPlatform = (typeof announcementPlatforms)[number];
+
+export const announcementSchema = z.object({
+  id: z.string(),
+  message: z.string(),
+  url: z.string().nullable(),
+  level: announcementLevelSchema,
+  platforms: z.array(z.string()).nullable(),
+  below_version: z.string().nullable(),
+  created_at: z.number(),
+});
+export type Announcement = z.infer<typeof announcementSchema>;
+
+// What a device is sent in DeviceSettings.announcement.
+export type DeviceAnnouncement = Pick<Announcement, 'message' | 'url' | 'level'>;
+
+export const ANNOUNCEMENT_MESSAGE_MAX_LENGTH = 280;
+
+export const createAnnouncementSchema = z.object({
+  message: z.string().trim().min(1).max(ANNOUNCEMENT_MESSAGE_MAX_LENGTH),
+  url: z
+    .url({ protocol: /^https$/ })
+    .nullable()
+    .optional(),
+  level: announcementLevelSchema,
+  platforms: z.array(z.enum(announcementPlatforms)).min(1).nullable().optional(),
+  below_version: z
+    .string()
+    .regex(/^\d+(\.\d+)*$/)
+    .nullable()
+    .optional(),
+});
+export type CreateAnnouncementPayload = z.infer<typeof createAnnouncementSchema>;

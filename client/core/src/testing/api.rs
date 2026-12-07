@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::api::{ApiTransport, DeviceState, RegisteredDevice, UploadedBatchResponse};
 use crate::error::CoreResult;
-use crate::model::{BatchUpload, DeviceCredentials, DeviceSettings, NotifyPayload};
+use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, DeviceSettings, NotifyPayload};
+use crate::testing::clock::MockClock;
 
 /// Mock `ApiTransport` impl that records every call and serves either a
 /// programmed canned response or a sensible default success.
@@ -35,8 +36,14 @@ pub struct MockApiState {
     /// batch carried rather than a separate API call.
     pub notify_calls: Vec<NotifyCall>,
     pub hash_uploads: Vec<HashCall>,
+    /// Every address `resolve_server` was asked about.
+    pub resolve_server_calls: Vec<String>,
+    /// The `api_base_url` each main-API call was sent to, with the method's
+    /// name, in call order (`None` is the build's default).
+    pub api_base_urls: Vec<(&'static str, Option<String>)>,
 
     // --- canned responses (FIFO per method) ---
+    pub resolve_server_responses: VecDeque<CoreResult<ChosenServer>>,
     pub logout_responses: VecDeque<CoreResult<()>>,
     pub register_device_responses: VecDeque<CoreResult<RegisteredDevice>>,
     pub get_device_settings_responses: VecDeque<CoreResult<DeviceState>>,
@@ -49,6 +56,19 @@ pub struct MockApiState {
     pub default_hash_token: String,
     pub default_device_settings: DeviceSettings,
     batch_id_counter: u64,
+    /// When set, every successful call answers with the server's time:
+    /// the clock's reading plus the offset. See `serve_time`.
+    server_clock: Option<(MockClock, i64)>,
+    /// The server's time from the latest successful call, until taken.
+    pending_server_time_ms: Option<i64>,
+}
+
+impl MockApiState {
+    fn note_response(&mut self) {
+        if let Some((clock, offset_ms)) = &self.server_clock {
+            self.pending_server_time_ms = Some(clock.now_ms() + offset_ms);
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -89,7 +109,10 @@ impl Default for MockApiState {
             batch_uploads: Vec::new(),
             notify_calls: Vec::new(),
             hash_uploads: Vec::new(),
+            resolve_server_calls: Vec::new(),
+            api_base_urls: Vec::new(),
 
+            resolve_server_responses: VecDeque::new(),
             logout_responses: VecDeque::new(),
             register_device_responses: VecDeque::new(),
             get_device_settings_responses: VecDeque::new(),
@@ -107,11 +130,15 @@ impl Default for MockApiState {
                     user_id: "mock-user".to_string(),
                     // X25519 base point (u=9); any valid curve point works here.
                     pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
+                    xwing_pub_key_base64: None,
                 }],
                 hash_base_url: None,
                 feature_flags: Vec::new(),
+                announcement: None,
             },
             batch_id_counter: 0,
+            server_clock: None,
+            pending_server_time_ms: None,
         }
     }
 }
@@ -131,6 +158,10 @@ impl MockApiClient {
 
     // --- convenience programming helpers (each pushes one canned response) ---
 
+    pub fn program_resolve_server(&self, response: CoreResult<ChosenServer>) {
+        self.state().resolve_server_responses.push_back(response);
+    }
+
     pub fn program_register_device(&self, response: CoreResult<RegisteredDevice>) {
         self.state().register_device_responses.push_back(response);
     }
@@ -148,6 +179,21 @@ impl MockApiClient {
     pub fn program_hash(&self, response: CoreResult<()>) {
         self.state().hash_responses.push_back(response);
     }
+
+    /// From now on, every successful call reports the server's time as
+    /// `clock`'s reading plus `offset_ms`, as a real response's `Date` header
+    /// does (CORE-027). Off by default; `Scenario` turns it on.
+    pub fn serve_time(&self, clock: MockClock, offset_ms: i64) {
+        self.state().server_clock = Some((clock, offset_ms));
+    }
+
+    /// From now on, calls report no server time, as when the server can't
+    /// be reached.
+    pub fn serve_no_time(&self) {
+        let mut state = self.state();
+        state.server_clock = None;
+        state.pending_server_time_ms = None;
+    }
 }
 
 impl Default for MockApiClient {
@@ -157,8 +203,26 @@ impl Default for MockApiClient {
 }
 
 impl ApiTransport for MockApiClient {
-    fn logout(&self, device_refresh_token: &str) -> CoreResult<()> {
+    /// Accepts any address as-is, with no web app, unless programmed.
+    fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let mut state = self.state();
+        state.resolve_server_calls.push(address.to_string());
+        state
+            .resolve_server_responses
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(ChosenServer {
+                    api_base_url: address.to_string(),
+                    web_app_url: None,
+                })
+            })
+    }
+
+    fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()> {
+        let mut state = self.state();
+        state
+            .api_base_urls
+            .push(("logout", api_base_url.map(String::from)));
         state.logout_calls.push(device_refresh_token.to_string());
         if let Some(canned) = state.logout_responses.pop_front() {
             canned
@@ -169,53 +233,77 @@ impl ApiTransport for MockApiClient {
 
     fn register_device(
         &self,
+        api_base_url: Option<&str>,
         email: &str,
         password: &str,
         name: &str,
         platform: &str,
     ) -> CoreResult<RegisteredDevice> {
         let mut state = self.state();
+        state
+            .api_base_urls
+            .push(("register_device", api_base_url.map(String::from)));
         state.register_device_calls.push(RegisterDeviceCall {
             email: email.to_string(),
             password: password.to_string(),
             name: name.to_string(),
             platform: platform.to_string(),
         });
-        if let Some(canned) = state.register_device_responses.pop_front() {
+        let response = if let Some(canned) = state.register_device_responses.pop_front() {
             canned
         } else {
             Ok(RegisteredDevice {
                 credentials: DeviceCredentials {
                     device_id: state.default_device_id.clone(),
                     refresh_token: state.default_refresh_token.clone(),
+                    server: None,
                 },
                 settings: state.default_device_settings.clone(),
                 hash_token: state.default_hash_token.clone(),
             })
+        };
+        if response.is_ok() {
+            state.note_response();
         }
+        response
     }
 
-    fn get_device_settings(&self, device_refresh_token: &str) -> CoreResult<DeviceState> {
+    fn get_device_settings(
+        &self,
+        api_base_url: Option<&str>,
+        device_refresh_token: &str,
+    ) -> CoreResult<DeviceState> {
         let mut state = self.state();
+        state
+            .api_base_urls
+            .push(("get_device_settings", api_base_url.map(String::from)));
         state
             .get_device_settings_calls
             .push(device_refresh_token.to_string());
-        if let Some(canned) = state.get_device_settings_responses.pop_front() {
+        let response = if let Some(canned) = state.get_device_settings_responses.pop_front() {
             canned
         } else {
             Ok(DeviceState {
                 settings: state.default_device_settings.clone(),
                 hash_token: state.default_hash_token.clone(),
             })
+        };
+        if response.is_ok() {
+            state.note_response();
         }
+        response
     }
 
     fn upload_batch(
         &self,
+        api_base_url: Option<&str>,
         device_refresh_token: &str,
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse> {
         let mut state = self.state();
+        state
+            .api_base_urls
+            .push(("upload_batch", api_base_url.map(String::from)));
         state.batch_uploads.push(BatchCall {
             device_refresh_token: device_refresh_token.to_string(),
             batch: batch.clone(),
@@ -233,6 +321,7 @@ impl ApiTransport for MockApiClient {
         // Notify only counts once the batch actually lands (mirrors what the
         // real server does: notifications are processed after the batch commits).
         if response.is_ok() {
+            state.note_response();
             for payload in &batch.notifications {
                 state.notify_calls.push(NotifyCall {
                     device_refresh_token: device_refresh_token.to_string(),
@@ -259,10 +348,14 @@ impl ApiTransport for MockApiClient {
             seq,
             content_hash: *content_hash,
         });
-        if let Some(canned) = state.hash_responses.pop_front() {
-            canned
-        } else {
-            Ok(())
+        let response = state.hash_responses.pop_front().unwrap_or(Ok(()));
+        if response.is_ok() {
+            state.note_response();
         }
+        response
+    }
+
+    fn take_server_time_ms(&self) -> Option<i64> {
+        self.state().pending_server_time_ms.take()
     }
 }

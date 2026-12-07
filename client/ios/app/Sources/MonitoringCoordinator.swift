@@ -68,6 +68,20 @@ final class MonitoringCoordinator: ObservableObject {
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var deviceName: String = ""
+    /// The sign-in form's "Custom server URL" box, blank for the default
+    /// server. Starts from the last sign-in (CLIENT-034).
+    @Published var serverAddress: String = ""
+    /// Whether the sign-in form's Advanced section, which holds that box, is
+    /// open. Closing it clears the box, so a hidden value never applies
+    /// (CLIENT-034).
+    @Published var advancedExpanded: Bool = false {
+        didSet {
+            if !advancedExpanded {
+                serverAddress = ""
+                loginError = nil
+            }
+        }
+    }
 
     /// The latest progress or failure message, shown under Advanced in
     /// Status Details.
@@ -79,7 +93,6 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
     @Published private(set) var deviceId: String = "<none>"
-    @Published private(set) var accountEmail: String?
     @Published private(set) var monitoringEnabled: Bool = VirtueShared.defaultMonitoringEnabled
     @Published private(set) var monitoringState: MonitoringState = .signedOut
     @Published private(set) var safariSetup = SafariSetupState()
@@ -138,6 +151,10 @@ final class MonitoringCoordinator: ObservableObject {
         bindAppLifecycleState()
         refreshSessionState()
         refreshCoreStatus()
+        if let server = coreStatus?.rememberedServer {
+            serverAddress = server
+            advancedExpanded = true
+        }
         refreshSafariStatus()
         startStatusRefreshTimerIfNeeded()
     }
@@ -163,6 +180,7 @@ final class MonitoringCoordinator: ObservableObject {
             loginError = "Password is required"
             return
         }
+        let server = CustomServer.server(fromInput: serverAddress)
 
         statusMessage = "Signing in..."
         loginError = nil
@@ -184,7 +202,8 @@ final class MonitoringCoordinator: ObservableObject {
                     return initError
                 }
                 return NativeBridge.login(
-                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName)
+                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
+                    server: server)
             }.value
             isSigningIn = false
             if let error {
@@ -193,11 +212,9 @@ final class MonitoringCoordinator: ObservableObject {
                 return
             }
             password = ""
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if server == nil { advancedExpanded = false }
             setMonitoringEnabled(true)
-            // Core's AuthState/DeviceCredentials don't carry the account email, so this
-            // is app-layer state persisted here purely to prefill the bug-report form's
-            // contact-email field — mirrors the Android client's AccountEmailStore.
-            UserDefaults.standard.set(trimmedEmail, forKey: VirtueShared.accountEmailKey)
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -219,7 +236,6 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             isSigningOut = false
             statusMessage = error.map { "Logout warning: \($0)" } ?? "Signed out"
-            UserDefaults.standard.removeObject(forKey: VirtueShared.accountEmailKey)
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -324,7 +340,6 @@ final class MonitoringCoordinator: ObservableObject {
         loggedIn = NativeBridge.isLoggedIn()
         deviceId = NativeBridge.getDeviceId() ?? "<none>"
         monitoringEnabled = readMonitoringEnabledPreference()
-        accountEmail = UserDefaults.standard.string(forKey: VirtueShared.accountEmailKey)
     }
 
     private func bindAppLifecycleState() {
@@ -430,7 +445,7 @@ final class MonitoringCoordinator: ObservableObject {
         if let lastHeartbeatAt {
             let heartbeatAge = max(0, now - lastHeartbeatAt)
             safariLastHeartbeat =
-                "\(relativeTime(Date(timeIntervalSince1970: lastHeartbeatAt))) (\(formatAbsoluteTime(lastHeartbeatAt)))"
+                formatStatusTimestamp(Int64(lastHeartbeatAt * 1000))
             if heartbeatAge <= VirtueShared.safariHeartbeatStaleThresholdSeconds {
                 safariCaptureHealth = "Active in Safari"
             } else {
@@ -443,7 +458,7 @@ final class MonitoringCoordinator: ObservableObject {
 
         if let lastFrameAt {
             safariLastFrame =
-                "\(relativeTime(Date(timeIntervalSince1970: lastFrameAt))) (\(formatAbsoluteTime(lastFrameAt)))"
+                formatStatusTimestamp(Int64(lastFrameAt * 1000))
         } else {
             safariLastFrame = "<none>"
         }
@@ -495,8 +510,8 @@ final class MonitoringCoordinator: ObservableObject {
         let serviceStatus = loadCoreStatus()
 
         pendingRequestCount = serviceStatus?.pendingRequestCount ?? 0
-        lastCoreLoop = formatMillisTimestamp(serviceStatus?.lastLoopAtMs)
-        lastCoreScreenshotAttempt = formatMillisTimestamp(serviceStatus?.lastScreenshotAttemptAtMs)
+        lastCoreLoop = formatStatusTimestamp(serviceStatus?.lastLoopAtMs)
+        lastCoreScreenshotAttempt = formatStatusTimestamp(serviceStatus?.lastScreenshotAttemptAtMs)
         coreStatus = serviceStatus
         if let apiBaseUrl = serviceStatus?.apiBaseUrl, !apiBaseUrl.isEmpty {
             currentApiBaseUrl = apiBaseUrl
@@ -646,26 +661,7 @@ final class MonitoringCoordinator: ObservableObject {
     /// Local time plus a relative age, for the status sheet's timestamps —
     /// "when did this last work?" is what those rows are really answering.
     func formatStatusTimestamp(_ timestampMs: Int64?) -> String {
-        guard let timestampMs else {
-            return "<none>"
-        }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestampMs) / 1000)
-        return "\(formatAbsoluteTime(date.timeIntervalSince1970)) (\(relativeTime(date)))"
-    }
-
-    private func formatMillisTimestamp(_ timestampMs: Int64?) -> String {
-        guard let timestampMs else {
-            return "<none>"
-        }
-        let timestamp = TimeInterval(timestampMs) / 1000
-        return formatAbsoluteTime(timestamp)
-    }
-
-    private func formatAbsoluteTime(_ timestamp: TimeInterval) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .medium
-        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
+        StatusTimestamp.full(timestampMs)
     }
 
     private func deriveSafariPermissionSummary(

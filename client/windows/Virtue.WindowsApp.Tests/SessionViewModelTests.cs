@@ -302,6 +302,19 @@ public sealed class SessionViewModelTests
         Assert.Equal("build-42", result.BuildLabel);
     }
 
+    // CLIENT-033: monitor status JSON carries the announcement as the Rust side writes it.
+    [Fact]
+    public void RustInteropJson_DeserializesTheAnnouncement()
+    {
+        const string json = """{"state":"running","loggedIn":true,"pendingRequestCount":0,"lastScreenshotAtMs":null,"lastError":null,"announcement":{"message":"Update by hand","url":"https://virtueinitiative.org/download","level":"urgent"}}""";
+
+        var result = RustInteropJson.DeserializePayload<MonitorStatusPayload>(json);
+
+        Assert.Equal(
+            new AnnouncementPayload("Update by hand", "https://virtueinitiative.org/download", "urgent"),
+            result.Announcement);
+    }
+
     // CLIENT-004: sign-in without an email is refused before any request.
     [Fact]
     public async Task LoginAsync_FailsWithMissingEmail()
@@ -336,6 +349,123 @@ public sealed class SessionViewModelTests
         Assert.Equal("Password is required.", viewModel.ErrorText);
     }
 
+    // CLIENT-034: a blank custom server box means the default server.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task LoginAsync_PassesNoServerForABlankBox(string input)
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+            AdvancedExpanded = true,
+            ServerAddressInput = input,
+        };
+
+        Assert.False(viewModel.HasCustomServer);
+        await viewModel.LoginAsync();
+
+        Assert.NotNull(fakeClient.LastLogin);
+        Assert.Null(fakeClient.LastServer);
+        Assert.Null(viewModel.ErrorText);
+        // Nothing custom was used, so the next sign-in starts collapsed.
+        Assert.False(viewModel.AdvancedExpanded);
+    }
+
+    // CLIENT-034: a custom server is passed on without surrounding whitespace.
+    [Fact]
+    public async Task LoginAsync_PassesTheCustomServer()
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+            AdvancedExpanded = true,
+            ServerAddressInput = " virtue.example.org ",
+        };
+
+        // The sign-up link hides for a custom server.
+        Assert.True(viewModel.HasCustomServer);
+        await viewModel.LoginAsync();
+
+        Assert.Equal("virtue.example.org", fakeClient.LastServer);
+    }
+
+    // CLIENT-034: a remembered custom server opens Advanced with the box filled.
+    [Fact]
+    public async Task RefreshAsync_OffersTheRememberedServer()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(false, null, null, "build-1", "https://virtue.example.org"),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.InitializeAsync();
+
+        Assert.True(viewModel.AdvancedExpanded);
+        Assert.Equal("https://virtue.example.org", viewModel.ServerAddressInput);
+    }
+
+    // CLIENT-034: the Advanced section starts collapsed for the default server.
+    [Fact]
+    public async Task RefreshAsync_CollapsesAdvancedForTheDefaultServer()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(false, null, null, "build-1", null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.InitializeAsync();
+
+        Assert.False(viewModel.AdvancedExpanded);
+        Assert.Equal(string.Empty, viewModel.ServerAddressInput);
+    }
+
+    // CLIENT-034: collapsing the Advanced section clears the custom server.
+    [Fact]
+    public async Task CollapsingAdvanced_ClearsTheCustomServer()
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+            AdvancedExpanded = true,
+            ServerAddressInput = "https://virtue.example.org",
+        };
+
+        viewModel.AdvancedExpanded = false;
+
+        Assert.Equal(string.Empty, viewModel.ServerAddressInput);
+        Assert.False(viewModel.HasCustomServer);
+        await viewModel.LoginAsync();
+        Assert.NotNull(fakeClient.LastLogin);
+        Assert.Null(fakeClient.LastServer);
+    }
+
+    // CLIENT-034: web app links follow the self-hosted server's web app.
+    [Fact]
+    public async Task WebAppUrl_FollowsTheServersWebApp()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-1"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        await viewModel.InitializeAsync();
+        Assert.Equal("https://app.virtueinitiative.org/partners", viewModel.WebAppUrl("/partners"));
+
+        fakeClient.MonitorStatus = fakeClient.MonitorStatus with { WebAppUrl = "https://virtue.example.org" };
+        await viewModel.RefreshAsync();
+        Assert.Equal("https://virtue.example.org/partners", viewModel.WebAppUrl("/partners"));
+    }
+
     // CLIENT-005: signing out reads as signed out.
     [Fact]
     public async Task LogoutAsync_SignsOutAndUpdatesHeadline()
@@ -363,7 +493,7 @@ public sealed class SessionViewModelTests
             MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
             ForceScreenshotAndUploadGate = new ManualResetEventSlim(false),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var capture = viewModel.ForceCaptureAsync();
         Assert.True(viewModel.IsBusy);
@@ -565,6 +695,22 @@ public sealed class SessionViewModelTests
         Assert.Equal("Not signed in", viewModel.AccountSummary);
     }
 
+    // CLIENT-027: a signed-in session with no known email never reads "Not signed in".
+    [Fact]
+    public async Task RefreshAsync_AccountSummaryWhenSignedInWithoutAnEmail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", null, "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, null, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal("Signed in", viewModel.AccountSummary);
+    }
+
     // CLIENT-027: the build line without a package version reads "Build unknown" before load.
     [Fact]
     public void BuildLabelText_WithNoWindowsPackageVersion()
@@ -644,7 +790,7 @@ public sealed class SessionViewModelTests
     public async Task ForceCaptureAsync_ReturnsTheOutcomeAndInvokesInteropOnSuccess()
     {
         var fakeClient = new FakeRustInteropClient();
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var result = await viewModel.ForceCaptureAsync();
 
@@ -652,6 +798,41 @@ public sealed class SessionViewModelTests
         Assert.Equal("uploaded", result!.Outcome);
         Assert.True(fakeClient.ForceScreenshotAndUploadCalled);
         Assert.Null(viewModel.ErrorText);
+    }
+
+    // CLIENT-008: Test Screenshot counts down 10 s, once a second, before it captures, then shows it is uploading.
+    [Fact]
+    public async Task ForceCaptureAsync_CountsDownTenSecondsBeforeCapturing()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            ForceScreenshotAndUploadGate = new ManualResetEventSlim(false),
+        };
+        var waits = new List<(TimeSpan Span, string? Message, bool Captured)>();
+        SessionViewModel? viewModel = null;
+        viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", span =>
+        {
+            waits.Add((span, viewModel!.TransitionMessage, fakeClient.ForceScreenshotAndUploadCalled));
+            return Task.CompletedTask;
+        });
+
+        var capture = viewModel.ForceCaptureAsync();
+
+        var expected = Enumerable.Range(1, 10).Reverse()
+            .Select(left => (TimeSpan.FromSeconds(1),
+                (string?)(left == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {left} seconds..."),
+                false))
+            .ToList();
+        Assert.Equal(expected, waits);
+        Assert.Equal("Screenshot uploading...", viewModel.TransitionMessage);
+        Assert.True(viewModel.IsBusy);
+
+        fakeClient.ForceScreenshotAndUploadGate.Set();
+        var result = await capture;
+
+        Assert.NotNull(result);
+        Assert.True(fakeClient.ForceScreenshotAndUploadCalled);
+        Assert.Null(viewModel.TransitionMessage);
     }
 
     // CLIENT-008: a not-captured outcome and its message are passed through.
@@ -662,7 +843,7 @@ public sealed class SessionViewModelTests
         {
             ForceScreenshotAndUploadResult = new("not_captured", "No screenshot was taken."),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var result = await viewModel.ForceCaptureAsync();
 
@@ -680,7 +861,7 @@ public sealed class SessionViewModelTests
         {
             ForceScreenshotAndUploadError = new InvalidOperationException("monitoring is not running"),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var result = await viewModel.ForceCaptureAsync();
 
@@ -848,6 +1029,9 @@ public sealed class SessionViewModelTests
         Assert.False(viewModel.UpdateInstalling);
     }
 
+    /// <summary>A delay that doesn't really wait, for tests that don't look at it.</summary>
+    private static Task NoDelay(TimeSpan _) => Task.CompletedTask;
+
     private sealed class FakeRustInteropClient : IRustInteropClient
     {
         public SessionStatusPayload SessionStatus { get; set; } = new(false, null, null, "build-unknown");
@@ -855,6 +1039,8 @@ public sealed class SessionViewModelTests
         public MonitorStatusPayload MonitorStatus { get; set; } = new("stopped", false, 0, null, null);
 
         public (string Email, string Password, string? DeviceName)? LastLogin { get; private set; }
+
+        public string? LastServer { get; private set; }
 
         public bool StartMonitoringCalled { get; private set; }
 
@@ -887,9 +1073,10 @@ public sealed class SessionViewModelTests
 
         public MonitorStatusPayload GetMonitorStatus() => MonitorStatus;
 
-        public void Login(string email, string password, string? deviceName = null)
+        public void Login(string email, string password, string? deviceName = null, string? server = null)
         {
             LastLogin = (email, password, deviceName);
+            LastServer = server;
             SessionStatus = SessionStatus with { LoggedIn = true, Email = email };
             MonitorStatus = MonitorStatus with { State = "running", LoggedIn = true, LastError = null };
         }

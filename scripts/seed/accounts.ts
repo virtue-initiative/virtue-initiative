@@ -1,9 +1,10 @@
 // Deterministic account material for seeded users: the password hash the API
-// checks at login, plus the HPKE key pair the web app unwraps batch keys with.
+// checks at login, plus the HPKE key pairs the web app unwraps batch keys with.
 //
 // Password derivation reuses derivePasswordMaterial from the web app so the
-// seeded hash can't drift from what the login form sends (CLAUDE.md contract 4).
+// seeded hash can't drift from what the login form sends (AGENTS.md contract 4).
 import { DhkemX25519HkdfSha256 } from '@hpke/dhkem-x25519';
+import { XWing } from '@hpke/hybridkem-x-wing';
 import { CURRENT_HASH_PARAMS } from '../../api/src/lib/password';
 import { derivePasswordMaterial } from '../../web/src/utils/api/crypto';
 import { toHex } from './util';
@@ -21,6 +22,9 @@ export interface SeedUser {
   keyIkm: Uint8Array<ArrayBuffer>;
   // Fixed nonce for encrypting the private key, again for determinism.
   keyNonce: Uint8Array<ArrayBuffer>;
+  // The X-Wing seed and its own nonce. Absent for an account from before X-Wing, which
+  // gets a pair when it logs in (API-016).
+  xwing?: { seed: Uint8Array<ArrayBuffer>; nonce: Uint8Array<ArrayBuffer> };
 }
 
 export interface AccountMaterial {
@@ -29,6 +33,7 @@ export interface AccountMaterial {
   pubKey: Uint8Array;
   pubKeyHex: string;
   encryptedPrivKeyHex: string;
+  xwing: { pubKey: Uint8Array; encryptedPrivKeyHex: string } | null;
 }
 
 export async function deriveAccount(user: SeedUser): Promise<AccountMaterial> {
@@ -45,15 +50,27 @@ export async function deriveAccount(user: SeedUser): Promise<AccountMaterial> {
   const privKey = new Uint8Array(await kem.serializePrivateKey(keyPair.privateKey));
 
   // nonce || ciphertext, same layout as encryptData in web/src/utils/api/crypto.ts
-  const sealed = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: user.keyNonce }, wrappingKey, privKey),
-  );
+  const encrypt = async (nonce: Uint8Array<ArrayBuffer>, key: Uint8Array<ArrayBuffer>) => {
+    const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, wrappingKey, key);
+    return toHex(nonce) + toHex(new Uint8Array(sealed));
+  };
+
+  let xwing: AccountMaterial['xwing'] = null;
+  if (user.xwing) {
+    const xwingKem = new XWing();
+    const { publicKey } = await xwingKem.generateKeyPairDerand(user.xwing.seed);
+    xwing = {
+      pubKey: new Uint8Array(await xwingKem.serializePublicKey(publicKey)),
+      encryptedPrivKeyHex: await encrypt(user.xwing.nonce, user.xwing.seed),
+    };
+  }
 
   return {
     passwordHashHex: toHex(passwordHash),
     saltHex: toHex(user.salt),
     pubKey,
     pubKeyHex: toHex(pubKey),
-    encryptedPrivKeyHex: toHex(user.keyNonce) + toHex(sealed),
+    encryptedPrivKeyHex: await encrypt(user.keyNonce, privKey),
+    xwing,
   };
 }

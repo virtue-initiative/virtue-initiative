@@ -36,7 +36,7 @@ struct ContentView: View {
             .toolbar { toolbar }
             .overlay(alignment: .bottom) { toast }
             .background { shortcuts }
-            .alert("Report sent", isPresented: $showReportSent) {
+            .alert("Report Sent", isPresented: $showReportSent) {
                 Button("OK") {}
             } message: {
                 Text("Thanks, your report was sent to the Virtue Initiative team.")
@@ -118,10 +118,18 @@ struct ContentView: View {
         }
     }
 
+    /// While a Test Screenshot runs, its current step (CLIENT-008).
+    private var testScreenshotLabel: String {
+        guard coordinator.isForceCapturing else {
+            return "Test Screenshot"
+        }
+        return coordinator.forceCaptureMessage ?? "Screenshot uploading…"
+    }
+
     @ViewBuilder
     private var menuItems: some View {
         if coordinator.loggedIn {
-            Button(coordinator.isForceCapturing ? "Screenshot uploading…" : "Test Screenshot") {
+            Button(testScreenshotLabel) {
                 coordinator.forceCapture()
             }
             .disabled(coordinator.needsScreenRecording || coordinator.isForceCapturing)
@@ -345,7 +353,7 @@ private struct SignInForm: View {
     @State private var isPasswordVisible = false
     @FocusState private var focused: Field?
 
-    private enum Field { case email, password, deviceName }
+    private enum Field { case email, password, deviceName, server }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -398,20 +406,37 @@ private struct SignInForm: View {
             .focused($focused, equals: .deviceName)
             .modifier(InputStyle(isFocused: focused == .deviceName))
 
+            // CLIENT-034: the server is chosen here and nowhere else, so it
+            // can only change by signing out first. It sits under Advanced
+            // so most users never see it.
+            DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
+                TextField("Custom server URL", text: $coordinator.serverAddress)
+                    .focused($focused, equals: .server)
+                    .modifier(InputStyle(isFocused: focused == .server))
+                    .padding(.top, 8)
+            } label: {
+                Text("Advanced")
+                    .font(.system(size: 13))
+                    .foregroundStyle(VirtueBrand.textMuted)
+            }
+
             Button(coordinator.isSigningIn ? "Logging In…" : "Log In", action: coordinator.login)
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(coordinator.isSigningIn)
                 .padding(.top, 4)
 
-            Link(
-                "Don't have an account? Sign up",
-                destination: URL(string: "https://app.virtueinitiative.org/signup")!
-            )
-            .font(.system(size: 13))
-            .foregroundStyle(VirtueBrand.link)
-            .pointingHandCursor()
-            .frame(maxWidth: .infinity)
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
+                Link(
+                    "Don't have an account? Sign up",
+                    destination: WebAppLink.url("/signup", webAppUrl: nil)
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(VirtueBrand.link)
+                .pointingHandCursor()
+                .frame(maxWidth: .infinity)
+            }
 
             // A daemon that failed to start would fail the login too, so say
             // why up front (CLIENT-024).
@@ -461,16 +486,17 @@ private struct StatusFocus: View {
     let onStop: () -> Void
     @Environment(\.openURL) private var openURL
 
-    /// Partners are managed in the web app, not from this client.
-    private let partnersURL = URL(string: "https://app.virtueinitiative.org/partners")!
+    /// Partners are managed in the web app, not from this client. A
+    /// self-hosted server names its own (CLIENT-034).
+    private var partnersURL: URL { WebAppLink.url("/partners", status: coordinator.coreStatus) }
 
     private var state: HomeState { coordinator.homeState }
 
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage partners" }
-        return count > 0 ? "Add more partners" : "Add partners"
+        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage Partners" }
+        return count > 0 ? "Add More Partners" : "Add Partners"
     }
 
     var body: some View {
@@ -504,6 +530,13 @@ private struct StatusFocus: View {
             }
             .frame(maxWidth: 300)
             .padding(.top, 10)
+
+            // CLIENT-033: below the main actions, while signed in.
+            if let announcement = coordinator.coreStatus?.announcement {
+                AnnouncementBanner(announcement)
+                    .frame(maxWidth: 300)
+                    .padding(.top, 6)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -526,7 +559,7 @@ private struct StatusFocus: View {
                 coordinator.coreStatus?.lastScreenshotAtMs.map {
                     " Last screenshot at \(shortTime($0))."
                 } ?? ""
-            return "Virtue is capturing your main display.\(last)"
+            return "Virtue is capturing every display.\(last)"
         default:
             return "Virtue is getting ready. The first screenshot is taken within a few minutes."
         }
@@ -543,7 +576,7 @@ private struct WhatVirtueMonitorsView: View {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(
-                        "Virtue takes a screenshot of your main display about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners."
+                        "Virtue takes a screenshot of every display about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners."
                     )
                     .font(.system(size: 14))
                     .foregroundStyle(VirtueBrand.text)

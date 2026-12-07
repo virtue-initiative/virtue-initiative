@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server';
 import { TEST_LOCKED_PASSWORD, TEST_USER } from '../../mocks/fixtures';
 import { renderWithClient, makeFakeSession } from '../../test-utils';
-import { encryptForPublicKey, generateUserKeyPair } from '../../utils/api/crypto';
+import { decryptForOwnKey, encryptForPublicKey, generateUserKeyPair } from '../../utils/api/crypto';
 import { Passwords } from './index';
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
@@ -92,6 +92,85 @@ describe('Passwords — create (WEB-055)', () => {
       expect(typeof (postBody as { wrapped_value: string }).wrapped_value).toBe('string');
     });
   });
+});
+
+describe('Passwords — suites (WEB-055, WEB-056)', () => {
+  async function accountKeys() {
+    const x25519 = await generateUserKeyPair();
+    const xwing = await generateUserKeyPair('xwing');
+    return { x25519, xwing };
+  }
+
+  it.each(['x25519', 'xwing'] as const)(
+    'seals a new value for an account whose best key is %s (WEB-055)',
+    async (suite) => {
+      const keys = await accountKeys();
+      server.use(
+        http.get(`${BASE}/user`, () =>
+          HttpResponse.json({
+            ...TEST_USER,
+            pub_key: keys.x25519.publicKey.toBase64(),
+            ...(suite === 'xwing' ? { xwing_pub_key: keys.xwing.publicKey.toBase64() } : {}),
+          }),
+        ),
+      );
+      let postBody: { wrapped_value: string; suite: string } | undefined;
+      server.use(
+        http.post(`${BASE}/locked-password`, async ({ request }) => {
+          postBody = (await request.json()) as typeof postBody;
+          return HttpResponse.json({ id: 'new-password-1' });
+        }),
+      );
+
+      const user = userEvent.setup();
+      renderWithClient(<Passwords />);
+      // The dialog needs the loaded user to know which key to seal for.
+      await screen.findByText('Screen Time passcode');
+      await user.click(screen.getByRole('button', { name: /add password/i }));
+      await user.type(screen.getByLabelText(/^name$/i), 'My secret');
+      await user.type(screen.getByLabelText(/secret value/i), 'hunter2');
+      await user.click(screen.getAllByRole('button', { name: /add password/i }).slice(-1)[0]!);
+
+      await waitFor(() => expect(postBody).toBeDefined());
+      expect(postBody!.suite).toBe(suite);
+      const opened = await decryptForOwnKey(
+        keys[suite].privateKeyHandle,
+        Uint8Array.fromBase64(postBody!.wrapped_value),
+        suite,
+      );
+      expect(new TextDecoder().decode(opened)).toBe('hunter2');
+    },
+  );
+
+  it.each(['x25519', 'xwing'] as const)(
+    'reveals an entry sealed with %s using the private key for that suite (WEB-056)',
+    async (suite) => {
+      const keys = await accountKeys();
+      const wrapped = await encryptForPublicKey(
+        keys[suite].publicKey,
+        textEncoder.encode('hunter2'),
+      );
+      server.use(
+        http.post(`${BASE}/locked-password/:id/reveal`, () =>
+          HttpResponse.json({ wrapped_value: wrapped.toBase64(), suite, accessed_at: Date.now() }),
+        ),
+      );
+
+      const user = userEvent.setup();
+      renderWithClient(
+        <Passwords />,
+        undefined,
+        makeFakeSession({
+          privateKey: keys.x25519.privateKeyHandle,
+          xwingPrivateKey: keys.xwing.privateKeyHandle,
+        }),
+      );
+      await user.click(await screen.findByRole('button', { name: /^reveal$/i }));
+      await user.click(screen.getByRole('button', { name: /reveal anyway/i }));
+
+      expect(await screen.findByText('hunter2')).toBeInTheDocument();
+    },
+  );
 });
 
 describe('Passwords — reveal (WEB-056)', () => {

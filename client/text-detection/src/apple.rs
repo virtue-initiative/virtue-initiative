@@ -1,4 +1,5 @@
 use objc2::AnyThread;
+use objc2::rc::autoreleasepool;
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSString};
 use objc2_vision::{VNImageRequestHandler, VNRecognizeTextRequest, VNRequestTextRecognitionLevel};
 
@@ -29,7 +30,11 @@ impl ScreenshotOCR {
         let w = width as f32;
         let h = height as f32;
 
-        let (regions, lines) = unsafe { self.run_vision(image, w, h) }?;
+        // Vision and Foundation autorelease many temporary objects, and a Rust thread has no
+        // pool to drain them: without this one the daemon grows with every screenshot until it
+        // exits. Everything `run_vision` returns is copied into Rust types, so nothing needs to
+        // outlive it.
+        let (regions, lines) = autoreleasepool(|_| unsafe { self.run_vision(image, w, h) })?;
         Ok(OcrResult {
             regions,
             text: lines.join("\n"),

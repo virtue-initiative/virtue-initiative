@@ -11,6 +11,7 @@ import {
   privateKeyFor,
   publicKeyFor,
   uuidToBytes,
+  xwingKeysFor,
 } from './helpers';
 
 // Helpers shared by auth-edge-cases.test.ts and device-auth.test.ts. They only use HTTP, plus
@@ -64,6 +65,7 @@ export async function signupBody(email: string, token: string, extra = {}) {
     password_salt: await passwordSaltFor(email),
     pub_key: await publicKeyFor(email),
     encrypted_priv_key: privateKeyFor(email),
+    ...(await xwingKeysFor(email)),
     ...extra,
   };
 }
@@ -114,6 +116,7 @@ export async function newPasswordMaterial(email: string, password: string, tag =
     password_salt: await passwordSaltFor(`${email}:${tag}`),
     pub_key: await publicKeyFor(`${email}:${tag}`),
     encrypted_priv_key: privateKeyFor(`${email}:${tag}`),
+    ...(await xwingKeysFor(`${email}:${tag}`)),
   };
 }
 

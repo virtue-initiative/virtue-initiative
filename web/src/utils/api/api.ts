@@ -18,6 +18,9 @@ import type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -37,6 +40,8 @@ import type {
   FeatureFlag,
   UpsertFeatureFlagPayload,
   SetFeatureFlagOverridePayload,
+  Announcement,
+  CreateAnnouncementPayload,
 } from '@virtueinitiative/shared-web/types';
 export type {
   EmailFrequency,
@@ -55,6 +60,9 @@ export type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -74,6 +82,8 @@ export type {
   FeatureFlag,
   UpsertFeatureFlagPayload,
   SetFeatureFlagOverridePayload,
+  Announcement,
+  CreateAnnouncementPayload,
 };
 
 const BASE =
@@ -88,6 +98,11 @@ let unauthorizedHandler: (() => void) | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
+}
+
+/** WEB-006: for requests made outside `req`, such as the cache worker's log sync. */
+export function reportUnauthorized() {
+  unauthorizedHandler?.();
 }
 
 function firstValidationMessage(details: unknown): string | null {
@@ -220,10 +235,10 @@ export const api = {
     return req<LoginMaterial>(`/user/login-material?${qs.toString()}`);
   },
 
-  login: (email: string, password_auth: string, timezone?: string) =>
+  login: (payload: LoginPayload) =>
     req<void>('/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password_auth, ...(timezone ? { timezone } : {}) }),
+      body: JSON.stringify(payload),
     }),
 
   signupRequest: (email: string, to?: string, turnstileToken?: string) =>
@@ -287,15 +302,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  resetPassword: (
-    token: string,
-    payload: {
-      password_auth: string;
-      password_salt: string;
-      pub_key?: string;
-      encrypted_priv_key?: string;
-    },
-  ) =>
+  resetPassword: (token: string, payload: Omit<PasswordResetPayload, 'token'>) =>
     req<void>('/password-reset/finalize', {
       method: 'POST',
       body: JSON.stringify({ token, ...payload }),
@@ -392,6 +399,15 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  // api/SPEC.md API-069 to API-071.
+  getAdminAnnouncements: () => req<Announcement[]>('/admin/announcements'),
+
+  createAdminAnnouncement: (payload: CreateAnnouncementPayload) =>
+    req<Announcement>('/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+
+  deleteAdminAnnouncement: (id: string) =>
+    req<void>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   getData: (params?: { since?: number }) => {
     const qs = new URLSearchParams();

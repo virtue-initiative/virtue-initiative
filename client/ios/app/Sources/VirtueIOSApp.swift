@@ -56,7 +56,7 @@ struct ContentView: View {
         .onChange(of: coordinator.loggedIn) { loggedIn in
             if !loggedIn { path = [] }
         }
-        .alert("Report sent", isPresented: $showReportSent) {
+        .alert("Report Sent", isPresented: $showReportSent) {
             Button("OK") {}
         } message: {
             Text("Thanks, your report was sent to the Virtue Initiative team.")
@@ -157,7 +157,7 @@ private struct SignInForm: View {
     @State private var isPasswordVisible = false
     @FocusState private var focus: Field?
 
-    private enum Field { case email, password, deviceName }
+    private enum Field { case email, password, deviceName, server }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -219,6 +219,27 @@ private struct SignInForm: View {
                 .focused($focus, equals: .deviceName)
                 .onSubmit { signIn() }
                 .fieldStyle()
+
+                // CLIENT-034: the server is chosen here and nowhere else, so
+                // it can only change by signing out first. It sits under
+                // Advanced so most users never see it.
+                DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
+                    TextField("Custom server URL", text: $coordinator.serverAddress)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .focused($focus, equals: .server)
+                        .onSubmit { signIn() }
+                        .fieldStyle()
+                        .padding(.top, 8)
+                } label: {
+                    Text("Advanced")
+                        .font(.subheadline)
+                        .foregroundStyle(VirtueBrand.textMuted)
+                }
+                .tint(VirtueBrand.textMuted)
             }
 
             Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
@@ -234,13 +255,16 @@ private struct SignInForm: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Link(
-                "Don't have an account? Sign up",
-                destination: URL(string: "https://app.virtueinitiative.org/signup")!
-            )
-            .font(.subheadline)
-            .foregroundStyle(VirtueBrand.link)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
+                Link(
+                    "Don't have an account? Sign up",
+                    destination: WebAppLink.url("/signup", webAppUrl: nil)
+                )
+                .font(.subheadline)
+                .foregroundStyle(VirtueBrand.link)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
     }
 
@@ -273,15 +297,16 @@ private struct StatusFocus: View {
     let onPause: () -> Void
     @Environment(\.openURL) private var openURL
 
-    /// Partners are managed in the web app, not from this client.
-    private let partnersURL = URL(string: "https://app.virtueinitiative.org/partners")!
+    /// Partners are managed in the web app, not from this client. A
+    /// self-hosted server names its own (CLIENT-034).
+    private var partnersURL: URL { WebAppLink.url("/partners", status: coordinator.coreStatus) }
 
     private var paused: Bool { coordinator.monitoringState == .paused }
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage partners" }
-        return count > 0 ? "Add more partners" : "Add partners"
+        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage Partners" }
+        return count > 0 ? "Add More Partners" : "Add Partners"
     }
 
     var body: some View {
@@ -329,6 +354,13 @@ private struct StatusFocus: View {
             }
             .frame(maxWidth: 300)
             .padding(.top, 8)
+
+            // CLIENT-033: below the main actions, while signed in.
+            if let announcement = coordinator.coreStatus?.announcement {
+                AnnouncementBanner(announcement)
+                    .frame(maxWidth: 300)
+                    .padding(.top, 6)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -469,7 +501,7 @@ private struct StatusDetailsView: View {
                 DetailRow(
                     kind: .good,
                     label: "Signed in",
-                    value: status?.accountEmail ?? coordinator.accountEmail ?? "Yes",
+                    value: status?.accountEmail ?? "Yes",
                     hint: "Device: \(status?.deviceName ?? UIDevice.current.name)"
                 )
             } else {

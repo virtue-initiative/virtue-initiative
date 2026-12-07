@@ -2,6 +2,8 @@ package org.virtueinitiative.virtue
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +14,7 @@ import android.text.SpannableString
 import android.text.Spannable
 import android.text.format.DateUtils
 import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -41,9 +44,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.virtueinitiative.virtue.databinding.ActivityMainBinding
 import java.text.DateFormat
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * What must outlive the activity. A rotation recreates it while a native call
@@ -81,6 +82,10 @@ class MainActivity : AppCompatActivity() {
     // user typed lives here rather than in the views.
     private var emailDraft = ""
     private var deviceDraft = ""
+    // CLIENT-034: the "Custom server URL" box and the Advanced section holding
+    // it. A null draft means the form starts from the last sign-in.
+    private var serverDraft: String? = null
+    private var signInAdvancedOpen = false
     private var loginErrorView: TextView? = null
     private var loginButton: com.google.android.material.button.MaterialButton? = null
     private var installButton: com.google.android.material.button.MaterialButton? = null
@@ -104,7 +109,8 @@ class MainActivity : AppCompatActivity() {
     // prompts never stack.
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { requestBatteryExemption() }
+    ) { if (askBatteryNext) requestBatteryExemption() }
+    private var askBatteryNext = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,8 +139,10 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SCREEN, screen.name)
         outState.putBoolean(KEY_ADVANCED_OPEN, advancedOpen)
+        outState.putBoolean(KEY_SIGN_IN_ADVANCED_OPEN, signInAdvancedOpen)
         outState.putString(KEY_EMAIL, emailDraft)
         outState.putString(KEY_DEVICE, deviceDraft)
+        outState.putString(KEY_SERVER, serverDraft)
         outState.putString(KEY_REPORT_MESSAGE, reportMessageDraft)
         outState.putString(KEY_REPORT_EMAIL, reportEmailDraft)
         outState.putBoolean(KEY_REPORT_LOGS, reportLogsDraft)
@@ -143,8 +151,10 @@ class MainActivity : AppCompatActivity() {
     private fun restoreState(saved: Bundle) {
         screen = saved.getString(KEY_SCREEN)?.let { name -> Screen.entries.find { it.name == name } } ?: Screen.HOME
         advancedOpen = saved.getBoolean(KEY_ADVANCED_OPEN)
+        signInAdvancedOpen = saved.getBoolean(KEY_SIGN_IN_ADVANCED_OPEN)
         emailDraft = saved.getString(KEY_EMAIL).orEmpty()
         deviceDraft = saved.getString(KEY_DEVICE).orEmpty()
+        serverDraft = saved.getString(KEY_SERVER)
         reportMessageDraft = saved.getString(KEY_REPORT_MESSAGE).orEmpty()
         reportEmailDraft = saved.getString(KEY_REPORT_EMAIL)
         reportLogsDraft = saved.getBoolean(KEY_REPORT_LOGS, true)
@@ -189,15 +199,22 @@ class MainActivity : AppCompatActivity() {
 
     // Home follows the monitoring state while it is on screen, so "Waiting for
     // first capture" turns into "Monitoring active" without leaving the app.
+    // Status Details polls too, so its relative ages (CLIENT-007) keep counting.
     private val homePoll = object : Runnable {
         override fun run() {
-            if (screen == Screen.HOME) refreshUi()
+            // Status Details also picks up the test screenshot button following Accessibility (CLIENT-008).
+            if (screen == Screen.HOME || screen == Screen.STATUS_DETAILS) refreshUi()
             binding.root.postDelayed(this, 3000)
         }
     }
 
     override fun onStart() {
         super.onStart()
+        // The instance on screen is the one results must reach. Another
+        // instance being created and destroyed meanwhile would otherwise
+        // leave Session.activity null here, and a sign-in or test screenshot
+        // would finish into nothing (#874).
+        Session.activity = this
         AppUpdater.uiVisible = true
         binding.root.postDelayed(homePoll, 3000)
     }
@@ -210,6 +227,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The user may be back from allowing notifications, and the service
+        // may have stopped meanwhile. A start from the front is allowed, and
+        // the service posts the notification again if Android dropped it (CLIENT-030).
+        if (signedIn(statusJson())) ScreenshotService.start(this)
         refreshUi()
         // Re-check after short delay in case the accessibility service just connected
         binding.root.postDelayed({ refreshUi() }, 600)
@@ -400,9 +421,13 @@ class MainActivity : AppCompatActivity() {
         // The sign-in form keeps focus and the keyboard while the user types, so
         // a refresh that changes nothing must not rebuild it. Only the guide
         // shows the permissions, so nothing else pays for asking Android.
-        val partners = if (json.isNull("partner_count")) 0 else json.optInt("partner_count", 0)
         val permissions = state == State.A11Y_OFF && AccessibilitySetupGuide.permissionsGranted(this)
-        val key = "${state.name}/$permissions/${lastScreenshotMs(json)}/${partners > 0}/${AppUpdater.readyVersion(this)}"
+        val focus = HomeFocus.of(
+            accessibilityConnected = state != State.A11Y_OFF,
+            signedIn = signedIn(json),
+            notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+        )
+        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions, AppUpdater.readyVersion(this))
         if (lastHomeKey == key && content.childCount > 0) return
         lastHomeKey = key
 
@@ -418,8 +443,8 @@ class MainActivity : AppCompatActivity() {
             content.addView(install.topMargin(8))
         }
 
-        when (state) {
-            State.A11Y_OFF -> {
+        when (focus) {
+            HomeFocus.SETUP_GUIDE -> {
                 val guide = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
@@ -429,9 +454,19 @@ class MainActivity : AppCompatActivity() {
                 content.addView(guide)
                 AccessibilitySetupGuide.renderGuide(this, guide, ::handleGuideAction)
             }
-            State.SIGNED_OUT -> renderSignIn(content)
-            else -> renderStatusFocus(content, state, json)
+            HomeFocus.ALLOW_NOTIFICATIONS -> renderAllowNotifications(content)
+            HomeFocus.SIGN_IN -> renderSignIn(content)
+            HomeFocus.STATUS -> renderStatusFocus(content, state, json)
         }
+    }
+
+    /** Signed out with notifications off: sign-in waits for them (CLIENT-030). */
+    private fun renderAllowNotifications(content: LinearLayout) {
+        content.addView(text(getString(R.string.allow_notifications_title), 26f, bold = true).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
+        }.topMargin(24))
+        content.addView(text(getString(R.string.allow_notifications_body), 16f, R.color.ink_3).topMargin(8))
+        content.addView(filledButton(getString(R.string.btn_allow_notifications)) { requestNotifications() }.topMargin(28))
     }
 
     private fun renderStatusFocus(content: LinearLayout, state: State, json: JSONObject) {
@@ -457,7 +492,7 @@ class MainActivity : AppCompatActivity() {
                     getString(if (partners > 0) R.string.btn_add_more_partners else R.string.btn_add_partners)
                 ) {
                     // Partners are managed in the web app, not from this client.
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.virtueinitiative.org/partners")))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webAppUrl(json, "/partners"))))
                 }.topMargin(28)
             )
             content.addView(tonalButton(getString(R.string.btn_pause_monitoring)) { toggleMonitoring() }.topMargin(12))
@@ -466,6 +501,52 @@ class MainActivity : AppCompatActivity() {
                 filledButton(getString(R.string.btn_resume_monitoring)) { toggleMonitoring() }.topMargin(28)
             )
         }
+
+        // CLIENT-033: below the main actions, while signed in.
+        Announcement.fromStatus(json)?.let { content.addView(announcementView(it).topMargin(20)) }
+    }
+
+    // CLIENT-033: info reads as a small link (or muted text without one);
+    // warning and urgent sit on an orange or red background. With a url,
+    // tapping it opens the url.
+    private fun announcementView(announcement: Announcement): TextView {
+        val open: (() -> Unit)? = announcement.url?.let { url ->
+            {
+                // A monitored phone may have no browser at all; a tap must not crash the app.
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    android.util.Log.w("MainActivity", "no app can open the announcement link", e)
+                }
+            }
+        }
+        val view = when {
+            announcement.prominent -> text(announcement.message, 15f, android.R.color.white, bold = true).apply {
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(
+                        color(
+                            if (announcement.level == Announcement.Level.URGENT) R.color.announcement_urgent
+                            else R.color.announcement_warning
+                        )
+                    )
+                }
+                if (open != null) {
+                    paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { open() }
+                }
+            }
+            open != null -> linkText(announcement.message, onClick = open).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            }
+            else -> text(announcement.message, 14f, R.color.ink_3)
+        }
+        if (!announcement.prominent) view.gravity = Gravity.CENTER
+        return view
     }
 
     // ---- Sign in ----------------------------------------------------------
@@ -542,6 +623,52 @@ class MainActivity : AppCompatActivity() {
         content.addView(passwordLayout)
         content.addView(deviceLayout)
 
+        // CLIENT-034: the server is chosen here and nowhere else, so it can
+        // only change by signing out first. It sits under Advanced so most
+        // users never see it.
+        if (serverDraft == null) {
+            val remembered = rememberedServer(statusJson())
+            serverDraft = remembered.orEmpty()
+            signInAdvancedOpen = remembered != null
+        }
+        val (serverLayout, server) = outlinedField(
+            getString(R.string.custom_server_hint),
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            EditorInfo.IME_ACTION_DONE,
+            null,
+        )
+        val signUp = linkText(getString(R.string.btn_sign_up)) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_WEB_APP_URL/signup")))
+        }
+        // A custom server's accounts are made on its own website.
+        fun showSignUp() {
+            signUp.visibility = if (serverDraft.isNullOrBlank()) View.VISIBLE else View.GONE
+        }
+        fun showDeviceAction() {
+            device.imeOptions = if (signInAdvancedOpen) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
+        }
+        server.setText(serverDraft)
+        server.doAfterTextChanged {
+            serverDraft = it?.toString().orEmpty()
+            showLoginError(null)
+            showSignUp()
+        }
+        server.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) { login(); true } else false
+        }
+        val (advancedHeader, advancedBody) = advancedSection(signInAdvancedOpen) { open ->
+            signInAdvancedOpen = open
+            // A hidden value never applies. Clearing the box also clears a
+            // stale error.
+            if (!open) server.setText("")
+            showDeviceAction()
+        }
+        advancedBody.addView(serverLayout)
+        content.addView(advancedHeader)
+        content.addView(advancedBody)
+        showSignUp()
+        showDeviceAction()
+
         val error = text("", 14f, R.color.bad).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.topMargin(12) as TextView
@@ -553,9 +680,13 @@ class MainActivity : AppCompatActivity() {
         button.isEnabled = !Session.signingIn
         loginButton = button
         content.addView(button.topMargin(16))
-        content.addView(linkText(getString(R.string.btn_sign_up)) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://app.virtueinitiative.org/signup")))
-        }.topMargin(8))
+        content.addView(signUp.topMargin(8))
+    }
+
+    /** A page of the web app: the self-hosted server's own when the status names one (CLIENT-034). */
+    private fun webAppUrl(json: JSONObject, path: String): String {
+        val base = if (json.isNull("web_app_url")) "" else json.optString("web_app_url")
+        return base.ifBlank { DEFAULT_WEB_APP_URL } + path
     }
 
     private fun showLoginError(message: String?) {
@@ -591,6 +722,8 @@ class MainActivity : AppCompatActivity() {
             showLoginError(getString(R.string.msg_sign_in_required_fields))
             return
         }
+        // CLIENT-034: empty means the default server.
+        val server = serverDraft.orEmpty().trim()
 
         showLoginError(null)
         Session.signingIn = true
@@ -599,18 +732,19 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         Session.scope.launch {
             val error = withContext(Dispatchers.IO) {
-                var result = NativeBridge.nativeLogin(email, password, deviceName)
+                var result = NativeBridge.nativeLogin(email, password, deviceName, server)
                 if (result != null && result.contains("serialization error")) {
                     // Corrupted state files — wipe core-data and retry
                     android.util.Log.w("MainActivity", "Login serialization error, wiping core-data and retrying")
                     app.filesDir.resolve("core-data").deleteRecursively()
-                    result = NativeBridge.nativeLogin(email, password, deviceName)
+                    result = NativeBridge.nativeLogin(email, password, deviceName, server)
                 }
                 result
             }
             Session.signingIn = false
             if (error == null) {
-                AccountEmailStore.save(app, email)
+                // Show the notification now, not at the next keep-alive run (CLIENT-030).
+                ScreenshotService.start(app)
                 Session.passwordDraft = ""
                 Session.loginError = null
             } else {
@@ -627,6 +761,8 @@ class MainActivity : AppCompatActivity() {
         loginButton?.isEnabled = true
         loginButton?.text = getString(R.string.btn_sign_in)
         if (succeeded) {
+            // The next sign-in form starts from what was just used (CLIENT-034).
+            serverDraft = null
             lastHomeKey = null
             configureToolbar()
             refreshUi()
@@ -664,7 +800,6 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    AccountEmailStore.clear(app)
                     VirtueAccessibilityService.pause()
                     ScreenshotService.stop(app)
                     Session.passwordDraft = ""
@@ -753,25 +888,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The guide's "Request Permissions" button (CLIENT-030). Neither is needed to
-     * capture. Each tap moves on to whatever is still missing, so it never does
+     * The guide's "Request permissions" button (CLIENT-030). Notifications must be
+     * allowed before sign-in; the battery exemption is optional. Each tap moves on to whatever is still missing, so it never does
      * nothing while the button is enabled.
      */
     private fun requestPermissions() {
         val notificationsOn = NotificationManagerCompat.from(this).areNotificationsEnabled()
         when {
-            !notificationsOn && canPromptForNotifications() -> {
-                getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE).edit()
-                    .putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            !notificationsOn && canPromptForNotifications() -> promptForNotifications(askBattery = true)
             !batteryExempt() -> requestBatteryExemption()
-            !notificationsOn -> runCatching {
-                startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                )
-            }
+            !notificationsOn -> openNotificationSettings()
+        }
+    }
+
+    /** Home's "Allow notifications" button: the prompt, or the app's notification settings once Android won't show it. */
+    private fun requestNotifications() {
+        if (canPromptForNotifications()) {
+            promptForNotifications(askBattery = false)
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    private fun promptForNotifications(askBattery: Boolean) {
+        getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE).edit()
+            .putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+        askBatteryNext = askBattery
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun openNotificationSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
         }
     }
 
@@ -860,9 +1011,14 @@ class MainActivity : AppCompatActivity() {
 
         // `optString` renders a JSON null as the literal "null", so absent and
         // null values are both routed through `isNull` first.
-        fun optText(key: String): String =
-            if (json.isNull(key)) "—" else json.optString(key, "").ifBlank { "—" }
-        fun optTime(key: String): String = formatTimestampMs(json.optLong(key, 0))
+        // Absent values read the same on every platform (CLIENT-007): plain
+        // words in the summary rows, `<none>` or `<unknown>` under Advanced.
+        val unknown = getString(R.string.details_unknown)
+        fun optText(key: String, absent: String): String =
+            if (json.isNull(key)) absent else json.optString(key, "").ifBlank { absent }
+        fun optSeconds(key: String): String =
+            if (json.isNull(key)) "<unknown>" else "${json.optLong(key, 0)}s"
+        fun optTime(key: String): String = StatusTimestamp.full(json.optLong(key, 0))
 
         // Summary: dot, headline and one sentence.
         content.addView(LinearLayout(this).apply {
@@ -890,14 +1046,14 @@ class MainActivity : AppCompatActivity() {
         val account = mutableListOf<DetailRow>()
         if (loggedIn) {
             account += DetailRow(
-                Tone.GOOD, getString(R.string.details_signed_in), optText("account_email"),
-                getString(R.string.details_device_hint, optText("device_name")),
+                Tone.GOOD, getString(R.string.details_signed_in), optText("account_email", unknown),
+                getString(R.string.details_device_hint, optText("device_name", unknown)),
             )
             val partners = if (json.isNull("partner_count")) null else json.optInt("partner_count", 0)
             account += DetailRow(
                 if ((partners ?: 0) > 0) Tone.GOOD else Tone.WARN,
                 getString(R.string.details_partners),
-                partners?.toString() ?: "—",
+                partners?.toString() ?: unknown,
                 if (partners == 0) getString(R.string.details_partners_hint) else null,
             )
         } else {
@@ -941,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
             DetailRow(
                 if (lastShot > 0) Tone.GOOD else if (loggedIn) Tone.WARN else Tone.NEUTRAL,
                 getString(R.string.details_last_screenshot),
-                if (lastShot > 0) formatClock(lastShot) else getString(R.string.details_none),
+                if (lastShot > 0) StatusTimestamp.short(lastShot) else getString(R.string.details_none),
             ),
             DetailRow(null, getString(R.string.details_waiting_upload), (pendingHash + pendingBatch).toString()),
         )))
@@ -952,7 +1108,7 @@ class MainActivity : AppCompatActivity() {
         val errorRows = (0 until (recentErrors?.length() ?: 0)).mapNotNull { recentErrors?.optJSONObject(it) }.map { error ->
             error.optLong("at_ms", 0) to DetailRow(
                 null, getString(R.string.details_recent_error), error.optString("message"),
-                "${formatTimestampMs(error.optLong("at_ms", 0))} · ${error.optString("context")}",
+                "${StatusTimestamp.full(error.optLong("at_ms", 0))} · ${error.optString("context")}",
             )
         }
         content.addView(sectionLabel(getString(R.string.details_group_problems)))
@@ -971,7 +1127,13 @@ class MainActivity : AppCompatActivity() {
             "static_screen" -> "Screen unchanged since the last upload"
             "locked_or_screensaver" -> "Screen locked or screensaver active"
             "capture_failed" -> "Capture failed"
-            else -> "—"
+            else -> StatusTimestamp.NONE
+        }
+        // The capture loop is Android's daemon (CLIENT-007).
+        val monitorState = when {
+            VirtueAccessibilityService.isEnabled() -> "Running"
+            VirtueAccessibilityService.isPaused() -> "Paused"
+            else -> "Stopped"
         }
         val a11yStatus = when {
             VirtueAccessibilityService.isEnabled() -> "Active"
@@ -979,51 +1141,66 @@ class MainActivity : AppCompatActivity() {
             VirtueAccessibilityService.isConnected() -> "Connected (not running)"
             else -> "Not enabled"
         }
-        val hashBaseUrl = if (json.isNull("hash_base_url")) "default" else json.optString("hash_base_url", "").ifBlank { "default" }
+        val hashBaseUrl = optText("hash_base_url", "<default>")
         val logFile = java.io.File(filesDir, "core-data/logs").listFiles()?.maxByOrNull { it.lastModified() }
 
-        val advancedBody = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (advancedOpen) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
+        val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
-            DetailRow(null, "Device ID", optText("device_id")),
-            DetailRow(null, "API URL", optText("api_base_url")),
+            DetailRow(null, "Device ID", optText("device_id", StatusTimestamp.NONE)),
+            DetailRow(null, "API URL", optText("api_base_url", "<unknown>")),
             DetailRow(null, "Hash base URL", hashBaseUrl),
-            DetailRow(null, "Capture interval", "${json.optLong("capture_interval_seconds", 0)}s"),
-            DetailRow(null, "Batch window", "${json.optLong("batch_window_seconds", 0)}s"),
+            DetailRow(null, "Capture interval", optSeconds("capture_interval_seconds")),
+            DetailRow(null, "Batch window", optSeconds("batch_window_seconds")),
             DetailRow(null, "Build", BuildConfig.VIRTUE_BUILD_LABEL),
             DetailRow(null, "Accessibility service", a11yStatus),
+            DetailRow(null, "Monitor state", monitorState),
             DetailRow(null, "Waiting for hash", pendingHash.toString()),
             DetailRow(null, "Waiting in batch", pendingBatch.toString()),
             DetailRow(null, "Pending requests", json.optInt("pending_request_count", 0).toString()),
             DetailRow(null, "Last batch upload", optTime("last_batch_at_ms")),
             DetailRow(null, "Last loop", optTime("last_loop_at_ms")),
             DetailRow(null, "Last attempt", optTime("last_screenshot_attempt_at_ms")),
+            DetailRow(null, "Last screenshot", optTime("last_screenshot_at_ms")),
             DetailRow(null, "Last skip reason", skipReason),
-            DetailRow(null, "Log file", logFile?.absolutePath ?: "—"),
+            DetailRow(null, "Log file", logFile?.absolutePath ?: StatusTimestamp.NONE),
         ) + errorRows.ifEmpty {
-            listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), getString(R.string.details_none)))
+            listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), StatusTimestamp.NONE))
         }.map { it.second }))
         advancedBody.addView(tonalButton(getString(R.string.btn_open_log)) { openLogFile(logFile) }.topMargin(12))
         val test = tonalButton(getString(R.string.btn_take_test_screenshot)) { forceCapture() }
-        test.isEnabled = loggedIn && !Session.capturing
+        val a11yConnected = VirtueAccessibilityService.isConnected()
+        test.isEnabled = loggedIn && a11yConnected && !Session.capturing
         testButton = test
         advancedBody.addView(test.topMargin(8))
-        val message = text(Session.detailsMessage.orEmpty(), 14f, R.color.ink_3).apply {
+        val hint = if (loggedIn && !a11yConnected) getString(R.string.msg_force_capture_needs_accessibility) else Session.detailsMessage
+        val message = text(hint.orEmpty(), 14f, R.color.ink_3).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            visibility = if (Session.detailsMessage == null) View.GONE else View.VISIBLE
+            visibility = if (hint == null) View.GONE else View.VISIBLE
         }.topMargin(8) as TextView
         detailsMessageView = message
         advancedBody.addView(message)
 
+        content.addView(header)
+        content.addView(advancedBody)
+    }
+
+    /**
+     * A collapsible "Advanced" section: a header that toggles the returned
+     * body, telling [onToggle] the new state.
+     */
+    private fun advancedSection(open: Boolean, onToggle: (Boolean) -> Unit): Pair<View, LinearLayout> {
+        var isOpen = open
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (isOpen) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
         val chevron = ImageView(this).apply {
             setImageResource(R.drawable.ic_expand_more)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            rotation = if (advancedOpen) 180f else 0f
+            rotation = if (isOpen) 180f else 0f
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1037,16 +1214,16 @@ class MainActivity : AppCompatActivity() {
             })
             addView(chevron)
             setOnClickListener {
-                advancedOpen = !advancedOpen
-                advancedBody.visibility = if (advancedOpen) View.VISIBLE else View.GONE
-                chevron.rotation = if (advancedOpen) 180f else 0f
+                isOpen = !isOpen
+                body.visibility = if (isOpen) View.VISIBLE else View.GONE
+                chevron.rotation = if (isOpen) 180f else 0f
+                onToggle(isOpen)
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
-        content.addView(header)
-        content.addView(advancedBody)
+        return header to body
     }
 
     /** Shows [message] under the Advanced buttons, clearing it after 2.5 s when [clear] is set. */
@@ -1068,20 +1245,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun forceCapture() {
-        // CLIENT-008: no second request while one is running.
-        if (Session.capturing) return
+        // CLIENT-008: no second request while one is running. Without
+        // Accessibility no loop runs to answer it.
+        if (Session.capturing || !VirtueAccessibilityService.isConnected()) return
         Session.capturing = true
         testButton?.isEnabled = false
-        showDetailsMessage(getString(R.string.msg_force_capture_started), clear = false)
         val app = applicationContext
         Session.scope.launch {
+            // CLIENT-008: count down so the user can bring up the screen they want captured.
+            for (left in TEST_SCREENSHOT_DELAY_SECONDS downTo 1) {
+                val waiting = app.resources.getQuantityString(R.plurals.msg_force_capture_waiting, left, left)
+                showDetailsMessage(waiting, clear = false)
+                delay(1_000)
+            }
+            showDetailsMessage(app.getString(R.string.msg_force_capture_started), clear = false)
             // The native call waits for the batch to land, so its message
             // reports what actually happened rather than assuming an upload.
-            val raw = withContext(Dispatchers.IO) {
+            val raw = withDeadline(FORCE_CAPTURE_DEADLINE_MS) {
                 NativeBridge.nativeForceCapture()
-            }
+            } ?: """{"error":"timed out"}"""
             Session.capturing = false
-            Session.activity?.testButton?.isEnabled = true
+            Session.activity?.testButton?.isEnabled = VirtueAccessibilityService.isConnected()
 
             val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
             val error = if (report.isNull("error")) null else report.optString("error", "").ifBlank { null }
@@ -1120,7 +1304,7 @@ class MainActivity : AppCompatActivity() {
             EditorInfo.IME_ACTION_DONE,
             View.AUTOFILL_HINT_EMAIL_ADDRESS,
         )
-        email.setText(reportEmailDraft ?: AccountEmailStore.load(this).orEmpty())
+        email.setText(reportEmailDraft ?: accountEmail(statusJson()))
         email.doAfterTextChanged { reportEmailDraft = it?.toString().orEmpty() }
 
         val logs = MaterialCheckBox(this).apply {
@@ -1243,20 +1427,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatTimestampMs(ms: Long): String {
-        if (ms <= 0L) return "—"
-        return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
-    }
-
     private companion object {
+        const val FORCE_CAPTURE_DEADLINE_MS = 30_000L
         const val KEY_SCREEN = "screen"
+        const val TEST_SCREENSHOT_DELAY_SECONDS = 10
         const val KEY_ADVANCED_OPEN = "advanced_open"
+        const val KEY_SIGN_IN_ADVANCED_OPEN = "sign_in_advanced_open"
         const val KEY_EMAIL = "email"
         const val KEY_DEVICE = "device"
+        const val KEY_SERVER = "server"
+        /** The default server's web app. A self-hosted server names its own (CLIENT-034). */
+        const val DEFAULT_WEB_APP_URL = "https://app.virtueinitiative.org"
         const val KEY_REPORT_MESSAGE = "report_message"
         const val KEY_REPORT_EMAIL = "report_email"
         const val KEY_REPORT_LOGS = "report_logs"
         const val PREFS_PERMISSIONS = "permissions"
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
     }
+}
+
+/** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
+internal fun accountEmail(status: JSONObject): String =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** The server the sign-in form offers: the status's remembered server, or null (CLIENT-034). */
+internal fun rememberedServer(status: JSONObject): String? =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("remembered_server")) null else status.optString("remembered_server")
+
+/**
+ * What the home screen shows, so a status refresh rebuilds it only when this
+ * changes. The sign-in form keeps focus and the keyboard while the user types.
+ */
+internal fun homeScreenKey(
+    state: String,
+    status: JSONObject,
+    permissionsGranted: Boolean,
+    readyVersion: String?,
+): String {
+    val partners = if (status.isNull("partner_count")) 0 else status.optInt("partner_count", 0)
+    val lastScreenshot = status.optLong("last_screenshot_at_ms", 0)
+    // CLIENT-033: a new announcement shows without waiting for anything else to change.
+    val announcement = Announcement.fromStatus(status)
+    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$readyVersion/$announcement"
 }

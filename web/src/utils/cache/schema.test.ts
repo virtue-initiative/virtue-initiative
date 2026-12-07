@@ -30,6 +30,11 @@ describe('findSchemaDrift (WEB-015)', () => {
     expect(reason).toContain('schema version 0');
   });
 
+  it('rebuilds the cache of releases without X-Wing, dropping their failed marks (WEB-015, WEB-016)', () => {
+    // Version 1 workers marked a batch with an X-Wing wrapped key as permanently failed.
+    expect(findSchemaDrift(1, currentSchema())).toContain('schema version 1');
+  });
+
   it('reports drift when user_version is ahead', () => {
     const reason = findSchemaDrift(CACHE_SCHEMA_VERSION + 1, currentSchema());
     expect(reason).toContain(`does not match expected ${CACHE_SCHEMA_VERSION}`);

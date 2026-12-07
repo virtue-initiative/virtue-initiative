@@ -32,6 +32,8 @@ export const DEV: SeedUser = {
   salt: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]),
   keyIkm: bytes(32, 0x42),
   keyNonce: new Uint8Array([17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]),
+  // Sam and Jordan have none, like accounts that haven't logged in since X-Wing.
+  xwing: { seed: bytes(32, 0x77), nonce: bytes(12, 0x22) },
 };
 
 export const SAM: SeedUser = {
@@ -83,6 +85,12 @@ export interface SeedDevice {
   riskiness: number;
   // Days ago (0 = today) the device uploaded nothing, e.g. left at home.
   quietDays: number[];
+  // The client version it last reported (API-036), or null for an old client.
+  // Mixes 0.9.x and 0.10.x so the "Devices by version" preset's sort shows.
+  appVersion: string | null;
+  // True for a client that wraps batch keys for X-Wing where the reader has such a key
+  // (BATCH-005). The others stand for older clients, which wrap for X25519 only.
+  xwing?: boolean;
 }
 
 export const DEVICES: SeedDevice[] = [
@@ -94,6 +102,8 @@ export const DEVICES: SeedDevice[] = [
     form: 'desktop',
     riskiness: 0.15,
     quietDays: [],
+    appVersion: '0.10.0',
+    xwing: true,
   },
   {
     idHex: 'd0000000000040008000000000000002',
@@ -103,6 +113,7 @@ export const DEVICES: SeedDevice[] = [
     form: 'phone',
     riskiness: 0.15,
     quietDays: [3],
+    appVersion: '0.9.2',
   },
   {
     idHex: 'd0000000000040008000000000000003',
@@ -112,6 +123,8 @@ export const DEVICES: SeedDevice[] = [
     form: 'desktop',
     riskiness: 1,
     quietDays: [],
+    appVersion: '0.10.0',
+    xwing: true,
   },
   {
     idHex: 'd0000000000040008000000000000004',
@@ -121,6 +134,7 @@ export const DEVICES: SeedDevice[] = [
     form: 'desktop',
     riskiness: 1,
     quietDays: [2, 5],
+    appVersion: '0.9.2',
   },
   {
     idHex: 'd0000000000040008000000000000005',
@@ -130,6 +144,7 @@ export const DEVICES: SeedDevice[] = [
     form: 'phone',
     riskiness: 1,
     quietDays: [],
+    appVersion: '0.10.1-dev',
   },
   {
     idHex: 'd0000000000040008000000000000006',
@@ -140,6 +155,7 @@ export const DEVICES: SeedDevice[] = [
     riskiness: 1,
     // Not seen for the last couple of days, so it shows as offline.
     quietDays: [0, 1],
+    appVersion: null,
   },
   {
     idHex: 'd0000000000040008000000000000007',
@@ -149,6 +165,7 @@ export const DEVICES: SeedDevice[] = [
     form: 'desktop',
     riskiness: 0,
     quietDays: [],
+    appVersion: '0.9.0',
   },
 ];
 
@@ -327,7 +344,7 @@ export function generateBatches(now: number): SeedBatch[] {
           });
         }
         if (r.chance(0.12 * device.riskiness)) {
-          events.push({ ts: mid + 2 * MINUTE, risk: r.range(0.42, 0.6), type: 'capture_failed' });
+          events.push({ ts: mid + 2 * MINUTE, risk: 0.8, type: 'capture_failed' });
         }
         if (index === sessions.length - 1 && r.chance(0.35 * device.riskiness)) {
           // Stopped monitoring early, then turned it back on later.

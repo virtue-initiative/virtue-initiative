@@ -24,8 +24,8 @@
 //   virtue-windows-ci-runner --email <email> --password <password>
 //     --device-name <name> --run-duration-seconds N
 //
-// Respects the PROGRAMDATA environment variable for isolation, same as the
-// product code (`ClientPaths::discover`).
+// Respects the PROGRAMDATA environment variable for isolation, as an unpackaged
+// run of the product code does (`ClientPaths::discover`).
 
 use std::process::ExitCode;
 use std::thread;
@@ -69,7 +69,7 @@ fn main() -> ExitCode {
     }
 
     let manager = SessionManager { paths };
-    match manager.login_blocking(&args.email, &args.password, &args.device_name) {
+    match manager.login_blocking(&args.email, &args.password, &args.device_name, None) {
         Ok(device_id) => println!("ci-runner: logged in, device_id={device_id}"),
         Err(err) => {
             eprintln!("ci-runner: login failed: {err:#}");

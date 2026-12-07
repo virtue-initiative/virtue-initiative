@@ -1,5 +1,6 @@
 import { env, SELF } from 'cloudflare:test';
 import { clearMockEmailDeliveries, listMockEmailDeliveries } from '../src/lib/email';
+import { clearAnnouncementCache } from '../src/lib/announcements';
 import { clearFeatureFlagCache } from '../src/lib/feature-flags';
 import { resetHashServerMock } from './hash-server-mock';
 
@@ -26,6 +27,29 @@ export async function publicKeyFor(seed: string) {
 
 export function privateKeyFor(seed: string) {
   return Buffer.from(`priv:${seed}`).toString('base64');
+}
+
+// An X-Wing public key is 1,216 bytes (BATCH-005). The API only checks its length.
+export async function xwingPublicKeyFor(seed: string) {
+  const block = await sha256Bytes(`xwing-pub:${seed}`);
+  return Buffer.from(Array.from({ length: 1216 }, (_, i) => block[i % 32]!)).toString('base64');
+}
+
+/** The X-Wing fields of a signup, password reset or login request. */
+export async function xwingKeysFor(seed: string) {
+  return {
+    xwing_pub_key: await xwingPublicKeyFor(seed),
+    encrypted_xwing_priv_key: Buffer.from(`xwing-priv:${seed}`).toString('base64'),
+  };
+}
+
+/** Makes an account from before X-Wing, which no endpoint can create any more. */
+export async function removeXWingKey(userId: string) {
+  await env.DB.prepare(
+    'UPDATE users SET xwing_pub_key = NULL, encrypted_xwing_priv_key = NULL WHERE id = ?',
+  )
+    .bind(uuidToBytes(userId))
+    .run();
 }
 
 export function uuidToBytes(uuid: string): ArrayBuffer {
@@ -115,6 +139,7 @@ export async function signupAndGetCookie(
       password_salt,
       pub_key,
       encrypted_priv_key: priv_key,
+      ...(await xwingKeysFor(email)),
       ...(name ? { name } : {}),
       ...(timezone ? { timezone } : {}),
     }),
@@ -270,7 +295,9 @@ export async function clearDB(): Promise<void> {
   clearMockEmailDeliveries();
   resetHashServerMock();
   clearFeatureFlagCache();
+  clearAnnouncementCache();
   await env.DB.prepare('DELETE FROM feature_flags').run();
+  await env.DB.prepare('DELETE FROM announcements').run();
   await env.DB.prepare('DELETE FROM analytics_snapshots').run();
   await env.DB.prepare('DELETE FROM admins').run();
   await env.DB.prepare('DELETE FROM email_tokens').run();
