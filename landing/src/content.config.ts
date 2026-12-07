@@ -10,6 +10,9 @@ const blog = defineCollection({
     // The newsletter's email subject, when it shouldn't be the title (api-donate/README.md).
     subject: z.string().optional(),
     description: z.string(),
+    // How the newsletter email ends, instead of "Thanks for reading," and the author. The blog page
+    // does not show it (api-donate/README.md).
+    signature: z.string().optional(),
     // Fun trick to set time to 00:00:00, so that the date is actually correct
     pubDate: z.coerce.date().transform((date) => new Date(date.toISOString().split('T')[0] + ' ')),
     author: z.string().optional(),
