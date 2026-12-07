@@ -9,13 +9,6 @@
 #   version / notes: optional, shipped items only. The release notes post is found from the
 #           version (0.1.9 -> release-0-1-9), or named in `notes` when there is no version.
 
-- id: self-hosted-sign-in
-  title: Sign in to a server you run yourself
-  status: in-progress
-  issue: 928
-  description: >-
-    The apps will let you choose your own server at sign-in.
-
 - id: screenshot-checking
   title: Check each part of a screenshot on its own
   status: in-progress
@@ -93,6 +86,36 @@
   issue: 754
   description: >-
     Virtue does not run on Kindle Fire tablets yet, and we have not worked out how it could.
+
+- id: post-quantum-encryption
+  title: Encryption that holds up against quantum computers
+  status: shipped
+  shipped: 2026-12
+  version: 0.1.10
+  description: >-
+    New screenshots are locked with a key that combines our usual encryption with a newer kind
+    built to resist quantum computers. Each person who can see your screenshots needs the new
+    key, so sign in to the web app once and update your devices.
+
+- id: self-hosted-sign-in
+  title: Sign in to a server you run yourself
+  status: shipped
+  shipped: 2026-12
+  version: 0.1.10
+  issue: 928
+  description: >-
+    The apps let you sign in to a server you run yourself. Open Advanced on the sign-in screen
+    and enter its address.
+
+- id: mac-every-display
+  title: Capture every display on a Mac
+  status: shipped
+  area: Mac
+  shipped: 2026-12
+  version: 0.1.10
+  issue: 714
+  description: >-
+    The Mac app now takes a screenshot of each display, so nothing hides on a second screen.
 
 - id: new-look
   title: A new look for every app
