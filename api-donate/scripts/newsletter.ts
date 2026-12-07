@@ -100,6 +100,17 @@ interface Issue {
 }
 
 /**
+ * What ends the email, after the post. The frontmatter `signature` replaces the default, which is
+ * "Thanks for reading," and the `author`; write `\n` in it for a new line, or leave it empty for no
+ * sign-off. The blog page shows only the byline, so a signature is for the email alone.
+ */
+function signOff(meta: Record<string, string>): string {
+  const signature = meta.signature ?? (meta.author ? `Thanks for reading,\\n${meta.author}` : '');
+  // Two trailing spaces make each line start a new line in the same paragraph.
+  return signature ? `\n\n${signature.split('\\n').join('  \n')}` : '';
+}
+
+/**
  * Reads an issue. A blog post's frontmatter gives the subject, and its folder's images are
  * published beside the post at /blog/<slug>/<file> (landing/blog-assets.mjs), so `./image.png`
  * resolves there.
@@ -123,9 +134,7 @@ function readIssue(path: string): Issue {
     const postUrl = `${urls.landing}/blog/${slug}`;
     return {
       subject: meta.subject || meta.title,
-      // The author signs off the email, as the byline does on the blog. The two trailing spaces
-      // make the name start a new line in the same paragraph.
-      markdown: `# ${meta.title}\n\n${body}${meta.author ? `\n\nThanks for reading,  \n${meta.author}` : ''}`,
+      markdown: `# ${meta.title}\n\n${body}${signOff(meta)}`,
       baseUrl: inFolder ? `${postUrl}/` : `${urls.landing}/blog/`,
       postUrl,
       name: slug,

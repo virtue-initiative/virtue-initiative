@@ -143,8 +143,10 @@ bun run newsletter unsubscribe reader@example.com --env prod
 ```
 
 For a blog post, the frontmatter `subject` is the email's subject, or the `title` if it has none.
-The `title` is still the email's heading, the `author` signs off the end of the email under "Thanks for reading," (the blog shows only the
-byline), and the email links to the post. Relative links and images point at the published post, so deploy the landing
+The `title` is still the email's heading, the email ends with "Thanks for reading," and the `author` (the blog shows only the byline), and
+the email links to the post. To end it differently, set `signature` in the frontmatter, writing `\n`
+for a new line, for example `signature: "With thanks,\nAndrew"`. An empty `signature: ""` leaves the sign-off
+out. The blog page ignores it. Relative links and images point at the published post, so deploy the landing
 site before sending, and keep the post's images in its folder beside `index.md`. The landing build publishes them unchanged at
 `/blog/<folder>/<file>` (`landing/blog-assets.mjs`), because the blog page's own copies are re-encoded
 WebP, which Outlook can't show. A post marked `draft: true` can't be sent. Any other Markdown file
