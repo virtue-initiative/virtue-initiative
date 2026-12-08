@@ -182,6 +182,9 @@ pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
     pub(crate) state: Arc<Mutex<DaemonState>>,
     request_tx: mpsc::Sender<DaemonRequest>,
     request_rx: Mutex<Option<mpsc::Receiver<DaemonRequest>>>,
+    /// Held for each `tick_once`, so two callers in one process take turns
+    /// rather than both reaching for the request receiver (CORE-015).
+    tick_once_lock: Mutex<()>,
     platform: P,
     pub(crate) api: A,
     pub(crate) config: Config,
@@ -222,6 +225,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             state: Arc::new(Mutex::new(state)),
             request_tx,
             request_rx: Mutex::new(Some(request_rx)),
+            tick_once_lock: Mutex::new(()),
             platform,
             api,
             config,
@@ -513,6 +517,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         server: Option<&str>,
         now_ms: i64,
     ) -> CoreResult<String> {
+        // CORE-008: a blank server means the build's default.
+        let server = server.filter(|s| !s.trim().is_empty());
         auth::login(
             state,
             &self.api,
@@ -623,6 +629,23 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         reply_rx
             .recv_timeout(REQUEST_TIMEOUT)
             .map_err(|_| CoreError::InvalidState("daemon loop unresponsive"))
+    }
+
+    /// `call` for a platform with no loop (CORE-015): queues the request,
+    /// runs one `tick_once` on this thread to apply it, and takes the reply
+    /// that tick left.
+    pub(crate) fn call_once<T>(
+        &self,
+        build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest,
+    ) -> CoreResult<T> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.request_tx
+            .send(build(reply_tx))
+            .map_err(|_| CoreError::InvalidState("daemon loop is not running"))?;
+        self.tick_once();
+        reply_rx
+            .try_recv()
+            .map_err(|_| CoreError::InvalidState("daemon tick did not apply the request"))
     }
 
     /// `server` is a server address the user chose (CORE-028), or `None` for
@@ -1021,33 +1044,19 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// trip, not a persistent background loop; see `architecture.md`), call
     /// this once per invocation instead of `run_forever`.
     ///
-    /// Not callable concurrently with `run_forever` or with itself on the
-    /// same `Daemon` (same restriction as `run_forever`, enforced the same
-    /// way — see `take_request_receiver`).
+    /// Two calls on the same `Daemon` take turns. Not callable while
+    /// `run_forever` runs (enforced by `take_request_receiver`).
     pub fn tick_once(&self) {
-        self.tick_once_with(false);
-    }
-
-    /// `tick_once`, but with a `force_capture_now` applied ahead of the
-    /// tick as if it had been queued (CORE-021). A `tick_once` caller has no
-    /// loop to service `force_capture_now`'s blocking request, so this is
-    /// how it asks for one.
-    pub fn tick_once_forced(&self) {
-        self.tick_once_with(true);
-    }
-
-    fn tick_once_with(&self, force_capture: bool) {
+        let _turn = self
+            .tick_once_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let rx = self.take_request_receiver();
         let now_ms = self.now_ms();
 
         let mut requests: Vec<DaemonRequest> = Vec::new();
         while let Ok(req) = rx.try_recv() {
             requests.push(req);
-        }
-        if force_capture {
-            // Nobody waits on this reply; the fire's send just fails quietly.
-            let (reply, _) = mpsc::channel();
-            requests.push(DaemonRequest::ForceCapture { reply });
         }
         // A finished DNS check needs no wakeup here: this tick records it.
         let (stopping, _) = take_signals(&mut requests);

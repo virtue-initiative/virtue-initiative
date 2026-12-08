@@ -60,7 +60,7 @@ object NativeBridge {
     fun isLoggedIn(): Boolean = status().optBoolean("is_authenticated", false)
 
     /** Returns the error message, or null on success. */
-    fun login(email: String, password: String, deviceName: String, server: String): String? =
+    fun login(email: String, password: String, deviceName: String, server: String?): String? =
         request(CoreRequest.login(email, password, deviceName, server)).errorMessage
 
     fun logout(): String? = request(CoreRequest.LOGOUT).errorMessage

@@ -721,8 +721,8 @@ class MainActivity : AppCompatActivity() {
             showLoginError(getString(R.string.msg_sign_in_required_fields))
             return
         }
-        // CLIENT-034: empty means the default server.
-        val server = serverDraft.orEmpty().trim()
+        // CLIENT-034: blank means the default server, which the core reads so (CORE-008).
+        val server = serverDraft
 
         showLoginError(null)
         Session.signingIn = true

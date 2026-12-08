@@ -30,6 +30,11 @@ use crate::module::upload::Upload;
 use crate::platform::{PlatformHooks, ReportHooks};
 use crate::state::load_state;
 
+/// The version of the requests and replies this core speaks, sent in every
+/// status (CORE-030). It goes up by one whenever a request or reply is added
+/// or changed, so an app can tell what the daemon it talks to understands.
+pub const PROTOCOL_VERSION: u32 = 1;
+
 /// Something an app asks of the core.
 ///
 /// The names and fields of the requests the socket carried before CORE-030
@@ -188,37 +193,73 @@ pub fn handle_json(json: &str, handle: impl FnOnce(Request) -> Reply) -> String 
 }
 
 impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
-    /// Answers one request (CORE-030). Blocks until the loop has applied it,
-    /// except `Status` and `ReportIssue`, which need nothing from the loop.
+    /// Answers one request (CORE-030) while `run_forever` runs on another
+    /// thread. Blocks until the loop has applied it, except `Status` and
+    /// `ReportIssue`, which need nothing from the loop.
     pub fn handle(&self, request: Request) -> Reply {
-        tracing::debug!(request = request.name(), "handling request");
+        self.handle_with(request, false)
+    }
+
+    /// [`Daemon::handle`] for a platform that drives the daemon with
+    /// `tick_once` and has no loop running (CORE-015): a request the loop
+    /// would apply is applied by one `tick_once` on this thread instead. A
+    /// `ForceCapture` takes its screenshot and uploads its batch in that tick,
+    /// so its reply needs no waiting (CORE-021).
+    pub fn handle_once(&self, request: Request) -> Reply {
+        self.handle_with(request, true)
+    }
+
+    fn handle_with(&self, request: Request, once: bool) -> Reply {
+        tracing::debug!(request = request.name(), once, "handling request");
         match request {
             Request::Login {
                 email,
                 password,
                 device_name,
                 server,
-            } => match self.login(&email, &password, device_name.as_deref(), server.as_deref()) {
-                Ok(device_id) => Reply::LoggedIn { device_id },
-                Err(err) => Reply::failed(&err),
-            },
-            Request::Logout => Reply::from_result(self.logout()),
+            } => {
+                let build = |reply| DaemonRequest::Login {
+                    email,
+                    password: password.0,
+                    device_name,
+                    server,
+                    reply,
+                };
+                let result = if once {
+                    self.call_once(build)
+                } else {
+                    self.call(build)
+                };
+                match result.and_then(|r| r) {
+                    Ok(device_id) => Reply::LoggedIn { device_id },
+                    Err(err) => Reply::failed(&err),
+                }
+            }
+            Request::Logout => {
+                let build = |reply| DaemonRequest::Logout { reply };
+                let result = if once {
+                    self.call_once(build)
+                } else {
+                    self.call(build)
+                };
+                Reply::from_result(result.and_then(|r| r))
+            }
             Request::Status => Reply::Status {
                 status: Box::new(self.status()),
             },
-            Request::NoteUserStop { source } => {
-                Reply::from_result(self.call(|reply| DaemonRequest::NoteUserStop { source, reply }))
-            }
+            Request::NoteUserStop { source } => Reply::from_result(
+                self.send(once, |reply| DaemonRequest::NoteUserStop { source, reply }),
+            ),
             Request::NoteUserStart => {
-                Reply::from_result(self.call(|reply| DaemonRequest::NoteUserStart { reply }))
+                Reply::from_result(self.send(once, |reply| DaemonRequest::NoteUserStart { reply }))
             }
-            Request::QueueUpload { upload } => {
-                Reply::from_result(self.call(|reply| DaemonRequest::QueueUpload { upload, reply }))
-            }
+            Request::QueueUpload { upload } => Reply::from_result(
+                self.send(once, |reply| DaemonRequest::QueueUpload { upload, reply }),
+            ),
             Request::FlushBatchNow => {
-                Reply::from_result(self.call(|reply| DaemonRequest::FlushBatchNow { reply }))
+                Reply::from_result(self.send(once, |reply| DaemonRequest::FlushBatchNow { reply }))
             }
-            Request::ForceCapture => self.force_capture_and_wait(),
+            Request::ForceCapture => self.force_capture_and_wait(once),
             Request::ReportIssue {
                 message,
                 contact_email,
@@ -244,16 +285,37 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         }
     }
 
+    /// Hands a request that replies with nothing to the loop, or to one
+    /// `tick_once` when `once`.
+    fn send(
+        &self,
+        once: bool,
+        build: impl FnOnce(std::sync::mpsc::Sender<()>) -> DaemonRequest,
+    ) -> CoreResult<()> {
+        if once {
+            self.call_once(build)
+        } else {
+            self.call(build)
+        }
+    }
+
     /// CORE-021, then waits for the batch holding the screenshot as CLIENT-008
-    /// describes, so the reply says what actually happened.
-    fn force_capture_and_wait(&self) -> Reply {
+    /// describes, so the reply says what actually happened. With `once`, the
+    /// tick that applied the request already captured and uploaded, so there
+    /// is nothing to wait for.
+    fn force_capture_and_wait(&self, once: bool) -> Reply {
         let before = self.status();
-        if let Err(err) = self.call(|reply| DaemonRequest::ForceCapture { reply }) {
+        if let Err(err) = self.send(once, |reply| DaemonRequest::ForceCapture { reply }) {
             return Reply::failed(&err);
         }
+        let timeout = if once {
+            std::time::Duration::ZERO
+        } else {
+            force_capture::DEFAULT_UPLOAD_TIMEOUT
+        };
         match force_capture::wait_for_upload(
             &before,
-            force_capture::DEFAULT_UPLOAD_TIMEOUT,
+            timeout,
             force_capture::DEFAULT_POLL_INTERVAL,
             || Ok(self.status()),
             std::thread::sleep,
@@ -522,5 +584,111 @@ mod tests {
                 other => panic!("expected not_running, got {other:?}"),
             }
         }
+    }
+
+    fn vectors() -> serde_json::Value {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/vectors/requests.json");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    /// The vectors leave an absent optional field out, where serde writes
+    /// `null`.
+    fn without_nulls(value: serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => map
+                .into_iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k, without_nulls(v)))
+                .collect(),
+            serde_json::Value::Array(items) => items.into_iter().map(without_nulls).collect(),
+            other => other,
+        }
+    }
+
+    fn kind(value: &serde_json::Value) -> String {
+        match value {
+            serde_json::Value::String(name) => name.clone(),
+            serde_json::Value::Object(map) => map.keys().next().unwrap().clone(),
+            other => panic!("not a request or reply: {other}"),
+        }
+    }
+
+    // CORE-031: every example request and reply decodes and encodes back to
+    // itself, and every kind of request and reply has an example.
+    #[test]
+    fn the_example_requests_and_replies_match_the_types() {
+        let vectors = vectors();
+        let mut request_kinds = std::collections::BTreeSet::new();
+        for (name, json) in vectors["requests"].as_object().unwrap() {
+            let request: Request = serde_json::from_value(json.clone())
+                .unwrap_or_else(|err| panic!("request {name}: {err}"));
+            let again = without_nulls(serde_json::to_value(&request).unwrap());
+            assert_eq!(&again, json, "request {name}");
+            assert_eq!(request.name(), kind(json), "request {name}");
+            request_kinds.insert(kind(json));
+        }
+        let mut reply_kinds = std::collections::BTreeSet::new();
+        for (name, json) in vectors["replies"].as_object().unwrap() {
+            let reply: Reply = serde_json::from_value(json.clone())
+                .unwrap_or_else(|err| panic!("reply {name}: {err}"));
+            let again = without_nulls(serde_json::to_value(&reply).unwrap());
+            assert_eq!(&again, json, "reply {name}");
+            reply_kinds.insert(kind(json));
+        }
+
+        let every_request = [
+            "Login",
+            "Logout",
+            "Status",
+            "NoteUserStop",
+            "NoteUserStart",
+            "QueueUpload",
+            "FlushBatchNow",
+            "ForceCapture",
+            "ReportIssue",
+        ];
+        assert_eq!(request_kinds, every_request.map(String::from).into());
+        let every_reply = ["LoggedIn", "Ack", "Status", "Captured", "Error"];
+        assert_eq!(reply_kinds, every_reply.map(String::from).into());
+        // A new field on the status must get an example too.
+        let status = &vectors["replies"]["status"]["Status"]["status"];
+        let all_fields = serde_json::to_value(ServiceStatus::default()).unwrap();
+        let missing: Vec<_> = all_fields
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|key| status.get(key.as_str()).is_none())
+            .collect();
+        assert!(missing.is_empty(), "the status example lacks {missing:?}");
+        assert_eq!(status["protocol_version"], PROTOCOL_VERSION);
+    }
+
+    // CORE-030: the status says which version of the requests and replies
+    // the core speaks.
+    #[test]
+    fn status_carries_the_protocol_version() {
+        let scenario = Scenario::new();
+        match scenario.daemon.handle(Request::Status) {
+            Reply::Status { status } => assert_eq!(status.protocol_version, PROTOCOL_VERSION),
+            other => panic!("expected Status, got {other:?}"),
+        }
+    }
+
+    // CORE-015, CORE-030: with no loop running, handle_once applies the
+    // request in one tick and replies.
+    #[test]
+    fn handle_once_applies_a_request_without_a_loop() {
+        let scenario = Scenario::authenticated();
+        assert!(matches!(
+            scenario.daemon.handle_once(Request::NoteUserStop {
+                source: "ios_pause_button".to_string(),
+            }),
+            Reply::Ack
+        ));
+        assert!(matches!(
+            scenario.daemon.handle_once(Request::Logout),
+            Reply::Ack
+        ));
+        assert!(!scenario.daemon.status().is_authenticated);
     }
 }

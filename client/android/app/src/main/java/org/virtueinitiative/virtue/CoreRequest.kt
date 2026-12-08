@@ -12,15 +12,15 @@ object CoreRequest {
     val LOGOUT: String = JSONObject.quote("Logout")
     val FORCE_CAPTURE: String = JSONObject.quote("ForceCapture")
 
-    /** A blank [server] means the default server, so it is left out (CLIENT-034). */
-    fun login(email: String, password: String, deviceName: String, server: String): String =
+    /** A null or blank [server] means the default server; the core reads a blank one so (CORE-008). */
+    fun login(email: String, password: String, deviceName: String, server: String?): String =
         named(
             "Login",
             JSONObject()
                 .put("email", email)
                 .put("password", password)
                 .put("device_name", deviceName)
-                .apply { if (server.isNotBlank()) put("server", server.trim()) }
+                .apply { if (server != null) put("server", server) }
         )
 
     fun noteUserStop(source: String): String = named("NoteUserStop", JSONObject().put("source", source))

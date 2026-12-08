@@ -1,52 +1,89 @@
 package org.virtueinitiative.virtue
 
+import java.io.File
 import org.json.JSONObject
+import org.json.JSONTokener
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// CORE-030: the app's requests and the core's replies, as the JSON the core
-// reads and writes.
+// CORE-031: the requests the app builds and the replies it reads match the
+// shared examples in client/core/vectors/requests.json.
 class CoreRequestTest {
-    @Test
-    fun requestsWithoutFieldsAreBareNames() {
-        assertEquals("\"Status\"", CoreRequest.STATUS)
-        assertEquals("\"Logout\"", CoreRequest.LOGOUT)
-        assertEquals("\"ForceCapture\"", CoreRequest.FORCE_CAPTURE)
+    private val vectors = JSONObject(File("../../core/vectors/requests.json").readText())
+
+    private fun example(group: String, name: String): Any = vectors.getJSONObject(group).get(name)
+
+    /** Compares as JSON values, so key order does not matter. */
+    private fun assertSameJson(expected: Any, actual: String) {
+        val parsed = JSONTokener(actual).nextValue()
+        assertTrue("expected $expected, got $actual", same(expected, parsed))
     }
 
-    // CLIENT-034: a blank server box means the default server, so no `server`.
-    @Test
-    fun loginLeavesOutABlankServer() {
-        val login = JSONObject(CoreRequest.login("a@b.c", "pw", "Pixel 8", "  ")).getJSONObject("Login")
-        assertEquals("a@b.c", login.getString("email"))
-        assertEquals("Pixel 8", login.getString("device_name"))
-        assertFalse(login.has("server"))
+    private fun same(a: Any?, b: Any?): Boolean =
+        when {
+            a is JSONObject && b is JSONObject ->
+                a.keySet() == b.keySet() && a.keySet().all { same(a.get(it), b.get(it)) }
+            a is Number && b is Number -> a.toDouble() == b.toDouble()
+            else -> a == b
+        }
 
-        val custom = JSONObject(CoreRequest.login("a@b.c", "pw", "Pixel 8", " virtue.example.org "))
-        assertEquals("virtue.example.org", custom.getJSONObject("Login").getString("server"))
-    }
-
-    @Test
-    fun reportIssueLeavesOutABlankContactEmail() {
-        val report = JSONObject(CoreRequest.reportIssue("It froze.", " ", true)).getJSONObject("ReportIssue")
-        assertEquals("It froze.", report.getString("message"))
-        assertEquals(true, report.getBoolean("include_logs"))
-        assertFalse(report.has("contact_email"))
+    private fun reply(name: String): CoreReply {
+        val value = example("replies", name)
+        return CoreReply.parse(if (value is String) JSONObject.quote(value) else value.toString())
     }
 
     @Test
-    fun readsEachKindOfReply() {
-        val ack = CoreReply.parse("\"Ack\"")
+    fun buildsTheExampleRequests() {
+        assertSameJson(example("requests", "status"), CoreRequest.STATUS)
+        assertSameJson(example("requests", "logout"), CoreRequest.LOGOUT)
+        assertSameJson(example("requests", "force_capture"), CoreRequest.FORCE_CAPTURE)
+        assertSameJson(
+            example("requests", "login"),
+            CoreRequest.login("ada@example.org", "correct horse", "Ada's laptop", "virtue.example.org"),
+        )
+        assertSameJson(
+            example("requests", "login_default_server"),
+            CoreRequest.login("ada@example.org", "correct horse", "Ada's laptop", null),
+        )
+        assertSameJson(example("requests", "note_user_stop"), CoreRequest.noteUserStop("tray_stop_monitoring"))
+        assertSameJson(
+            example("requests", "report_issue"),
+            CoreRequest.reportIssue("Monitoring stopped after an update.", "ada@example.org", true),
+        )
+        assertSameJson(
+            example("requests", "report_issue_anonymous"),
+            CoreRequest.reportIssue("Monitoring stopped after an update.", " ", false),
+        )
+    }
+
+    @Test
+    fun readsTheExampleReplies() {
+        assertEquals("dev_0123", reply("logged_in").body?.getString("device_id"))
+
+        val ack = reply("ack")
         assertEquals("Ack", ack.kind)
         assertNull(ack.errorMessage)
 
-        val status = CoreReply.parse("""{"Status":{"status":{"is_authenticated":true}}}""")
-        assertEquals(true, status.body?.getJSONObject("status")?.getBoolean("is_authenticated"))
+        // The fields the app reads from the status.
+        val status = reply("status").body!!.getJSONObject("status")
+        assertEquals(true, status.getBoolean("is_authenticated"))
+        assertEquals("ada@example.org", status.getString("account_email"))
+        assertEquals("dev_0123", status.getString("device_id"))
+        assertEquals(1765000002000L, status.getLong("last_screenshot_at_ms"))
+        assertEquals("virtue.example.org", status.getString("remembered_server"))
+        assertEquals("https://app.example.org", status.getString("web_app_url"))
+        assertEquals("urgent", status.getJSONObject("announcement").getString("level"))
+        assertEquals(1, status.getInt("protocol_version"))
 
-        val error = CoreReply.parse("""{"Error":{"code":"failed","message":"Invalid email or password"}}""")
-        assertEquals("Invalid email or password", error.errorMessage)
+        val captured = reply("captured")
+        assertEquals("Captured", captured.kind)
+        assertEquals("not_captured", captured.body?.getString("outcome"))
+        assertEquals("No screenshot was taken because the screen was locked.", captured.body?.getString("message"))
+
+        assertEquals("Sign in failed. Server error.", reply("error").errorMessage)
+        assertEquals("not_running", reply("error_not_running").body?.getString("code"))
         assertEquals("request failed", CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
     }
 }

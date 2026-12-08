@@ -161,12 +161,18 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 - `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured` or `pending`, and `message` the matching CLIENT-008 wording.
 - `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "message is required" before anything is sent.
 - When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`.
+- A platform that drives the daemon with `tick_once` (CORE-015) MUST answer through `handle_once(request) -> reply`, which applies a request the loop would apply with one `tick_once` on the caller's thread, then replies. Its `ForceCapture` reply MUST NOT wait beyond that tick.
+- `protocol_version` in the status (CORE-010) MUST go up by one whenever a request or reply is added or changed.
+
+### CORE-031 Request and reply examples
+
+`client/core/vectors/requests.json` MUST hold an example of every CORE-030 request and reply, and of every status field, with an absent optional field left out. The core MUST be tested to decode each example and encode it back to the same JSON. Each app that builds requests or reads replies in its own language MUST be tested against the same examples, so that a field renamed on one side fails CI.
 
 ### CORE-008 login
 
 `login(email, password, device_name?, server?) -> device_id`
 
-When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
+When `server` is present and not blank, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent or blank, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent or blank. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
 
 ### CORE-009 logout
 
@@ -185,7 +191,7 @@ status() -> {
   last_skip_reason, last_batch_at_ms,
   recent_errors,
   api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
-  announcement
+  announcement, protocol_version
 }
 ```
 
@@ -204,6 +210,7 @@ MUST return, without blocking on the loop:
 - `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
 - `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
 - `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
+- `protocol_version` — the version of the CORE-030 requests and replies this core speaks. A status without it comes from a core older than CORE-030 and MUST be read as version 0.
 
 Every field except `is_running` MUST be derivable from persisted state plus the compile-time configuration, so a client whose daemon process is not running can compute the same status from `state_path` alone and report only `is_running: false`.
 
@@ -241,7 +248,7 @@ MUST stop the loop after its current tick. The loop MAY be started again afterwa
 
 `tick_once()`
 
-MUST apply and persist any currently-queued requests, then MUST run exactly one tick, then MUST return — without waiting for a scheduled wakeup and without looping. For a platform with no way to keep a background thread alive between invocations (iOS's Safari-extension native message handler, which the OS only guarantees runs for the duration of one request/response round trip — see `architecture.md`), this MUST be the method called once per invocation instead of `run_forever`. MUST NOT be called concurrently with `run_forever` or with itself on the same `Daemon`.
+MUST apply and persist any currently-queued requests, then MUST run exactly one tick, then MUST return — without waiting for a scheduled wakeup and without looping. For a platform with no way to keep a background thread alive between invocations (iOS's Safari-extension native message handler, which the OS only guarantees runs for the duration of one request/response round trip — see `architecture.md`), this MUST be the method called once per invocation instead of `run_forever`. MUST NOT be called while `run_forever` runs on the same `Daemon`. Two calls on the same `Daemon` MUST take turns rather than fail.
 
 ### CORE-021 force_capture_now
 
@@ -249,7 +256,7 @@ MUST apply and persist any currently-queued requests, then MUST run exactly one 
 
 MUST take a screenshot on the next tick even if one is not yet due, still honoring the locked/screensaver gate, and MUST then force the batch holding it to upload as `flush_batch_now` does.
 
-A platform that drives the daemon with `tick_once` has no loop to service this request while the caller waits for it. It MUST instead be able to ask for a single `tick_once` that applies a `force_capture_now` before the tick, as if that request had been queued.
+A platform that drives the daemon with `tick_once` has no loop to service this request while the caller waits for it. It MUST instead send the `ForceCapture` request with `handle_once` (CORE-030), whose one tick takes the screenshot and uploads its batch.
 
 ## CORE-016 State persistence
 
