@@ -52,7 +52,11 @@ describe('Admin access control (API-051)', () => {
       body: method === 'POST' ? JSON.stringify({ preset: 'recent_signups' }) : undefined,
     });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'Forbidden' });
+    expect(await res.json()).toEqual({
+      code: 'forbidden',
+      message: 'You do not have permission to do that. Ask an administrator for access.',
+      error: 'You do not have permission to do that. Ask an administrator for access.',
+    });
   });
 
   it.each(routes)('%s %s returns 200 for an admin', async (method, path) => {
@@ -216,7 +220,7 @@ describe('Admin queries (API-055)', () => {
     const res = await query(cookie, { sql: 'SELECT * FROM no_such_table' });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string; details: { message: string } };
-    expect(body.error).toBe('Query failed');
+    expect(body).toMatchObject({ code: 'query_failed' });
     expect(body.details.message).toMatch(/no_such_table/);
   });
 
@@ -309,7 +313,7 @@ describe('Admin query cost guard (API-055)', () => {
       error: string;
       details: { code: string; tables: string[]; plan: string[] };
     };
-    expect(body.error).toBe('Query would scan a large table');
+    expect(body).toMatchObject({ code: 'query_full_scan' });
     expect(body.details.code).toBe('full_scan');
     expect(body.details.tables).toEqual(['batches']);
     expect(body.details.plan.some((line) => line.startsWith('SCAN'))).toBe(true);

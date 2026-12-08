@@ -172,6 +172,8 @@ describe('POST /d/device (API-035)', () => {
     const sent = (await listEmailDeliveries()).slice(before);
     expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([['email_verification', EMAIL]]);
     expect(await res.json()).toEqual({
+      code: 'email_unverified',
+      message: 'Please verify your email before logging in. A verification email has been sent.',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
   });

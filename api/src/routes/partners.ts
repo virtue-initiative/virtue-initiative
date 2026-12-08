@@ -32,6 +32,7 @@ import { sendEmail } from '../lib/email';
 import { serializeWatchers, serializeWatching } from '../lib/serializers';
 import { assertTokenPurpose, generateOpaqueToken, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
+import { apiError, notFound } from '../lib/errors';
 
 const partners = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -45,11 +46,17 @@ partners.post(
     const { email, replace_id: replaceId } = c.req.valid('json');
 
     if (!currentUser) {
-      return c.json({ error: 'Not found' }, 404);
+      return notFound(c);
     }
 
     if (currentUser.email.toLowerCase() === email) {
-      return c.json({ error: 'Bad Request', details: { email: ['Cannot invite yourself'] } }, 400);
+      return apiError(c, {
+        code: 'cannot_invite_self',
+        // Released web clients match this exact string to read details (API-075).
+        message: 'Bad Request',
+        status: 400,
+        details: { email: ['Cannot invite yourself'] },
+      });
     }
 
     // API-023: resending replaces an invite that was never accepted.
@@ -58,13 +65,17 @@ partners.post(
       replaceId &&
       (!replaced || replaced.watching_user_id !== userId || replaced.status !== 'pending')
     ) {
-      return c.json({ error: 'Not found' }, 404);
+      return notFound(c);
     }
 
     const existing = await findPartnerInviteForOwner(c.env.DB, userId, email);
 
     if (existing && existing.id !== replaced?.id) {
-      return c.json({ error: 'Partnership already exists' }, 409);
+      return apiError(c, {
+        code: 'partnership_exists',
+        message: 'A partnership already exists with that address. Remove it before inviting again.',
+        status: 409,
+      });
     }
 
     if (replaced) {
@@ -132,7 +143,11 @@ partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (
   try {
     assertTokenPurpose(token, 'partner_invite');
   } catch {
-    return c.json({ error: 'Invalid or expired invite' }, 400);
+    return apiError(c, {
+      code: 'invalid_invite',
+      message: 'Invalid or expired invite. Ask for a new invitation.',
+      status: 400,
+    });
   }
 
   const invite = await findPartnerByInviteTokenHash(c.env.DB, hashOpaqueToken(token));
@@ -144,12 +159,20 @@ partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (
     !invite.invite_expires_at ||
     invite.invite_expires_at < Date.now()
   ) {
-    return c.json({ error: 'Invalid or expired invite' }, 400);
+    return apiError(c, {
+      code: 'invalid_invite',
+      message: 'Invalid or expired invite. Ask for a new invitation.',
+      status: 400,
+    });
   }
 
   const owner = await findUserById(c.env.DB, invite.watching_user_id);
   if (!owner) {
-    return c.json({ error: 'Invalid or expired invite' }, 400);
+    return apiError(c, {
+      code: 'invalid_invite',
+      message: 'Invalid or expired invite. Ask for a new invitation.',
+      status: 400,
+    });
   }
 
   return c.json({
@@ -175,13 +198,21 @@ partners.post(
     try {
       assertTokenPurpose(token, 'partner_invite');
     } catch {
-      return c.json({ error: 'Invalid or expired invite' }, 400);
+      return apiError(c, {
+        code: 'invalid_invite',
+        message: 'Invalid or expired invite. Ask for a new invitation.',
+        status: 400,
+      });
     }
 
     const invite = await findPartnerByInviteTokenHash(c.env.DB, hashOpaqueToken(token));
 
     if (!currentUser || !invite) {
-      return c.json({ error: 'Invalid or expired invite' }, 400);
+      return apiError(c, {
+        code: 'invalid_invite',
+        message: 'Invalid or expired invite. Ask for a new invitation.',
+        status: 400,
+      });
     }
 
     if (invite.status === 'accepted' && invite.watcher_user_id === userId) {
@@ -189,7 +220,11 @@ partners.post(
     }
 
     if (invite.status !== 'pending') {
-      return c.json({ error: 'Invalid or expired invite' }, 400);
+      return apiError(c, {
+        code: 'invalid_invite',
+        message: 'Invalid or expired invite. Ask for a new invitation.',
+        status: 400,
+      });
     }
 
     if (
@@ -197,11 +232,19 @@ partners.post(
       !invite.invite_expires_at ||
       invite.invite_expires_at < Date.now()
     ) {
-      return c.json({ error: 'Invalid or expired invite' }, 400);
+      return apiError(c, {
+        code: 'invalid_invite',
+        message: 'Invalid or expired invite. Ask for a new invitation.',
+        status: 400,
+      });
     }
 
     if (invite.watching_user_id === userId) {
-      return c.json({ error: 'You cannot accept your own partner invite' }, 409);
+      return apiError(c, {
+        code: 'own_partner_invite',
+        message: 'You cannot accept your own partner invite. Ask someone else to accept it.',
+        status: 409,
+      });
     }
 
     const existing = await findPartnerForOwnerAndUser(
@@ -211,7 +254,11 @@ partners.post(
       invite.id,
     );
     if (existing) {
-      return c.json({ error: 'Partnership already exists' }, 409);
+      return apiError(c, {
+        code: 'partnership_exists',
+        message: 'A partnership with this person already exists. Check your Partners page.',
+        status: 409,
+      });
     }
 
     await acceptPartner(c.env.DB, {
@@ -259,7 +306,7 @@ partners.get('/partner', authenticateWebSession(), async (c) => {
   const currentUser = await findUserById(c.env.DB, userId);
 
   if (!currentUser) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const [owned, incoming] = await Promise.all([
@@ -288,7 +335,7 @@ partners.delete('/partner/:id', authenticateWebSession(), async (c) => {
   const currentUser = userResult.value;
 
   if (!partnership || !currentUser) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const canDelete =
@@ -297,7 +344,7 @@ partners.delete('/partner/:id', authenticateWebSession(), async (c) => {
     (partnership.watcher_user_id === null && partnership.watcher_email === currentUser.email);
 
   if (!canDelete) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   await deletePartnerById(c.env.DB, partnerId);

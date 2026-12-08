@@ -3,6 +3,7 @@ import { sendEmail } from './email';
 import { issueEmailToken } from './email-tokens';
 import { EMAIL_VERIFICATION_TTL_MS } from './email-domain';
 import { HELP_EMAIL, renderEmailVerificationTemplate } from './email/templates';
+import { apiError } from './errors';
 import { Env, Variables } from '../types/bindings';
 
 export async function sendVerificationEmail(
@@ -46,16 +47,15 @@ export async function unverifiedLoginResponse(
   );
   const sent = await sendVerificationEmail(c, user, verificationToken, 'email_verification');
   if (sent.bounce_id) {
-    return c.json(
-      {
-        error: `Email to your address bounced, so we could not send a verification email. Email ${HELP_EMAIL} for help.`,
-        code: 'email_bounced',
-      },
-      403,
-    );
+    return apiError(c, {
+      code: 'email_bounced',
+      message: `Email to your address bounced, so we could not send a verification email. Email ${HELP_EMAIL} for help.`,
+      status: 403,
+    });
   }
-  return c.json(
-    { error: 'Please verify your email before logging in. A verification email has been sent.' },
-    403,
-  );
+  return apiError(c, {
+    code: 'email_unverified',
+    message: 'Please verify your email before logging in. A verification email has been sent.',
+    status: 403,
+  });
 }
