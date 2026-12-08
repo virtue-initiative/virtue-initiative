@@ -176,12 +176,13 @@ export async function findUserById(db: D1Database, userId: string) {
     xwing_pub_key: ArrayBuffer | null;
     encrypted_xwing_priv_key: ArrayBuffer | null;
     feature_flags: string;
+    dns_filter_domain: string | null;
   }>(
     db
       .prepare(
         `SELECT id, email, name, email_verified, email_bounced_at, settings,
                 pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key,
-                feature_flags
+                feature_flags, dns_filter_domain
          FROM users
          WHERE id = ?`,
       )
@@ -362,6 +363,7 @@ export async function updateUser(
     encrypted_priv_key?: ArrayBuffer;
     xwing_pub_key?: ArrayBuffer;
     encrypted_xwing_priv_key?: ArrayBuffer;
+    dns_filter_domain?: string | null;
   },
 ) {
   const updates: string[] = [];
@@ -431,6 +433,11 @@ export async function updateUser(
   if (fields.encrypted_xwing_priv_key !== undefined) {
     updates.push('encrypted_xwing_priv_key = ?');
     params.push(fields.encrypted_xwing_priv_key);
+  }
+
+  if (fields.dns_filter_domain !== undefined) {
+    updates.push('dns_filter_domain = ?');
+    params.push(fields.dns_filter_domain);
   }
 
   if (updates.length === 0) {
@@ -558,11 +565,12 @@ export async function findDeviceById(db: D1Database, deviceId: string) {
     name: string;
     platform: string;
     app_version: string | null;
+    dns_filter_disabled: number;
     created_at: number;
   }>(
     db
       .prepare(
-        'SELECT id, owner, name, platform, app_version, created_at FROM devices WHERE id = ?',
+        'SELECT id, owner, name, platform, app_version, dns_filter_disabled, created_at FROM devices WHERE id = ?',
       )
       .bind(uuidToBytes(deviceId)),
     ['id', 'owner'],
@@ -584,24 +592,34 @@ export async function findOwnedDevice(db: D1Database, deviceId: string, ownerId:
     owner: string;
     name: string;
     platform: string;
+    dns_filter_disabled: number;
     created_at: number;
   }>(
     db
       .prepare(
-        'SELECT id, owner, name, platform, created_at FROM devices WHERE id = ? AND owner = ?',
+        'SELECT id, owner, name, platform, dns_filter_disabled, created_at FROM devices WHERE id = ? AND owner = ?',
       )
       .bind(uuidToBytes(deviceId), uuidToBytes(ownerId)),
     ['id', 'owner'],
   );
 }
 
-export async function updateDevice(db: D1Database, deviceId: string, fields: { name?: string }) {
+export async function updateDevice(
+  db: D1Database,
+  deviceId: string,
+  fields: { name?: string; dns_filter_disabled?: boolean },
+) {
   const updates: string[] = [];
   const params: SqlValue[] = [];
 
   if (fields.name !== undefined) {
     updates.push('name = ?');
     params.push(fields.name);
+  }
+
+  if (fields.dns_filter_disabled !== undefined) {
+    updates.push('dns_filter_disabled = ?');
+    params.push(fields.dns_filter_disabled ? 1 : 0);
   }
 
   if (updates.length === 0) {
@@ -678,6 +696,7 @@ export async function listDevicesForOwners(db: D1Database, ownerIds: string[]) {
     owner: string;
     name: string;
     platform: string;
+    dns_filter_disabled: number;
     created_at: number;
     deleted_at: number | null;
   }>(
@@ -686,7 +705,7 @@ export async function listDevicesForOwners(db: D1Database, ownerIds: string[]) {
         // No batches here (API-029): a device's last upload is derived by the web
         // app from the batches /data already sends it, and status comes from the
         // hash server's last_received (hashGetMany in lib/hash-server.ts).
-        `SELECT d.id, d.owner, d.name, d.platform, d.created_at, d.deleted_at
+        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled, d.created_at, d.deleted_at
          FROM devices d
          WHERE d.owner IN (${placeholders(ownerIds.length)})
          ORDER BY d.created_at DESC`,
@@ -1165,13 +1184,17 @@ type AccessRecipientRow = {
   xwing_pub_key: ArrayBuffer | null;
 };
 
-// Also returns the owner's flag overrides (API-061), since the owner's row is
-// already being read here for their public key.
+// Also returns the owner's flag overrides (API-061) and DNS check domain (CORE-029),
+// since the owner's row is already being read here for their public key.
 export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId: string) {
   const [owner, partners] = await Promise.all([
-    firstWithUuidFields<AccessRecipientRow & { feature_flags: string }>(
+    firstWithUuidFields<
+      AccessRecipientRow & { feature_flags: string; dns_filter_domain: string | null }
+    >(
       db
-        .prepare('SELECT id, pub_key, xwing_pub_key, feature_flags FROM users WHERE id = ?')
+        .prepare(
+          'SELECT id, pub_key, xwing_pub_key, feature_flags, dns_filter_domain FROM users WHERE id = ?',
+        )
         .bind(uuidToBytes(ownerId)),
       ['id'],
     ),
@@ -1194,6 +1217,7 @@ export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId:
       ...partners.filter((partner) => partner.pub_key),
     ],
     ownerFlagOverrides: parseFlagOverrides(owner?.feature_flags ?? null),
+    ownerDnsFilterDomain: owner?.dns_filter_domain ?? null,
   };
 }
 
