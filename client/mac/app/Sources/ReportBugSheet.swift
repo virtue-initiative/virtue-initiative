@@ -13,6 +13,7 @@ struct ReportIssueView: View {
     @State private var isSending = false
     @State private var errorText: String?
     @State private var showNoEmailWarning = false
+    @State private var escapeMonitor: Any?
     @FocusState private var emailFocused: Bool
 
     var body: some View {
@@ -92,17 +93,35 @@ struct ReportIssueView: View {
             "We can't reply to you without your email address.",
             isPresented: $showNoEmailWarning
         ) {
-            Button("Add Email", role: .cancel) {
-                // Focus does not take while the alert is still up.
-                DispatchQueue.main.async { emailFocused = true }
-            }
+            Button("Add Email", role: .cancel) { addEmail() }
+                // Return must not send a report nobody can reply to.
+                .keyboardShortcut(.defaultAction)
             Button("Send Anyway") { submit() }
+        }
+        // The default shortcut takes Esc away from the cancel button, so handle it here.
+        .onChange(of: showNoEmailWarning) { shown in
+            if let escapeMonitor {
+                NSEvent.removeMonitor(escapeMonitor)
+            }
+            escapeMonitor = nil
+            guard shown else { return }
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53 else { return event }
+                showNoEmailWarning = false
+                addEmail()
+                return nil
+            }
         }
         .onAppear {
             if contactEmail.isEmpty {
                 contactEmail = coordinator.accountEmail ?? ""
             }
         }
+    }
+
+    private func addEmail() {
+        // Focus does not take while the alert is still up.
+        DispatchQueue.main.async { emailFocused = true }
     }
 
     /// The system checkbox ignores `.tint` and stays system blue, so draw one
