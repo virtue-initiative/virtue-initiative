@@ -24,8 +24,12 @@ export interface Env {
   BUG_REPORT_EMAIL: string;
   // Comma-separated SNS topic ARNs accepted by POST /email/sns (API-041). Unset rejects all.
   SNS_TOPIC_ARNS?: string;
-  // Tests only: pins this root for POST /app-store/notifications instead of Apple's (API-072).
+  // Tests and local dev only: pins this root for POST /app-store/notifications instead of
+  // Apple's, for requests to localhost (API-072). A deploy fails if it is set.
   APP_STORE_ROOT_SHA256?: string;
+  // The App Store environment whose notifications this deployment acts on: Production or
+  // Sandbox (API-072). Unset acts on none.
+  APP_STORE_ENVIRONMENT?: string;
   // Cloudflare Turnstile secret for the signup and newsletter forms. Unset rejects them.
   TURNSTILE_SECRET_KEY?: string;
   // HMAC key for the made-up salt of an unknown email (API-015). Unset falls back to a random

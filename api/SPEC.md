@@ -1072,11 +1072,13 @@ The server MUST reject a request with **HTTP 400** if the body is not this shape
 - every certificate is valid at the payload's `signedDate` (an app transaction, which may have none, uses its `receiptCreationDate`, or the current time when it has neither)
 - the JWS signature verifies against the first certificate's key
 
-Tests MAY pin a different root through the `APP_STORE_ROOT_SHA256` binding. Production MUST NOT set it.
+Tests and local development MAY pin a different root through the `APP_STORE_ROOT_SHA256` binding. The server MUST honor it only for a request whose host is `localhost`, `127.0.0.1` or `[::1]`, so a deployed server pins Apple's root even when the binding is set. A deployed Worker MUST NOT set it, and the deploy check MUST fail if it is set.
 
 The server MUST ignore a notification whose bundle ID is not the iOS app's, and MUST respond **HTTP 200** to every notification type it does not act on, since Apple retries any other status.
 
-For `RESCIND_CONSENT`, which Apple sends when a parent or guardian withdraws consent for a minor in a region that requires it, the server MUST verify `appData.signedAppTransactionInfo` the same way and read its `appTransactionId`. It MUST then log out every device whose `app_transaction_id` matches, exactly as `POST /d/logout` does (see API-037). Apple stops the app from launching, but the Safari extension runs in Safari, so revoking the device is what stops its uploads.
+The server MUST also ignore a notification whose `signedDate` is missing, more than 10 days in the past (Apple retries an unacknowledged notification for about a week) or more than 5 minutes in the future. It MUST ignore one whose environment (`appData.environment`) is not the deployment's, which the `APP_STORE_ENVIRONMENT` binding names: `Production` for the production deployment and `Sandbox` for staging and local development. When the binding is unset, it MUST act on no notification.
+
+For `RESCIND_CONSENT`, which Apple sends when a parent or guardian withdraws consent for a minor in a region that requires it, the server MUST verify `appData.signedAppTransactionInfo` the same way and read its `appTransactionId`. It MUST then log out every device whose `app_transaction_id` matches and that was registered no later than the notification's `signedDate`, exactly as `POST /d/logout` does (see API-037). A replayed notification therefore cannot log out a device registered after consent was given again. Apple stops the app from launching, but the Safari extension runs in Safari, so revoking the device is what stops its uploads.
 
 For an accepted notification the server MUST respond **HTTP 200** with
 

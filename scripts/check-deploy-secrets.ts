@@ -27,9 +27,15 @@ const REQUIRED: Record<string, string[]> = {
 };
 
 // In `Env` but never deployed as a secret: api/cloudflare.config.ts adds COMMIT_SHA only when
-// the deploy sets it, and only local dev sets DEV_R2_ROUTE. Only the tests set
-// APP_STORE_ROOT_SHA256 (API-072), to pin a throwaway CA in place of Apple's.
-const NOT_SECRETS = ['COMMIT_SHA', 'DEV_R2_ROUTE', 'APP_STORE_ROOT_SHA256'];
+// the deploy sets it, and only local dev sets DEV_R2_ROUTE.
+const NOT_SECRETS = ['COMMIT_SHA', 'DEV_R2_ROUTE'];
+
+// In `Env` for tests and local dev only, and dangerous on a deployed Worker, so the check fails
+// if one is set there as a secret or a var. APP_STORE_ROOT_SHA256 pins the throwaway CA whose
+// private keys are in api/test in place of Apple's (API-072).
+const FORBIDDEN: Record<string, string[]> = {
+  api: ['APP_STORE_ROOT_SHA256'],
+};
 
 type Target = { project: string; mode: string };
 
@@ -111,11 +117,18 @@ async function checkUsage(): Promise<boolean> {
       const known = new Set([
         ...required,
         ...NOT_SECRETS,
+        ...(FORBIDDEN[project] ?? []),
         ...Object.keys(settings.vars ?? {}),
         ...(settings.d1_databases ?? []).map((binding: { binding: string }) => binding.binding),
         ...(settings.r2_buckets ?? []).map((binding: { binding: string }) => binding.binding),
         ...(settings.ratelimits ?? []).map((binding: { name: string }) => binding.name),
       ]);
+      for (const name of (FORBIDDEN[project] ?? []).filter(
+        (name) => name in (settings.vars ?? {}),
+      )) {
+        console.error(`${project} (${mode}) sets ${name} in cloudflare.config.ts. Remove it.`);
+        ok = false;
+      }
       for (const name of [...used].filter((name) => !known.has(name))) {
         console.error(
           `${project} (${mode}) uses ${name}, which is not in cloudflare.config.ts. If it is a secret, add it to scripts/check-deploy-secrets.ts.`,
@@ -163,7 +176,13 @@ for (const target of targets) {
       `${label} is missing ${name}. Set it with: cd ${target.project} && bunx wrangler secret put ${name} --name ${worker}`,
     );
   }
-  if (missing.length > 0) ok = false;
+  const forbidden = (FORBIDDEN[target.project] ?? []).filter((name) => existing.has(name));
+  for (const name of forbidden) {
+    console.error(
+      `${label} has ${name} set, which only tests may set. Delete it with: cd ${target.project} && bunx wrangler secret delete ${name} --name ${worker}`,
+    );
+  }
+  if (missing.length > 0 || forbidden.length > 0) ok = false;
   else console.log(`${label} has all ${required.length} required secrets.`);
 }
 process.exit(ok ? 0 : 1);
