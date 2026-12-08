@@ -2,7 +2,7 @@
 
 A `virtue` command, a systemd user service that runs the shared Rust core, and a tray icon,
 shipped as a `.deb` for Debian and Ubuntu. What it does for users is specified in
-`client/SPEC.md` (CLIENT-020 to CLIENT-023), including every `virtue` subcommand.
+`client/SPEC.md` (CLIENT-020 to CLIENT-023 and CLIENT-036), including every `virtue` subcommand.
 
 - [DESIGN.md](DESIGN.md): how the `.deb` is built and how auto-update works.
 
@@ -36,6 +36,21 @@ cd client && ./linux/scripts/build-deb-docker.sh   # .deb in client/target-docke
 
 After installing, run `virtue login` inside your desktop session. The service starts for every
 logged-in user when the package is installed, and idles with capture off until you sign in.
+
+## Shell completion
+
+The `.deb` installs completion for bash, zsh and fish, so it works with no setup. When you build
+the binary yourself, save a script in each shell's per-user completion directory:
+
+```bash
+mkdir -p ~/.local/share/bash-completion/completions ~/.zfunc ~/.config/fish/completions
+virtue completions bash > ~/.local/share/bash-completion/completions/virtue
+virtue completions zsh > ~/.zfunc/_virtue
+virtue completions fish > ~/.config/fish/completions/virtue.fish
+```
+
+For zsh, put `fpath=(~/.zfunc $fpath)` in `~/.zshrc` above the `compinit` line. Start a new shell
+to use the scripts. For an instance build, use its binary name in place of `virtue`.
 
 ## Side-by-side installs
 

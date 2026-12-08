@@ -115,6 +115,16 @@ for soname in $BUNDLE_SONAMES; do
     patchelf --set-rpath '$ORIGIN' "$PKG_DIR/usr/lib/$PKG_NAME/$soname"
 done
 
+# Generate completion scripts from the installed binary itself, so an instance
+# build completes its own binary name (CLIENT-036). These are the standard
+# completion directories, so no setup is needed after installing the package.
+mkdir -p "$PKG_DIR/usr/share/bash-completion/completions" \
+    "$PKG_DIR/usr/share/zsh/vendor-completions" \
+    "$PKG_DIR/usr/share/fish/vendor_completions.d"
+"$PKG_DIR/usr/bin/$BIN_NAME" completions bash > "$PKG_DIR/usr/share/bash-completion/completions/$BIN_NAME"
+"$PKG_DIR/usr/bin/$BIN_NAME" completions zsh > "$PKG_DIR/usr/share/zsh/vendor-completions/_$BIN_NAME"
+"$PKG_DIR/usr/bin/$BIN_NAME" completions fish > "$PKG_DIR/usr/share/fish/vendor_completions.d/$BIN_NAME.fish"
+
 # Bundle the eng.traineddata Tesseract language data file the same way the
 # .so libs above are bundled, instead of depending on the OS tesseract-ocr-eng
 # package (whose path/naming is distro-versioned, e.g.

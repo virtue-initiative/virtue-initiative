@@ -273,6 +273,11 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
 - An update MUST be installed when the chosen release's build label differs from `/usr/lib/virtue/build-label`. The download MUST be a valid `.deb`; a dependency failure MUST fall back to `apt-get install -f -y`. Installing re-runs CLIENT-003's restart.
 - Only one check MUST run at a time. A failed check exits non-zero and is retried at the next timer run.
 
+## CLIENT-036 Linux: shell completion
+
+- `virtue completions <shell>` MUST print a completion script for `bash`, `zsh` or `fish` on standard output. It MUST work with no daemon, config or sign-in, and the script MUST offer every `virtue` subcommand.
+- The Debian package MUST install the generated scripts at `usr/share/bash-completion/completions/<binary>`, `usr/share/zsh/vendor-completions/_<binary>` and `usr/share/fish/vendor_completions.d/<binary>.fish`, using the installed binary's name so completion works after installing with no setup.
+
 ## CLIENT-024 macOS: app, menu bar and daemon
 
 - The app is a menu bar app that opens its window at launch. The menu MUST offer Open Virtue; Log In when signed out; Test Screenshot when signed in; Check for Updates when updates are enabled; and Quit or Stop Monitoring and Quit.
