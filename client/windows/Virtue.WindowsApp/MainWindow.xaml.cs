@@ -1353,6 +1353,12 @@ public sealed partial class MainWindow : Window
 
         _reportValidationError = null;
         var contactEmail = _reportEmailBox.Text.Trim();
+        if (ViewModel.NeedsEmailWarning(contactEmail) && !await ConfirmSendWithoutEmailAsync())
+        {
+            _reportEmailBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         var succeeded = await ViewModel.SubmitBugReportAsync(
             message,
             string.IsNullOrEmpty(contactEmail) ? null : contactEmail,
@@ -1371,6 +1377,20 @@ public sealed partial class MainWindow : Window
         {
             Navigate(Screen.Home);
         }
+    }
+
+    /// <summary>True for "Send anyway"; "Add email" and Escape send nothing (CLIENT-016).</summary>
+    private async Task<bool> ConfirmSendWithoutEmailAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Content = new TextBlock { Text = "We can't reply to you without your email address.", TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
+            PrimaryButtonText = "Add email",
+            SecondaryButtonText = "Send anyway",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        ApplyDialogTheme(dialog, (AccentBrush, AccentHoverBrush, AccentPressedBrush));
+        return await ShowDialogAsync(dialog) == ContentDialogResult.Secondary;
     }
 
     public async Task<bool> ShowStopMonitoringConfirmationAsync()

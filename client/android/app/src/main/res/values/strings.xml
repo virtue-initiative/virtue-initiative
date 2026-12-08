@@ -40,6 +40,8 @@
     <string name="open_log_no_viewer">No app on this device can open a text file.</string>
     <string name="btn_report_bug">Report an issue</string>
     <string name="btn_send_report">Send report</string>
+    <string name="btn_add_email">Add email</string>
+    <string name="btn_send_anyway">Send anyway</string>
     <string name="btn_install_update">Install update %1$s</string>
 
     <!-- App updates -->
@@ -71,6 +73,7 @@
     <string name="dialog_report_bug_title">Report an issue</string>
     <string name="report_bug_description_hint">Describe the issue</string>
     <string name="report_bug_message_required">Please describe the issue.</string>
+    <string name="dialog_report_no_email_message">We can\'t reply to you without your email address.</string>
     <string name="report_bug_send_failed">Failed to send the report.</string>
     <string name="dialog_report_sent_title">Report sent</string>
     <string name="dialog_report_sent_message">Thanks, your report was sent to the Virtue Initiative team.</string>

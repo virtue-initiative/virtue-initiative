@@ -341,6 +341,8 @@ fn report_issue(
     contact_email: Option<String>,
     yes: bool,
 ) -> Result<()> {
+    // `--message` or `--yes` means the caller isn't here to be warned (CLIENT-016).
+    let warn_without_email = message.is_none() && !yes;
     let message = match message {
         Some(message) => message,
         None => {
@@ -361,7 +363,14 @@ fn report_issue(
         None if device_credentials.is_some() => None,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
-            let entered = rl.readline("Contact email (optional, press Enter to skip): ")?;
+            let mut entered = rl.readline("Contact email (optional, press Enter to skip): ")?;
+            while warn_without_email && entered.trim().is_empty() {
+                println!("We can't reply to you without your email address.");
+                if !prompt_yes_no("Add email?", true)? {
+                    break;
+                }
+                entered = rl.readline("Contact email: ")?;
+            }
             let entered = entered.trim();
             (!entered.is_empty()).then(|| entered.to_string())
         }

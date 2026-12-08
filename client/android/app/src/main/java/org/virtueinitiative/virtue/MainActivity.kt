@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
@@ -1322,18 +1323,7 @@ class MainActivity : AppCompatActivity() {
         val send = filledButton(getString(R.string.btn_send_report)) {}
         send.isEnabled = !Session.sendingReport
 
-        send.setOnClickListener {
-            if (Session.sendingReport) return@setOnClickListener
-            val body = message.text?.toString()?.trim().orEmpty()
-            if (body.isEmpty()) {
-                Session.reportError = getString(R.string.report_bug_message_required)
-                error.text = Session.reportError
-                error.visibility = View.VISIBLE
-                return@setOnClickListener
-            }
-            Session.reportError = null
-            error.visibility = View.GONE
-            val contactEmail = email.text?.toString()?.trim().orEmpty()
+        fun submit(body: String, contactEmail: String) {
             val attachLogs = logs.isChecked
             val details = androidPlatformDetails()
             val app = applicationContext
@@ -1347,6 +1337,34 @@ class MainActivity : AppCompatActivity() {
                 if (failure != null) Session.reportError = app.getString(R.string.report_bug_send_failed)
                 Session.activity?.onReportFinished(failure == null)
             }
+        }
+
+        send.setOnClickListener {
+            if (Session.sendingReport) return@setOnClickListener
+            val body = message.text?.toString()?.trim().orEmpty()
+            if (body.isEmpty()) {
+                Session.reportError = getString(R.string.report_bug_message_required)
+                error.text = Session.reportError
+                error.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            Session.reportError = null
+            error.visibility = View.GONE
+            val contactEmail = email.text?.toString()?.trim().orEmpty()
+            if (!needsEmailWarning(signedIn(statusJson()), contactEmail)) {
+                submit(body, contactEmail)
+                return@setOnClickListener
+            }
+            MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.dialog_report_no_email_message)
+                .setPositiveButton(R.string.btn_add_email) { _, _ ->
+                    email.requestFocus()
+                    WindowCompat.getInsetsController(window, email).show(WindowInsetsCompat.Type.ime())
+                }
+                .setNegativeButton(R.string.btn_send_anyway) { _, _ ->
+                    if (!Session.sendingReport) submit(body, contactEmail)
+                }
+                .show()
         }
 
         content.addView(messageLayout)
@@ -1450,6 +1468,10 @@ class MainActivity : AppCompatActivity() {
 internal fun accountEmail(status: JSONObject): String =
     // optString alone would read a JSON null as the text "null".
     if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** Whether Send must warn first: signed out with no email, no one can reply (CLIENT-016). */
+internal fun needsEmailWarning(signedIn: Boolean, contactEmail: String): Boolean =
+    !signedIn && contactEmail.isBlank()
 
 /** The server the sign-in form offers: the status's remembered server, or null (CLIENT-034). */
 internal fun rememberedServer(status: JSONObject): String? =
