@@ -118,8 +118,19 @@ pub fn request<A: ApiTransport>(
     request: Request,
     saved: impl FnOnce() -> CoreResult<SavedState<A>>,
 ) -> Reply {
-    let result = ClientController::connect(sock).and_then(|mut client| client.request(&request));
-    match result {
+    // Any failure to connect counts as the daemon not running, whatever the
+    // error (CORE-030): only a daemon that accepted the connection and then
+    // failed to answer is alive but unreachable.
+    let mut client = match ClientController::connect(sock) {
+        Ok(client) => client,
+        Err(_) => {
+            return match saved() {
+                Ok(saved) => saved.handle(request),
+                Err(err) => Reply::error(ErrorCode::Failed, err.to_string()),
+            };
+        }
+    };
+    match client.request(&request) {
         Ok(Reply::Error(error)) if error.message.is_empty() => {
             // CORE-025: an older daemon could fail a request with no message.
             let what = match request {
@@ -130,16 +141,8 @@ pub fn request<A: ApiTransport>(
             Reply::error(error.code, format!("{what} failed"))
         }
         Ok(reply) => reply,
-        Err(err) if is_not_running(&err) => match saved() {
-            Ok(saved) => saved.handle(request),
-            Err(err) => Reply::error(ErrorCode::Failed, err.to_string()),
-        },
         Err(err) => Reply::error(ErrorCode::Failed, err.to_string()),
     }
-}
-
-fn is_not_running(err: &CoreError) -> bool {
-    matches!(err, CoreError::Ipc(message) if message == NOT_RUNNING)
 }
 
 const NOT_RUNNING: &str = "daemon is not running";
@@ -411,7 +414,40 @@ mod tests {
                     Duration::from_secs(60),
                 ),
                 state_path: state_dir.join("event_state.json"),
-                api: MockApiClient::new(),
+                api: Box::new(|_| Ok(MockApiClient::new())),
+                report: Arc::new(crate::platform::NoReportHooks),
+            })
+        };
+
+        match request(&sock, Request::Status, saved) {
+            Reply::Status { status } => assert!(!status.is_running),
+            other => panic!("expected Status, got {other:?}"),
+        }
+        match request(&sock, Request::Logout, saved) {
+            Reply::Error(error) => assert_eq!(error.code, ErrorCode::NotRunning),
+            other => panic!("expected not_running, got {other:?}"),
+        }
+    }
+
+    // CORE-030: a connect that fails for any reason, not only a missing or
+    // refusing socket, counts as the daemon not running. Here the socket
+    // path is too long to connect to at all.
+    #[test]
+    fn any_failure_to_connect_counts_as_not_running() {
+        let state_dir = scratch_path("saved-long", "");
+        let sock = state_dir.join("x".repeat(200)).join("daemon.sock");
+        let saved = || {
+            Ok(SavedState {
+                config: Config::new(
+                    "https://ipc-test.invalid",
+                    "test-device",
+                    "test-platform",
+                    state_dir.clone(),
+                    Duration::from_secs(60),
+                    Duration::from_secs(60),
+                ),
+                state_path: state_dir.join("event_state.json"),
+                api: Box::new(|_| Ok(MockApiClient::new())),
                 report: Arc::new(crate::platform::NoReportHooks),
             })
         };

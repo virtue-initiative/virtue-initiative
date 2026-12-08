@@ -313,11 +313,10 @@ pub extern "C" fn virtue_ios_native_request(request_json: *const c_char) -> *mut
 
 fn saved_state(core: &IosCore) -> Result<SavedState<HttpApiClient>> {
     let config = build_core_config(&core.state_dir);
-    let api = HttpApiClient::new(&config)?;
     Ok(SavedState {
         config,
         state_path: core.state_dir.join("event_state.json"),
-        api,
+        api: Box::new(HttpApiClient::new),
         report: core.report.clone(),
     })
 }
@@ -325,9 +324,10 @@ fn saved_state(core: &IosCore) -> Result<SavedState<HttpApiClient>> {
 /// The status built from the state file, which is parsed again only when the
 /// file changes. The app polls status every 2 s on the main thread, and the
 /// file holds every pending screenshot, so parsing it on each poll is slow.
-/// It's read with serde rather than `load_state`, since CORE-017's backup of
-/// an unparseable file is for the daemon about to overwrite it: a poller would
-/// write a fresh copy every 2 s for as long as the file stayed broken.
+/// It's read with `read_state` rather than `load_state`, since CORE-017's
+/// backup of an unparseable file is for the daemon about to overwrite it: a
+/// poller would write a fresh copy every 2 s for as long as the file stayed
+/// broken.
 fn status_from_state_file(core: &IosCore) -> Result<ServiceStatus> {
     let path = core.state_dir.join("event_state.json");
     let stamp = fs::metadata(&path)
@@ -341,12 +341,7 @@ fn status_from_state_file(core: &IosCore) -> Result<ServiceStatus> {
     let status = match (stamp, cache.as_ref()) {
         (Some(stamp), Some((cached_stamp, cached))) if stamp == *cached_stamp => cached.clone(),
         _ => {
-            let state: DaemonState = match fs::read(&path) {
-                Ok(bytes) if !bytes.is_empty() => {
-                    serde_json::from_slice(&bytes).unwrap_or_default()
-                }
-                _ => DaemonState::default(),
-            };
+            let state: DaemonState = virtue_core::read_state(&path);
             // No loop keeps running in either process (CORE-015).
             let status = status::build(&state, &build_core_config(&core.state_dir), false);
             *cache = stamp.map(|stamp| (stamp, status.clone()));

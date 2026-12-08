@@ -88,7 +88,7 @@ pub fn request(paths: &ClientPaths, request: Request) -> Reply {
 fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
     let config = build_core_config(paths);
     Ok(SavedState {
-        api: HttpApiClient::new(&config)?,
+        api: Box::new(HttpApiClient::new),
         state_path: paths.state_dir.join("event_state.json"),
         config,
         report: Arc::new(LinuxReport),

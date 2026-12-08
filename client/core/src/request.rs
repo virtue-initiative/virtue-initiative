@@ -28,7 +28,7 @@ use crate::model::{DeviceCredentials, Redacted, ServiceStatus};
 use crate::module::status;
 use crate::module::upload::Upload;
 use crate::platform::{PlatformHooks, ReportHooks};
-use crate::state::load_state;
+use crate::state::read_state;
 
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
@@ -329,6 +329,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     }
 }
 
+/// Builds an API client from the configuration, for [`SavedState`].
+pub type BuildApi<A> = Box<dyn Fn(&Config) -> CoreResult<A>>;
+
 /// What a caller whose daemon is not running answers from (CORE-030):
 /// `Status` and `ReportIssue` from the saved state, and `not_running` for the
 /// rest.
@@ -336,19 +339,23 @@ pub struct SavedState<A: ApiTransport> {
     /// The same configuration the daemon is built with.
     pub config: Config,
     pub state_path: PathBuf,
-    pub api: A,
+    /// Builds the API client, which only `ReportIssue` needs, so a status
+    /// poll while the daemon is down does not build one each time.
+    pub api: BuildApi<A>,
     pub report: Arc<dyn ReportHooks>,
 }
 
 impl<A: ApiTransport> SavedState<A> {
     pub fn handle(&self, request: Request) -> Reply {
         match request {
-            Request::Status => match load_state::<DaemonState>(&self.state_path) {
-                Ok(state) => Reply::Status {
+            // Read without CORE-017's backup: this caller never writes the
+            // file, and apps poll status every few seconds.
+            Request::Status => {
+                let state = read_state::<DaemonState>(&self.state_path);
+                Reply::Status {
                     status: Box::new(status::build(&state, &self.config, false)),
-                },
-                Err(err) => Reply::failed(&err),
-            },
+                }
+            }
             Request::ReportIssue {
                 message,
                 contact_email,
@@ -356,11 +363,15 @@ impl<A: ApiTransport> SavedState<A> {
             } => {
                 // Attributed to the device when its credentials can be read,
                 // and sent anonymously otherwise (CLIENT-016).
-                let credentials = load_state::<DaemonState>(&self.state_path)
-                    .ok()
-                    .and_then(|state| state.auth.device_credentials);
+                let credentials = read_state::<DaemonState>(&self.state_path)
+                    .auth
+                    .device_credentials;
+                let api = match (self.api)(&self.config) {
+                    Ok(api) => api,
+                    Err(err) => return Reply::failed(&err),
+                };
                 report_issue(
-                    &self.api,
+                    &api,
                     &self.config.platform_name,
                     credentials.as_ref(),
                     &*self.report,
@@ -445,13 +456,18 @@ mod tests {
         }
     }
 
-    fn saved_state(scenario: &Scenario) -> SavedState<MockApiClient> {
-        SavedState {
+    /// The saved state for `scenario`, and the mock API its `ReportIssue`
+    /// sends through.
+    fn saved_state(scenario: &Scenario) -> (SavedState<MockApiClient>, MockApiClient) {
+        let api = MockApiClient::new();
+        let built = api.clone();
+        let saved = SavedState {
             config: scenario.daemon.config.clone(),
             state_path: scenario.state_dir.join("event_state.json"),
-            api: MockApiClient::new(),
+            api: Box::new(move |_| Ok(built.clone())),
             report: Arc::new(FakeReport),
-        }
+        };
+        (saved, api)
     }
 
     // CORE-030: requests and replies the socket carried before CORE-030
@@ -547,7 +563,7 @@ mod tests {
     #[test]
     fn the_saved_state_answers_status_and_report_issue() {
         let scenario = Scenario::authenticated();
-        let saved = saved_state(&scenario);
+        let (saved, api) = saved_state(&scenario);
 
         match saved.handle(Request::Status) {
             Reply::Status { status } => {
@@ -560,7 +576,7 @@ mod tests {
             saved.handle(report_issue("It froze.", false)),
             Reply::Ack
         ));
-        let state = saved.api.state();
+        let state = api.state();
         assert_eq!(
             state.bug_reports[0].bearer.as_deref(),
             Some("scenario-device-refresh")
@@ -568,12 +584,38 @@ mod tests {
         assert_eq!(state.bug_reports[0].logs, None);
     }
 
+    // CORE-017, CORE-030: a status read while the daemon is down treats an
+    // unparseable state file as signed out but leaves no backup behind, since
+    // apps poll status every few seconds and would leave one per poll. Nor
+    // does it build an API client, which only ReportIssue needs.
+    #[test]
+    fn a_saved_status_reads_a_broken_state_file_without_backing_it_up() {
+        let scenario = Scenario::new();
+        let (mut saved, _) = saved_state(&scenario);
+        saved.api = Box::new(|_| panic!("Status must not build an API client"));
+        std::fs::write(&saved.state_path, b"{not json").unwrap();
+
+        for _ in 0..3 {
+            match saved.handle(Request::Status) {
+                Reply::Status { status } => assert!(!status.is_authenticated),
+                other => panic!("expected Status, got {other:?}"),
+            }
+        }
+
+        let backups: Vec<_> = std::fs::read_dir(&scenario.state_dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"))
+            .collect();
+        assert!(backups.is_empty(), "status wrote backups: {backups:?}");
+    }
+
     // CORE-030: with the daemon down, any other request fails with
     // `not_running`.
     #[test]
     fn the_saved_state_refuses_requests_that_need_the_daemon() {
         let scenario = Scenario::new();
-        let saved = saved_state(&scenario);
+        let (saved, _) = saved_state(&scenario);
         for request in [
             Request::Logout,
             Request::ForceCapture,

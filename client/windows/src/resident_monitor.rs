@@ -187,11 +187,10 @@ pub fn request(request: Request) -> Reply {
 fn saved_state() -> Result<SavedState<HttpApiClient>> {
     let paths = ClientPaths::discover()?;
     let config = build_core_config(&paths);
-    let api = HttpApiClient::new(&config)?;
     Ok(SavedState {
         config,
         state_path: paths.state_dir.join("event_state.json"),
-        api,
+        api: Box::new(HttpApiClient::new),
         report: Arc::new(WindowsReport::new(&paths)),
     })
 }

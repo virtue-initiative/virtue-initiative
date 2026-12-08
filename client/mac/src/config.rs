@@ -88,11 +88,10 @@ pub fn request(paths: &ClientPaths, request: Request) -> Reply {
 
 fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
     let config = build_core_config(paths);
-    let api = HttpApiClient::new(&config)?;
     Ok(SavedState {
         config,
         state_path: paths.state_dir.join("event_state.json"),
-        api,
+        api: Box::new(HttpApiClient::new),
         report: Arc::new(MacReport::new(paths)),
     })
 }

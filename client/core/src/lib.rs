@@ -40,4 +40,4 @@ pub use module::upload::Upload;
 pub use platform::{LifecycleHooks, NoReportHooks, PlatformHooks, ReportHooks, ScreenshotHooks};
 pub use request::{ErrorCode, ErrorReply, Reply, Request, SavedState};
 pub use rng::{OsRandomSource, RandomSource};
-pub use state::{load_state, store_state};
+pub use state::{load_state, read_state, store_state};

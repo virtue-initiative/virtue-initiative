@@ -9,6 +9,18 @@ use serde::de::DeserializeOwned;
 
 use crate::error::CoreResult;
 
+/// Reads the state at `path` for a caller that will not write it back, such
+/// as a status poll while the daemon is down. An unparseable file reads as the
+/// default, as in [`load_state`], but is not backed up: only the daemon about
+/// to overwrite it needs the copy, and a poller would make a new one on every
+/// poll for as long as the file stayed broken (CORE-017).
+pub fn read_state<T: Default + DeserializeOwned>(path: &Path) -> T {
+    match std::fs::read(path) {
+        Ok(bytes) if !bytes.is_empty() => serde_json::from_slice(&bytes).unwrap_or_default(),
+        _ => T::default(),
+    }
+}
+
 pub fn load_state<T: Default + DeserializeOwned>(path: &Path) -> CoreResult<T> {
     if !path.exists() {
         return Ok(T::default());
