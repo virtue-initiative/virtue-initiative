@@ -61,10 +61,11 @@ private func virtue_mac_native_daemon_exe_path(
 private func virtue_mac_native_free_string(_ value: UnsafeMutablePointer<CChar>?)
 
 /// Result of a single daemon status poll (CLIENT-015). A running daemon
-/// answers with `is_running: true`. A refused connection means the daemon is
-/// genuinely gone, and the core then answers from the saved state with
-/// `is_running: false`. Any other failure, such as a timeout, means it is
-/// alive but busy (e.g. blocked on a login network call).
+/// answers with `is_running: true`. When the connection fails for any reason
+/// the daemon counts as gone, and the core answers from the saved state with
+/// `is_running: false` (CORE-030). A daemon that accepted the connection but
+/// failed to answer, such as on a timeout, is alive but busy (e.g. blocked on
+/// a login network call).
 enum DaemonStatus {
     case running
     case stopped

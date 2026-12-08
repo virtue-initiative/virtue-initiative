@@ -99,10 +99,19 @@ final class MonitoringCoordinator: ObservableObject {
             unexpectedStopMessage = "Core initialization failed: \(initError)"
         }
         Task {
-            // The server of the last sign-in prefills the form (CLIENT-034).
-            if let server = await refreshSessionState()?.rememberedServer {
-                serverAddress = server
-                advancedExpanded = true
+            // `ensureDaemonRunning` below restarts the daemon, so this first
+            // read can land mid-restart and get no answer. Retry briefly so a
+            // signed-in user isn't shown the sign-in form, and the server of
+            // the last sign-in still prefills it (CLIENT-034).
+            for _ in 0..<10 {
+                if let status = await refreshSessionState() {
+                    if let server = status.rememberedServer {
+                        serverAddress = server
+                        advancedExpanded = true
+                    }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
         // Ask for Screen Recording right away, before sign-in, so the first
@@ -321,7 +330,7 @@ final class MonitoringCoordinator: ObservableObject {
     /// long the daemon takes to answer. This bit us before; don't regress it.
     private struct PolledSnapshot {
         let status: DaemonStatus
-        /// Set only while the daemon is running.
+        /// The daemon's status, or the one saved on disk while it's stopped.
         let coreStatus: CoreServiceStatus?
         /// Nil when this tick skipped the check (CLIENT-025).
         let screenRecording: ScreenRecordingCheck?
@@ -357,8 +366,8 @@ final class MonitoringCoordinator: ObservableObject {
                 let reply = NativeBridge.status()
                 let status = DaemonStatus(reply: reply)
                 var coreStatus: CoreServiceStatus?
-                if status == .running, case .status(let running) = reply {
-                    coreStatus = running
+                if case .status(let saved) = reply {
+                    coreStatus = saved
                 }
                 return PolledSnapshot(
                     status: status,
@@ -389,6 +398,12 @@ final class MonitoringCoordinator: ObservableObject {
             gracefulShutdown
             || (postRelaunchGraceUntil.map { Date() < $0 } ?? false)
 
+        // While the daemon is stopped, its saved status still says who is
+        // signed in, so the sign-in form doesn't show to a signed-in user.
+        if snapshot.status == .stopped, let status = snapshot.coreStatus {
+            applySession(status)
+        }
+
         switch snapshot.status {
         case .unreachable:
             // Connected but slow to answer (e.g. flushing a batch after
@@ -416,13 +431,17 @@ final class MonitoringCoordinator: ObservableObject {
         }
 
         if let status = snapshot.coreStatus {
-            loggedIn = status.isAuthenticated
-            deviceId = status.deviceId ?? "<none>"
+            applySession(status)
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
             coreStatus = status
-            accountEmail = status.accountEmail
         }
+    }
+
+    private func applySession(_ status: CoreServiceStatus) {
+        loggedIn = status.isAuthenticated
+        deviceId = status.deviceId ?? "<none>"
+        accountEmail = status.accountEmail
     }
 
     /// Reads the session from the core's status, which comes from the saved
@@ -436,9 +455,7 @@ final class MonitoringCoordinator: ObservableObject {
         guard case .status(let status) = reply else {
             return nil
         }
-        loggedIn = status.isAuthenticated
-        deviceId = status.deviceId ?? "<none>"
-        accountEmail = status.accountEmail
+        applySession(status)
         return status
     }
 
