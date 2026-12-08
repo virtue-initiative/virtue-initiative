@@ -908,8 +908,14 @@ export function renderBugReportTemplate(input: {
 
   const text = [...details, '', input.message].join('\n');
 
+  // SES rejects subjects with line breaks or other control characters, so the
+  // summary collapses each run of them to one space and counts whole code points.
+  const summary = Array.from(input.message.replace(/[\s\p{Cc}]+/gu, ' ').trim())
+    .slice(0, 80)
+    .join('');
+
   return {
-    subject: `Issue report: ${input.message.slice(0, 80)}`,
+    subject: `Issue report: ${summary}`,
     text,
     html: `<pre>${escapeHtml(text)}</pre>`,
   };
