@@ -400,11 +400,17 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // api/SPEC.md API-069 to API-071.
+  // api/SPEC.md API-069 to API-074.
   getAdminAnnouncements: () => req<Announcement[]>('/admin/announcements'),
 
   createAdminAnnouncement: (payload: CreateAnnouncementPayload) =>
     req<Announcement>('/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateAdminAnnouncement: (id: string, payload: CreateAnnouncementPayload) =>
+    req<Announcement>(`/admin/announcements/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   deleteAdminAnnouncement: (id: string) =>
     req<void>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
