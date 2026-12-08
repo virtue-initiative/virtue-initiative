@@ -1,0 +1,58 @@
+package org.virtueinitiative.virtue
+
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * CORE-030 requests, as the JSON the core decodes: a bare name for a request
+ * without fields, and `{"Name": {fields}}` otherwise.
+ */
+object CoreRequest {
+    val STATUS: String = JSONObject.quote("Status")
+    val LOGOUT: String = JSONObject.quote("Logout")
+    val FORCE_CAPTURE: String = JSONObject.quote("ForceCapture")
+
+    /** A blank [server] means the default server, so it is left out (CLIENT-034). */
+    fun login(email: String, password: String, deviceName: String, server: String): String =
+        named(
+            "Login",
+            JSONObject()
+                .put("email", email)
+                .put("password", password)
+                .put("device_name", deviceName)
+                .apply { if (server.isNotBlank()) put("server", server.trim()) }
+        )
+
+    fun noteUserStop(source: String): String = named("NoteUserStop", JSONObject().put("source", source))
+
+    /** A blank [contactEmail] is left out. */
+    fun reportIssue(message: String, contactEmail: String, includeLogs: Boolean): String =
+        named(
+            "ReportIssue",
+            JSONObject()
+                .put("message", message)
+                .put("include_logs", includeLogs)
+                .apply { if (contactEmail.isNotBlank()) put("contact_email", contactEmail.trim()) }
+        )
+
+    private fun named(name: String, fields: JSONObject): String = JSONObject().put(name, fields).toString()
+}
+
+/** A CORE-030 reply: its kind (`Ack`, `Status`, `Error`, ...) and its fields, if any. */
+class CoreReply(val kind: String, val body: JSONObject?) {
+    /** The message of an `Error` reply, or null for any other. */
+    val errorMessage: String?
+        get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { "request failed" } else null
+
+    companion object {
+        fun parse(json: String): CoreReply =
+            when (val value = JSONTokener(json).nextValue()) {
+                is String -> CoreReply(value, null)
+                is JSONObject -> value.keys().next().let { kind -> CoreReply(kind, value.optJSONObject(kind)) }
+                else -> error("not a reply: $json")
+            }
+
+        fun error(message: String): CoreReply =
+            CoreReply("Error", JSONObject().put("code", "failed").put("message", message))
+    }
+}

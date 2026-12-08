@@ -5,9 +5,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, anyhow};
 use once_cell::sync::OnceCell;
-use virtue_core::AuthState;
-use virtue_core::force_capture;
 use virtue_core::ipc::ClientController;
+use virtue_core::{AuthState, Reply, Request};
 use virtue_mac_platform::capture::{
     AccessCheck, CHECK_ACCESS_TIMEOUT, check_access_in_new_process, request_screen_capture_access,
 };
@@ -267,37 +266,24 @@ pub extern "C" fn virtue_mac_native_request_user_stop(source: *const c_char) -> 
 
 /// Forces an immediate screenshot capture (bypassing the normal interval-due
 /// gate, but still honoring the locked/screensaver and fingerprint-dedup
-/// gates) and requests an immediate batch flush, so the result uploads
-/// without waiting out the normal batch interval.
-///
-/// Then waits for the batch to actually land, so the UI can confirm what
-/// really happened rather than guessing. Returns JSON: either
-/// `{"outcome": …, "message": …}` (see `force_capture::ForcedCaptureOutcome`)
-/// or `{"error": …}`.
+/// gates) and waits for its batch to land, so the UI can confirm what really
+/// happened rather than guessing. The daemon does the waiting (CORE-030).
+/// Returns JSON: either `{"outcome": …, "message": …}` (see
+/// `force_capture::ForcedCaptureOutcome`) or `{"error": …}`.
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_force_capture() -> *mut c_char {
     let result = (|| -> Result<String> {
         let core = core()?;
         let sock = core.paths.state_dir.join("daemon.sock");
-        let before = {
-            let mut client = ClientController::connect(&sock)
-                .context("failed to connect to daemon (is it running?)")?;
-            let before = client.get_status().context("failed to read status")?;
-            client.force_capture_now().context("force capture failed")?;
-            before
-        };
-        // The daemon serves one connection at a time, so poll on a fresh
-        // connection each time rather than holding the socket — and the app's
-        // own status polling — for the whole wait.
-        let outcome = force_capture::wait_for_upload(
-            &before,
-            force_capture::DEFAULT_UPLOAD_TIMEOUT,
-            force_capture::DEFAULT_POLL_INTERVAL,
-            || ClientController::connect(&sock)?.get_status(),
-            std::thread::sleep,
-        )
-        .context("failed to read status while waiting for the upload")?;
-        Ok(outcome.report_json())
+        let mut client = ClientController::connect(&sock)
+            .context("failed to connect to daemon (is it running?)")?;
+        match client.request(&Request::ForceCapture)? {
+            Reply::Captured { outcome, message } => {
+                Ok(serde_json::json!({ "outcome": outcome, "message": message }).to_string())
+            }
+            Reply::Error(error) => Err(anyhow!(error.message)),
+            other => Err(anyhow!("unexpected reply to force capture: {other:?}")),
+        }
     })();
     match result {
         Ok(json) => string_to_c(json),
