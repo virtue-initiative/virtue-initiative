@@ -6,6 +6,7 @@ mod tray;
 
 use std::fs;
 use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
@@ -15,7 +16,8 @@ use std::process::ExitCode;
 use std::process::Stdio;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap_complete::Shell;
 #[cfg(debug_assertions)]
 use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
@@ -95,6 +97,11 @@ enum Commands {
         /// Print every field as JSON.
         #[arg(long)]
         json: bool,
+    },
+    #[command(about = "Print a shell completion script")]
+    Completions {
+        #[arg(value_enum)]
+        shell: Shell,
     },
     #[command(about = "Developer-only commands for test logs and batch uploads")]
     Dev {
@@ -188,6 +195,14 @@ async fn main() -> ExitCode {
 
 async fn run() -> Result<()> {
     let cli = Cli::parse();
+
+    // CLIENT-036: completion needs only the command definition, so print it
+    // before any config or state is touched. No daemon or login is involved.
+    if let Commands::Completions { shell } = &cli.command {
+        print_completions(*shell);
+        return Ok(());
+    }
+
     let paths = ClientPaths::discover()?;
     paths.ensure_dirs()?;
 
@@ -220,7 +235,22 @@ async fn run() -> Result<()> {
             contact_email,
             yes,
         } => tokio::task::block_in_place(|| report_issue(paths, message, contact_email, yes)),
+        Commands::Completions { .. } => unreachable!("completion handled before path setup"),
     }
+}
+
+/// CLIENT-036: generate from the same `Cli` definition the parser uses, so new
+/// commands and flags are completed without editing a hand-written script.
+fn print_completions(shell: Shell) {
+    let mut command = Cli::command();
+    // Instance builds install a differently named binary (CLIENT-002). The
+    // script must complete that name, not clap's hard-coded command name.
+    let invoked_as = std::env::args_os().next().unwrap_or_default();
+    let bin_name = Path::new(&invoked_as)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| command.get_name().to_string());
+    clap_complete::generate(shell, &mut command, bin_name, &mut io::stdout());
 }
 
 async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> Result<()> {
