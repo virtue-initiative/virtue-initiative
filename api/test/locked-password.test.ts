@@ -327,7 +327,7 @@ describe('Locked password requests (API-043 to API-049)', () => {
     },
   );
 
-  // The label limit is 100 characters and the wrapped_value limit is 1024 Base64
+  // The label limit is 100 characters and the wrapped_value limit is 2560 Base64
   // characters, both inclusive.
   it.each([
     ['a label of 100 characters', { label: 'x'.repeat(100), wrapped_value: 'aGVsbG8=' }, 200],
@@ -335,8 +335,9 @@ describe('Locked password requests (API-043 to API-049)', () => {
     ['an empty label', { label: '', wrapped_value: 'aGVsbG8=' }, 400],
     ['no label', { wrapped_value: 'aGVsbG8=' }, 400],
     ['a label that is not a string', { label: 5, wrapped_value: 'aGVsbG8=' }, 400],
-    ['a wrapped_value of 1024 characters', { label: 'a', wrapped_value: 'A'.repeat(1024) }, 200],
-    ['a wrapped_value of 1028 characters', { label: 'a', wrapped_value: 'A'.repeat(1028) }, 400],
+    ['a wrapped_value of 2560 characters', { label: 'a', wrapped_value: 'A'.repeat(2560) }, 200],
+    ['a wrapped_value of 2564 characters', { label: 'a', wrapped_value: 'A'.repeat(2564) }, 400],
+    ['an unknown suite', { label: 'a', wrapped_value: 'aGVsbG8=', suite: 'rsa' }, 400],
     ['no wrapped_value', { label: 'a' }, 400],
     ['a wrapped_value that is not Base64', { label: 'a', wrapped_value: 'not base64!' }, 400],
     ['a wrapped_value that is not a string', { label: 'a', wrapped_value: 12 }, 400],
@@ -392,6 +393,29 @@ describe('Locked password requests (API-043 to API-049)', () => {
   });
 });
 
+describe('Locked password suite (API-043, API-044, API-046)', () => {
+  it.each([
+    ['no suite', undefined, 'x25519'],
+    ['x25519', 'x25519', 'x25519'],
+    ['xwing', 'xwing', 'xwing'],
+  ])(
+    'an entry created with %s reveals as %s (API-043, API-044, API-046)',
+    async (_name, sent, stored) => {
+      const { cookie } = await signupAndGetCookie('suite@example.com');
+      const res = await SELF.fetch(`${BASE}/locked-password`, {
+        method: 'POST',
+        headers: authHeaders(cookie),
+        body: JSON.stringify({ label: 'Secret', wrapped_value: VALUE, suite: sent }),
+      });
+      const { id } = (await res.json()) as { id: string };
+
+      const reveal = await lockedCall(cookie, 'POST', `/${id}/reveal`);
+
+      expect(await reveal.json()).toMatchObject({ wrapped_value: VALUE, suite: stored });
+    },
+  );
+});
+
 describe('Locked password reveal alerts (API-046)', () => {
   it('returns exactly the value and a null-then-set accessed_at, and records the access time (API-046)', async () => {
     const { cookie } = await signupAndGetCookie('revealer@example.com');
@@ -402,7 +426,7 @@ describe('Locked password reveal alerts (API-046)', () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { wrapped_value: string; accessed_at: number };
-    expect(Object.keys(body).sort()).toEqual(['accessed_at', 'wrapped_value']);
+    expect(Object.keys(body).sort()).toEqual(['accessed_at', 'suite', 'wrapped_value']);
     expect(body.wrapped_value).toBe(VALUE);
     expect(body.accessed_at).toBeGreaterThanOrEqual(before);
     expect((await listEntries(cookie))[0]!.accessed_at).toBe(body.accessed_at);

@@ -1,5 +1,5 @@
 import { DAY_MS } from './digest-schedule';
-import type { Announcement } from '../../../shared-web/types';
+import type { Announcement, KeySuite } from '../../../shared-web/types';
 
 type SqlValue = string | number | ArrayBuffer | Uint8Array | null;
 
@@ -146,12 +146,13 @@ export async function findUserByEmail(db: D1Database, email: string) {
     settings: string;
     pub_key: ArrayBuffer | null;
     encrypted_priv_key: ArrayBuffer | null;
+    xwing_pub_key: ArrayBuffer | null;
   }>(
     db
       .prepare(
         `SELECT id, email, password_hash, password_salt, password_params_version,
                 name, email_verified, email_bounced_at, settings,
-                pub_key, encrypted_priv_key
+                pub_key, encrypted_priv_key, xwing_pub_key
          FROM users
          WHERE email = ?`,
       )
@@ -172,12 +173,15 @@ export async function findUserById(db: D1Database, userId: string) {
     settings: string;
     pub_key: ArrayBuffer | null;
     encrypted_priv_key: ArrayBuffer | null;
+    xwing_pub_key: ArrayBuffer | null;
+    encrypted_xwing_priv_key: ArrayBuffer | null;
     feature_flags: string;
   }>(
     db
       .prepare(
         `SELECT id, email, name, email_verified, email_bounced_at, settings,
-                pub_key, encrypted_priv_key, feature_flags
+                pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key,
+                feature_flags
          FROM users
          WHERE id = ?`,
       )
@@ -309,6 +313,8 @@ export async function createUser(
     passwordParamsVersion: string;
     pub_key: ArrayBuffer;
     encrypted_priv_key: ArrayBuffer;
+    xwing_pub_key: ArrayBuffer;
+    encrypted_xwing_priv_key: ArrayBuffer;
     name?: string;
     email_verified?: boolean;
     timezone?: string;
@@ -319,8 +325,8 @@ export async function createUser(
       `INSERT INTO users (
         id, email, password_hash, password_salt, password_params_version,
         name, email_verified, settings,
-        pub_key, encrypted_priv_key, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -333,6 +339,8 @@ export async function createUser(
       JSON.stringify({ email_frequency: 'weekly', timezone: input.timezone ?? 'UTC' }),
       input.pub_key,
       input.encrypted_priv_key,
+      input.xwing_pub_key,
+      input.encrypted_xwing_priv_key,
       Date.now(),
     )
     .run();
@@ -352,6 +360,8 @@ export async function updateUser(
     settings?: { email_frequency?: string; timezone?: string };
     pub_key?: ArrayBuffer;
     encrypted_priv_key?: ArrayBuffer;
+    xwing_pub_key?: ArrayBuffer;
+    encrypted_xwing_priv_key?: ArrayBuffer;
   },
 ) {
   const updates: string[] = [];
@@ -413,6 +423,16 @@ export async function updateUser(
     params.push(fields.encrypted_priv_key);
   }
 
+  if (fields.xwing_pub_key !== undefined) {
+    updates.push('xwing_pub_key = ?');
+    params.push(fields.xwing_pub_key);
+  }
+
+  if (fields.encrypted_xwing_priv_key !== undefined) {
+    updates.push('encrypted_xwing_priv_key = ?');
+    params.push(fields.encrypted_xwing_priv_key);
+  }
+
   if (updates.length === 0) {
     return null;
   }
@@ -424,9 +444,34 @@ export async function updateUser(
     .run();
 }
 
-// API-050: swaps the password and re-wrapped private key in one statement,
+// API-016: stores the pair only if the account has none, so a login can't replace a key.
+// Nothing is stored if the password changed since the login checked it, because the
+// private key is encrypted under that password.
+export async function addXWingKeyIfMissing(
+  db: D1Database,
+  userId: string,
+  expectedPasswordHash: string,
+  keys: { xwing_pub_key: ArrayBuffer; encrypted_xwing_priv_key: ArrayBuffer },
+) {
+  return db
+    .prepare(
+      `UPDATE users SET xwing_pub_key = ?, encrypted_xwing_priv_key = ?
+       WHERE id = ? AND password_hash = ? AND xwing_pub_key IS NULL`,
+    )
+    .bind(
+      keys.xwing_pub_key,
+      keys.encrypted_xwing_priv_key,
+      uuidToBytes(userId),
+      expectedPasswordHash,
+    )
+    .run();
+}
+
+// API-050: swaps the password and re-wrapped private keys in one statement,
 // conditioned on the hash the caller just verified so a concurrent change
-// can't be silently overwritten. Returns false if that hash no longer matches.
+// can't be silently overwritten, and on the account still having or lacking an X-Wing
+// key, so a key a login just added isn't left without its private half. Returns false if
+// either no longer holds.
 // On success, revokes every other web session and any pending reset link.
 export async function changeUserPassword(
   db: D1Database,
@@ -437,6 +482,8 @@ export async function changeUserPassword(
     password_salt: ArrayBuffer;
     password_params_version: string;
     encrypted_priv_key: ArrayBuffer;
+    // null for an account with no X-Wing key.
+    encrypted_xwing_priv_key: ArrayBuffer | null;
     keep_refresh_token_hash: string;
   },
 ) {
@@ -444,16 +491,19 @@ export async function changeUserPassword(
   const result = await db
     .prepare(
       `UPDATE users
-       SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?
-       WHERE id = ? AND password_hash = ?`,
+       SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
+           encrypted_xwing_priv_key = ?
+       WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
     )
     .bind(
       input.password_hash,
       input.password_salt,
       input.password_params_version,
       input.encrypted_priv_key,
+      input.encrypted_xwing_priv_key,
       userIdBytes,
       input.expected_password_hash,
+      input.encrypted_xwing_priv_key ? 1 : 0,
     )
     .run();
 
@@ -724,7 +774,12 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
   }
 
   const params: SqlValue[] = ownerIds.map(uuidToBytes);
-  let query = `SELECT id, user_id, device_id, start_time, end_time, end_hash, access_keys, version, created_at
+  // D1 returns a BLOB as an array of numbers, which for every batch's wrapped keys can
+  // exhaust the Worker's memory, so access_keys is read as one hex string.
+  let query = `SELECT id, user_id, device_id, start_time, end_time, end_hash,
+                 CASE typeof(access_keys) WHEN 'blob' THEN hex(access_keys) ELSE access_keys END
+                   AS access_keys,
+                 version, created_at
                FROM batches
                WHERE user_id IN (${placeholders(ownerIds.length)})`;
 
@@ -741,9 +796,10 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
     device_id: string;
     start_time: number;
     end_time: number;
-    // BLOBs. access_keys is still JSON text on rows from before it became msgpack.
+    // A BLOB.
     end_hash: unknown;
-    access_keys: unknown;
+    // The msgpack BLOB in hex, or JSON text on rows from before it became msgpack.
+    access_keys: string;
     version: string;
     created_at: number;
   }>(db.prepare(query).bind(...params), ['id', 'user_id', 'device_id']);
@@ -1119,20 +1175,26 @@ export async function deletePartnerById(db: D1Database, partnerId: string) {
   return db.prepare('DELETE FROM partners WHERE id = ?').bind(uuidToBytes(partnerId)).run();
 }
 
+type AccessRecipientRow = {
+  id: string;
+  pub_key: ArrayBuffer | null;
+  xwing_pub_key: ArrayBuffer | null;
+};
+
 // Also returns the owner's flag overrides (API-061), since the owner's row is
 // already being read here for their public key.
 export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId: string) {
   const [owner, partners] = await Promise.all([
-    firstWithUuidFields<{ id: string; pub_key: ArrayBuffer | null; feature_flags: string }>(
+    firstWithUuidFields<AccessRecipientRow & { feature_flags: string }>(
       db
-        .prepare('SELECT id, pub_key, feature_flags FROM users WHERE id = ?')
+        .prepare('SELECT id, pub_key, xwing_pub_key, feature_flags FROM users WHERE id = ?')
         .bind(uuidToBytes(ownerId)),
       ['id'],
     ),
-    allWithUuidFields<{ id: string; pub_key: ArrayBuffer | null }>(
+    allWithUuidFields<AccessRecipientRow>(
       db
         .prepare(
-          `SELECT recipient.id AS id, recipient.pub_key
+          `SELECT recipient.id AS id, recipient.pub_key, recipient.xwing_pub_key
            FROM partners p
            JOIN users recipient ON recipient.id = p.watcher_user_id
            WHERE p.watching_user_id = ? AND p.status = 'accepted'`,
@@ -1144,7 +1206,7 @@ export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId:
 
   return {
     recipients: [
-      ...(owner?.pub_key ? [{ id: owner.id, pub_key: owner.pub_key }] : []),
+      ...(owner?.pub_key ? [owner] : []),
       ...partners.filter((partner) => partner.pub_key),
     ],
     ownerFlagOverrides: parseFlagOverrides(owner?.feature_flags ?? null),
@@ -1364,18 +1426,26 @@ export async function deleteSessionByRefreshTokenHash(
 
 export async function createLockedPassword(
   db: D1Database,
-  input: { id: string; owner_id: string; label: string; wrapped_value: string; created_at: number },
+  input: {
+    id: string;
+    owner_id: string;
+    label: string;
+    wrapped_value: string;
+    suite: KeySuite;
+    created_at: number;
+  },
 ) {
   return db
     .prepare(
-      `INSERT INTO locked_passwords (id, owner_id, label, wrapped_value, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO locked_passwords (id, owner_id, label, wrapped_value, suite, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       uuidToBytes(input.id),
       uuidToBytes(input.owner_id),
       input.label,
       input.wrapped_value,
+      input.suite,
       input.created_at,
     )
     .run();
@@ -1387,13 +1457,14 @@ export async function findOwnedLockedPassword(db: D1Database, id: string, ownerI
     owner_id: string;
     label: string;
     wrapped_value: string;
+    suite: KeySuite;
     accessed_at: number | null;
     deleted_at: number | null;
     created_at: number;
   }>(
     db
       .prepare(
-        `SELECT id, owner_id, label, wrapped_value, accessed_at, deleted_at, created_at
+        `SELECT id, owner_id, label, wrapped_value, suite, accessed_at, deleted_at, created_at
          FROM locked_passwords
          WHERE id = ? AND owner_id = ?`,
       )

@@ -38,6 +38,7 @@ type CacheRequest =
       method: 'setSession';
       userId: string;
       privateKey: CryptoKey | null;
+      xwingPrivateKey: CryptoKey | null;
     }
   | { id: string; method: 'cacheQuery'; query: WorkerCacheQuery; targetUserId: string }
   | { id: string; method: 'refetch' }
@@ -588,7 +589,13 @@ const BASE =
   ((import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL ??
     'http://localhost:8787') + `/${CURRENT_API_VERSION}`;
 
-let session: { userId: string; privateKey: CryptoKey | null } | null = null;
+type WorkerSession = {
+  userId: string;
+  privateKey: CryptoKey | null;
+  xwingPrivateKey: CryptoKey | null;
+};
+
+let session: WorkerSession | null = null;
 
 // queryId → query metadata; kept until done:true is posted
 const activeQueries = new Map<string, { query: WorkerCacheQuery; targetUserId: string }>();
@@ -774,7 +781,7 @@ async function fetchBatchRows(viewerId: string, targetUserId: string) {
 
 async function fetchAndDecrypt(targetUserId: string, force: boolean): Promise<void> {
   if (!session) return;
-  const { userId: viewerId, privateKey } = session;
+  const { userId: viewerId, privateKey, xwingPrivateKey } = session;
   const cutoffTs = Date.now() - THIRTY_DAYS_MS;
   console.log('[cache-worker] fetchAndDecrypt start for', targetUserId);
 
@@ -822,8 +829,9 @@ async function fetchAndDecrypt(targetUserId: string, force: boolean): Promise<vo
   // read-modify of this timestamp between awaits is race-free.
   let lastProgressPostAt = 0;
 
-  // Per-batch key unwrap. Prefer the native-WebCrypto path (off-thread X25519), falling back
-  // to the pure-JS @hpke path on browsers whose crypto.subtle lacks X25519. The native
+  // Per-batch key unwrap. For X25519, prefer the native-WebCrypto path (off-thread), falling
+  // back to the pure-JS @hpke path on browsers whose crypto.subtle lacks X25519. X-Wing
+  // only has the @hpke path. The native
   // unwrapper does a small one-time setup, so build it once for the whole run.
   const nativeUnwrap = await createNativeBatchKeyUnwrapper(privateKey);
   console.log(
@@ -832,7 +840,10 @@ async function fetchAndDecrypt(targetUserId: string, force: boolean): Promise<vo
   );
   const openBatchKey = (encKey: string): Promise<CryptoKey> => {
     const bytes = Uint8Array.fromBase64(encKey);
-    return nativeUnwrap ? nativeUnwrap(bytes) : unwrapBatchKey(privateKey, bytes);
+    // The native path takes only an X25519 wrapped key, which is 80 bytes (BATCH-005).
+    return nativeUnwrap && bytes.length === 80
+      ? nativeUnwrap(bytes)
+      : unwrapBatchKey(privateKey, bytes, xwingPrivateKey);
   };
 
   // Events materialized since the last delta flush (image bytes stripped to match
@@ -956,7 +967,11 @@ async function handleStreaming(
       req.privateKey != null,
     );
     if (session?.userId !== req.userId) sessionEpoch++;
-    session = { userId: req.userId, privateKey: req.privateKey };
+    session = {
+      userId: req.userId,
+      privateKey: req.privateKey,
+      xwingPrivateKey: req.xwingPrivateKey,
+    };
     rowSync.forgetSynced();
     const targets = new Set([req.userId, ...knownTargetUserIds]);
     console.log('[cache-worker] setSession kicking off fetch for targets:', [...targets]);
@@ -1092,7 +1107,11 @@ self.onmessage = async (e: MessageEvent<CacheRequest>) => {
     if (isHandleLockedError(err)) initLockedOut = true;
     if (req.method === 'setSession') {
       // Kept for when the database opens, since a retry re-sends only the query.
-      session = { userId: req.userId, privateKey: req.privateKey };
+      session = {
+        userId: req.userId,
+        privateKey: req.privateKey,
+        xwingPrivateKey: req.xwingPrivateKey,
+      };
     }
     const message = `cache unavailable: ${(err as Error).message}`;
     if (req.method === 'cacheQuery') {

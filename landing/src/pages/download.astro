@@ -62,7 +62,7 @@ const platforms: Platform[] = [
   },
   {
     label: 'Android',
-    detail: '.apk package',
+    detail: '.apk, Android 11 or later',
     kind: 'mobile',
     instructionsSlug: 'android',
     fallbackMatches: (assetName) => /\.apk$/i.test(assetName) && /android/i.test(assetName),
@@ -297,7 +297,7 @@ const instructionSections = await Promise.all(
 
     detectAndroidVersion().then((version) => {
       if (version === null || Number.isNaN(version)) return;
-      // Options are the lowest version of each group (e.g. "10" covers 10 and 11).
+      // Options are in newest-first order, so this picks the newest one the phone has reached.
       const option = Array.from(select.options)
         .map((o) => Number(o.value))
         .find((value) => value <= version);

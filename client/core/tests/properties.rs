@@ -206,6 +206,7 @@ proptest! {
         let recipient = BatchRecipient {
             user_id: "recipient".to_string(),
             pub_key_base64: B64.encode(X25519HkdfSha256::sk_to_pk(&sk).to_bytes()),
+            xwing_pub_key_base64: None,
         };
 
         let wrapped = CryptoEngine

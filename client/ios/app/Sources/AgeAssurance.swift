@@ -269,7 +269,8 @@ final class AgeAssurance: ObservableObject {
     private func recordBaselineIfNeeded() {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Self.baselineKey) else { return }
-        if defaults.string(forKey: VirtueShared.accountEmailKey) == nil {
+        // Every release has written this to the standard defaults at sign-in.
+        if defaults.object(forKey: VirtueShared.monitoringEnabledKey) == nil {
             markHandled(Self.significantChanges)
         }
         defaults.set(true, forKey: Self.baselineKey)

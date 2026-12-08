@@ -44,17 +44,59 @@ describe('Admin', () => {
 
     expect(await screen.findByRole('heading', { name: /^admin$/i })).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelectorAll('.admin-stat')).toHaveLength(7);
+      expect(document.querySelectorAll('.admin-stat')).toHaveLength(8);
     });
     const tiles = document.querySelectorAll('.admin-stat');
     expect(tiles[0]).toHaveTextContent('Users');
     expect(tiles[0]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.users.total));
+    expect(tiles[1]).toHaveTextContent('Active users');
+    expect(tiles[1]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.active_users.d7));
     expect(tiles[4]).toHaveTextContent(String(TEST_ANALYTICS_SNAPSHOT.metrics.batches.total));
-    // Ratios are computed from the stored counts: 34 active devices / 17 active users,
+    expect(tiles[7]).toHaveTextContent('Newsletter');
+    expect(tiles[7]).toHaveTextContent(
+      String(TEST_ANALYTICS_SNAPSHOT.metrics.newsletter!.subscribers),
+    );
+    // Ratios are computed from the stored counts: 34 active devices / 17 uploading users,
     // 63 devices / 42 owners, 24 partners / 20 people.
-    expect(tiles[2]).toHaveTextContent('2 per active user');
+    expect(tiles[2]).toHaveTextContent('2 per uploading user');
     expect(tiles[3]).toHaveTextContent('1.5 per person with any');
     expect(tiles[5]).toHaveTextContent('1.2 per person with any');
+  });
+
+  it('handles old snapshots without uploading_users or newsletter (WEB-066, WEB-067)', async () => {
+    const {
+      uploading_users: _u,
+      newsletter: _n,
+      ...legacyMetrics
+    } = TEST_ANALYTICS_SNAPSHOT.metrics;
+    const oldSnapshot = {
+      ...TEST_ANALYTICS_SNAPSHOT,
+      day: '2026-09-17',
+      metrics: { ...legacyMetrics, active_users: { d1: 9, d7: 17, d30: 25 } },
+    };
+    server.use(http.get(`${BASE}/admin/analytics`, () => HttpResponse.json([oldSnapshot])));
+
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.admin-stat')).toHaveLength(7);
+    });
+    expect(document.querySelectorAll('.admin-stat')[2]).toHaveTextContent('2 per uploading user');
+    for (const tile of document.querySelectorAll('.admin-stat')) {
+      expect(tile).not.toHaveTextContent('Newsletter');
+    }
+    const newsletterChart = document.querySelector('[data-key="newsletter.subscribers"]');
+    expect(newsletterChart).toHaveTextContent('Not recorded in these snapshots.');
+
+    await user.click(screen.getByRole('button', { name: /^table$/i }));
+    const headers = Array.from(document.querySelectorAll('.admin-table thead th')).map(
+      (th) => th.textContent,
+    );
+    const newsletterCol = headers.indexOf('Newsletter subscribers');
+    expect(newsletterCol).toBeGreaterThan(0);
+    const rowCells = document.querySelectorAll('.admin-table tbody tr td');
+    expect(rowCells[newsletterCol]?.textContent).toBe('');
   });
 
   it('draws one chart per variable and lets any be hidden or shown (WEB-067)', async () => {
@@ -68,6 +110,9 @@ describe('Admin', () => {
     // Fixed variables plus one per platform in the fixture (android, linux).
     expect(screen.getByRole('img', { name: /^Devices on linux, 30 on/ })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /^Batches, 9,001 on/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /^Newsletter subscribers, 128 on/ }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'Batches' }));
     expect(document.querySelectorAll('.admin-trend')).toHaveLength(count - 1);

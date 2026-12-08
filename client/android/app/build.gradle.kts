@@ -72,7 +72,7 @@ android {
 
     defaultConfig {
         applicationId = "org.virtueinitiative.virtue"
-        minSdk = 29
+        minSdk = 30
         targetSdk = 35
         // -PversionCodeOverride lets a local build stand in for a newer
         // release when testing self-update.
@@ -128,6 +128,11 @@ android {
     buildFeatures {
         buildConfig = true
         viewBinding = true
+    }
+
+    // Puts the merged manifest on the unit tests' classpath (BuildRequirementsTest).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     sourceSets {

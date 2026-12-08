@@ -61,8 +61,9 @@ the leader's worker answers it in steps:
    it. A person synced within the last minute is skipped unless the user asked for a refresh
    (`src/utils/cache/sync.ts`).
 3. It takes every batch that is neither decrypted nor marked failed, newest first, and decrypts
-   them 24 at a time: download from R2, unwrap the key (the browser's own X25519 if it has it,
-   otherwise the `@hpke` library, see `src/utils/api/hpke-native.ts`), then decrypt, decompress,
+   them 24 at a time: download from R2, unwrap the key (X-Wing or X25519, told apart by the
+   wrapped key's length; X25519 uses the browser's own implementation if it has one, see
+   `src/utils/api/hpke-native.ts`, and everything else the `@hpke` libraries), then decrypt, decompress,
    decode and verify (`decryptAndFlattenBatch` in `src/utils/api/batch-materializer.ts`). Each
    batch's events and images are written to SQLite as it finishes.
 4. While that runs it sends small progress ticks every quarter second, and the newly decrypted
@@ -79,7 +80,7 @@ are missing.
 
 The cache is shared by everyone who signs in on the browser, so every row carries a `viewer_id`,
 and queries read the signed-in viewer's rows. Logging out, or a session expiring,
-empties it (WEB-013). The private key reaches the worker as a `CryptoKey` in the
+empties it (WEB-013). The private keys reach the worker as `CryptoKey`s in the
 `setSession` message, and switching accounts bumps a session counter, so a sync that started for the
 previous person finishes without marking the new person's data as fresh.
 

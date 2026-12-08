@@ -22,6 +22,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test version bump checker
+        shell: bash
+        run: ./client/scripts/check-version-bump-test.sh
+
       - name: Compare version.properties with base branch
         shell: bash
         env:

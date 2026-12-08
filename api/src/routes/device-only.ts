@@ -167,6 +167,7 @@ async function buildDeviceSettings(
     wrapping_keys: recipients.map((recipient) => ({
       user_id: recipient.id,
       pub_key: encodeBase64(recipient.pub_key!),
+      ...(recipient.xwing_pub_key ? { xwing_pub_key: encodeBase64(recipient.xwing_pub_key) } : {}),
     })),
     hash_base_url: hashBaseUrl,
     hash_token: hashToken,

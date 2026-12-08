@@ -28,7 +28,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string _emailInput = string.Empty;
     private string _passwordInput = string.Empty;
     private string _deviceNameInput = string.Empty;
-    private bool _selfHostedServer;
+    private bool _advancedExpanded;
     private string _serverAddressInput = string.Empty;
     private bool _hasHydratedServer;
     private string _monitorState = "loading";
@@ -102,6 +102,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _loggedIn, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoggedInText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AccountSummary)));
             }
         }
     }
@@ -143,7 +144,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string AccountSummary => !HasLoadedStatus
         ? "Loading..."
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Not signed in" : AccountEmail);
+        : !LoggedIn ? "Not signed in"
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
 
     public string EmailInput
     {
@@ -173,20 +175,35 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public const string DefaultWebAppUrl = "https://app.virtueinitiative.org";
 
     /// <summary>
-    /// Whether sign-in goes to a self-hosted server (CLIENT-034). Both this and
-    /// <see cref="ServerAddressInput"/> start from the last sign-in.
+    /// Whether the sign-in form's Advanced section, which holds the "Custom
+    /// server URL" box, is open. Closing it clears the box, so a hidden value
+    /// never applies (CLIENT-034).
     /// </summary>
-    public bool SelfHostedServer
+    public bool AdvancedExpanded
     {
-        get => _selfHostedServer;
-        set => SetProperty(ref _selfHostedServer, value);
+        get => _advancedExpanded;
+        set
+        {
+            if (SetProperty(ref _advancedExpanded, value) && !value)
+            {
+                ServerAddressInput = string.Empty;
+                ErrorText = null;
+            }
+        }
     }
 
+    /// <summary>
+    /// The "Custom server URL" box, blank for the default server. Starts from
+    /// the last sign-in (CLIENT-034).
+    /// </summary>
     public string ServerAddressInput
     {
         get => _serverAddressInput;
         set => SetProperty(ref _serverAddressInput, value);
     }
+
+    /// <summary>Whether sign-in goes to a server other than the default (CLIENT-034).</summary>
+    public bool HasCustomServer => !string.IsNullOrWhiteSpace(ServerAddressInput);
 
     /// <summary>
     /// A page of the web app: the self-hosted server's own when the status
@@ -481,16 +498,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             return;
         }
 
-        string? server = null;
-        if (SelfHostedServer)
-        {
-            server = ServerAddressInput.Trim();
-            if (server.Length == 0)
-            {
-                ErrorText = "Server address is required.";
-                return;
-            }
-        }
+        var server = HasCustomServer ? ServerAddressInput.Trim() : null;
 
         var deviceName = string.IsNullOrWhiteSpace(DeviceNameInput)
             ? Environment.MachineName
@@ -502,6 +510,12 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             var password = PasswordInput;
             await Task.Run(() => _interopClient.Login(email, password, deviceName, server));
             PasswordInput = string.Empty;
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if (server is null)
+            {
+                AdvancedExpanded = false;
+            }
+
             await RefreshInternalAsync();
         }, "Signing in...");
     }
@@ -619,8 +633,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         if (!_hasHydratedServer)
         {
             _hasHydratedServer = true;
-            SelfHostedServer = status.RememberedServer is not null;
             ServerAddressInput = status.RememberedServer ?? string.Empty;
+            AdvancedExpanded = status.RememberedServer is not null;
         }
 
         return Task.CompletedTask;

@@ -31,7 +31,7 @@ namespace Virtue.WindowsApp;
 public sealed partial class MainWindow : Window
 {
     private const string WebsiteNavigateUrl = "https://virtueinitiative.org";
-    // A self-hosted server's accounts are made on its own website (CLIENT-034),
+    // A custom server's accounts are made on its own website (CLIENT-034),
     // so this only shows for the default server.
     private const string SignUpNavigateUrl = SessionViewModel.DefaultWebAppUrl + "/signup";
 
@@ -137,9 +137,9 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _emailTextBox = new();
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
-    private readonly RadioButton _virtueServerRadio = new() { Content = "Virtue Initiative", GroupName = "server" };
-    private readonly RadioButton _selfHostedServerRadio = new() { Content = "Self-hosted", GroupName = "server" };
     private readonly TextBox _serverAddressTextBox = new();
+    private readonly Button _signInAdvancedToggle = new();
+    private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private HyperlinkButton? _signUpLink;
     private readonly Button _signInButton = CreatePrimaryButton("Sign in");
     private string? _ringKey;
@@ -445,26 +445,26 @@ public sealed partial class MainWindow : Window
         _signInPanel.Children.Add(_deviceNameTextBox);
 
         // CLIENT-034: the server is chosen here and nowhere else, so it can
-        // only change by signing out first.
-        var serverChoice = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        _virtueServerRadio.Foreground = TextBrush;
-        _selfHostedServerRadio.Foreground = TextBrush;
-        _virtueServerRadio.Checked += (_, _) => ViewModel.SelfHostedServer = false;
-        _selfHostedServerRadio.Checked += (_, _) => ViewModel.SelfHostedServer = true;
-        serverChoice.Children.Add(_virtueServerRadio);
-        serverChoice.Children.Add(_selfHostedServerRadio);
-        AutomationProperties.SetName(serverChoice, "Server");
-        _signInPanel.Children.Add(new TextBlock { Text = "Server", FontSize = 14, Foreground = TextMutedBrush });
-        _signInPanel.Children.Add(serverChoice);
+        // only change by signing out first. It sits under Advanced so most
+        // users never see it.
+        // Styled like the Advanced toggle in Status Details.
+        var advancedLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        advancedLabel.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
+        advancedLabel.Children.Add(_signInAdvancedChevron);
+        _signInAdvancedToggle.Content = advancedLabel;
+        _signInAdvancedToggle.Padding = new Thickness(4, 6, 6, 6);
+        StyleQuietButton(_signInAdvancedToggle);
+        _signInAdvancedToggle.Click += (_, _) => ViewModel.AdvancedExpanded = !ViewModel.AdvancedExpanded;
+        _signInPanel.Children.Add(_signInAdvancedToggle);
 
-        _serverAddressTextBox.PlaceholderText = "Server address";
+        _serverAddressTextBox.PlaceholderText = "Custom server URL";
         _serverAddressTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Url) } };
         _serverAddressTextBox.TextChanged += (_, _) =>
         {
             ViewModel.ServerAddressInput = _serverAddressTextBox.Text;
             ClearStaleError();
         };
-        AutomationProperties.SetName(_serverAddressTextBox, "Server address");
+        AutomationProperties.SetName(_serverAddressTextBox, "Custom server URL");
         StyleInput(_serverAddressTextBox);
         _signInPanel.Children.Add(_serverAddressTextBox);
 
@@ -698,14 +698,14 @@ public sealed partial class MainWindow : Window
         StyleInput(_reportEmailBox);
         column.Children.Add(_reportEmailBox);
 
-        _reportLogsCheckBox.Content = "Include the last day of diagnostic logs";
+        _reportLogsCheckBox.Content = "Include the last two days of diagnostic logs";
         _reportLogsCheckBox.IsChecked = true;
         StyleCheckBox(_reportLogsCheckBox);
         var logs = new StackPanel { Spacing = 0 };
         logs.Children.Add(_reportLogsCheckBox);
         logs.Children.Add(new TextBlock
         {
-            Text = "Includes timestamps, monitoring status, and error messages from the last day. " +
+            Text = "Includes timestamps, monitoring status, and error messages from the last two days. " +
                    "No screenshots or window titles are included. Known tokens are redacted automatically.",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
@@ -1058,13 +1058,15 @@ public sealed partial class MainWindow : Window
             _emailTextBox.Text = ViewModel.EmailInput;
         }
 
-        var selfHosted = ViewModel.SelfHostedServer;
-        _virtueServerRadio.IsChecked = !selfHosted;
-        _selfHostedServerRadio.IsChecked = selfHosted;
-        _serverAddressTextBox.Visibility = VisibleIf(selfHosted);
+        var advanced = ViewModel.AdvancedExpanded;
+        _serverAddressTextBox.Visibility = VisibleIf(advanced);
+        // Segoe Fluent Icons ChevronUp and ChevronDown, as in Status Details.
+        _signInAdvancedChevron.Glyph = advanced ? "\uE70E" : "\uE70D";
+        AutomationProperties.SetName(_signInAdvancedToggle, advanced ? "Hide advanced" : "Show advanced");
+
         if (_signUpLink is not null)
         {
-            _signUpLink.Visibility = VisibleIf(!selfHosted);
+            _signUpLink.Visibility = VisibleIf(!ViewModel.HasCustomServer);
         }
 
         if (_serverAddressTextBox.Text != ViewModel.ServerAddressInput)

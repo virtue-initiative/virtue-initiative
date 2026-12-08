@@ -75,7 +75,7 @@ const AREAS: Area[] = [
   {
     name: 'landing',
     matches: (f) => under('landing/', 'shared-web/')(f) || f === 'theme.json',
-    steps: bunChecks('landing', ['typecheck', 'format:check', 'build'], landingEnv),
+    steps: bunChecks('landing', ['typecheck', 'test', 'format:check', 'build'], landingEnv),
   },
   {
     name: 'shared-web',
@@ -107,10 +107,11 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-mac',
-    matches: under('client/mac/', 'client/shared-swift/', 'client/core/'),
+    matches: under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/'),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-mac --all-targets -- -D warnings' },
+      { cwd: 'client', cmd: 'cargo test -p virtue-text-detection' },
       { cwd: 'client/shared-swift', cmd: 'swift test' },
     ],
     unavailable: onlyOn('darwin', 'macOS', 'from Linux, `just mac-remote` builds it on the Mac'),

@@ -24,15 +24,15 @@ The default API URL, capture interval and batch window are fixed at build time o
 - Linux MUST also use `$XDG_CONFIG_HOME/virtue` (default `~/.config/virtue`) as its config directory. A build made with `VIRTUE_INSTANCE=<name>` MUST use `virtue-<name>` for both directory names, its service name and its tray id. An empty instance name MUST behave as no instance.
 - Windows MUST keep all of its files under one base directory, written `<base>` here. A packaged install MUST use `Virtue` in the package's local app data folder (`%LOCALAPPDATA%\Packages\<package family name>\LocalState\Virtue`), so its state is per Windows user and the OS deletes it at uninstall (CLIENT-014). An unpackaged or dev run uses `%PROGRAMDATA%\Virtue`.
 - Before the native layer starts, a packaged launch that finds no `<base>` but a `%PROGRAMDATA%\Virtue` left by an older version MUST move it there: copy it to a temporary folder beside `<base>`, rename that folder to `<base>`, then delete the old folder. If the copy fails, the launch MUST use `%PROGRAMDATA%\Virtue` and try again next launch, so nothing recorded is lost. If another launch moved it first, the launch MUST use that copy. Only the launch that becomes the running instance MAY move it; a launch that hands off to a running instance MUST NOT, since that instance may still be using `%PROGRAMDATA%\Virtue`.
-- Windows MUST remember the signed-in email in `<base>\config\ui_state.json`, and macOS in `~/Library/Application Support/virtue/ui_state.json`. Android and iOS keep it in app preferences.
 
 > OPEN: on Windows another account on the same PC is not monitored unless Virtue is installed and signed in there, and switching to it or signing out to use it looks like an ordinary lock or sign-out (CORE-002). Should the app report when another Windows account is used?
 
 ## CLIENT-003 Installing and first run
 
-- Linux: the `.deb` MUST enable `virtue.service` globally for every user, start or restart it for every logged-in user, and enable the update timer only when the package was built with auto-update on (CLIENT-023). On Cinnamon it MUST add the panel applet that hosts tray icons if it is missing. It MUST run each user's commands without a login shell, so a broken `~/.profile` or other login script cannot fail the install, and a failure for one user MUST NOT fail the install. A fresh install, not an upgrade, SHOULD end by telling the user to run `virtue login`. Before `virtue login`, the daemon runs with capture disabled.
+- Linux: the `.deb` MUST enable `virtue.service` globally for every user, start or restart it for every logged-in user, and enable the update timer only when the package was built with auto-update on (CLIENT-023). It MUST run each user's commands without a login shell, so a broken `~/.profile` or other login script cannot fail the install, and a failure for one user MUST NOT fail the install. A fresh install, not an upgrade, SHOULD end by telling the user to run `virtue login`. Before `virtue login`, the daemon runs with capture disabled.
 - macOS: the first launch MUST open the main window, request Screen Recording (CLIENT-025), register the app as a login item, and install and start the daemon LaunchAgent (CLIENT-024).
 - Windows: the app is installed from the Microsoft Store as an MSIX. Launching it MUST start monitoring in-process, create the tray icon, register the watchdog (CLIENT-028) and show the main window.
+- Android: the app MUST require Android 11 (API 30) or later, the first version it can capture on (CLIENT-018), so older versions cannot install it.
 - Android: the app MUST keep a signed-out user on the Accessibility setup guide until the Accessibility service is connected, and only then show the sign-in form (CLIENT-030). The app MUST NOT ask for the notification permission (Android 13+) or for exemption from battery optimization when it opens; the setup guide's first step MUST explain why both are wanted and offer a "Request permissions" button that asks for them (CLIENT-030).
 - iOS: after sign-in the user MUST be guided to turn on the Safari extension (CLIENT-032). Nothing is monitored until they do.
 
@@ -42,8 +42,8 @@ The sign-in form MUST take an email, a password and an optional device name, and
 
 - Email and password MUST both be present before any request is made. Messages: macOS and iOS "Email is required" / "Password is required"; Windows "Email is required." / "Password is required."; Android "Enter your email and password."
 - A blank device name MUST be replaced by the platform default: the hostname (Linux falls back to `linux-device`, macOS to `mac-device`), the Windows machine name, "Manufacturer Model" on Android (the model alone when it already starts with the manufacturer), or the iOS device name.
-- On success the app MUST clear the password field, remember the account email locally (to prefill Report an Issue, CLIENT-016) and refresh its status.
-- The form MUST offer a server choice (CLIENT-034).
+- On success the app MUST clear the password field and refresh its status.
+- The form MUST offer a custom server (CLIENT-034).
 - The form MUST offer a sign-up link to `https://app.virtueinitiative.org/signup` and, once signed in, a link to `https://app.virtueinitiative.org/partners` with the text: Add partners on the Virtue website. Open the Partners page and select "Invite partner".
 - Sign-in needs a running daemon loop (CORE-007). Linux and macOS MUST fail with "failed to connect to daemon (is it running?)" when the daemon is unreachable; Windows with "monitoring is not running". Android MUST show the Accessibility guide instead of attempting sign-in while the service is disconnected, and MUST restart a paused loop before signing in.
 - Linux `virtue login` MUST mask the typed password with `*`, abort on Ctrl+C or Ctrl+D, prompt `Device name [<hostname>]:` unless `--device-name` is given, and skip the email prompt when `--email` is given. On success it MUST print the capture probe result (CLIENT-020), the device id, the partners instruction and the monitoring summary, plus a warning when the probe failed.
@@ -54,7 +54,7 @@ The sign-in form MUST take an email, a password and an optional device name, and
 
 ## CLIENT-005 Signing out and monitoring while signed out
 
-Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Logging in again will create a new device. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted." on its own line.) Confirming MUST call CORE-009 and forget the remembered account email.
+Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Logging in again will create a new device. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted." on its own line.) Confirming MUST call CORE-009, which also drops the account email.
 
 While signed out, no screenshots are taken (CORE-009):
 
@@ -189,14 +189,12 @@ Shared rules for every platform that updates itself:
 Every app MUST let the user send a report to the Virtue Initiative team (API-042), signed in or not.
 
 - A message is required. Blank input MUST be refused before sending: "Please describe the issue." in GUIs, "No message entered; nothing was sent." on Linux.
-- A contact email is optional. GUIs prefill it from the remembered account email; Linux asks for it only when not signed in.
+- A contact email is optional. GUIs prefill it with the account email from the status (CORE-010), also while the daemon is stopped, and leave it empty when the status has none. Linux asks for it only when not signed in.
 - When signed in, the report MUST be attributed to this device using credentials read from disk, so it works while the daemon is down.
 - Platform details MUST be included and MUST never be empty: Linux "Linux <kernel>; <NAME> <VERSION>" from `/etc/os-release` (quotes stripped; a missing NAME drops that part; `unknown` when nothing is known); macOS "<product> <version> (Build <build>)" or "macOS (unknown version)"; Windows "<product>; <version> (Build <build>)" or "Windows (unknown version)".
-- Logs: GUIs offer a checkbox, on by default, to attach recent logs (CLIENT-017). Linux always attaches the last day of the service journal when there is one, and says how many KB it is. Logs MUST be redacted of known secrets and trimmed to the size limit, keeping the newest bytes.
+- Logs: GUIs offer a checkbox, on by default, to attach recent logs (CLIENT-017), and MUST label it with "last two days". Linux always attaches the last two days of the service journal when there is one, and says how many KB it is. Logs MUST be redacted of known secrets and trimmed to the size limit, keeping the newest bytes.
 - Linux MUST list exactly what will be sent and ask "Send this report?" (default Yes); `--yes` skips it, `--message` and `--contact-email` skip the prompts.
 - Success MUST show "Thanks, your report was sent to the Virtue Initiative team." Failure MUST show the error; GUIs keep the form open.
-
-> OPEN: the log checkbox says "last two days" on macOS and iOS and "last day" on Windows and Android, but all four attach the same files (those modified in the last 24 hours) — which wording is right?
 
 ## CLIENT-017 Diagnostic logs
 
@@ -228,7 +226,7 @@ Each platform MUST supply the following to the core. A signal that cannot be rea
 
 ## CLIENT-019 Text recognition for redaction
 
-Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text.
+Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text. Recognition MUST free the memory it uses, so that a long-running daemon does not grow with each screenshot.
 
 - Linux: Tesseract with English by default, using the language data bundled in the package and the system data otherwise, with automatic page layout. Words below confidence 50 MUST be dropped from the text but kept as boxes; a word with no confidence counts as 100. Lines with fewer than 3 characters MUST be dropped from the text. Paragraphs MUST be joined by a blank line and lines by a newline. HTML entities MUST be decoded.
 - macOS and iOS: Apple Vision. Windows: Windows OCR.
@@ -312,7 +310,7 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
 - The window menu MUST offer "Test screenshot" (signed in only), "Status details", "What Virtue monitors", "Report an issue", "Check for updates" and "Sign out" (signed in only, with the CLIENT-005 confirmation), with the build line and the update check line (CLIENT-029) at the bottom. After Check for Updates the window MUST also show the check line as a toast, until a few seconds after the check finishes, and for at most 30 s while it is still checking. Status Details, What Virtue Monitors and Report an Issue MUST replace the window content and show a back button and the screen title in place of the logo. The tray's Report an Issue MUST open the window on Report an Issue. Leaving Report an Issue without sending MUST keep what was typed until the signed-in account changes; a new draft MUST start with the account email as the contact email. The Stop Monitoring and Sign Out confirmations MUST start with focus on Cancel, so Enter does not confirm them.
 - Status Details MUST open with a summary (dot, headline, one sentence), then sections Screenshots (last screenshot, waiting to upload), Account (signed in, and partners while signed in) and Problems (the latest recent error, or "None") of rows with a status dot, label and value, and a hint under a row only when the user must act. The sections MUST flow into two columns when the window is wide enough. Everything else in CLIENT-007 MUST sit in a collapsed Advanced section with the "Open log folder" button.
 - Tray tooltip, following the headline: "Virtue: loading status", "Virtue: sign in required", "Virtue: <error>" or "Virtue: monitoring error", "Virtue: monitoring stopped", "Virtue: monitoring active", "Virtue: starting monitoring", with " (update ready)" appended while an update is staged.
-- Before the first status load the app MUST show "Loading..." for signed in and account, and the state `loading`. Once loaded, the signed-in line MUST read "Yes" or "No" and the account line MUST show the email, or "Not signed in" when there is none. A signed-in session whose monitor reports signed out MUST show `starting`. Signed out MUST clear the device id, error, queue count and last screenshot. The device id and email MUST fall back to the daemon's values, the email only while signed in. The email field MUST follow the account while signed in and keep what the user typed while signed out. Displayed states MUST show underscores as spaces. The build line is "Build <label> | Windows package <version>", or "Build <label>" without a package version ("Build unknown" before load).
+- Before the first status load the app MUST show "Loading..." for signed in and account, and the state `loading`. Once loaded, the signed-in line MUST read "Yes" or "No" and the account line MUST show the email, "Signed in" when signed in without a known email, or "Not signed in" when signed out. A signed-in session whose monitor reports signed out MUST show `starting`. Signed out MUST clear the device id, error, queue count and last screenshot. The device id and email MUST fall back to the daemon's values, the email only while signed in. The email field MUST follow the account while signed in and keep what the user typed while signed out. Displayed states MUST show underscores as spaces. The build line is "Build <label> | Windows package <version>", or "Build <label>" without a package version ("Build unknown" before load).
 - The app MUST refresh monitor state every 5 s without changing the signed-in state, and fully after each action. While an action runs, others MUST be ignored, except that Exit MUST wait for it to finish and then stop, and a progress message MUST be shown ("Signing in...", "Signing out...", "Taking screenshot in N seconds...", "Screenshot uploading...", "Sending report..."); a failure MUST be shown as the error text on the screen where the action started, and MUST stay until the user leaves that screen.
 
 ## CLIENT-028 Windows: watchdog
@@ -390,14 +388,14 @@ Every GUI MUST show the CORE-010 `announcement`, when there is one, on its statu
 
 ## CLIENT-034 Choosing a server
 
-The sign-in form MUST let the user choose a server: "Virtue Initiative", the build's default, selected unless the user chose otherwise, or "Self-hosted", which shows a "Server address" field. The address MUST be passed to CORE-008 as `server`; the default passes none. An empty address MUST fail before any request with "Server address is required" (Windows and Android add a period). A failure to resolve the address (CORE-028) MUST show the core's message after the platform's usual sign-in failure prefix ("Login failed: " on macOS, "Sign in failed. " on Windows and Android), never the "check your email and password" message, because the email and password were never sent.
+The sign-in form MUST have an "Advanced" section holding one text box, "Custom server URL", so most users never see it. The section MUST start collapsed unless a custom server was remembered, and then MUST start open with the box filled. Collapsing the section MUST clear the box, so a hidden value never applies. A box that is empty or only whitespace means the build's default server, and CORE-008 gets no `server`. Otherwise the text, without surrounding whitespace, MUST be passed to CORE-008 as `server`. A failure to resolve it (CORE-028) MUST show the core's message after the platform's usual sign-in failure prefix ("Login failed: " on macOS, "Sign in failed. " on Windows and Android), never the "check your email and password" message, because the email and password were never sent.
 
 - The server MUST be chosen only while signed out, as part of signing in. A signed-in app MUST NOT offer a way to change it other than signing out (CLIENT-005), so moving a device to another server deactivates it and may alert partners like any sign-out.
-- An app with a remembered sign-in email (CLIENT-002) SHOULD also remember the last choice and self-hosted address, and offer them at the next sign-in.
-- While "Self-hosted" is selected, the sign-up link (CLIENT-004) MUST be hidden, since accounts on that server are made on its own website.
+- An app with a sign-in form SHOULD remember the custom server last signed in to, and offer it at the next sign-in.
+- While the box holds more than whitespace, the sign-up link (CLIENT-004) MUST be hidden, since accounts on that server are made on its own website.
 - When the status has a `web_app_url` (CORE-010), every link into the web app (the partners link, CLIENT-004 and CLIENT-032) MUST use it in place of `https://app.virtueinitiative.org`. A report sent with Report an Issue (CLIENT-016) MUST go to the server the device is signed in to.
 - Status Details shows the server as the API URL (CLIENT-007).
-- Linux: `virtue login --server <url>` signs in to a self-hosted server; without `--server` it uses the default. There is no prompt for the server.
+- Linux: `virtue login --server <url>` signs in to a self-hosted server; without `--server` it uses the default. An empty `--server` MUST fail before any prompt or request with "Server address is required". There is no prompt for the server.
 
 ## CLIENT-035 Capitalization
 

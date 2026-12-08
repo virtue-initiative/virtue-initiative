@@ -349,54 +349,52 @@ public sealed class SessionViewModelTests
         Assert.Equal("Password is required.", viewModel.ErrorText);
     }
 
-    // CLIENT-034: a self-hosted sign-in with no address is refused before any request.
-    [Fact]
-    public async Task LoginAsync_FailsWithMissingServerAddress()
+    // CLIENT-034: a blank custom server box means the default server.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task LoginAsync_PassesNoServerForABlankBox(string input)
     {
         var fakeClient = new FakeRustInteropClient();
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
             EmailInput = "user@example.com",
             PasswordInput = "secret",
-            SelfHostedServer = true,
-            ServerAddressInput = "   ",
+            AdvancedExpanded = true,
+            ServerAddressInput = input,
         };
 
+        Assert.False(viewModel.HasCustomServer);
         await viewModel.LoginAsync();
 
-        Assert.Null(fakeClient.LastLogin);
-        Assert.Equal("Server address is required.", viewModel.ErrorText);
+        Assert.NotNull(fakeClient.LastLogin);
+        Assert.Null(fakeClient.LastServer);
+        Assert.Null(viewModel.ErrorText);
+        // Nothing custom was used, so the next sign-in starts collapsed.
+        Assert.False(viewModel.AdvancedExpanded);
     }
 
-    // CLIENT-034: a self-hosted sign-in passes the address; the default passes none.
+    // CLIENT-034: a custom server is passed on without surrounding whitespace.
     [Fact]
-    public async Task LoginAsync_PassesTheChosenServer()
+    public async Task LoginAsync_PassesTheCustomServer()
     {
         var fakeClient = new FakeRustInteropClient();
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
             EmailInput = "user@example.com",
             PasswordInput = "secret",
-            SelfHostedServer = true,
+            AdvancedExpanded = true,
             ServerAddressInput = " virtue.example.org ",
         };
 
+        // The sign-up link hides for a custom server.
+        Assert.True(viewModel.HasCustomServer);
         await viewModel.LoginAsync();
-        Assert.Equal("virtue.example.org", fakeClient.LastServer);
 
-        var defaultClient = new FakeRustInteropClient();
-        var defaultViewModel = new SessionViewModel(defaultClient, "0.0.5.1234")
-        {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
-            ServerAddressInput = "virtue.example.org",
-        };
-        await defaultViewModel.LoginAsync();
-        Assert.NotNull(defaultClient.LastLogin);
-        Assert.Null(defaultClient.LastServer);
+        Assert.Equal("virtue.example.org", fakeClient.LastServer);
     }
 
-    // CLIENT-034: the form starts from the last sign-in's server.
+    // CLIENT-034: a remembered custom server opens Advanced with the box filled.
     [Fact]
     public async Task RefreshAsync_OffersTheRememberedServer()
     {
@@ -408,8 +406,46 @@ public sealed class SessionViewModelTests
 
         await viewModel.InitializeAsync();
 
-        Assert.True(viewModel.SelfHostedServer);
+        Assert.True(viewModel.AdvancedExpanded);
         Assert.Equal("https://virtue.example.org", viewModel.ServerAddressInput);
+    }
+
+    // CLIENT-034: the Advanced section starts collapsed for the default server.
+    [Fact]
+    public async Task RefreshAsync_CollapsesAdvancedForTheDefaultServer()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(false, null, null, "build-1", null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.InitializeAsync();
+
+        Assert.False(viewModel.AdvancedExpanded);
+        Assert.Equal(string.Empty, viewModel.ServerAddressInput);
+    }
+
+    // CLIENT-034: collapsing the Advanced section clears the custom server.
+    [Fact]
+    public async Task CollapsingAdvanced_ClearsTheCustomServer()
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+            AdvancedExpanded = true,
+            ServerAddressInput = "https://virtue.example.org",
+        };
+
+        viewModel.AdvancedExpanded = false;
+
+        Assert.Equal(string.Empty, viewModel.ServerAddressInput);
+        Assert.False(viewModel.HasCustomServer);
+        await viewModel.LoginAsync();
+        Assert.NotNull(fakeClient.LastLogin);
+        Assert.Null(fakeClient.LastServer);
     }
 
     // CLIENT-034: web app links follow the self-hosted server's web app.
@@ -657,6 +693,22 @@ public sealed class SessionViewModelTests
 
         Assert.Equal("No", viewModel.LoggedInText);
         Assert.Equal("Not signed in", viewModel.AccountSummary);
+    }
+
+    // CLIENT-027: a signed-in session with no known email never reads "Not signed in".
+    [Fact]
+    public async Task RefreshAsync_AccountSummaryWhenSignedInWithoutAnEmail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", null, "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, null, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal("Signed in", viewModel.AccountSummary);
     }
 
     // CLIENT-027: the build line without a package version reads "Build unknown" before load.

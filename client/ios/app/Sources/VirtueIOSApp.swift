@@ -246,15 +246,10 @@ private struct SignInForm: View {
                 .fieldStyle()
 
                 // CLIENT-034: the server is chosen here and nowhere else, so
-                // it can only change by signing out first.
-                Picker("Server", selection: $coordinator.serverChoice) {
-                    ForEach(ServerChoice.allCases, id: \.self) { choice in
-                        Text(choice.label).tag(choice)
-                    }
-                }
-                .pickerStyle(.segmented)
-                if coordinator.serverChoice == .selfHosted {
-                    TextField("Server address", text: $coordinator.serverAddress)
+                // it can only change by signing out first. It sits under
+                // Advanced so most users never see it.
+                DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
+                    TextField("Custom server URL", text: $coordinator.serverAddress)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -263,7 +258,13 @@ private struct SignInForm: View {
                         .focused($focus, equals: .server)
                         .onSubmit { signIn() }
                         .fieldStyle()
+                        .padding(.top, 8)
+                } label: {
+                    Text("Advanced")
+                        .font(.subheadline)
+                        .foregroundStyle(VirtueBrand.textMuted)
                 }
+                .tint(VirtueBrand.textMuted)
             }
 
             Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
@@ -279,8 +280,8 @@ private struct SignInForm: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // A self-hosted server's accounts are made on its own website.
-            if coordinator.serverChoice == .virtueInitiative {
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
                 Link(
                     "Don't have an account? Sign up",
                     destination: WebAppLink.url("/signup", webAppUrl: nil)
@@ -562,7 +563,7 @@ private struct StatusDetailsView: View {
                 DetailRow(
                     kind: .good,
                     label: "Signed in",
-                    value: status?.accountEmail ?? coordinator.accountEmail ?? "Yes",
+                    value: status?.accountEmail ?? "Yes",
                     hint: "Device: \(status?.deviceName ?? UIDevice.current.name)"
                 )
             } else {

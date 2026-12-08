@@ -7,12 +7,8 @@ import {
   requestSignup,
   useSetAPIClient,
 } from '../../utils/api';
-import {
-  derivePasswordMaterial,
-  encryptData,
-  generateRandomKeyBytes,
-  generateUserKeyPair,
-} from '../../utils/api/crypto';
+import { derivePasswordMaterial, generateRandomKeyBytes } from '../../utils/api/crypto';
+import { newAccountKeys } from '../../utils/api/session';
 import './style.css';
 import {
   Alert,
@@ -213,8 +209,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         if (lengthError) {
           throw new Error(lengthError);
         }
-        const rotatedKeys = await buildResetKeyMaterial(password);
-        await api.resetPassword(resetToken, rotatedKeys.payload);
+        await api.resetPassword(resetToken, await buildResetKeyMaterial(password));
         const client = await login(email, password);
         setClient(client);
         if (typeof window !== 'undefined') {
@@ -249,16 +244,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       passwordSalt,
       params,
     );
-    const keyPair = await generateUserKeyPair();
+    const keys = await newAccountKeys(wrappingKey);
 
     return {
-      wrappingKey,
-      payload: {
-        password_auth: passwordAuth.toBase64(),
-        password_salt: passwordSalt.toBase64(),
-        pub_key: keyPair.publicKey.toBase64(),
-        encrypted_priv_key: (await encryptData(wrappingKey, keyPair.privateKey)).toBase64(),
-      },
+      password_auth: passwordAuth.toBase64(),
+      password_salt: passwordSalt.toBase64(),
+      ...keys.fields,
     };
   }
 

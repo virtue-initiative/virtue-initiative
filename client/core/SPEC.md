@@ -90,7 +90,11 @@ Requests SHOULD be queued to be uploaded in a batch.
 
 See /api/SPEC.md and /hash-server/SPEC.md for details on the format.
 
-Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately.
+Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately. The first wait MUST be 1 second and each further failure MUST double it, up to 20 minutes, with up to 250 milliseconds of jitter added. After a success the next wait MUST start from 1 second again.
+
+Each hash upload MUST carry the daemon's time in whole seconds as `unix_time` (HASH-006). If the hash server rejects an event with a 400, the daemon MUST drop it. On a 409, it MUST retry the event with a higher `seq`.
+
+The first 3 batches after a login MUST upload without waiting for the batch interval. A batch the server turns out to have stored already counts as one of them.
 
 While no device credentials are stored, events MUST NOT be queued.
 
@@ -109,6 +113,8 @@ The daemon MUST NOT hold hash uploads while it retries a batch, beyond the 200-e
 
 > Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object
 
+The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.
+
 The daemon MUST save `feature_flags` from the device settings with the rest of the settings, and MUST treat every flag as off until settings have been fetched (see /api/SPEC.md API-061).
 
 The daemon MUST send its version, from `client/version.properties`, in the `X-Virtue-Version` header of every API request, and MUST save `announcement` from the device settings with the rest of the settings (API-068).
@@ -125,7 +131,7 @@ While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least
 
 When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
 
-The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against.
+The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against. A time that is not more than 1 second later than the last reported one is jitter and MUST NOT be reported.
 
 ## CORE-007 Client API
 
@@ -135,13 +141,13 @@ The core MUST expose the following methods to clients. Each blocks until the loo
 
 `login(email, password, device_name?, server?, app_transaction_id?) -> device_id`
 
-When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used. `app_transaction_id` is optional and only an App Store client has one; when present it MUST be sent with the registration (see `api/SPEC.md` API-035).
+When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used. `app_transaction_id` is optional and only an App Store client has one; when present it MUST be sent with the registration (see `api/SPEC.md` API-035).
 
 ### CORE-009 logout
 
 `logout()`
 
-MUST best-effort revoke the device session with the API, and MUST reset all persisted state to its initial value, which clears stored device credentials and queued events, returns the device to the build's default server (CORE-028) and disables screenshot capture. A logout the daemon performs because the server rejected the device MUST keep `recent_errors` (CORE-018), so that the reason stays visible. A batch upload that was in flight when the device logged out MUST have its result discarded, so that it cannot restore queued events.
+MUST best-effort revoke the device session with the API, and MUST reset all persisted state except the remembered server (CORE-008) to its initial value, which clears stored device credentials and queued events, returns the device to the build's default server (CORE-028) and disables screenshot capture. A logout the daemon performs because the server rejected the device MUST keep `recent_errors` (CORE-018), so that the reason stays visible. A batch upload that was in flight when the device logged out MUST have its result discarded, so that it cannot restore queued events.
 
 ### CORE-010 status
 
@@ -153,7 +159,7 @@ status() -> {
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, last_batch_at_ms,
   recent_errors,
-  api_base_url, web_app_url, hash_base_url, capture_interval_seconds, batch_window_seconds,
+  api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
   announcement
 }
 ```
@@ -170,6 +176,7 @@ MUST return, without blocking on the loop:
 - `recent_errors` — see CORE-018.
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
 - `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.
+- `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
 - `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
 - `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
 
@@ -197,7 +204,7 @@ MUST enqueue the given event directly for hashing and batch upload, bypassing th
 
 `flush_batch_now()`
 
-MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval.
+MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval or a retry backoff.
 
 ### CORE-014 request_stop
 
@@ -221,7 +228,7 @@ A platform that drives the daemon with `tick_once` has no loop to service this r
 
 ## CORE-016 State persistence
 
-State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file. The file MUST record the version of its format. A missing file, or one with no version, is version 0. Every read of the file that a write may follow MUST, before the state is changed, run each upgrade step in order from the file's version up to the current version, and a write MUST record the version those steps reached, so each step runs once. The step from 0 to 1 initializes the state and MUST NOT change its data, because clients before this rule saved version 0 with data already in the version 1 format. A reset of the state, such as a logout, MUST start again from version 0 and run the same steps. A file saved by a newer client MUST keep its version, and the client MUST NOT run any upgrade step on it.
+State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file. The file MUST record the version of its format. A missing file, or one with no version, is version 0. Every read of the file that a write may follow MUST, before the state is changed, run each upgrade step in order from the file's version up to the current version, and a write MUST record the version those steps reached, so each step runs once. The step from 0 to 1 initializes the state and MUST NOT change its data, because clients before this rule saved version 0 with data already in the version 1 format. A reset of the state, such as a logout, MUST start again from version 0 and run the same steps. A file saved by a newer client MUST keep its version, and the client MUST NOT run any upgrade step on it. Recipients saved without an `xwing_pub_key`, as by clients that predate it, MUST load and are treated as having none.
 
 On platforms where more than one OS process can construct a `Daemon` against the same `state_path` concurrently (iOS: the Safari extension's own daemon and the app's on-demand daemon started to service a blocking client call), each read-modify-write of that state — whether applying a client request or running a tick — MUST be serialized against other processes by holding an OS-level advisory exclusive lock on a sibling lock file (`state_path` with its extension replaced by `.lock`) for the full span from re-reading state through persisting the result. The lock MUST be released between iterations/requests rather than held for a `Daemon`'s whole lifetime, so a process not currently mutating state cannot starve another process's access.
 
@@ -248,8 +255,9 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 The daemon SHOULD track the timestamps of its own restarts, pruned to a
 rolling 10-minute window, and SHOULD alert once 20 restarts fall within that
-window, regardless of user-stop status. Alerts MUST be rate-limited to at
-most one per 30 minutes. The restart-timestamps array MUST be cleared once
+window, regardless of user-stop status. A restart exactly 10 minutes old is
+still within it. Alerts MUST be rate-limited to at most one per 30 minutes,
+and one is allowed again exactly 30 minutes after the last. The restart-timestamps array MUST be cleared once
 the threshold is reached, alert sent or not. The event SHOULD be called
 "repeated_restarts". This check MUST be skipped where `lifecycle_enabled` is
 false (see CORE-002).

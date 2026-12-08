@@ -21,7 +21,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +33,6 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CoroutineScope
@@ -84,10 +82,10 @@ class MainActivity : AppCompatActivity() {
     // user typed lives here rather than in the views.
     private var emailDraft = ""
     private var deviceDraft = ""
-    // CLIENT-034: the server choice. Null until the form first shows, when it
-    // starts from the last sign-in.
-    private var selfHostedDraft: Boolean? = null
-    private var serverDraft = ""
+    // CLIENT-034: the "Custom server URL" box and the Advanced section holding
+    // it. A null draft means the form starts from the last sign-in.
+    private var serverDraft: String? = null
+    private var signInAdvancedOpen = false
     private var loginErrorView: TextView? = null
     private var loginButton: com.google.android.material.button.MaterialButton? = null
     private var installButton: com.google.android.material.button.MaterialButton? = null
@@ -141,9 +139,9 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_SCREEN, screen.name)
         outState.putBoolean(KEY_ADVANCED_OPEN, advancedOpen)
+        outState.putBoolean(KEY_SIGN_IN_ADVANCED_OPEN, signInAdvancedOpen)
         outState.putString(KEY_EMAIL, emailDraft)
         outState.putString(KEY_DEVICE, deviceDraft)
-        selfHostedDraft?.let { outState.putBoolean(KEY_SELF_HOSTED, it) }
         outState.putString(KEY_SERVER, serverDraft)
         outState.putString(KEY_REPORT_MESSAGE, reportMessageDraft)
         outState.putString(KEY_REPORT_EMAIL, reportEmailDraft)
@@ -153,10 +151,10 @@ class MainActivity : AppCompatActivity() {
     private fun restoreState(saved: Bundle) {
         screen = saved.getString(KEY_SCREEN)?.let { name -> Screen.entries.find { it.name == name } } ?: Screen.HOME
         advancedOpen = saved.getBoolean(KEY_ADVANCED_OPEN)
+        signInAdvancedOpen = saved.getBoolean(KEY_SIGN_IN_ADVANCED_OPEN)
         emailDraft = saved.getString(KEY_EMAIL).orEmpty()
         deviceDraft = saved.getString(KEY_DEVICE).orEmpty()
-        selfHostedDraft = if (saved.containsKey(KEY_SELF_HOSTED)) saved.getBoolean(KEY_SELF_HOSTED) else null
-        serverDraft = saved.getString(KEY_SERVER).orEmpty()
+        serverDraft = saved.getString(KEY_SERVER)
         reportMessageDraft = saved.getString(KEY_REPORT_MESSAGE).orEmpty()
         reportEmailDraft = saved.getString(KEY_REPORT_EMAIL)
         reportLogsDraft = saved.getBoolean(KEY_REPORT_LOGS, true)
@@ -626,56 +624,50 @@ class MainActivity : AppCompatActivity() {
         content.addView(deviceLayout)
 
         // CLIENT-034: the server is chosen here and nowhere else, so it can
-        // only change by signing out first.
-        val remembered = ServerAddressStore.load(this)
-        if (selfHostedDraft == null) {
-            selfHostedDraft = remembered != null
-            if (serverDraft.isEmpty()) serverDraft = remembered.orEmpty()
+        // only change by signing out first. It sits under Advanced so most
+        // users never see it.
+        if (serverDraft == null) {
+            val remembered = rememberedServer(statusJson())
+            serverDraft = remembered.orEmpty()
+            signInAdvancedOpen = remembered != null
         }
         val (serverLayout, server) = outlinedField(
-            getString(R.string.server_address_hint),
+            getString(R.string.custom_server_hint),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
             EditorInfo.IME_ACTION_DONE,
             null,
         )
-        server.setText(serverDraft)
-        server.doAfterTextChanged { serverDraft = it?.toString().orEmpty(); showLoginError(null) }
-        server.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) { login(); true } else false
-        }
         val signUp = linkText(getString(R.string.btn_sign_up)) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_WEB_APP_URL/signup")))
         }
-        fun showServerChoice(selfHosted: Boolean) {
-            serverLayout.visibility = if (selfHosted) View.VISIBLE else View.GONE
-            // A self-hosted server's accounts are made on its own website.
-            signUp.visibility = if (selfHosted) View.GONE else View.VISIBLE
-            device.imeOptions = if (selfHosted) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
+        // A custom server's accounts are made on its own website.
+        fun showSignUp() {
+            signUp.visibility = if (serverDraft.isNullOrBlank()) View.VISIBLE else View.GONE
         }
-        val serverGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.HORIZONTAL
-            val virtue = MaterialRadioButton(context).apply {
-                id = View.generateViewId()
-                text = getString(R.string.server_virtue_initiative)
-            }
-            val selfHosted = MaterialRadioButton(context).apply {
-                id = View.generateViewId()
-                text = getString(R.string.server_self_hosted)
-            }
-            addView(virtue)
-            addView(selfHosted)
-            check(if (selfHostedDraft == true) selfHosted.id else virtue.id)
-            setOnCheckedChangeListener { _, checkedId ->
-                selfHostedDraft = checkedId == selfHosted.id
-                showLoginError(null)
-                showServerChoice(checkedId == selfHosted.id)
-            }
-            contentDescription = getString(R.string.server_label)
+        fun showDeviceAction() {
+            device.imeOptions = if (signInAdvancedOpen) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
         }
-        content.addView(text(getString(R.string.server_label), 14f, R.color.ink_3).topMargin(12))
-        content.addView(serverGroup)
-        content.addView(serverLayout)
-        showServerChoice(selfHostedDraft == true)
+        server.setText(serverDraft)
+        server.doAfterTextChanged {
+            serverDraft = it?.toString().orEmpty()
+            showLoginError(null)
+            showSignUp()
+        }
+        server.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) { login(); true } else false
+        }
+        val (advancedHeader, advancedBody) = advancedSection(signInAdvancedOpen) { open ->
+            signInAdvancedOpen = open
+            // A hidden value never applies. Clearing the box also clears a
+            // stale error.
+            if (!open) server.setText("")
+            showDeviceAction()
+        }
+        advancedBody.addView(serverLayout)
+        content.addView(advancedHeader)
+        content.addView(advancedBody)
+        showSignUp()
+        showDeviceAction()
 
         val error = text("", 14f, R.color.bad).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -731,11 +723,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         // CLIENT-034: empty means the default server.
-        val server = if (selfHostedDraft == true) serverDraft.trim() else ""
-        if (selfHostedDraft == true && server.isEmpty()) {
-            showLoginError(getString(R.string.msg_server_required))
-            return
-        }
+        val server = serverDraft.orEmpty().trim()
 
         showLoginError(null)
         Session.signingIn = true
@@ -757,8 +745,6 @@ class MainActivity : AppCompatActivity() {
             if (error == null) {
                 // Show the notification now, not at the next keep-alive run (CLIENT-030).
                 ScreenshotService.start(app)
-                AccountEmailStore.save(app, email)
-                ServerAddressStore.save(app, server.ifEmpty { null })
                 Session.passwordDraft = ""
                 Session.loginError = null
             } else {
@@ -775,6 +761,8 @@ class MainActivity : AppCompatActivity() {
         loginButton?.isEnabled = true
         loginButton?.text = getString(R.string.btn_sign_in)
         if (succeeded) {
+            // The next sign-in form starts from what was just used (CLIENT-034).
+            serverDraft = null
             lastHomeKey = null
             configureToolbar()
             refreshUi()
@@ -812,7 +800,6 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    AccountEmailStore.clear(app)
                     VirtueAccessibilityService.pause()
                     ScreenshotService.stop(app)
                     Session.passwordDraft = ""
@@ -1157,13 +1144,7 @@ class MainActivity : AppCompatActivity() {
         val hashBaseUrl = optText("hash_base_url", "<default>")
         val logFile = java.io.File(filesDir, "core-data/logs").listFiles()?.maxByOrNull { it.lastModified() }
 
-        val advancedBody = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (advancedOpen) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
+        val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
             DetailRow(null, "Device ID", optText("device_id", StatusTimestamp.NONE)),
             DetailRow(null, "API URL", optText("api_base_url", "<unknown>")),
@@ -1199,10 +1180,27 @@ class MainActivity : AppCompatActivity() {
         detailsMessageView = message
         advancedBody.addView(message)
 
+        content.addView(header)
+        content.addView(advancedBody)
+    }
+
+    /**
+     * A collapsible "Advanced" section: a header that toggles the returned
+     * body, telling [onToggle] the new state.
+     */
+    private fun advancedSection(open: Boolean, onToggle: (Boolean) -> Unit): Pair<View, LinearLayout> {
+        var isOpen = open
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (isOpen) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
         val chevron = ImageView(this).apply {
             setImageResource(R.drawable.ic_expand_more)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            rotation = if (advancedOpen) 180f else 0f
+            rotation = if (isOpen) 180f else 0f
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1216,16 +1214,16 @@ class MainActivity : AppCompatActivity() {
             })
             addView(chevron)
             setOnClickListener {
-                advancedOpen = !advancedOpen
-                advancedBody.visibility = if (advancedOpen) View.VISIBLE else View.GONE
-                chevron.rotation = if (advancedOpen) 180f else 0f
+                isOpen = !isOpen
+                body.visibility = if (isOpen) View.VISIBLE else View.GONE
+                chevron.rotation = if (isOpen) 180f else 0f
+                onToggle(isOpen)
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
         }
-        content.addView(header)
-        content.addView(advancedBody)
+        return header to body
     }
 
     /** Shows [message] under the Advanced buttons, clearing it after 2.5 s when [clear] is set. */
@@ -1306,7 +1304,7 @@ class MainActivity : AppCompatActivity() {
             EditorInfo.IME_ACTION_DONE,
             View.AUTOFILL_HINT_EMAIL_ADDRESS,
         )
-        email.setText(reportEmailDraft ?: AccountEmailStore.load(this).orEmpty())
+        email.setText(reportEmailDraft ?: accountEmail(statusJson()))
         email.doAfterTextChanged { reportEmailDraft = it?.toString().orEmpty() }
 
         val logs = MaterialCheckBox(this).apply {
@@ -1434,9 +1432,9 @@ class MainActivity : AppCompatActivity() {
         const val KEY_SCREEN = "screen"
         const val TEST_SCREENSHOT_DELAY_SECONDS = 10
         const val KEY_ADVANCED_OPEN = "advanced_open"
+        const val KEY_SIGN_IN_ADVANCED_OPEN = "sign_in_advanced_open"
         const val KEY_EMAIL = "email"
         const val KEY_DEVICE = "device"
-        const val KEY_SELF_HOSTED = "self_hosted"
         const val KEY_SERVER = "server"
         /** The default server's web app. A self-hosted server names its own (CLIENT-034). */
         const val DEFAULT_WEB_APP_URL = "https://app.virtueinitiative.org"
@@ -1447,6 +1445,16 @@ class MainActivity : AppCompatActivity() {
         const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
     }
 }
+
+/** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
+internal fun accountEmail(status: JSONObject): String =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** The server the sign-in form offers: the status's remembered server, or null (CLIENT-034). */
+internal fun rememberedServer(status: JSONObject): String? =
+    // optString alone would read a JSON null as the text "null".
+    if (status.isNull("remembered_server")) null else status.optString("remembered_server")
 
 /**
  * What the home screen shows, so a status refresh rebuilds it only when this

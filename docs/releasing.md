@@ -72,6 +72,10 @@ release PR is where everything shipping gets listed. A release goes like this:
    to try on production, and keep an eye on the logs for errors for a while.
 7. **Publish the release notes.** They are a post in `landing/src/content/blog/`, written by a
    person like all of the site's copy.
+8. **Update the roadmap.** Read through all of `landing/src/content/roadmap.yaml`, which the
+   "Plans and progress" page shows. Mark what this release shipped as `shipped`, with its month and
+   version, and fix any item whose status or description is out of date. A person reviews the
+   wording.
 
 The migration step is the one most likely to hurt if it is missed. Because the migration runs
 first, there is a stretch where the new schema serves the old code, so a migration has to work
