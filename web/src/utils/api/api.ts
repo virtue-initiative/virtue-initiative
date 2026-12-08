@@ -18,6 +18,9 @@ import type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -34,6 +37,11 @@ import type {
   AdminQueryPayload,
   AdminQueryResult,
   AdminQueryScanDetails,
+  FeatureFlag,
+  UpsertFeatureFlagPayload,
+  SetFeatureFlagOverridePayload,
+  Announcement,
+  CreateAnnouncementPayload,
 } from '@virtueinitiative/shared-web/types';
 export type {
   EmailFrequency,
@@ -52,6 +60,9 @@ export type {
   SignupPayload,
   SignupResponse,
   SignupValidation,
+  LoginPayload,
+  PasswordResetPayload,
+  KeySuite,
   EmailVerifyResponse,
   UpdateUserPayload,
   ChangePasswordPayload,
@@ -68,11 +79,18 @@ export type {
   AdminQueryPayload,
   AdminQueryResult,
   AdminQueryScanDetails,
+  FeatureFlag,
+  UpsertFeatureFlagPayload,
+  SetFeatureFlagOverridePayload,
+  Announcement,
+  CreateAnnouncementPayload,
 };
 
 const BASE =
   ((import.meta as any).env?.VITE_API_URL ?? 'http://localhost:8787') + `/${CURRENT_API_VERSION}`;
 const NETWORK_ERROR_MESSAGE = "Error: Couldn't connect to the network. Try reloading.";
+export const SERVER_ERROR_MESSAGE =
+  'Something went wrong, please try again. If this continues, contact help@virtueinitiative.org.';
 const NETWORK_TOAST_THROTTLE_MS = 3_000;
 let lastNetworkToastAt = 0;
 
@@ -80,6 +98,11 @@ let unauthorizedHandler: (() => void) | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
+}
+
+/** WEB-006: for requests made outside `req`, such as the cache worker's log sync. */
+export function reportUnauthorized() {
+  unauthorizedHandler?.();
 }
 
 function firstValidationMessage(details: unknown): string | null {
@@ -185,6 +208,10 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     } else if (message === 'Not found') {
       message = 'Requested resource was not found.';
     }
+    // WEB-071
+    if (res.status >= 500) {
+      message = SERVER_ERROR_MESSAGE;
+    }
 
     throw Object.assign(new Error(message), {
       status: res.status,
@@ -208,18 +235,19 @@ export const api = {
     return req<LoginMaterial>(`/user/login-material?${qs.toString()}`);
   },
 
-  login: (email: string, password_auth: string, timezone?: string) =>
+  login: (payload: LoginPayload) =>
     req<void>('/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password_auth, ...(timezone ? { timezone } : {}) }),
+      body: JSON.stringify(payload),
     }),
 
-  signupRequest: (email: string, to?: string) =>
+  signupRequest: (email: string, to?: string, turnstileToken?: string) =>
     req<void>('/signup-request', {
       method: 'POST',
       body: JSON.stringify({
         email,
         ...(to ? { to } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
       }),
     }),
 
@@ -274,16 +302,8 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  resetPassword: (
-    token: string,
-    payload: {
-      password_auth: string;
-      password_salt: string;
-      pub_key?: string;
-      encrypted_priv_key?: string;
-    },
-  ) =>
-    req<{ ok: boolean }>('/password-reset/finalize', {
+  resetPassword: (token: string, payload: Omit<PasswordResetPayload, 'token'>) =>
+    req<void>('/password-reset/finalize', {
       method: 'POST',
       body: JSON.stringify({ token, ...payload }),
     }),
@@ -361,6 +381,33 @@ export const api = {
 
   runAdminQuery: (payload: AdminQueryPayload) =>
     req<AdminQueryResult>('/admin/query', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // api/SPEC.md API-062 to API-065.
+  getAdminFlags: () => req<FeatureFlag[]>('/admin/flags'),
+
+  putAdminFlag: (key: string, payload: UpsertFeatureFlagPayload) =>
+    req<FeatureFlag>(`/admin/flags/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAdminFlag: (key: string) =>
+    req<void>(`/admin/flags/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+  setAdminFlagOverride: (key: string, payload: SetFeatureFlagOverridePayload) =>
+    req<FeatureFlag>(`/admin/flags/${encodeURIComponent(key)}/users`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // api/SPEC.md API-069 to API-071.
+  getAdminAnnouncements: () => req<Announcement[]>('/admin/announcements'),
+
+  createAdminAnnouncement: (payload: CreateAnnouncementPayload) =>
+    req<Announcement>('/admin/announcements', { method: 'POST', body: JSON.stringify(payload) }),
+
+  deleteAdminAnnouncement: (id: string) =>
+    req<void>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   getData: (params?: { since?: number }) => {
     const qs = new URLSearchParams();

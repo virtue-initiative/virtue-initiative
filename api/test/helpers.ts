@@ -1,8 +1,13 @@
 import { env, SELF } from 'cloudflare:test';
 import { clearMockEmailDeliveries, listMockEmailDeliveries } from '../src/lib/email';
+import { clearAnnouncementCache } from '../src/lib/announcements';
+import { clearFeatureFlagCache } from '../src/lib/feature-flags';
 import { resetHashServerMock } from './hash-server-mock';
 
 export const BASE = 'http://localhost';
+
+// Cloudflare's documented dummy Turnstile token. test/setup.ts stubs siteverify to accept only it.
+export const TEST_TURNSTILE_TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
 
 async function sha256Bytes(input: string) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)));
@@ -22,6 +27,29 @@ export async function publicKeyFor(seed: string) {
 
 export function privateKeyFor(seed: string) {
   return Buffer.from(`priv:${seed}`).toString('base64');
+}
+
+// An X-Wing public key is 1,216 bytes (BATCH-005). The API only checks its length.
+export async function xwingPublicKeyFor(seed: string) {
+  const block = await sha256Bytes(`xwing-pub:${seed}`);
+  return Buffer.from(Array.from({ length: 1216 }, (_, i) => block[i % 32]!)).toString('base64');
+}
+
+/** The X-Wing fields of a signup, password reset or login request. */
+export async function xwingKeysFor(seed: string) {
+  return {
+    xwing_pub_key: await xwingPublicKeyFor(seed),
+    encrypted_xwing_priv_key: Buffer.from(`xwing-priv:${seed}`).toString('base64'),
+  };
+}
+
+/** Makes an account from before X-Wing, which no endpoint can create any more. */
+export async function removeXWingKey(userId: string) {
+  await env.DB.prepare(
+    'UPDATE users SET xwing_pub_key = NULL, encrypted_xwing_priv_key = NULL WHERE id = ?',
+  )
+    .bind(uuidToBytes(userId))
+    .run();
 }
 
 export function uuidToBytes(uuid: string): ArrayBuffer {
@@ -69,6 +97,7 @@ export async function signupAndGetCookie(
   email: string,
   password = 'password123',
   name?: string,
+  timezone?: string,
 ): Promise<{ cookie: string; userId: string }> {
   const password_auth = await passwordAuthFor(password);
   const password_salt = await passwordSaltFor(email);
@@ -78,7 +107,7 @@ export async function signupAndGetCookie(
   const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, turnstile_token: TEST_TURNSTILE_TOKEN }),
   });
 
   if (!requestRes.ok) {
@@ -110,7 +139,9 @@ export async function signupAndGetCookie(
       password_salt,
       pub_key,
       encrypted_priv_key: priv_key,
+      ...(await xwingKeysFor(email)),
       ...(name ? { name } : {}),
+      ...(timezone ? { timezone } : {}),
     }),
   });
 
@@ -263,6 +294,10 @@ export function extractTokenFromDelivery(
 export async function clearDB(): Promise<void> {
   clearMockEmailDeliveries();
   resetHashServerMock();
+  clearFeatureFlagCache();
+  clearAnnouncementCache();
+  await env.DB.prepare('DELETE FROM feature_flags').run();
+  await env.DB.prepare('DELETE FROM announcements').run();
   await env.DB.prepare('DELETE FROM analytics_snapshots').run();
   await env.DB.prepare('DELETE FROM admins').run();
   await env.DB.prepare('DELETE FROM email_tokens').run();
@@ -274,4 +309,45 @@ export async function clearDB(): Promise<void> {
   await env.DB.prepare('DELETE FROM partners').run();
   await env.DB.prepare('DELETE FROM devices').run();
   await env.DB.prepare('DELETE FROM users').run();
+  await env.DONATE_DB.prepare('DELETE FROM newsletter_signups').run();
+}
+
+/** Sends a partner invite and returns the partnership id and the invite token from the logged email. */
+export async function invitePartner(ownerCookie: string, email: string) {
+  const res = await SELF.fetch(`${BASE}/partner`, {
+    method: 'POST',
+    headers: authHeaders(ownerCookie),
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    throw new Error(`partner invite failed: ${res.status} ${await res.text()}`);
+  }
+  const { id } = (await res.json()) as { id: string };
+
+  const delivery = [...listMockEmailDeliveries()]
+    .reverse()
+    .find((item) => item.kind === 'partner_invite' && item.recipient_email === email);
+  if (!delivery) {
+    throw new Error(`partner invite delivery not found for ${email}`);
+  }
+  const { inviteToken } = JSON.parse(delivery.metadata) as { inviteToken: string };
+  return { id, token: inviteToken };
+}
+
+/** Accepts a partner invite as the user with `cookie` and returns the raw response. */
+export function acceptPartnerInvite(cookie: string, token: string) {
+  return SELF.fetch(`${BASE}/partner/accept`, {
+    method: 'POST',
+    headers: authHeaders(cookie),
+    body: JSON.stringify({ token }),
+  });
+}
+
+/** Uploads a batch as a device and returns the raw response. */
+export function uploadBatch(deviceRefreshToken: string, form: FormData) {
+  return SELF.fetch(`${BASE}/d/batch`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${deviceRefreshToken}` },
+    body: form,
+  });
 }

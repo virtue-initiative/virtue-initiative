@@ -28,17 +28,49 @@ public partial class App : Application
     private DateTimeOffset? _updateStagedAtUtc;
     private int _updateRestartStarted;
     private static readonly TimeSpan CountdownTickInterval = TimeSpan.FromMinutes(1);
-    private static readonly string StartupLogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "Virtue",
-        "ui-startup.log");
+    private const string MainInstanceKey = "VirtueResidentMain";
+    private CancellationTokenSource? _watchdogRenewalCancellation;
+    // Held while registering or deleting the watchdog, so a renewal already under way can't
+    // put the task back after Exit deletes it.
+    private readonly object _watchdogLock = new();
+    private DateTime _watchdogRegisteredAt;
+    private static string StartupLogPath => Path.Combine(AppDataDirectory.Current, "ui-startup.log");
 
     public App()
     {
         AppDomain.CurrentDomain.UnhandledException += CurrentDomainOnUnhandledException;
         UnhandledException += OnXamlUnhandledException;
         InitializeComponent();
+        // Before anything touches app files, including the native layer (CLIENT-002). Only the
+        // process that will be the running instance may move an older version's folder: the
+        // watchdog starts a process every minute that only hands off, and if the running
+        // instance fell back to the old folder, such a process must not move it out from
+        // under it.
+        _mainInstance = AppLifecycleInstance.FindOrRegisterForKey(MainInstanceKey);
+        foreach (var line in AppDataDirectory.Initialize(TryGetPackageLocalStatePath(), mayMove: _mainInstance.IsCurrent))
+        {
+            LogStartup(line);
+        }
+
         LogStartup("App constructed.");
+    }
+
+    /// <summary>
+    /// The package's own local data folder, which Windows deletes at uninstall, or <c>null</c>
+    /// for an unpackaged run, which has no package identity and so no such folder.
+    /// </summary>
+    private static string? TryGetPackageLocalStatePath()
+    {
+        try
+        {
+            return Windows.Storage.ApplicationData.Current.LocalFolder.Path;
+        }
+        catch
+        {
+            // Without package identity this throws, as an InvalidOperationException or a
+            // COMException depending on the projection.
+            return null;
+        }
     }
 
     protected override async void OnLaunched(WinUiLaunchActivatedEventArgs args)
@@ -64,7 +96,7 @@ public partial class App : Application
             _trayController = new TrayMenuController();
             _trayController.OpenRequested += (_, _) => ShowMainWindow();
             _trayController.ExitRequested += async (_, _) => await RequestResidentShutdownAsync();
-            _trayController.ReportBugRequested += async (_, _) => await ShowReportBugFromTrayAsync();
+            _trayController.ReportBugRequested += (_, _) => ShowReportBugFromTray();
             _trayController.ForceCaptureRequested += async (_, _) => await ForceCaptureAsync();
             _trayController.SessionLogoffObserved += (_, _) => HandleSessionLogoff();
             _trayController.SystemShutdownObserved += (_, _) => HandleSystemShutdown();
@@ -76,6 +108,7 @@ public partial class App : Application
             StartRefreshLoop();
 
             RegisterWatchdog();
+            StartWatchdogRenewal();
 
             // The tray host's hidden window is the process's only HWND in resident mode, and
             // StoreContext needs one before any Store call that can show UI — see
@@ -173,7 +206,7 @@ public partial class App : Application
 
     private async Task<bool> EnsureSingleInstanceAsync()
     {
-        _mainInstance = AppLifecycleInstance.FindOrRegisterForKey("VirtueResidentMain");
+        _mainInstance ??= AppLifecycleInstance.FindOrRegisterForKey(MainInstanceKey);
         if (_mainInstance.IsCurrent)
         {
             _mainInstance.Activated += MainInstanceOnActivated;
@@ -235,8 +268,9 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// A launch through the app execution alias (how the watchdog starts us now — see
-    /// <see cref="AppLaunchPath"/>) does not always surface its arguments through
+    /// A launch through the app execution alias (how the update relaunch starts us — see
+    /// <see cref="AppLaunchPath"/>) or straight from the package's exe (the watchdog) does not
+    /// always surface its arguments through
     /// <c>ILaunchActivatedEventArgs</c>, so the process command line is checked as well. Only
     /// valid for this process's own activation: a <i>redirected</i> activation carries another
     /// process's arguments, and this one's command line says nothing about it.
@@ -246,12 +280,28 @@ public partial class App : Application
             string.Equals(argument, WatchdogRelaunchArg, StringComparison.Ordinal));
 
     /// <summary>
-    /// Registers the watchdog against the app execution alias rather than the running
-    /// executable, so the task survives a package update — see <see cref="AppLaunchPath"/> for
-    /// why the version-stamped process path silently breaks auto-relaunch after every update.
+    /// Registers the watchdog at launch (CLIENT-028), launching through the execution alias
+    /// when it exists — see <see cref="AppLaunchPath"/> for why the version-stamped process path
+    /// silently breaks auto-relaunch after every update.
     /// </summary>
-    private static void RegisterWatchdog()
+    private void RegisterWatchdog()
     {
+        lock (_watchdogLock)
+        {
+            RenewWatchdog();
+        }
+
+        // We are running, so any one-shot relaunch still armed from an earlier update has
+        // either already done its job or been made redundant by whatever started us.
+        UpdateRelaunchTask.Cancel();
+    }
+
+    /// <summary>Call with <see cref="_watchdogLock"/> held.</summary>
+    private void RenewWatchdog()
+    {
+        // Recorded even when registration fails, so a failure is retried at the next renewal
+        // rather than every minute.
+        _watchdogRegisteredAt = DateTime.Now;
         var launchPath = AppLaunchPath.Resolve(
             AppLaunchPath.ExecutionAliasPath,
             Environment.ProcessPath,
@@ -262,12 +312,39 @@ public partial class App : Application
             return;
         }
 
-        LogStartup($"Registering restart watchdog with launch path: {launchPath}");
         LogStartup(RestartWatchdog.Register(launchPath, WatchdogRelaunchArg));
+    }
 
-        // We are running, so any one-shot relaunch still armed from an earlier update has
-        // either already done its job or been made redundant by whatever started us.
-        UpdateRelaunchTask.Cancel();
+    /// <summary>
+    /// The watchdog task expires a day after it is registered, so that it removes itself after
+    /// an uninstall (CLIENT-014). While the app runs it keeps pushing that day forward, going by
+    /// wall-clock time so a PC that slept through the expiry renews it as soon as it wakes (see
+    /// <see cref="RestartWatchdog.RenewalCheckInterval"/>).
+    /// </summary>
+    private void StartWatchdogRenewal()
+    {
+        if (_watchdogRenewalCancellation is not null)
+        {
+            return;
+        }
+
+        _watchdogRenewalCancellation = new CancellationTokenSource();
+        var token = _watchdogRenewalCancellation.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(RestartWatchdog.RenewalCheckInterval);
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                lock (_watchdogLock)
+                {
+                    if (!token.IsCancellationRequested
+                        && RestartWatchdog.IsRenewalDue(_watchdogRegisteredAt, DateTime.Now))
+                    {
+                        RenewWatchdog();
+                    }
+                }
+            }
+        }, token);
     }
 
     /// <summary>
@@ -300,19 +377,28 @@ public partial class App : Application
         _ = _viewModel?.RefreshAsync();
     }
 
-    private async Task ShowReportBugFromTrayAsync()
+    private void ShowReportBugFromTray()
     {
         ShowMainWindow();
-        if (_mainWindow is not null)
-        {
-            await _mainWindow.ShowReportBugDialogAsync();
-        }
+        _mainWindow?.ShowReportIssue();
     }
+
+    private bool _trayCaptureRunning;
 
     private async Task ForceCaptureAsync()
     {
+        // CLIENT-008: no second request while one is running.
+        if (_trayCaptureRunning)
+        {
+            return;
+        }
+
+        _trayCaptureRunning = true;
         try
         {
+            // CLIENT-008: wait so the user can bring up the screen they want captured.
+            _trayController?.ShowBalloonTip("Virtue", SessionViewModel.TestScreenshotWaitingMessage((int)SessionViewModel.TestScreenshotDelay.TotalSeconds));
+            await Task.Delay(SessionViewModel.TestScreenshotDelay);
             // Returns once the batch has landed (or the wait gave up), so the
             // balloon reports what happened instead of assuming success.
             var result = await Task.Run(() => new RustInteropClient().ForceScreenshotAndUpload());
@@ -322,6 +408,10 @@ public partial class App : Application
         {
             LogStartup($"Force capture failed: {ex}");
             _trayController?.ShowBalloonTip("Virtue", $"Test screenshot failed: {ex.Message}");
+        }
+        finally
+        {
+            _trayCaptureRunning = false;
         }
     }
 
@@ -352,7 +442,7 @@ public partial class App : Application
                 return;
             }
 
-            SetUpdateCheckStatus("Checking for updates...");
+            SetUpdateCheckStatus("Checking for updates...", checking: true);
             _updateManager.RequestCheckNow();
         };
         window.Activate();
@@ -418,7 +508,13 @@ public partial class App : Application
 
         try
         {
-            RestartWatchdog.Unregister();
+            // Stop renewing first, and under the lock, so a renewal already under way finishes
+            // before the delete and can't put back the task Exit is removing.
+            lock (_watchdogLock)
+            {
+                _watchdogRenewalCancellation?.Cancel();
+                RestartWatchdog.Unregister();
+            }
             // A deliberate exit must not be resurrected by a relaunch armed for an update that
             // is no longer going to happen.
             UpdateRelaunchTask.Cancel();
@@ -622,15 +718,9 @@ public partial class App : Application
         return completion.Task;
     }
 
-    private void SetUpdateCheckStatus(string? text)
+    private void SetUpdateCheckStatus(string text, bool checking = false)
     {
-        _ = _dispatcherQueue?.TryEnqueue(() =>
-        {
-            if (_viewModel is not null)
-            {
-                _viewModel.UpdateCheckStatusText = text;
-            }
-        });
+        _ = _dispatcherQueue?.TryEnqueue(() => _viewModel?.ReportUpdateCheck(text, checking));
     }
 
     /// <summary>

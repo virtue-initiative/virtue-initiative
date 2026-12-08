@@ -16,8 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: macOS changes
+    # A PR into staging skips the build below when nothing it depends on
+    # changed (see client-changes.yml). A skipped job counts as passing.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/client-changes.yml
+    with:
+      integration: true
+      paths: |
+        client/mac/**
+        client/shared-swift/**
+        .github/workflows/client-macos.yml
+
   client-macos:
     name: Client macOS
+    needs: changes
+    # Not `run == 'true'`: if the changes job fails, run the build (fail open).
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -76,13 +94,28 @@ jobs:
         run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-core
         working-directory: client
 
-      - name: Rust scenario tests (core)
-        run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-core --features testing --test scenarios
+      - name: Rust scenario tests (core, testing feature)
+        run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-core --features testing --tests
         working-directory: client
+
+      # The Apple OCR code only compiles here, and its memory test only runs on macOS.
+      - name: Rust tests (text detection)
+        run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-text-detection
+        working-directory: client
+
+      - name: Swift tests (VirtueKit)
+        run: swift test
+        working-directory: client/shared-swift
 
       - name: Build hash server
         run: cargo build
         working-directory: hash-server
+
+      # cf needs Node 24.22 or later, and the integration test runs the API with it.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

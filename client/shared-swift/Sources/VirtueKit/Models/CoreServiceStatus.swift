@@ -37,6 +37,27 @@ public enum CoreSkipReason: String, Decodable {
     }
 }
 
+/// How prominently an announcement is shown — `virtue_core::AnnouncementLevel`
+/// (CLIENT-033). A level from a newer core reads as `info`.
+public enum CoreAnnouncementLevel: String, Decodable {
+    case info
+    case warning
+    case urgent
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = CoreAnnouncementLevel(rawValue: raw) ?? .info
+    }
+}
+
+/// A message for the person using this device — `virtue_core::DeviceAnnouncement`
+/// (API-068).
+public struct CoreAnnouncement: Decodable, Equatable {
+    public let message: String
+    public let url: String?
+    public let level: CoreAnnouncementLevel
+}
+
 /// Mirrors `virtue_core::ServiceStatus`, the JSON payload returned by
 /// `virtue_*_native_get_status_json()` on both platforms. This is the shared
 /// status-page contract — see `client/core/SPEC.md` CORE-010.
@@ -60,9 +81,16 @@ public struct CoreServiceStatus: Decodable {
     public let lastBatchAtMs: Int64?
     public let recentErrors: [CoreStatusError]?
     public let apiBaseUrl: String?
+    /// The self-hosted server's web app, when the device is signed in to one
+    /// that named it (CORE-028).
+    public let webAppUrl: String?
+    /// The server of the last sign-in, kept across sign-out to offer at the
+    /// next one. Nil for the default server (CLIENT-034).
+    public let rememberedServer: String?
     public let hashBaseUrl: String?
     public let captureIntervalSeconds: Int64?
     public let batchWindowSeconds: Int64?
+    public let announcement: CoreAnnouncement?
 
     private enum CodingKeys: String, CodingKey {
         case isAuthenticated = "is_authenticated"
@@ -81,9 +109,12 @@ public struct CoreServiceStatus: Decodable {
         case lastBatchAtMs = "last_batch_at_ms"
         case recentErrors = "recent_errors"
         case apiBaseUrl = "api_base_url"
+        case webAppUrl = "web_app_url"
+        case rememberedServer = "remembered_server"
         case hashBaseUrl = "hash_base_url"
         case captureIntervalSeconds = "capture_interval_seconds"
         case batchWindowSeconds = "batch_window_seconds"
+        case announcement
     }
 
     public static func decode(fromJson json: String) -> CoreServiceStatus? {
@@ -91,5 +122,30 @@ public struct CoreServiceStatus: Decodable {
             return nil
         }
         return try? JSONDecoder().decode(CoreServiceStatus.self, from: data)
+    }
+}
+
+/// The sign-in form's "Custom server URL" box (CLIENT-034).
+public enum CustomServer {
+    /// The server the box names, or nil, the build's default, when it is blank.
+    public static func server(fromInput input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+/// Links into the web app (CLIENT-034): the default server's, or the web app
+/// a self-hosted server named.
+public enum WebAppLink {
+    public static let defaultBase = "https://app.virtueinitiative.org"
+
+    /// `path` (e.g. "/partners") on the web app for `status`.
+    public static func url(_ path: String, status: CoreServiceStatus?) -> URL {
+        url(path, webAppUrl: status?.webAppUrl)
+    }
+
+    public static func url(_ path: String, webAppUrl: String?) -> URL {
+        let base = webAppUrl.flatMap { $0.isEmpty ? nil : $0 } ?? defaultBase
+        return URL(string: base + path) ?? URL(string: defaultBase + path)!
     }
 }

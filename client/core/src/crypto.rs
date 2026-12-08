@@ -7,16 +7,14 @@ use hpke::{
     Deserializable, OpModeS, Serializable,
     aead::AesGcm256,
     kdf::HkdfSha256,
-    kem::{Kem as KemTrait, X25519HkdfSha256},
+    kem::{Kem as KemTrait, X25519HkdfSha256, XWing},
     setup_sender,
 };
-use rand_core::{OsRng as HpkeOsRng, TryRngCore};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, CoreResult};
 use crate::model::{BatchRecipient, HashParams, LogEntry};
 
-type HpkeKem = X25519HkdfSha256;
 type HpkeKdf = HkdfSha256;
 type HpkeAead = AesGcm256;
 
@@ -50,31 +48,43 @@ impl CryptoEngine {
         batch_key
     }
 
+    /// Wraps the batch key in the X-Wing suite for a recipient with an X-Wing
+    /// key, and in the X25519 one otherwise (BATCH-005).
     pub fn wrap_batch_key_for_recipient(
         &self,
         recipient: &BatchRecipient,
         batch_key: &[u8; 32],
     ) -> CoreResult<String> {
-        let public_key_bytes =
-            base64::engine::general_purpose::STANDARD.decode(&recipient.pub_key_base64)?;
-        let public_key = <HpkeKem as KemTrait>::PublicKey::from_bytes(&public_key_bytes)
-            .map_err(|_| CoreError::Crypto("invalid X25519 public key"))?;
-        let mut csprng = HpkeOsRng.unwrap_err();
-        let (encapped_key, mut sender) = setup_sender::<HpkeAead, HpkeKdf, HpkeKem, _>(
-            &OpModeS::Base,
-            &public_key,
-            b"",
-            &mut csprng,
-        )
-        .map_err(|_| CoreError::Crypto("HPKE setup failed"))?;
-        let ciphertext = sender
-            .seal(batch_key, b"")
-            .map_err(|_| CoreError::Crypto("HPKE encryption failed"))?;
-        let mut envelope = Vec::with_capacity(encapped_key.to_bytes().len() + ciphertext.len());
-        envelope.extend_from_slice(encapped_key.to_bytes().as_slice());
-        envelope.extend_from_slice(&ciphertext);
-        Ok(base64::engine::general_purpose::STANDARD.encode(envelope))
+        match &recipient.xwing_pub_key_base64 {
+            Some(public_key) => wrap::<XWing>(public_key, batch_key, "invalid X-Wing public key"),
+            None => wrap::<X25519HkdfSha256>(
+                &recipient.pub_key_base64,
+                batch_key,
+                "invalid X25519 public key",
+            ),
+        }
     }
+}
+
+/// HPKE-seals the batch key to a Base64 public key of the KEM `K`, as Base64 of
+/// `enc || ciphertext`.
+fn wrap<K: KemTrait>(
+    public_key_base64: &str,
+    batch_key: &[u8; 32],
+    invalid_key: &'static str,
+) -> CoreResult<String> {
+    let public_key_bytes = base64::engine::general_purpose::STANDARD.decode(public_key_base64)?;
+    let public_key =
+        K::PublicKey::from_bytes(&public_key_bytes).map_err(|_| CoreError::Crypto(invalid_key))?;
+    let (encapped_key, mut sender) =
+        setup_sender::<HpkeAead, HpkeKdf, K>(&OpModeS::Base, &public_key, b"")
+            .map_err(|_| CoreError::Crypto("HPKE setup failed"))?;
+    let ciphertext = sender
+        .seal(batch_key, b"")
+        .map_err(|_| CoreError::Crypto("HPKE encryption failed"))?;
+    let mut envelope = encapped_key.to_bytes().to_vec();
+    envelope.extend_from_slice(&ciphertext);
+    Ok(base64::engine::general_purpose::STANDARD.encode(envelope))
 }
 
 pub fn derive_password_auth(
@@ -82,6 +92,11 @@ pub fn derive_password_auth(
     password_salt: &[u8],
     params: &HashParams,
 ) -> CoreResult<[u8; 32]> {
+    // BATCH-008: the web app's argon2id can't derive this, so no account can have it.
+    if password.is_empty() {
+        return Err(CoreError::InvalidState("password must not be empty"));
+    }
+
     let argon_params = Params::new(
         params.memory_cost_kib,
         params.time_cost,
@@ -122,7 +137,6 @@ mod tests {
     use hpke::kdf::HkdfSha256;
     use hpke::kem::{Kem as KemTrait, X25519HkdfSha256};
     use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
-    use rand_core::{OsRng as HpkeOsRng, TryRngCore};
 
     fn low_cost_params() -> HashParams {
         HashParams {
@@ -136,6 +150,7 @@ mod tests {
         }
     }
 
+    // BATCH-002: the batch blob.
     #[test]
     fn generate_batch_key_produces_32_distinct_bytes() {
         let engine = CryptoEngine;
@@ -145,6 +160,7 @@ mod tests {
         assert_ne!(key1, key2, "two keys must differ");
     }
 
+    // BATCH-002: the batch blob.
     #[test]
     fn encrypt_batch_blob_nonce_is_first_12_bytes() {
         let engine = CryptoEngine;
@@ -154,6 +170,7 @@ mod tests {
         assert_eq!(blob.len(), 12 + plaintext.len() + 16);
     }
 
+    // BATCH-002: the batch blob.
     #[test]
     fn encrypt_batch_blob_round_trips() {
         let engine = CryptoEngine;
@@ -166,6 +183,7 @@ mod tests {
         assert_eq!(decrypted.as_slice(), plaintext);
     }
 
+    // API-016: password_auth derivation.
     #[test]
     fn derive_password_auth_is_deterministic() {
         let params = low_cost_params();
@@ -177,6 +195,13 @@ mod tests {
         assert_ne!(out1, [0_u8; 32]);
     }
 
+    // BATCH-008: the derivation is not defined for an empty password.
+    #[test]
+    fn derive_password_auth_rejects_an_empty_password() {
+        assert!(derive_password_auth("", b"user@example.com", &low_cost_params()).is_err());
+    }
+
+    // API-016: password_auth derivation.
     #[test]
     fn derive_password_auth_changes_with_different_inputs() {
         let params = low_cost_params();
@@ -185,6 +210,7 @@ mod tests {
         assert_ne!(out1, out2);
     }
 
+    // BATCH-006: the content hash.
     #[test]
     fn compute_event_hash_is_deterministic() {
         let h1 = compute_event_hash(b"hello");
@@ -194,10 +220,10 @@ mod tests {
         assert_ne!(h1, h3);
     }
 
+    // BATCH-005: wrapping the batch key for a recipient.
     #[test]
     fn wrap_and_unwrap_batch_key_round_trips() {
-        let mut csprng = HpkeOsRng.unwrap_err();
-        let (private_key, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair(&mut csprng);
+        let (private_key, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair();
         let pub_key_bytes = public_key.to_bytes();
         let pub_key_b64 = base64::engine::general_purpose::STANDARD.encode(&pub_key_bytes[..]);
 
@@ -206,6 +232,7 @@ mod tests {
         let recipient = BatchRecipient {
             user_id: "test-user".to_string(),
             pub_key_base64: pub_key_b64,
+            xwing_pub_key_base64: None,
         };
 
         let wrapped = engine

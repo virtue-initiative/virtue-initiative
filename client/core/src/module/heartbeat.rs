@@ -30,6 +30,7 @@ pub fn next_heartbeat_at_ms(state: &HeartbeatState, upload: &UploadState) -> Opt
     Some(state.last_heartbeat_ms + HEARTBEAT_INTERVAL_MS)
 }
 
+// CORE-006: the daily heartbeat event.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +44,7 @@ mod tests {
         upload.device_credentials = Some(DeviceCredentials {
             device_id: "d".into(),
             refresh_token: "r".into(),
+            server: None,
         });
         upload
     }

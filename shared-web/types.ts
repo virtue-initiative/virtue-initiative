@@ -33,6 +33,11 @@ export const userSchema = z.object({
   name: z.string().optional(),
   pub_key: z.string().optional(),
   encrypted_priv_key: z.string().optional(),
+  // The X-Wing key pair, absent for an account with none (API-002).
+  xwing_pub_key: z.string().optional(),
+  encrypted_xwing_priv_key: z.string().optional(),
+  // Keys of the flags enabled for this user (API-061). A key not listed is off.
+  feature_flags: z.array(z.string()),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -41,7 +46,6 @@ export const deviceSchema = z.object({
   owner: z.string(),
   name: z.string(),
   platform: z.string(),
-  last_upload_at: z.number().nullable(),
   last_hash_at: z.number().nullable(),
   pending_count: z.number(),
   status: z.enum(['online', 'offline', 'logged_out']),
@@ -50,6 +54,9 @@ export type Device = z.infer<typeof deviceSchema>;
 
 export const batchSchema = z.object({
   id: z.string(),
+  // The batch's owner. Optional until every deployed API sends it; the web cache falls back
+  // to looking the owner up through the batch's device.
+  user_id: z.string().optional(),
   device_id: z.string(),
   start_time: z.number(),
   end_time: z.number(),
@@ -84,6 +91,7 @@ export const partnerInfoSchema = z.object({
   // 'invite_failed' is a pending invite whose email bounced (api/SPEC.md API-056).
   status: z.enum(['pending', 'accepted', 'invite_failed']),
   created_at: z.number().optional(),
+  accepted_at: z.number().optional(),
 });
 export type PartnerInfo = z.infer<typeof partnerInfoSchema>;
 
@@ -130,6 +138,7 @@ export type SignupValidation = z.infer<typeof signupValidationSchema>;
 export const signupRequestSchema = z.object({
   email: z.email(),
   to: z.string().optional(),
+  turnstile_token: z.string().optional(),
 });
 export type SignupRequest = z.infer<typeof signupRequestSchema>;
 
@@ -139,8 +148,11 @@ export const signupSchema = z.object({
   password_salt: z.base64(),
   pub_key: z.base64(),
   encrypted_priv_key: z.base64(),
+  xwing_pub_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64(),
   name: z.string().min(1).optional(),
   newsletter_opt_in: z.boolean().optional(),
+  timezone: z.string().optional(),
 });
 export type SignupPayload = z.infer<typeof signupSchema>;
 
@@ -154,6 +166,9 @@ export const loginSchema = z.object({
   email: z.email(),
   password_auth: z.base64(),
   timezone: z.string().optional(),
+  // A new X-Wing key pair, kept only for an account that has none (API-016).
+  xwing_pub_key: z.base64().optional(),
+  encrypted_xwing_priv_key: z.base64().optional(),
 });
 export type LoginPayload = z.infer<typeof loginSchema>;
 
@@ -172,8 +187,23 @@ export const passwordResetSchema = z.object({
   password_salt: z.base64(),
   pub_key: z.base64(),
   encrypted_priv_key: z.base64(),
+  xwing_pub_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64(),
 });
 export type PasswordResetPayload = z.infer<typeof passwordResetSchema>;
+
+// Whether `timezone` is an IANA time zone name this runtime knows, which is
+// what the digest schedule needs to work out a user's 06:00 (api/SPEC.md
+// API-010, API-016, API-020).
+export function isValidTimezone(timezone: string | undefined): timezone is string {
+  if (!timezone) return false;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const updateUserSchema = z
   .object({
@@ -182,7 +212,10 @@ export const updateUserSchema = z
     settings: z
       .object({
         email_frequency: emailFrequencySchema.optional(),
-        timezone: z.string().optional(),
+        timezone: z
+          .string()
+          .refine(isValidTimezone, { message: 'Not a valid time zone' })
+          .optional(),
       })
       .optional(),
   })
@@ -194,6 +227,7 @@ export const changePasswordSchema = z.object({
   password_auth: z.base64(),
   password_salt: z.base64(),
   encrypted_priv_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64().optional(),
 });
 export type ChangePasswordPayload = z.infer<typeof changePasswordSchema>;
 
@@ -206,11 +240,13 @@ export const bugReportSchema = z.object({
   platform: z.string().min(1).max(32).optional(),
   app_version: z.string().min(1).max(32).optional(),
   platform_details: z.string().min(1).max(2000).optional(),
+  page: z.url().max(2000).optional(),
 });
 export type BugReportPayload = z.infer<typeof bugReportSchema>;
 
 export const createPartnerSchema = z.object({
-  email: z.email(),
+  // API-023: compared and stored trimmed and lowercased.
+  email: z.string().trim().toLowerCase().pipe(z.email()),
   replace_id: z.uuid().optional(),
 });
 export type CreatePartnerPayload = z.infer<typeof createPartnerSchema>;
@@ -223,13 +259,17 @@ export const updateDeviceSchema = z
   .refine((data) => Object.keys(data).length > 0, { message: 'No fields to update' });
 export type UpdateDevicePayload = z.infer<typeof updateDeviceSchema>;
 
+// The HPKE suite a value is sealed with (BATCH-005).
+export const keySuiteSchema = z.enum(['x25519', 'xwing']);
+export type KeySuite = z.infer<typeof keySuiteSchema>;
+
 export const createLockedPasswordSchema = z.object({
   label: z.string().min(1).max(100),
-  // Sealed value only, capped well below anything file-sized: an HPKE seal
-  // adds a fixed 48 bytes of overhead (32-byte enc + 16-byte AES-GCM tag), so
-  // 1024 base64 chars (768 raw bytes) still allows a plaintext secret up to
-  // ~720 bytes, generous for a password or passphrase.
-  wrapped_value: z.base64().max(1024),
+  // Sealed value only, capped well below anything file-sized. An X-Wing seal adds 1,136
+  // bytes (1,120-byte enc + 16-byte AES-GCM tag), so 2560 base64 chars (1,920 raw bytes)
+  // still allows a plaintext secret of over 720 bytes (API-043).
+  wrapped_value: z.base64().max(2560),
+  suite: keySuiteSchema.optional(),
 });
 export type CreateLockedPasswordPayload = z.infer<typeof createLockedPasswordSchema>;
 
@@ -280,6 +320,7 @@ export type CreateLockedPasswordResponse = z.infer<typeof createLockedPasswordRe
 
 export const revealLockedPasswordResponseSchema = z.object({
   wrapped_value: z.string(),
+  suite: keySuiteSchema,
   accessed_at: z.number().nullable(),
 });
 export type RevealLockedPasswordResponse = z.infer<typeof revealLockedPasswordResponseSchema>;
@@ -295,6 +336,8 @@ export const analyticsMetricsSchema = z.object({
     new_30d: z.number(),
   }),
   active_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
+  // Added later; older stored snapshots omit this and used `active_users` for uploaders.
+  uploading_users: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }).optional(),
   active_devices: z.object({ d1: z.number(), d7: z.number(), d30: z.number() }),
   devices: z.object({
     total: z.number(),
@@ -309,6 +352,8 @@ export const analyticsMetricsSchema = z.object({
     watched_users: z.number(),
   }),
   locked_passwords: z.object({ total: z.number() }),
+  // Added later; older stored snapshots omit this.
+  newsletter: z.object({ subscribers: z.number() }).optional(),
 });
 export type AnalyticsMetrics = z.infer<typeof analyticsMetricsSchema>;
 
@@ -360,3 +405,69 @@ export const adminQueryScanDetailsSchema = z.object({
   plan: z.array(z.string()),
 });
 export type AdminQueryScanDetails = z.infer<typeof adminQueryScanDetailsSchema>;
+
+// ── Feature flags (api/SPEC.md API-061) ──────────────────────────────────────
+
+export const featureFlagKeySchema = z.string().regex(/^[a-z0-9_]{1,64}$/);
+
+export const featureFlagSchema = z.object({
+  key: z.string(),
+  rollout_percent: z.number(),
+  description: z.string().nullable(),
+  overrides: z.array(z.object({ user_id: z.string(), email: z.string(), enabled: z.boolean() })),
+  created_at: z.number(),
+  updated_at: z.number(),
+});
+export type FeatureFlag = z.infer<typeof featureFlagSchema>;
+
+export const upsertFeatureFlagSchema = z.object({
+  rollout_percent: z.number().int().min(0).max(100),
+  description: z.string().max(500).nullable().optional(),
+});
+export type UpsertFeatureFlagPayload = z.infer<typeof upsertFeatureFlagSchema>;
+
+export const setFeatureFlagOverrideSchema = z.object({
+  email: z.string().min(1),
+  enabled: z.boolean().nullable(),
+});
+export type SetFeatureFlagOverridePayload = z.infer<typeof setFeatureFlagOverrideSchema>;
+
+// ── Announcements (api/SPEC.md API-068) ──────────────────────────────────────
+
+export const announcementLevelSchema = z.enum(['info', 'warning', 'urgent']);
+export type AnnouncementLevel = z.infer<typeof announcementLevelSchema>;
+
+export const announcementPlatforms = ['linux', 'macos', 'windows', 'android', 'ios'] as const;
+export type AnnouncementPlatform = (typeof announcementPlatforms)[number];
+
+export const announcementSchema = z.object({
+  id: z.string(),
+  message: z.string(),
+  url: z.string().nullable(),
+  level: announcementLevelSchema,
+  platforms: z.array(z.string()).nullable(),
+  below_version: z.string().nullable(),
+  created_at: z.number(),
+});
+export type Announcement = z.infer<typeof announcementSchema>;
+
+// What a device is sent in DeviceSettings.announcement.
+export type DeviceAnnouncement = Pick<Announcement, 'message' | 'url' | 'level'>;
+
+export const ANNOUNCEMENT_MESSAGE_MAX_LENGTH = 280;
+
+export const createAnnouncementSchema = z.object({
+  message: z.string().trim().min(1).max(ANNOUNCEMENT_MESSAGE_MAX_LENGTH),
+  url: z
+    .url({ protocol: /^https$/ })
+    .nullable()
+    .optional(),
+  level: announcementLevelSchema,
+  platforms: z.array(z.enum(announcementPlatforms)).min(1).nullable().optional(),
+  below_version: z
+    .string()
+    .regex(/^\d+(\.\d+)*$/)
+    .nullable()
+    .optional(),
+});
+export type CreateAnnouncementPayload = z.infer<typeof createAnnouncementSchema>;

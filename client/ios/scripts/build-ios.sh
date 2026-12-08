@@ -12,6 +12,8 @@ DESTINATION="generic/platform=iOS Simulator"
 TEAM_ID="${TEAM_ID:-}"
 BUNDLE_ID="${BUNDLE_ID:-org.virtueinitiative.virtueios}"
 CODE_SIGNING_ALLOWED="${CODE_SIGNING_ALLOWED:-YES}"
+ARCH=""
+SDK=""
 
 source "${CLIENT_ROOT}/scripts/version.sh"
 
@@ -30,6 +32,11 @@ Options:
   --configuration <Debug|Release>          Default: ${CONFIGURATION}
   --derived-data <path>                    Default: ${DERIVED_DATA_PATH}
   --code-signing-allowed <YES|NO>          Default: ${CODE_SIGNING_ALLOWED}
+  --arch <x86_64|arm64>                    Build only this arch. Default: Xcode's choice
+  --sdk <iphonesimulator|iphoneos>         Build the app target against an SDK instead of the scheme
+                                           against a destination. Xcode finds no destinations when no
+                                           simulator runtime exactly matches its SDK, as on a Mac with
+                                           Xcode 16.4 and the iOS 18.6 runtime.
 EOF
 }
 
@@ -59,6 +66,14 @@ while [[ $# -gt 0 ]]; do
       CODE_SIGNING_ALLOWED="$2"
       shift 2
       ;;
+    --arch)
+      ARCH="$2"
+      shift 2
+      ;;
+    --sdk)
+      SDK="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -73,10 +88,7 @@ done
 
 ARGS=(
   -project "$PROJECT_PATH"
-  -scheme "$SCHEME"
   -configuration "$CONFIGURATION"
-  -destination "$DESTINATION"
-  -derivedDataPath "$DERIVED_DATA_PATH"
   VIRTUE_APP_BUNDLE_ID="$BUNDLE_ID"
   MARKETING_VERSION="$MARKETING_VERSION"
   CURRENT_PROJECT_VERSION="$CURRENT_PROJECT_VERSION"
@@ -84,11 +96,44 @@ ARGS=(
   CODE_SIGNING_ALLOWED="$CODE_SIGNING_ALLOWED"
 )
 
+if [[ -n "$SDK" ]]; then
+  # -derivedDataPath needs a scheme. These put the output in the same places.
+  ARGS+=(
+    -target "$SCHEME"
+    -sdk "$SDK"
+    SYMROOT="$DERIVED_DATA_PATH/Build/Products"
+    OBJROOT="$DERIVED_DATA_PATH/Build/Intermediates.noindex"
+  )
+else
+  ARGS+=(-scheme "$SCHEME" -destination "$DESTINATION" -derivedDataPath "$DERIVED_DATA_PATH")
+fi
+
+if [[ -n "$ARCH" ]]; then
+  ARGS+=(ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO)
+fi
+
 if [[ -n "$TEAM_ID" ]]; then
   ARGS+=(
     DEVELOPMENT_TEAM="$TEAM_ID"
     CODE_SIGN_STYLE=Automatic
     -allowProvisioningUpdates
+  )
+fi
+
+# A Simulator build has no team to sign with, but the App Group entitlement only
+# takes effect when the app and the extension are signed (CLIENT-002), so sign
+# them ad hoc during the build. Signing afterwards leaves the group preferences
+# unshared. --sdk wins over --destination, which xcodebuild then ignores.
+is_simulator() {
+  if [[ -n "$SDK" ]]; then [[ "$SDK" == "iphonesimulator" ]]; return; fi
+  [[ "$DESTINATION" == *Simulator* ]] && return
+  [[ "$DESTINATION" =~ id=([^,]+) ]] && xcrun simctl list devices | grep -q "${BASH_REMATCH[1]}"
+}
+if [[ "$CODE_SIGNING_ALLOWED" == "YES" && -z "$TEAM_ID" ]] && is_simulator; then
+  ARGS+=(
+    CODE_SIGN_IDENTITY="-"
+    CODE_SIGN_STYLE=Manual
+    PROVISIONING_PROFILE_SPECIFIER=""
   )
 fi
 

@@ -3,8 +3,10 @@ import {
   Batch,
   CreatePartnerResponse,
   Device,
+  KeySuite,
   LockedPassword,
   PartnerRelationships,
+  PasswordResetPayload,
   RevealLockedPasswordResponse,
   User,
   WatcherPartner,
@@ -92,7 +94,8 @@ export class APIClient {
   constructor(session: Session) {
     this.session = session;
     this.userId = session.userId;
-    cacheClient?.setSession(session.userId, session.privateKey ?? null);
+    this.userCache = session.takeInitialUser();
+    cacheClient?.setSession(session.userId, session.privateKey ?? null, session.xwingPrivateKey);
     session.onTokenRefreshFailed(() => {
       this.fireLogoutOnce();
     });
@@ -131,8 +134,13 @@ export class APIClient {
     const user = this.userCache ?? (await api.getUser());
     const hadPrivateKey = this.session.privateKey != null;
     await this.session.changePassword(user.email, currentPassword, newPassword);
-    // The key pair is unchanged, so the cache only needs the key if it never had one.
-    if (!hadPrivateKey) cacheClient?.setSession(this.session.userId, this.session.privateKey);
+    // The key pairs are unchanged, so the cache only needs the keys if it never had them.
+    if (!hadPrivateKey) {
+      const { userId, privateKey, xwingPrivateKey } = this.session;
+      cacheClient?.setSession(userId, privateKey, xwingPrivateKey);
+    }
+    // The private keys are now wrapped with the new password, so the cached user's copy is stale.
+    await this.fetchUser(true);
   }
 
   async deleteUser(confirmEmail: string): Promise<void> {
@@ -172,15 +180,7 @@ export class APIClient {
     await api.requestPasswordReset(email);
   }
 
-  async resetPassword(
-    token: string,
-    payload: {
-      password_auth: string;
-      password_salt: string;
-      pub_key?: string;
-      encrypted_priv_key?: string;
-    },
-  ): Promise<void> {
+  async resetPassword(token: string, payload: Omit<PasswordResetPayload, 'token'>): Promise<void> {
     await api.resetPassword(token, payload);
   }
 
@@ -380,8 +380,8 @@ export class APIClient {
     };
   }
 
-  async createPassword(label: string, wrappedValue: string): Promise<void> {
-    await api.createLockedPassword({ label, wrapped_value: wrappedValue });
+  async createPassword(label: string, wrappedValue: string, suite: KeySuite): Promise<void> {
+    await api.createLockedPassword({ label, wrapped_value: wrappedValue, suite });
     await this.fetchPasswords(true);
   }
 

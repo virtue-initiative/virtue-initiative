@@ -22,7 +22,7 @@ function bugReportForm(
   return { form };
 }
 
-describe('POST /bug-report', () => {
+describe('POST /bug-report (API-042)', () => {
   it('accepts an anonymous report and emails the fixed support address', async () => {
     const { form } = bugReportForm({
       message: 'The app crashes on launch.',
@@ -90,6 +90,19 @@ describe('POST /bug-report', () => {
     expect(report!.text).toContain('device-owner@example.com');
   });
 
+  it('includes the page the report was made from (API-042)', async () => {
+    const { form } = bugReportForm({
+      message: 'The button does nothing.',
+      page: 'https://app.virtueinitiative.org/partners',
+    });
+    const res = await SELF.fetch(`${BASE}/bug-report`, { method: 'POST', body: form });
+
+    expect(res.status).toBe(204);
+
+    const report = (await listEmailDeliveries()).find((d) => d.kind === 'bug_report');
+    expect(report!.text).toContain('Page: https://app.virtueinitiative.org/partners');
+  });
+
   it('uses the sent platform_details when the client provides one', async () => {
     const { form } = bugReportForm({
       message: 'Kernel panic on screenshot capture.',
@@ -155,7 +168,7 @@ describe('POST /bug-report', () => {
     const confirmation = deliveries.find((d) => d.kind === 'bug_report_confirmation');
     expect(confirmation).toBeTruthy();
     expect(confirmation!.recipient_email).toBe('reporter@example.com');
-    expect(confirmation!.subject).toBe('We received your bug report');
+    expect(confirmation!.subject).toBe('We received your issue report');
     expect(confirmation!.text).not.toContain('spam.example');
     expect(confirmation!.html).not.toContain('spam.example');
   });

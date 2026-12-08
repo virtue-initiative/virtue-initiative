@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Play build opens the battery settings list rather than asking
+         directly, so the step says what to choose there (CLIENT-037). -->
+    <string name="a11y_step_permissions_body">Virtue asks for two permissions. Notifications let Virtue show the \"Monitoring active\" notification while it is on, and you need to allow them before you sign in. Unrestricted battery use stops Android from closing Virtue in the background. When the battery list opens, show all apps, tap Virtue, and choose Don\'t optimize.</string>
+</resources>

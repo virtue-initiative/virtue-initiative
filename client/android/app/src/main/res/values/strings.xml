@@ -3,18 +3,15 @@
 
     <!-- App branding -->
     <string name="app_title">Virtue Initiative</string>
-    <string name="app_website">virtueinitiative.org</string>
 
     <!-- Section labels -->
-    <string name="section_status">STATUS</string>
-    <string name="section_account">ACCOUNT</string>
-    <string name="section_monitoring">WHAT VIRTUE MONITORS</string>
 
     <!-- Status -->
     <string name="status_signed_out">Signed out</string>
     <string name="status_monitoring">Monitoring active</string>
     <string name="status_paused">Monitoring paused</string>
     <string name="status_waiting">Waiting for first capture</string>
+    <string name="status_a11y_off">Accessibility is off</string>
 
     <!-- What Virtue monitors. Short summary; the full list is on the linked help
          page. Keep both in step with what the app actually does
@@ -23,32 +20,27 @@
     <string name="monitoring_learn_more">Learn more</string>
 
     <!-- Account -->
-    <string name="account_signed_in">Signed in</string>
-    <string name="account_device_id">Device ID: %s</string>
-    <string name="account_add_partners">Add partners on the Virtue website. Open the Partners page and select \"Invite partner\".</string>
     <string name="email_hint">Email</string>
     <string name="password_hint">Password</string>
     <string name="device_name_hint">Device name</string>
 
     <!-- Buttons -->
-    <string name="btn_sign_in">Sign In</string>
-    <string name="btn_signing_in">Signing In…</string>
+    <string name="btn_sign_in">Sign in</string>
+    <string name="btn_signing_in">Signing in…</string>
     <string name="btn_sign_up">Don\'t have an account? Sign up</string>
-    <string name="btn_sign_out">Sign Out</string>
-    <string name="btn_open_partners">Open Partners Page</string>
-    <string name="btn_delete_account">Delete Account</string>
-    <string name="btn_status_details">Status Details</string>
-    <string name="btn_force_capture">Test Screenshot</string>
-    <string name="btn_pause_monitoring">Pause Monitoring</string>
-    <string name="btn_resume_monitoring">Resume Monitoring</string>
+    <string name="custom_server_hint">Custom server URL</string>
+    <string name="btn_sign_out">Sign out</string>
+    <string name="btn_status_details">Status details</string>
+    <string name="btn_pause_monitoring">Pause monitoring</string>
+    <string name="btn_resume_monitoring">Resume monitoring</string>
     <string name="btn_done">Done</string>
     <string name="btn_open_log">Open log file</string>
     <string name="open_log_chooser">Open Virtue log</string>
     <string name="open_log_unavailable">No log file has been written yet.</string>
     <string name="open_log_no_viewer">No app on this device can open a text file.</string>
-    <string name="btn_report_bug">Report an Issue</string>
-    <string name="btn_send_report">Send Report</string>
-    <string name="btn_install_update">Install Update %1$s</string>
+    <string name="btn_report_bug">Report an issue</string>
+    <string name="btn_send_report">Send report</string>
+    <string name="btn_install_update">Install update %1$s</string>
 
     <!-- App updates -->
     <string name="update_channel_name">App updates</string>
@@ -58,53 +50,134 @@
     <!-- Messages -->
     <string name="msg_sign_in_required_fields">Enter your email and password.</string>
     <string name="msg_sign_in_failed">Sign in failed. %1$s</string>
-    <string name="msg_sign_in_to_start">Sign in to start monitoring</string>
-    <string name="msg_grant_permission">After signing in, grant screenshot permission to enable monitoring.</string>
-    <string name="msg_onboarding_waiting">Waiting for Accessibility permission…</string>
-    <string name="btn_open_accessibility_settings">Open Accessibility Settings</string>
-    <string name="btn_open_app_info">Open App Info</string>
-    <string name="btn_open_app_list">Open App List</string>
+    <string name="btn_open_accessibility_settings">Open Accessibility settings</string>
+    <string name="btn_open_app_info">Open app info</string>
+    <string name="btn_open_app_list">Open app list</string>
     <string name="msg_core_init_failed">Setup failed to complete: %s. Please close and reopen the app.</string>
     <string name="msg_force_capture_started">Screenshot uploading…</string>
+    <string name="msg_force_capture_needs_accessibility">Turn on Accessibility to take a test screenshot.</string>
     <string name="msg_force_capture_failed">Test screenshot failed: %s</string>
 
     <!-- Dialogs -->
     <string name="dialog_sign_out_title">Sign out?</string>
     <string name="dialog_sign_out_message">Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Logging in again will create a new device.</string>
     <string name="dialog_pause_title">Pause monitoring?</string>
+    <string name="dialog_pause_confirm">Pause</string>
+    <string name="dialog_resume_confirm">Resume</string>
     <string name="dialog_pause_message">This will stop monitoring on this device. People monitoring you may be alerted.</string>
     <string name="dialog_resume_title">Resume monitoring?</string>
     <string name="dialog_resume_message">Resume monitoring on this device?</string>
-    <string name="dialog_accessibility_title">Turn on Screen Monitoring</string>
-    <string name="dialog_battery_title">Keep Virtue Running</string>
-    <string name="dialog_battery_message">Android may pause Virtue to save battery, which can cause missed screenshots. On the next screen, switch the list to All apps, tap Virtue, and choose Don\'t optimize.</string>
-    <string name="btn_open_settings">Open Settings</string>
-    <string name="btn_not_now">Not Now</string>
     <string name="dialog_cancel">Cancel</string>
-    <string name="dialog_confirm">Confirm</string>
-    <string name="dialog_report_bug_title">Report an Issue</string>
+    <string name="dialog_report_bug_title">Report an issue</string>
     <string name="report_bug_description_hint">Describe the issue</string>
-    <string name="report_bug_contact_email_hint">Contact email (optional)</string>
-    <string name="report_bug_include_logs">Include the last day of diagnostic logs</string>
-    <string name="report_bug_include_logs_caption">Includes timestamps, monitoring status, and error messages from the last day. No screenshots or window titles are included. Known tokens are redacted automatically.</string>
     <string name="report_bug_message_required">Please describe the issue.</string>
     <string name="report_bug_send_failed">Failed to send the report.</string>
-    <string name="dialog_report_sent_title">Report Sent</string>
-    <string name="dialog_report_sent_message">Thanks — your report was sent to the Virtue Initiative team.</string>
+    <string name="dialog_report_sent_title">Report sent</string>
+    <string name="dialog_report_sent_message">Thanks, your report was sent to the Virtue Initiative team.</string>
+
+    <!-- Home -->
+    <string name="menu_more_options">More options</string>
+    <string name="menu_setup_steps">Setup steps</string>
+    <string name="menu_what_virtue_monitors">What Virtue monitors</string>
+    <string name="menu_delete_account">Delete account</string>
+    <string name="menu_build">Build %1$s</string>
+    <string name="nav_back">Back</string>
+    <string name="role_link">Link</string>
+    <string name="btn_next">Next</string>
+    <string name="btn_back">Back</string>
+    <string name="logo_description">Virtue logo</string>
+    <string name="sign_in_title">Sign in</string>
+    <string name="sign_in_sentence">Sign in to register this device and start monitoring.</string>
+    <string name="device_name_hint_default">Device name (default \"%1$s\")</string>
+    <string name="status_core_failed">Setup failed</string>
+    <string name="btn_add_partners">Add partners</string>
+    <string name="btn_add_more_partners">Add more partners</string>
+    <string name="sentence_active">Virtue is capturing your screen. Last screenshot at %1$s.</string>
+    <string name="sentence_waiting">Virtue is on. The first screenshot is taken within a few minutes.</string>
+    <string name="sentence_not_running">Virtue is not running. Resume monitoring to start capturing.</string>
+    <string name="sentence_paused">Monitoring is stopped on this device until you resume it.</string>
+    <string name="tone_good">Good</string>
+    <string name="tone_warn">Warning</string>
+    <string name="tone_bad">Needs action</string>
+    <string name="tone_neutral">Not applicable</string>
+
+    <!-- Setup guide -->
+    <string name="a11y_guide_title">Turn on Accessibility</string>
+    <string name="a11y_guide_step_of">Step %1$d of %2$d</string>
+    <string name="setup_steps_on">Accessibility is on. Virtue can capture screenshots.</string>
+    <string name="setup_steps_off">Virtue only works after Accessibility is turned on.</string>
+    <string name="a11y_step_permissions_title">Allow permissions</string>
+    <string name="a11y_step_permissions_body">Virtue asks for two permissions. Notifications let Virtue show the \"Monitoring active\" notification while it is on, and you need to allow them before you sign in. Unrestricted battery use stops Android from closing Virtue in the background.</string>
+    <string name="btn_request_permissions">Request permissions</string>
+    <string name="allow_notifications_title">Allow notifications</string>
+    <string name="allow_notifications_body">Virtue shows a \"Monitoring active\" notification whenever it is monitoring this device. Allow notifications before you sign in.</string>
+    <string name="btn_allow_notifications">Allow notifications</string>
+    <string name="btn_permissions_allowed">Permissions allowed</string>
+    <string name="a11y_step_expand">Show step %1$d, %2$s</string>
+
+    <!-- What Virtue monitors (full screen). Keep in step with
+         client/core/SPEC.md CORE-003 and CORE-004. -->
+    <string name="monitors_every_app">Every app on your main screen, not only the browser.</string>
+    <string name="monitors_blurred">Screenshots are blurred and text is blacked out on your phone before they are uploaded.</string>
+    <string name="monitors_locked">Nothing is captured while the screen is locked.</string>
+    <string name="monitors_no_input">Taps, typing and other interactions are not recorded.</string>
+    <string name="monitors_who_sees">Only you and your partners can see the screenshots.</string>
+
+    <!-- Status Details -->
+    <string name="details_group_account">Account</string>
+    <string name="details_group_android">Android</string>
+    <string name="details_group_screenshots">Screenshots</string>
+    <string name="details_group_problems">Problems</string>
+    <string name="details_advanced">Advanced</string>
+    <string name="details_account">Account</string>
+    <string name="details_signed_in">Signed in</string>
+    <string name="details_signed_out">Signed out</string>
+    <string name="details_device_hint">Device: %1$s</string>
+    <string name="details_partners">Partners</string>
+    <string name="details_partners_hint">Add a partner on the Virtue website so someone can see your activity.</string>
+    <string name="details_accessibility">Accessibility</string>
+    <string name="details_on">On</string>
+    <string name="details_off">Off</string>
+    <string name="details_accessibility_hint">Turn it on so Virtue can capture screenshots.</string>
+    <string name="details_notifications">Notifications</string>
+    <string name="details_notifications_hint">Allow notifications so Android keeps Virtue running.</string>
+    <string name="details_battery">Battery</string>
+    <string name="details_battery_unrestricted">Unrestricted</string>
+    <string name="details_battery_optimized">Optimized</string>
+    <string name="details_battery_hint_ok">Android will not stop Virtue in the background.</string>
+    <string name="details_battery_hint_fix">Set battery use to Unrestricted so Android does not stop Virtue in the background.</string>
+    <string name="details_last_screenshot">Last screenshot</string>
+    <string name="details_waiting_upload">Waiting to upload</string>
+    <string name="details_recent_problems">Recent problems</string>
+    <string name="details_recent_error">Recent error</string>
+    <string name="details_recent_errors">Recent errors</string>
+    <string name="details_none">None</string>
+    <string name="details_unknown">Unknown</string>
+    <string name="summary_active">Everything is working. Screenshots are being taken and uploaded.</string>
+    <string name="summary_signed_out">Sign in to start monitoring.</string>
+    <string name="summary_a11y_off">Turn on Accessibility so Virtue can capture screenshots.</string>
+    <string name="summary_paused">Resume monitoring to start capturing again.</string>
+    <string name="btn_take_test_screenshot">Take test screenshot</string>
+
+    <!-- Report an Issue -->
+    <string name="report_bug_what_happened">What happened?</string>
+    <string name="report_bug_contact_email_label">Email (optional)</string>
+    <string name="report_bug_attach_logs">Attach logs from the last two days</string>
+    <string name="report_bug_attach_logs_caption">Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included. Known tokens are redacted automatically.</string>
 
     <!-- Accessibility setup guide (AccessibilitySetupGuide.kt). Words in bold
          must match what Android shows on screen. -->
     <!-- Accessibility disclosure, shown before the setup steps until the user
          agrees (AccessibilityConsent.kt). Google Play reviews this wording. -->
-    <string name="a11y_disclosure_title">How Virtue Uses Accessibility</string>
+    <string name="a11y_disclosure_title">How Virtue uses Accessibility</string>
     <string name="a11y_disclosure_intro">Virtue needs the Android Accessibility permission to work. It uses this permission only to take screenshots of your screen, about every 5 minutes on average while monitoring is on.</string>
     <string name="a11y_disclosure_shared">&lt;b>What is shared.&lt;/b> Before a screenshot leaves this device, Virtue blacks out any text it finds, shrinks and blurs the image, and rates it for explicit content. The screenshot is then encrypted and uploaded, and only you and the partners you choose can see it.</string>
     <string name="a11y_disclosure_not_collected">&lt;b>What is not collected.&lt;/b> Virtue does not record what you type or tap, website addresses, app names, or window titles. It never controls your device or changes your settings.</string>
     <string name="a11y_disclosure_turn_off">You can turn the permission off at any time in Accessibility settings. Your partners may be alerted when monitoring stops.</string>
     <string name="a11y_disclosure_agree">Agree</string>
-    <string name="a11y_disclosure_decline">No Thanks</string>
+    <string name="a11y_disclosure_decline">No thanks</string>
     <string name="a11y_declined_body">Virtue can\'t monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you\'re ready.</string>
-    <string name="a11y_declined_review">Review Again</string>
+    <string name="a11y_declined_review">Review again</string>
     <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. No interaction data is collected.</string>
     <string name="a11y_guide_restricted_note">Android blocks this permission for apps installed from a downloaded file, so it takes a few extra steps.</string>
     <string name="a11y_section_downloaded_apps">Downloaded apps</string>
@@ -130,9 +203,13 @@
     <string name="a11y_step_allow_title">Allow access</string>
     <string name="a11y_step_allow_body">Tap &lt;b>Allow&lt;/b> to let Virtue capture screenshots.</string>
     <string name="a11y_step_return_title">Come back to Virtue</string>
-    <string name="a11y_step_return_body">Return to this app. Once Accessibility is on, this screen changes to the sign-in form.</string>
+    <string name="a11y_step_return_body">Return to this app.</string>
 
     <!-- Accessibility service -->
     <string name="accessibility_service_label">Virtue Screen Monitor</string>
     <string name="accessibility_service_description">Virtue uses accessibility permission to capture screenshots for accountability monitoring. No interaction data is collected.</string>
+    <plurals name="msg_force_capture_waiting">
+        <item quantity="one">Taking screenshot in %d second…</item>
+        <item quantity="other">Taking screenshot in %d seconds…</item>
+    </plurals>
 </resources>

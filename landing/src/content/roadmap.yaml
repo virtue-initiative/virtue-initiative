@@ -1,0 +1,234 @@
+# The roadmap page (LAND-002 to LAND-007). Open items show in the order listed here, so
+# put the most important first. Shipped items show newest first.
+#
+#   status: in-progress | planned | exploring | shipped
+#   area:   optional. Web app, Windows, Mac, Linux, Android, iPhone, Browser extension,
+#           Server, Website. Leave it out for work that covers every platform.
+#   issue:  optional GitHub issue number.
+#   shipped (shipped items only): the month, as YYYY-MM.
+#   version / notes: optional, shipped items only. The release notes post is found from the
+#           version (0.1.9 -> release-0-1-9), or named in `notes` when there is no version.
+
+- id: screenshot-checking
+  title: Check each part of a screenshot on its own
+  status: in-progress
+  description: >-
+    We are testing a way of checking screenshots that looks at each image on the screen
+    separately. Early results catch far more inappropriate content without flagging ordinary
+    pages. It is not turned on yet.
+
+- id: nonprofit-status
+  title: Applying for 501(c)(3) status
+  status: in-progress
+  description: >-
+    We are working on applying for IRS 501(c)(3) nonprofit status. We hope to be a 501(c)(3) by the end of 2027.
+
+- id: google-play
+  title: Publish on Google Play
+  status: in-progress
+  area: Android
+  issue: 924
+  description: >-
+    You will be able to download from the play store directly instead of from our website.
+
+- id: app-store
+  title: Publish on the App Store
+  status: planned
+  area: iPhone
+  issue: 923
+  description: >-
+    We currently have a TestFlight public beta, but we plan to publish it to the app store soon. 
+
+- id: text-detection
+  title: Catch inappropriate text
+  status: exploring
+  issue: 498
+  description: >-
+    Our checks only look at images, so an explicit story can get through. We might read the
+    text on screen and flag what looks like a problem.
+
+- id: alert-replies
+  title: Reply to an alert with a short reason
+  status: exploring
+  area: Web app
+  issue: 894
+  description: >-
+    We are exploring a way to send a short response to an alert to your partner from within the app as a way to preemptively reach out and maybe reduce some stress from false alarms.
+    We are not sure yet how it should work.
+
+- id: dns-filter
+  title: Monitoring a DNS filter for each device
+  status: in-progress
+  issue: 904
+  description: >-
+    A DNS filter blocks chosen sites before they load. Virtue could help you set one up, check
+    that the device is still using it, and tell your partner if it stops.
+
+- id: app-rules
+  title: Set custom app rules
+  status: exploring
+  area: Web app
+  issue: 901
+  description: >-
+    You could allow or block individual apps on your device or have a partner approve a
+    request for access for a limited time.
+
+- id: chromeos
+  title: Support Chromebooks
+  status: exploring
+  issue: 753
+  description: >-
+    Virtue does not run on ChromeOS yet, and we have not worked out how it would.
+
+- id: kindle-fire
+  title: Support Kindle Fire
+  status: exploring
+  issue: 754
+  description: >-
+    Virtue does not run on Kindle Fire tablets yet, and we have not worked out how it could.
+
+- id: post-quantum-encryption
+  title: Encryption that holds up against quantum computers
+  status: shipped
+  shipped: 2026-12
+  version: 0.1.10
+  description: >-
+    New screenshots are locked with a key that combines our usual encryption with a newer kind
+    built to resist quantum computers. Each person who can see your screenshots needs the new
+    key, so sign in to the web app once and update your devices.
+
+- id: self-hosted-sign-in
+  title: Sign in to a server you run yourself
+  status: shipped
+  shipped: 2026-12
+  version: 0.1.10
+  issue: 928
+  description: >-
+    The apps let you sign in to a server you run yourself. Open Advanced on the sign-in screen
+    and enter its address.
+
+- id: mac-every-display
+  title: Capture every display on a Mac
+  status: shipped
+  area: Mac
+  shipped: 2026-12
+  version: 0.1.10
+  issue: 714
+  description: >-
+    The Mac app now takes a screenshot of each display, so nothing hides on a second screen.
+
+- id: new-look
+  title: A new look for every app
+  status: shipped
+  shipped: 2026-11
+  version: 0.1.9
+  description: >-
+    Each app now shows whether it is set up right, and what to do next if it is not. Everything
+    else lives in a menu in the top right corner.
+
+- id: easier-emails
+  title: Easier to read email reports
+  status: shipped
+  shipped: 2026-11
+  version: 0.1.9
+  description: >-
+    The partner emails are simpler and focus on the important information, such as how many
+    screenshots were high or medium risk.
+
+- id: public-beta
+  title: Public beta
+  status: shipped
+  shipped: 2026-10
+  notes: beta-release
+  description: >-
+    Virtue is ready for early adopters on Windows, Mac, Linux, iPhone and Android.
+
+- id: report-a-problem
+  title: Report a problem from the apps
+  status: shipped
+  shipped: 2026-09
+  description: >-
+    You can send us a bug report with your logs and a screenshot, and you get a confirmation
+    email back.
+
+- id: locked-passwords
+  title: Locked passwords
+  status: shipped
+  area: Web app
+  shipped: 2026-09
+  description: >-
+    Store a secret you should rarely need, like a Screen Time passcode. Revealing it flags it
+    and tells every partner who watches you.
+
+- id: auto-update
+  title: Automatic updates
+  status: shipped
+  shipped: 2026-08
+  description: >-
+    The Windows, Mac and Linux apps now update themselves.
+
+- id: donations
+  title: Donations page
+  status: shipped
+  area: Website
+  shipped: 2026-07
+  version: 0.0.9
+  description: >-
+    You can give to the project with Stripe Checkout. Donations are not tax deductible yet, and
+    we are working toward 501(c)(3) status.
+
+- id: formation-of-corp
+  title: Virtue Initiative Inc. formed in NY
+  status: shipped
+  shipped: 2026-07
+  description: >-
+    Virtue Initiative Inc. was incorporated in New York with a three person board to oversee the work on Virtue.
+
+- id: scoring-and-redaction
+  title: Score screenshots and black out text
+  status: shipped
+  shipped: 2026-07
+  version: 0.0.9
+  description: >-
+    A small model on your device scores each screenshot for how likely it is to be inappropriate.
+    The app also finds the text on screen and blacks it out before anything leaves your device.
+
+- id: idle-and-sleep
+  title: Stop capturing when you step away
+  status: shipped
+  shipped: 2026-06
+  version: 0.0.9
+  description: >-
+    The apps notice when a computer is idle or asleep, so your partner does not get a false
+    alarm for a gap in the screenshots.
+
+- id: new-design
+  title: A new design and logo
+  status: shipped
+  shipped: 2026-06
+  version: 0.0.7
+  description: >-
+    New colors across the website, and a simpler sign-up that has you verify your email first.
+
+- id: partner-emails
+  title: Email alerts for partners
+  status: shipped
+  shipped: 2026-04
+  description: >-
+    Your partners get an email when a high risk screenshot arrives, and when a device is turned
+    off or deleted.
+
+- id: delete-account
+  title: Delete your account
+  status: shipped
+  area: Web app
+  shipped: 2026-04
+  description: >-
+    You can delete your account yourself.
+
+- id: start-of-project
+  title: Development of Virtue Initiative began
+  status: shipped
+  shipped: 2026-02
+  description: >-
+    We began developing Virtue.

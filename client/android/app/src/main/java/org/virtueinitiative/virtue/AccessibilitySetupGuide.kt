@@ -6,15 +6,21 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.PowerManager
 import android.view.Gravity
+import android.text.SpannableStringBuilder
+import android.util.TypedValue
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresApi
-import androidx.annotation.StringRes
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.text.HtmlCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
@@ -30,12 +36,13 @@ import com.google.android.material.shape.ShapeAppearanceModel
  * steps when that block applies.
  */
 object AccessibilitySetupGuide {
-    enum class Action { ACCESSIBILITY_SETTINGS, APP_INFO, APP_LIST }
+    enum class Action { REQUEST_PERMISSIONS, ACCESSIBILITY_SETTINGS, APP_INFO, APP_LIST }
 
-    private data class Step(
+    data class Step(
         val title: String,
         val body: CharSequence,
-        @DrawableRes val image: Int? = null,
+        @DrawableRes val images: List<Int> = emptyList(),
+        val captions: List<String> = emptyList(),
         val action: Action? = null,
     )
 
@@ -82,57 +89,89 @@ object AccessibilitySetupGuide {
             source == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE
 
     /**
-     * Fills [container] with the guide for this device's current state. Until
-     * the user agrees to the disclosure ([AccessibilityConsent]), that is all
-     * it shows, so no step can send them to Accessibility settings first.
-     * [onConsentChanged] runs after the user agrees or declines.
+     * The title, intro and every step on one page, for Home while Accessibility is off (CLIENT-030).
+     * Until the user agrees to the disclosure ([AccessibilityConsent], CLIENT-037), the disclosure is
+     * all it shows. [onConsentChanged] runs after the user agrees, declines or asks to see it again.
      */
-    fun render(
-        context: Context,
-        container: LinearLayout,
-        onAction: (Action) -> Unit,
-        onConsentChanged: () -> Unit = {},
-    ) {
+    fun renderGuide(context: Context, container: LinearLayout, onAction: (Action) -> Unit, onConsentChanged: () -> Unit) {
         container.removeAllViews()
         if (!AccessibilityConsent.isGiven(context)) {
             renderDisclosure(context, container) {
-                render(context, container, onAction, onConsentChanged)
+                renderGuide(context, container, onAction, onConsentChanged)
                 onConsentChanged()
             }
             return
         }
-        val restricted = isRestricted(context)
-
-        container.addView(bodyText(context, context.getString(R.string.a11y_guide_intro)))
-        if (restricted) {
+        container.addView(context.text(context.getString(R.string.a11y_guide_title), 26f, bold = true).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        container.addView(bodyText(context, context.getString(R.string.a11y_guide_intro)).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(8)
+        })
+        if (isRestricted(context)) {
             container.addView(bodyText(context, context.getString(R.string.a11y_guide_restricted_note)).apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = dp(context, 8)
+                (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(8)
             })
         }
+        val list = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = context.dp(20) }
+        }
+        container.addView(list)
+        renderSteps(context, list, onAction, onConsentChanged)
+    }
 
-        steps(context, restricted).forEachIndexed { index, step ->
-            container.addView(stepView(context, index + 1, step, onAction))
+    /** Every step as a numbered card, for Setup Steps and the guide. Gated like [renderGuide]. */
+    fun renderSteps(context: Context, container: LinearLayout, onAction: (Action) -> Unit, onConsentChanged: () -> Unit) {
+        container.removeAllViews()
+        if (!AccessibilityConsent.isGiven(context)) {
+            renderDisclosure(context, container) {
+                renderSteps(context, container, onAction, onConsentChanged)
+                onConsentChanged()
+            }
+            return
+        }
+        val steps = steps(context)
+        // A single step needs no number or heading of its own: the page title
+        // already says what to do.
+        if (steps.size == 1) {
+            container.addView(stepContent(context, steps[0], onAction))
+            return
+        }
+        steps.forEachIndexed { index, step ->
+            container.addView(context.card().apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = if (index == 0) 0 else context.dp(12)
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(numberBadge(context, index + 1))
+                    addView(context.text(step.title, 18f, bold = true).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        ViewCompat.setAccessibilityHeading(this, true)
+                    })
+                })
+                addView(stepContent(context, step, onAction).topMargin(10))
+            })
         }
     }
 
     // Google Play's prominent disclosure for the Accessibility API: shown in
     // normal use, on its own, saying what is accessed and how it is shared,
-    // and ending in an explicit choice.
+    // and ending in an explicit choice (CLIENT-037).
     private fun renderDisclosure(context: Context, container: LinearLayout, rerender: () -> Unit) {
         if (AccessibilityConsent.declined) {
             container.addView(bodyText(context, context.getString(R.string.a11y_declined_body)))
-            container.addView(actionButton(context, R.string.a11y_declined_review, filled = true) {
+            container.addView(context.filledButton(context.getString(R.string.a11y_declined_review)) {
                 AccessibilityConsent.declined = false
                 rerender()
-            })
+            }.topMargin(16))
             return
         }
 
-        container.addView(TextView(context).apply {
-            text = context.getString(R.string.a11y_disclosure_title)
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(context, R.color.ink))
+        container.addView(context.text(context.getString(R.string.a11y_disclosure_title), 26f, bold = true).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
         })
         listOf(
             R.string.a11y_disclosure_intro,
@@ -141,37 +180,114 @@ object AccessibilitySetupGuide {
             R.string.a11y_disclosure_turn_off,
         ).forEach { res ->
             container.addView(bodyText(context, html(context.getString(res))).apply {
-                (layoutParams as LinearLayout.LayoutParams).topMargin = dp(context, 10)
+                (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(12)
             })
         }
-        container.addView(actionButton(context, R.string.a11y_disclosure_agree, filled = true) {
+        container.addView(context.filledButton(context.getString(R.string.a11y_disclosure_agree)) {
             AccessibilityConsent.give(context)
             rerender()
-        }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(context, 18) })
-        container.addView(actionButton(context, R.string.a11y_disclosure_decline, filled = false) {
+        }.topMargin(20))
+        container.addView(context.tonalButton(context.getString(R.string.a11y_disclosure_decline)) {
             AccessibilityConsent.declined = true
             rerender()
-        })
+        }.topMargin(12))
     }
 
-    private fun actionButton(context: Context, @StringRes label: Int, filled: Boolean, onClick: () -> Unit): MaterialButton {
-        val forest = ContextCompat.getColor(context, R.color.virtue_forest)
-        val button = if (filled) {
-            MaterialButton(context).apply { backgroundTintList = ColorStateList.valueOf(forest) }
-        } else {
-            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                setTextColor(forest)
-                strokeColor = ColorStateList.valueOf(forest)
-            }
-        }
-        return button.apply {
-            text = context.getString(label)
-            setOnClickListener { onClick() }
+    /** The body, screenshot and button of one step. */
+    private fun stepContent(context: Context, step: Step, onAction: (Action) -> Unit): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(context, 8) }
+            )
+            addView(bodyText(context, step.body))
+            step.action?.let { action ->
+                addView(context.filledButton(
+                    context.getString(
+                        when (action) {
+                            Action.REQUEST_PERMISSIONS -> R.string.btn_request_permissions
+                            Action.ACCESSIBILITY_SETTINGS -> R.string.btn_open_accessibility_settings
+                            Action.APP_INFO -> R.string.btn_open_app_info
+                            Action.APP_LIST -> R.string.btn_open_app_list
+                        }
+                    )
+                ) { onAction(action) }.apply {
+                    if (action == Action.REQUEST_PERMISSIONS && permissionsGranted(context)) {
+                        text = context.getString(R.string.btn_permissions_allowed)
+                        isEnabled = false
+                    }
+                }.topMargin(12))
+            }
+            if (step.images.size == 1) {
+                addView(screenshot(context, step.images[0], step.title, 0).apply {
+                    (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(12)
+                })
+            } else if (step.images.size > 1) {
+                // Several screenshots of one trip through Settings, each captioned
+                // with what it shows.
+                step.images.forEachIndexed { index, image ->
+                    val caption = step.captions.getOrNull(index).orEmpty()
+                    addView(context.text("${index + 1}. $caption", 14f, R.color.ink_3, bold = true).topMargin(16))
+                    addView(screenshot(context, image, caption, context.dp(240)).apply {
+                        (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(6)
+                    })
+                }
+            }
+        }
+
+    private fun screenshot(context: Context, image: Int, title: String, widthPx: Int) =
+        ShapeableImageView(context).apply {
+            setImageResource(image)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            if (widthPx == 0) maxHeight = context.dp(300)
+            contentDescription = context.getString(R.string.a11y_screenshot_description, title)
+            shapeAppearanceModel = ShapeAppearanceModel.builder()
+                .setAllCornerSizes(context.dp(6).toFloat())
+                .build()
+            strokeColor = ColorStateList.valueOf(context.color(R.color.border))
+            strokeWidth = context.dp(1).toFloat()
+            val inset = context.dp(1) / 2
+            setPadding(inset, inset, inset, inset)
+            layoutParams = LinearLayout.LayoutParams(
+                if (widthPx == 0) LinearLayout.LayoutParams.WRAP_CONTENT else widthPx,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+    private fun numberBadge(context: Context, number: Int) = TextView(context).apply {
+        text = number.toString()
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(context.color(R.color.surface))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(context.color(R.color.virtue_forest))
+        }
+        layoutParams = LinearLayout.LayoutParams(context.dp(26), context.dp(26)).apply {
+            marginEnd = context.dp(12)
         }
     }
+
+    /** Whether both optional permissions the first step asks for are already granted. */
+    fun permissionsGranted(context: Context): Boolean {
+        val notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val battery = context.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(context.packageName)
+        return notifications && battery
+    }
+
+    /** The guide's steps for this device's Android version (CLIENT-030). */
+    fun steps(context: Context): List<Step> =
+        listOf(
+            Step(
+                title = context.getString(R.string.a11y_step_permissions_title),
+                body = context.getString(R.string.a11y_step_permissions_body),
+                action = Action.REQUEST_PERMISSIONS,
+            )
+        ) + steps(context, isRestricted(context))
 
     private fun steps(context: Context, restricted: Boolean): List<Step> {
         val sdk = Build.VERSION.SDK_INT
@@ -186,31 +302,29 @@ object AccessibilitySetupGuide {
             context.getString(R.string.a11y_toggle_use_service)
         }
 
-        val allow = Step(
-            title = context.getString(R.string.a11y_step_allow_title),
-            body = html(context.getString(R.string.a11y_step_allow_body)),
-            image = allowImage(),
-        )
-        val back = Step(
-            title = context.getString(R.string.a11y_step_return_title),
-            body = html(context.getString(R.string.a11y_step_return_body)),
-        )
+        val allowBody = html(context.getString(R.string.a11y_step_allow_body))
+        val backBody = html(context.getString(R.string.a11y_step_return_body))
 
+        // Opening Settings, turning the service on and allowing it are one trip
+        // out of the app and back, so they are one step with one button.
         if (!restricted) {
             return listOf(
                 Step(
-                    title = context.getString(R.string.a11y_step_open_title),
-                    body = html(context.getString(R.string.a11y_step_open_body, section, serviceLabel)),
-                    image = listImage(),
+                    title = context.getString(R.string.a11y_step_toggle_title),
+                    body = join(
+                        html(context.getString(R.string.a11y_step_open_body, section, serviceLabel)),
+                        html(context.getString(R.string.a11y_step_toggle_body, toggleLabel)),
+                        allowBody,
+                        backBody,
+                    ),
+                    images = listOf(listImage(), toggleImage(), allowImage()),
+                    captions = listOf(
+                        context.getString(R.string.a11y_step_open_title),
+                        context.getString(R.string.a11y_step_toggle_title),
+                        context.getString(R.string.a11y_step_allow_title),
+                    ),
                     action = Action.ACCESSIBILITY_SETTINGS,
                 ),
-                Step(
-                    title = context.getString(R.string.a11y_step_toggle_title),
-                    body = html(context.getString(R.string.a11y_step_toggle_body, toggleLabel)),
-                    image = toggleImage(),
-                ),
-                allow,
-                back,
             )
         }
 
@@ -226,13 +340,13 @@ object AccessibilitySetupGuide {
             Step(
                 title = context.getString(R.string.a11y_step_open_title),
                 body = html(context.getString(R.string.a11y_step_open_body_restricted, section, serviceLabel)),
-                image = listImage(),
+                images = listOf(listImage()),
                 action = Action.ACCESSIBILITY_SETTINGS,
             ),
             Step(
                 title = context.getString(R.string.a11y_step_warning_title),
                 body = html(context.getString(R.string.a11y_step_warning_body, warningTitle, warningButton)),
-                image = warningImage(),
+                images = listOf(warningImage()),
             ),
             // Android 13 only offers "Allow restricted settings" when App info
             // is reached from Settings' own app list, not when another app
@@ -241,36 +355,42 @@ object AccessibilitySetupGuide {
                 Step(
                     title = context.getString(R.string.a11y_step_unlock_title),
                     body = html(context.getString(R.string.a11y_step_unlock_body)),
-                    image = menuImage(),
+                    images = listOf(menuImage()),
                     action = Action.APP_INFO,
                 )
             } else {
                 Step(
                     title = context.getString(R.string.a11y_step_unlock_title),
                     body = html(context.getString(R.string.a11y_step_unlock_body_from_list)),
-                    image = menuImage(),
+                    images = listOf(menuImage()),
                     action = Action.APP_LIST,
                 )
             },
             Step(
                 title = context.getString(R.string.a11y_step_toggle_title),
-                body = html(context.getString(R.string.a11y_step_toggle_body_restricted, serviceLabel, toggleLabel)),
-                image = toggleImage(),
+                body = join(
+                    html(context.getString(R.string.a11y_step_toggle_body_restricted, serviceLabel, toggleLabel)),
+                    allowBody,
+                    backBody,
+                ),
+                images = listOf(toggleImage(), allowImage()),
+                captions = listOf(
+                    context.getString(R.string.a11y_step_toggle_title),
+                    context.getString(R.string.a11y_step_allow_title),
+                ),
                 action = Action.ACCESSIBILITY_SETTINGS,
             ),
-            allow,
-            back,
         )
     }
 
-    // Screenshots are grouped by the Settings design they show: Android 10–11,
+    // Screenshots are grouped by the Settings design they show: Android 11,
     // 12, 13–14, 15–16 and 17+.
     private fun listImage() = when {
         Build.VERSION.SDK_INT >= 37 -> R.drawable.a11y_list_v17
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_list_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_list_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_list_v12
-        else -> R.drawable.a11y_list_v10
+        else -> R.drawable.a11y_list_v11
     }
 
     private fun warningImage() = when {
@@ -291,7 +411,7 @@ object AccessibilitySetupGuide {
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_toggle_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_toggle_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_toggle_v12
-        else -> R.drawable.a11y_toggle_v10
+        else -> R.drawable.a11y_toggle_v11
     }
 
     private fun allowImage() = when {
@@ -299,104 +419,26 @@ object AccessibilitySetupGuide {
         Build.VERSION.SDK_INT >= 35 -> R.drawable.a11y_allow_v15
         Build.VERSION.SDK_INT >= 33 -> R.drawable.a11y_allow_v13
         Build.VERSION.SDK_INT >= 31 -> R.drawable.a11y_allow_v12
-        else -> R.drawable.a11y_allow_v10
-    }
-
-    private fun stepView(context: Context, number: Int, step: Step, onAction: (Action) -> Unit): View {
-        val forest = ContextCompat.getColor(context, R.color.virtue_forest)
-        val surface = ContextCompat.getColor(context, R.color.surface)
-        val border = ContextCompat.getColor(context, R.color.border)
-
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(context, 18) }
-        }
-
-        row.addView(TextView(context).apply {
-            text = number.toString()
-            gravity = Gravity.CENTER
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(surface)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(forest)
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(context, 26), dp(context, 26)).apply {
-                marginEnd = dp(context, 12)
-            }
-        })
-
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        row.addView(column)
-
-        column.addView(TextView(context).apply {
-            text = step.title
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ContextCompat.getColor(context, R.color.ink))
-            minHeight = dp(context, 26)
-            gravity = Gravity.CENTER_VERTICAL
-        })
-
-        column.addView(bodyText(context, step.body).apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(context, 2)
-        })
-
-        step.image?.let { image ->
-            column.addView(ShapeableImageView(context).apply {
-                setImageResource(image)
-                adjustViewBounds = true
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                maxHeight = dp(context, 300)
-                contentDescription = context.getString(R.string.a11y_screenshot_description, step.title)
-                shapeAppearanceModel = ShapeAppearanceModel.builder()
-                    .setAllCornerSizes(dp(context, 6).toFloat())
-                    .build()
-                strokeColor = ColorStateList.valueOf(border)
-                strokeWidth = dp(context, 1).toFloat()
-                val inset = dp(context, 1) / 2
-                setPadding(inset, inset, inset, inset)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(context, 10) }
-            })
-        }
-
-        step.action?.let { action ->
-            column.addView(MaterialButton(context).apply {
-                text = context.getString(
-                    when (action) {
-                        Action.ACCESSIBILITY_SETTINGS -> R.string.btn_open_accessibility_settings
-                        Action.APP_INFO -> R.string.btn_open_app_info
-                        Action.APP_LIST -> R.string.btn_open_app_list
-                    }
-                )
-                backgroundTintList = ColorStateList.valueOf(forest)
-                setOnClickListener { onAction(action) }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(context, 8) }
-            })
-        }
-
-        return row
+        else -> R.drawable.a11y_allow_v11
     }
 
     private fun bodyText(context: Context, text: CharSequence) = TextView(context).apply {
         this.text = text
-        textSize = 14f
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         setLineSpacing(dp(context, 2).toFloat(), 1f)
         setTextColor(ContextCompat.getColor(context, R.color.ink_2))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         )
     }
+
+    private fun join(vararg parts: CharSequence): CharSequence =
+        SpannableStringBuilder().apply {
+            parts.forEachIndexed { index, part ->
+                if (index > 0) append(" ")
+                append(part)
+            }
+        }
 
     private fun html(source: String): CharSequence =
         HtmlCompat.fromHtml(source, HtmlCompat.FROM_HTML_MODE_LEGACY)

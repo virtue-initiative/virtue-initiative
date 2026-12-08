@@ -125,6 +125,7 @@ struct SessionStatusPayload {
     logged_in: bool,
     device_id: Option<String>,
     email: Option<String>,
+    remembered_server: Option<String>,
     build_label: String,
 }
 
@@ -134,6 +135,7 @@ impl From<SessionStatus> for SessionStatusPayload {
             logged_in: value.logged_in,
             device_id: value.device_id,
             email: value.email,
+            remembered_server: value.remembered_server,
             build_label: virtue_core::BUILD_LABEL.to_string(),
         }
     }
@@ -170,11 +172,15 @@ struct MonitorStatusPayload {
     last_batch_at_ms: Option<i64>,
     recent_errors: Vec<StatusErrorPayload>,
     api_base_url: Option<String>,
+    web_app_url: Option<String>,
     hash_base_url: Option<String>,
     capture_interval_seconds: Option<u64>,
     batch_window_seconds: Option<u64>,
     last_error: Option<String>,
     log_directory: Option<String>,
+    /// CLIENT-033. Its own fields (`message`, `url`, `level`) are already the
+    /// same in camelCase.
+    announcement: Option<virtue_core::DeviceAnnouncement>,
 }
 
 /// What a "Test Screenshot" run did, mirrored by the C# `ForceCapturePayload`
@@ -232,6 +238,7 @@ impl From<MonitorStatusSnapshot> for MonitorStatusPayload {
                 })
                 .unwrap_or_default(),
             api_base_url: core.as_ref().map(|s| s.api_base_url.clone()),
+            web_app_url: core.as_ref().and_then(|s| s.web_app_url.clone()),
             hash_base_url: core.as_ref().and_then(|s| s.hash_base_url.clone()),
             capture_interval_seconds: core.as_ref().map(|s| s.capture_interval_seconds),
             batch_window_seconds: core.as_ref().map(|s| s.batch_window_seconds),
@@ -239,6 +246,7 @@ impl From<MonitorStatusSnapshot> for MonitorStatusPayload {
             log_directory: ClientPaths::discover()
                 .ok()
                 .map(|paths| paths.log_dir.display().to_string()),
+            announcement: core.as_ref().and_then(|s| s.announcement.clone()),
         }
     }
 }
@@ -249,6 +257,8 @@ struct LoginRequest {
     email: String,
     password: String,
     device_name: Option<String>,
+    /// A self-hosted server address, or absent for the default (CLIENT-034).
+    server: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -296,8 +306,14 @@ pub extern "C" fn virtue_windows_login(request_json: *const c_char) -> *mut c_ch
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(default_device_name);
 
+        let server = request.server.filter(|value| !value.trim().is_empty());
         let manager = with_session_manager()?;
-        manager.login_blocking(&request.email, &request.password, &device_name)?;
+        manager.login_blocking(
+            &request.email,
+            &request.password,
+            &device_name,
+            server.as_deref(),
+        )?;
         Ok(())
     })())
 }
@@ -325,16 +341,14 @@ pub extern "C" fn virtue_windows_report_issue(request_json: *const c_char) -> *m
 
         let paths = ensure_paths_initialized()?;
 
-        // Read the device refresh token straight off disk, same disk-fallback
-        // approach the Linux `report-issue` command uses, so a report can be
-        // attributed to this device even when the resident daemon isn't
-        // running (or hasn't finished starting up yet).
+        // Read the device credentials (and so its server, CLIENT-034)
+        // straight off disk, same disk-fallback approach the Linux
+        // `report-issue` command uses, so a report can be attributed to this
+        // device even when the resident daemon isn't running (or hasn't
+        // finished starting up yet).
         let state: virtue_core::DaemonState =
             virtue_core::load_state(&paths.state_dir.join("event_state.json")).unwrap_or_default();
-        let bearer_token = state
-            .auth
-            .device_credentials
-            .map(|creds| creds.refresh_token);
+        let credentials = state.auth.device_credentials;
 
         let platform_details = windows_platform_details();
         let logs = request
@@ -345,7 +359,7 @@ pub extern "C" fn virtue_windows_report_issue(request_json: *const c_char) -> *m
         let config = build_core_config(&paths);
         let api = virtue_core::api::HttpApiClient::new(&config)?;
         api.report_issue(
-            bearer_token.as_deref(),
+            credentials.as_ref(),
             &virtue_core::api::BugReportRequest {
                 message: &message,
                 contact_email: request.contact_email.as_deref(),
@@ -598,6 +612,7 @@ mod tests {
         CString::new(value).expect("test strings should not contain null bytes")
     }
 
+    // CLIENT-017: setting up logging twice in one process does not fail or panic.
     #[test]
     fn init_logging_is_idempotent_across_repeated_calls() {
         // `virtue_windows_init` (and therefore `init_logging`) can legitimately be
@@ -615,6 +630,7 @@ mod tests {
         assert!(LOG_GUARD.get().is_some(), "logging should be initialized");
     }
 
+    // CLIENT-015: strings returned by the native layer are released through it.
     #[test]
     fn ffi_string_can_be_freed() {
         let _guard = test_lock().lock().expect("test lock");
@@ -632,6 +648,7 @@ mod tests {
         }
     }
 
+    // CLIENT-015: session status JSON carries loggedIn, buildLabel and email.
     #[test]
     fn session_status_json_contract_is_stable() {
         let _guard = test_lock().lock().expect("test lock");
@@ -647,6 +664,7 @@ mod tests {
         assert!(json.get("email").is_some());
     }
 
+    // CLIENT-015: login with no email fails with "email is required".
     #[test]
     fn login_returns_a_useful_error_string_for_missing_credentials() {
         let _guard = test_lock().lock().expect("test lock");
@@ -655,6 +673,7 @@ mod tests {
         assert_eq!(error, "email is required");
     }
 
+    // CLIENT-015, CLIENT-033: monitor status JSON carries state, loggedIn, pendingRequestCount, lastError, the CORE-010 fields (announcement among them) and logDirectory.
     #[test]
     fn monitor_status_json_contract_is_stable() {
         let _guard = test_lock().lock().expect("test lock");
@@ -680,15 +699,18 @@ mod tests {
             "lastBatchAtMs",
             "recentErrors",
             "apiBaseUrl",
+            "webAppUrl",
             "hashBaseUrl",
             "captureIntervalSeconds",
             "batchWindowSeconds",
             "logDirectory",
+            "announcement",
         ] {
             assert!(json.get(key).is_some(), "missing key: {key}");
         }
     }
 
+    // CLIENT-015: a call that needs the monitor fails with "monitoring is not running" when it is not running.
     #[test]
     fn force_capture_returns_a_useful_error_string_when_monitoring_is_not_running() {
         let _guard = test_lock().lock().expect("test lock");
@@ -696,6 +718,7 @@ mod tests {
         assert_eq!(error, "monitoring is not running");
     }
 
+    // CLIENT-015: report issue with a blank message fails with "message is required".
     #[test]
     fn report_issue_returns_a_useful_error_string_for_empty_message() {
         let _guard = test_lock().lock().expect("test lock");
@@ -704,6 +727,7 @@ mod tests {
         assert_eq!(error, "message is required");
     }
 
+    // CLIENT-016: Windows platform details are never empty.
     #[test]
     fn windows_platform_details_is_never_empty() {
         assert!(!windows_platform_details().is_empty());

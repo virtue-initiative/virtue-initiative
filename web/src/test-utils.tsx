@@ -11,12 +11,13 @@ export function makeFakeSession(overrides: Partial<Session> = {}): Session {
   return {
     userId: 'user-1',
     privateKey: null,
+    xwingPrivateKey: null,
     wrappingKey: {} as CryptoKey,
     logout: vi.fn().mockResolvedValue(undefined),
     onTokenRefreshFailed: vi.fn(),
     isInvalidated: vi.fn().mockReturnValue(false),
-    unwrapPrivateKey: vi.fn().mockResolvedValue(undefined),
     changePassword: vi.fn().mockResolvedValue(undefined),
+    takeInitialUser: vi.fn().mockReturnValue(null),
     ...overrides,
   } as unknown as Session;
 }

@@ -1,90 +1,7 @@
 import Combine
 import Foundation
 import UIKit
-
-/// One entry in the daemon's recent-errors ring — `virtue_core::StatusError`.
-struct CoreStatusError: Decodable {
-    let atMs: Int64
-    let context: String
-    let message: String
-
-    private enum CodingKeys: String, CodingKey {
-        case atMs = "at_ms"
-        case context
-        case message
-    }
-}
-
-/// Why the most recent capture attempt produced no screenshot —
-/// `virtue_core::StatusSkipReason`.
-enum CoreSkipReason: String, Decodable {
-    case staticScreen = "static_screen"
-    case lockedOrScreensaver = "locked_or_screensaver"
-    case captureFailed = "capture_failed"
-    case unknown
-
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = CoreSkipReason(rawValue: raw) ?? .unknown
-    }
-
-    var label: String {
-        switch self {
-        case .staticScreen: return "Screen unchanged since the last upload"
-        case .lockedOrScreensaver: return "Screen locked or screensaver active"
-        case .captureFailed: return "Capture failed"
-        case .unknown: return "Unknown"
-        }
-    }
-}
-
-/// Mirrors `virtue_core::ServiceStatus` — the shared status-page payload
-/// (`client/core/SPEC.md` CORE-010) every platform renders. Kept as a local
-/// copy because the iOS app doesn't link `shared-swift`'s VirtueKit the way
-/// the Mac app does.
-struct CoreServiceStatus: Decodable {
-    let isRunning: Bool
-    let isAuthenticated: Bool
-    let accountEmail: String?
-    let deviceId: String?
-    let deviceName: String?
-    let partnerCount: Int?
-    let pendingHashCount: Int?
-    let pendingBatchCount: Int?
-    let pendingRequestCount: Int
-    let lastLoopAtMs: Int64?
-    let lastScreenshotAttemptAtMs: Int64?
-    let lastScreenshotAtMs: Int64?
-    let lastSkipReason: CoreSkipReason?
-    let lastBatchAtMs: Int64?
-    let recentErrors: [CoreStatusError]?
-    let apiBaseUrl: String?
-    let hashBaseUrl: String?
-    let captureIntervalSeconds: Int64?
-    let batchWindowSeconds: Int64?
-
-    private enum CodingKeys: String, CodingKey {
-        case isRunning = "is_running"
-        case isAuthenticated = "is_authenticated"
-        case accountEmail = "account_email"
-        case deviceId = "device_id"
-        case deviceName = "device_name"
-        case partnerCount = "partner_count"
-        case pendingHashCount = "pending_hash_count"
-        case pendingBatchCount = "pending_batch_count"
-        case pendingRequestCount = "pending_request_count"
-        case lastLoopAtMs = "last_loop_at_ms"
-        case lastScreenshotAttemptAtMs = "last_screenshot_attempt_at_ms"
-        case lastScreenshotAtMs = "last_screenshot_at_ms"
-        case lastSkipReason = "last_skip_reason"
-        case lastBatchAtMs = "last_batch_at_ms"
-        case recentErrors = "recent_errors"
-        case apiBaseUrl = "api_base_url"
-        case hashBaseUrl = "hash_base_url"
-        case captureIntervalSeconds = "capture_interval_seconds"
-        case batchWindowSeconds = "batch_window_seconds"
-    }
-}
+import VirtueKit
 
 /// What the app knows about Safari extension setup. The extension only runs
 /// while Safari does, so the app never sees it live: these are the last facts
@@ -111,9 +28,6 @@ struct SafariSetupState: Equatable {
         return true
     }
     var reportedOff: Bool { reportedOffAt != nil && !extensionTurnedOn }
-    /// Falls back to "a page was captured" when Safari can't report the
-    /// All Websites setting directly.
-    var allWebsitesAllowed: Bool { allSitesGranted ?? (lastFrameAt != nil) }
     var hasCaptured: Bool { lastFrameAt != nil }
 }
 
@@ -142,35 +56,43 @@ enum ExtensionCheck: Equatable {
 enum MonitoringState: Equatable {
     case signedOut
     case paused
-    /// Signed in, but the extension has never captured a page.
+    /// Signed in, but the extension is not known to be on.
     case needsSetup
-    /// Worked before, but Safari now reports a missing permission.
+    /// Safari reports that All Websites or Private Browsing is not allowed.
+    /// This can happen before anything has ever been captured.
     case needsPermission
     case active
-
-    var summary: String {
-        switch self {
-        case .signedOut: return "signed out"
-        case .paused: return "paused"
-        case .needsSetup: return "setup not finished"
-        case .needsPermission: return "needs Safari permission"
-        case .active: return "active"
-        }
-    }
 }
 
 final class MonitoringCoordinator: ObservableObject {
     @Published var email: String = ""
     @Published var password: String = ""
     @Published var deviceName: String = ""
+    /// The sign-in form's "Custom server URL" box, blank for the default
+    /// server. Starts from the last sign-in (CLIENT-034).
+    @Published var serverAddress: String = ""
+    /// Whether the sign-in form's Advanced section, which holds that box, is
+    /// open. Closing it clears the box, so a hidden value never applies
+    /// (CLIENT-034).
+    @Published var advancedExpanded: Bool = false {
+        didSet {
+            if !advancedExpanded {
+                serverAddress = ""
+                loginError = nil
+            }
+        }
+    }
 
+    /// The latest progress or failure message, shown under Advanced in
+    /// Status Details.
     @Published private(set) var statusMessage: String = "Not initialized"
+    /// A failed Pause or Resume, shown on Home until the next attempt.
+    @Published private(set) var actionError: String?
     @Published private(set) var isSigningIn: Bool = false
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
     @Published private(set) var deviceId: String = "<none>"
-    @Published private(set) var accountEmail: String?
     @Published private(set) var monitoringEnabled: Bool = VirtueShared.defaultMonitoringEnabled
     @Published private(set) var monitoringState: MonitoringState = .signedOut
     @Published private(set) var safariSetup = SafariSetupState()
@@ -178,8 +100,6 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var pendingRequestCount: Int = 0
     @Published private(set) var currentApiBaseUrl: String = VirtueShared.defaultBaseApiUrl
     @Published private(set) var lastCoreLoop: String = "<none>"
-    @Published private(set) var lastCoreScreenshot: String = "<none>"
-    @Published private(set) var lastCoreBatch: String = "<none>"
     @Published private(set) var lastCoreScreenshotAttempt: String = "<none>"
     /// The full shared status payload (CORE-010) the Status Details sheet
     /// renders; the scalars above stay for the main screen's own bindings.
@@ -190,6 +110,7 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var safariLastHeartbeat: String = "<none>"
     @Published private(set) var safariLastFrame: String = "<none>"
     @Published private(set) var safariLastPage: String = "<none>"
+    @Published private(set) var safariLastPageHost: String?
     @Published private(set) var safariLastError: String = "<none>"
     @Published private(set) var safariDaemonStatus: String = "Not started yet"
     /// True while a "Capture Next Safari Page" request waits for the extension.
@@ -213,21 +134,27 @@ final class MonitoringCoordinator: ObservableObject {
             ) {
                 return groupRoot.appendingPathComponent("virtue", isDirectory: true)
             }
-            let appSupport = FileManager.default.urls(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask
-            ).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
+            let appSupport =
+                FileManager.default.urls(
+                    for: .applicationSupportDirectory,
+                    in: .userDomainMask
+                ).first ?? URL(fileURLWithPath: NSTemporaryDirectory())
             return appSupport.appendingPathComponent("virtue", isDirectory: true)
         }()
 
         configDir = root.appendingPathComponent("config", isDirectory: true)
         dataDir = root.appendingPathComponent("data", isDirectory: true)
 
-        monitoringEnabled = readMonitoringEnabledPreference(defaults: sharedDefaults ?? UserDefaults.standard)
+        monitoringEnabled = readMonitoringEnabledPreference(
+            defaults: sharedDefaults ?? UserDefaults.standard)
         initializeCore()
         bindAppLifecycleState()
         refreshSessionState()
         refreshCoreStatus()
+        if let server = coreStatus?.rememberedServer {
+            serverAddress = server
+            advancedExpanded = true
+        }
         refreshSafariStatus()
         startStatusRefreshTimerIfNeeded()
     }
@@ -245,12 +172,15 @@ final class MonitoringCoordinator: ObservableObject {
     func login() {
         guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             statusMessage = "Email is required"
+            loginError = "Email is required"
             return
         }
         guard !password.isEmpty else {
             statusMessage = "Password is required"
+            loginError = "Password is required"
             return
         }
+        let server = CustomServer.server(fromInput: serverAddress)
 
         statusMessage = "Signing in..."
         loginError = nil
@@ -258,7 +188,8 @@ final class MonitoringCoordinator: ObservableObject {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let pw = password
         let trimmedDeviceName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedDeviceName = trimmedDeviceName.isEmpty ? UIDevice.current.name : trimmedDeviceName
+        let resolvedDeviceName =
+            trimmedDeviceName.isEmpty ? UIDevice.current.name : trimmedDeviceName
         let configDirPath = configDir.path
         let dataDirPath = dataDir.path
 
@@ -270,7 +201,9 @@ final class MonitoringCoordinator: ObservableObject {
                 ) {
                     return initError
                 }
-                return NativeBridge.login(email: trimmedEmail, password: pw, deviceName: resolvedDeviceName)
+                return NativeBridge.login(
+                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
+                    server: server)
             }.value
             isSigningIn = false
             if let error {
@@ -279,11 +212,9 @@ final class MonitoringCoordinator: ObservableObject {
                 return
             }
             password = ""
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if server == nil { advancedExpanded = false }
             setMonitoringEnabled(true)
-            // Core's AuthState/DeviceCredentials don't carry the account email, so this
-            // is app-layer state persisted here purely to prefill the bug-report form's
-            // contact-email field — mirrors the Android client's AccountEmailStore.
-            UserDefaults.standard.set(trimmedEmail, forKey: VirtueShared.accountEmailKey)
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -305,7 +236,6 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             isSigningOut = false
             statusMessage = error.map { "Logout warning: \($0)" } ?? "Signed out"
-            UserDefaults.standard.removeObject(forKey: VirtueShared.accountEmailKey)
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -313,6 +243,8 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     func toggleMonitoring() {
+        guard !isSigningOut else { return }
+        actionError = nil
         let nextValue = !monitoringEnabled
         guard !nextValue else {
             Task { @MainActor in
@@ -321,6 +253,7 @@ final class MonitoringCoordinator: ObservableObject {
                 }.value
                 if let error {
                     statusMessage = "Resume request failed: \(error)"
+                    actionError = "Could not resume monitoring. \(error)"
                     refreshCoreStatus()
                     refreshSafariStatus()
                     return
@@ -339,6 +272,7 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             if let error {
                 statusMessage = "Pause request failed: \(error)"
+                actionError = "Could not pause monitoring. \(error)"
                 refreshCoreStatus()
                 refreshSafariStatus()
                 return
@@ -346,7 +280,8 @@ final class MonitoringCoordinator: ObservableObject {
             setMonitoringEnabled(false)
             refreshCoreStatus()
             refreshSafariStatus()
-            statusMessage = "Monitoring paused. Safari capture will stop on the next extension heartbeat."
+            statusMessage =
+                "Monitoring paused. Safari capture will stop on the next extension heartbeat."
         }
     }
 
@@ -381,7 +316,8 @@ final class MonitoringCoordinator: ObservableObject {
 
     private func initializeCore() {
         do {
-            try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: configDir, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
         } catch {
             statusMessage = "Directory setup failed: \(error.localizedDescription)"
@@ -404,7 +340,6 @@ final class MonitoringCoordinator: ObservableObject {
         loggedIn = NativeBridge.isLoggedIn()
         deviceId = NativeBridge.getDeviceId() ?? "<none>"
         monitoringEnabled = readMonitoringEnabledPreference()
-        accountEmail = UserDefaults.standard.string(forKey: VirtueShared.accountEmailKey)
     }
 
     private func bindAppLifecycleState() {
@@ -439,7 +374,8 @@ final class MonitoringCoordinator: ObservableObject {
         guard statusRefreshTimer == nil else {
             return
         }
-        statusRefreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        statusRefreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) {
+            [weak self] _ in
             self?.refreshCoreStatus()
             self?.refreshSafariStatus()
         }
@@ -463,16 +399,24 @@ final class MonitoringCoordinator: ObservableObject {
         }
 
         monitoringEnabled = readMonitoringEnabledPreference(defaults: defaults)
-        forceCaptureRequested = defaults.object(forKey: VirtueShared.safariForceCaptureRequestedAtKey) != nil
+        safariLastPageHost = defaults.string(forKey: VirtueShared.safariLastURLKey)
+            .flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host }
+        forceCaptureRequested =
+            defaults.object(forKey: VirtueShared.safariForceCaptureRequestedAtKey) != nil
         safariSetup = SafariSetupState(
-            lastMessageAt: timestamp(forKey: VirtueShared.safariLastMessageAtKey, defaults: defaults)
-                .map(Date.init(timeIntervalSince1970:)),
+            lastMessageAt: timestamp(
+                forKey: VirtueShared.safariLastMessageAtKey, defaults: defaults
+            )
+            .map(Date.init(timeIntervalSince1970:)),
             lastFrameAt: timestamp(forKey: VirtueShared.safariLastFrameAtKey, defaults: defaults)
                 .map(Date.init(timeIntervalSince1970:)),
-            allSitesGranted: defaults.object(forKey: VirtueShared.safariAllSitesGrantedKey) as? Bool,
+            allSitesGranted: defaults.object(forKey: VirtueShared.safariAllSitesGrantedKey)
+                as? Bool,
             privateAllowed: defaults.object(forKey: VirtueShared.safariPrivateAllowedKey) as? Bool,
-            reportedOffAt: timestamp(forKey: VirtueShared.safariReportedOffAtKey, defaults: defaults)
-                .map(Date.init(timeIntervalSince1970:))
+            reportedOffAt: timestamp(
+                forKey: VirtueShared.safariReportedOffAtKey, defaults: defaults
+            )
+            .map(Date.init(timeIntervalSince1970:))
         )
         resolveExtensionCheck()
         updateMonitoringState()
@@ -483,21 +427,25 @@ final class MonitoringCoordinator: ObservableObject {
             safariLastHeartbeat = "<none>"
             safariLastFrame = "<none>"
             safariLastPage = "<none>"
+            safariLastPageHost = nil
             safariLastError = "<none>"
             safariDaemonStatus = "Paused"
             return
         }
 
         let now = Date().timeIntervalSince1970
-        let lastHeartbeatAt = timestamp(forKey: VirtueShared.safariLastMessageAtKey, defaults: defaults)
+        let lastHeartbeatAt = timestamp(
+            forKey: VirtueShared.safariLastMessageAtKey, defaults: defaults)
         let lastFrameAt = timestamp(forKey: VirtueShared.safariLastFrameAtKey, defaults: defaults)
-        let captureStateCode = defaults.object(forKey: VirtueShared.safariCaptureStateCodeKey) != nil
+        let captureStateCode =
+            defaults.object(forKey: VirtueShared.safariCaptureStateCodeKey) != nil
             ? defaults.integer(forKey: VirtueShared.safariCaptureStateCodeKey)
             : VirtueShared.captureStateUnknown
 
         if let lastHeartbeatAt {
             let heartbeatAge = max(0, now - lastHeartbeatAt)
-            safariLastHeartbeat = "\(relativeTime(Date(timeIntervalSince1970: lastHeartbeatAt))) (\(formatAbsoluteTime(lastHeartbeatAt)))"
+            safariLastHeartbeat =
+                formatStatusTimestamp(Int64(lastHeartbeatAt * 1000))
             if heartbeatAge <= VirtueShared.safariHeartbeatStaleThresholdSeconds {
                 safariCaptureHealth = "Active in Safari"
             } else {
@@ -509,14 +457,16 @@ final class MonitoringCoordinator: ObservableObject {
         }
 
         if let lastFrameAt {
-            safariLastFrame = "\(relativeTime(Date(timeIntervalSince1970: lastFrameAt))) (\(formatAbsoluteTime(lastFrameAt)))"
+            safariLastFrame =
+                formatStatusTimestamp(Int64(lastFrameAt * 1000))
         } else {
             safariLastFrame = "<none>"
         }
 
-        let pageTitle = defaults.string(forKey: VirtueShared.safariLastTitleKey)?.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
+        let pageTitle = defaults.string(forKey: VirtueShared.safariLastTitleKey)?
+            .trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
         let pageURL = defaults.string(forKey: VirtueShared.safariLastURLKey)?.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -529,9 +479,10 @@ final class MonitoringCoordinator: ObservableObject {
             safariLastPage = "<none>"
         }
 
-        let lastError = defaults.string(forKey: VirtueShared.safariLastErrorKey)?.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
+        let lastError = defaults.string(forKey: VirtueShared.safariLastErrorKey)?
+            .trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
         safariLastError = (lastError?.isEmpty == false) ? lastError! : "<none>"
         safariPermissionSummary = deriveSafariPermissionSummary(
             captureStateCode: captureStateCode,
@@ -545,7 +496,9 @@ final class MonitoringCoordinator: ObservableObject {
             let running = defaults.bool(forKey: VirtueShared.safariDaemonRunningKey)
             if running {
                 safariDaemonStatus = "Running in Safari extension"
-            } else if let daemonError = defaults.string(forKey: VirtueShared.safariDaemonLastErrorKey), !daemonError.isEmpty {
+            } else if let daemonError = defaults.string(
+                forKey: VirtueShared.safariDaemonLastErrorKey), !daemonError.isEmpty
+            {
                 safariDaemonStatus = "Stopped with error: \(daemonError)"
             } else {
                 safariDaemonStatus = "Stopped"
@@ -557,10 +510,8 @@ final class MonitoringCoordinator: ObservableObject {
         let serviceStatus = loadCoreStatus()
 
         pendingRequestCount = serviceStatus?.pendingRequestCount ?? 0
-        lastCoreLoop = formatMillisTimestamp(serviceStatus?.lastLoopAtMs)
-        lastCoreScreenshot = formatMillisTimestamp(serviceStatus?.lastScreenshotAtMs)
-        lastCoreScreenshotAttempt = formatMillisTimestamp(serviceStatus?.lastScreenshotAttemptAtMs)
-        lastCoreBatch = formatMillisTimestamp(serviceStatus?.lastBatchAtMs)
+        lastCoreLoop = formatStatusTimestamp(serviceStatus?.lastLoopAtMs)
+        lastCoreScreenshotAttempt = formatStatusTimestamp(serviceStatus?.lastScreenshotAttemptAtMs)
         coreStatus = serviceStatus
         if let apiBaseUrl = serviceStatus?.apiBaseUrl, !apiBaseUrl.isEmpty {
             currentApiBaseUrl = apiBaseUrl
@@ -580,7 +531,7 @@ final class MonitoringCoordinator: ObservableObject {
             monitoringState = .signedOut
         } else if !monitoringEnabled {
             monitoringState = .paused
-        } else if !setup.extensionTurnedOn || !setup.hasCaptured {
+        } else if !setup.extensionTurnedOn {
             monitoringState = .needsSetup
         } else if setup.allSitesGranted == false || setup.privateAllowed == false {
             monitoringState = .needsPermission
@@ -616,7 +567,7 @@ final class MonitoringCoordinator: ObservableObject {
     /// partners see what reaches the server.
     func handleOpenURL(_ url: URL) {
         guard url.scheme == "virtueinitiative", url.host == "check-extension",
-              let defaults = sharedDefaults
+            let defaults = sharedDefaults
         else { return }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func flag(_ name: String) -> Bool? {
@@ -652,8 +603,8 @@ final class MonitoringCoordinator: ObservableObject {
     /// only Safari runs the extension. `x-safari-https` needs iOS 17.
     func safariURL(for url: URL) -> URL {
         guard #available(iOS 17.0, *),
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme == "https"
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            components.scheme == "https"
         else {
             // There is no x-safari-http; plain http goes to the default browser.
             return url
@@ -697,13 +648,7 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     private func loadCoreStatus() -> CoreServiceStatus? {
-        guard let json = NativeBridge.getStatusJson(),
-              let data = json.data(using: .utf8),
-              !data.isEmpty
-        else {
-            return nil
-        }
-        return try? JSONDecoder().decode(CoreServiceStatus.self, from: data)
+        NativeBridge.getStatusJson().flatMap(CoreServiceStatus.decode(fromJson:))
     }
 
     private func timestamp(forKey key: String, defaults: UserDefaults) -> TimeInterval? {
@@ -716,26 +661,7 @@ final class MonitoringCoordinator: ObservableObject {
     /// Local time plus a relative age, for the status sheet's timestamps —
     /// "when did this last work?" is what those rows are really answering.
     func formatStatusTimestamp(_ timestampMs: Int64?) -> String {
-        guard let timestampMs else {
-            return "<none>"
-        }
-        let date = Date(timeIntervalSince1970: TimeInterval(timestampMs) / 1000)
-        return "\(formatAbsoluteTime(date.timeIntervalSince1970)) (\(relativeTime(date)))"
-    }
-
-    private func formatMillisTimestamp(_ timestampMs: Int64?) -> String {
-        guard let timestampMs else {
-            return "<none>"
-        }
-        let timestamp = TimeInterval(timestampMs) / 1000
-        return formatAbsoluteTime(timestamp)
-    }
-
-    private func formatAbsoluteTime(_ timestamp: TimeInterval) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .medium
-        return formatter.string(from: Date(timeIntervalSince1970: timestamp))
+        StatusTimestamp.full(timestampMs)
     }
 
     private func deriveSafariPermissionSummary(

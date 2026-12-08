@@ -10,6 +10,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from '../Logs/log-icons';
 import {
   buildReport,
   explainAlert,
+  isRealDateString,
   parseDateString,
   reportWindow,
   shiftDateString,
@@ -84,7 +85,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const today = toDateString(new Date());
   const [period, setPeriod] = useUrlState<ReportPeriod>('period', 'string', 'day');
   const [rawDate, setDate] = useUrlState<string | null>('date', 'string', null);
-  const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate <= today ? rawDate : today;
+  const date = rawDate && isRealDateString(rawDate) && rawDate <= today ? rawDate : today;
   const range = reportWindow(period, date);
 
   const [result, setResult] = useState<LogQueryResult>({
@@ -310,6 +311,23 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
 
       <article class="report">
         <h2 class="report-title">{heading}</h2>
+
+        {isCurrent && (
+          <p class="report-syncing">
+            Note: {period === 'week' ? "this week's" : "today's"} report is incomplete. If your
+            partner reached out about something, it is likely about{' '}
+            <a
+              href="#"
+              onClick={(e) => {
+                e.preventDefault();
+                setDate(shiftDateString(date, period === 'week' ? -7 : -1));
+              }}
+            >
+              {period === 'week' ? "last week's" : "yesterday's"} report
+            </a>
+            .
+          </p>
+        )}
 
         {loading && (
           <p class="report-syncing" role="status">

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useSingleFlight } from '../../hooks/usePromise';
 import { useLocation } from 'preact-iso';
 import { Device, describeError, useAPIContext, useDevices } from '../../utils/api';
+import { cacheClient } from '../../utils/cache';
 import { PageHeading } from '../../components/PageHeading';
 import { DeviceStatusBadge } from '../../components/DeviceStatusBadge';
 import { DevicesIcon } from '../../components/icons';
@@ -45,6 +47,7 @@ export function Devices() {
     () => devices.filter((device) => device.owner === userId),
     [devices, userId],
   );
+  const lastUploads = useLastUploads(userId, devices);
 
   return (
     <div class="dashboard">
@@ -61,6 +64,7 @@ export function Devices() {
             <DeviceCard
               key={device.id}
               device={device}
+              lastUpload={lastUploads ? (lastUploads[device.id] ?? null) : undefined}
               onUpdateDevice={updateDevice}
               onRemoveDevice={removeDevice}
             />
@@ -164,12 +168,40 @@ function AddDeviceButton() {
   );
 }
 
+// GET /device doesn't report last uploads (API-029), since the server would have to read
+// every batch to find them. The cache already holds this user's batches, so each device's
+// latest comes from there, after pulling in any new batch rows. Null while unknown: until
+// it answers, when the cache has never synced and can't now, or if this browser has no
+// cache. Cards then show "—" rather than claiming a device never uploaded.
+function useLastUploads(userId: string | null, devices: Device[]) {
+  const [lastUploads, setLastUploads] = useState<Record<string, number> | null>(null);
+
+  useEffect(() => {
+    if (!userId || !cacheClient) return;
+    let cancelled = false;
+    cacheClient
+      .getDeviceLastUploads(userId, userId)
+      .then((result) => {
+        if (!cancelled) setLastUploads(result);
+      })
+      .catch((err) => console.warn('[devices] failed to read last uploads', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, devices]);
+
+  return lastUploads;
+}
+
 function DeviceCard({
   device,
+  lastUpload,
   onUpdateDevice,
   onRemoveDevice,
 }: {
   device: Device;
+  // undefined while unknown, null when the device has never uploaded.
+  lastUpload: number | null | undefined;
   onUpdateDevice: (id: string, patch: { name?: string }) => Promise<void>;
   onRemoveDevice: (id: string) => Promise<void>;
 }) {
@@ -177,6 +209,7 @@ function DeviceCard({
   const [name, setName] = useState(device.name);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -201,29 +234,33 @@ function DeviceCard({
 
   async function handleSave(e: Event) {
     e.preventDefault();
-    setSaving(true);
-    try {
-      await onUpdateDevice(device.id, { name });
-      dialogRef.current?.close();
-    } catch (err) {
-      const message = describeError(err, 'Failed to save');
-      if (message) pushToast(message, 'error');
-    } finally {
-      setSaving(false);
-    }
+    await once(async () => {
+      setSaving(true);
+      try {
+        await onUpdateDevice(device.id, { name });
+        dialogRef.current?.close();
+      } catch (err) {
+        const message = describeError(err, 'Failed to save');
+        if (message) pushToast(message, 'error');
+      } finally {
+        setSaving(false);
+      }
+    });
   }
 
   async function handleDeleteConfirmed() {
-    setDeleting(true);
-    try {
-      await onRemoveDevice(device.id);
-      closeDeleteDialog();
-    } catch (err) {
-      const message = describeError(err, 'Failed to delete device');
-      if (message) pushToast(message, 'error');
-    } finally {
-      setDeleting(false);
-    }
+    await once(async () => {
+      setDeleting(true);
+      try {
+        await onRemoveDevice(device.id);
+        closeDeleteDialog();
+      } catch (err) {
+        const message = describeError(err, 'Failed to delete device');
+        if (message) pushToast(message, 'error');
+      } finally {
+        setDeleting(false);
+      }
+    });
   }
 
   return (
@@ -236,7 +273,7 @@ function DeviceCard({
         <dt>Platform</dt>
         <dd>{device.platform}</dd>
         <dt>Last upload</dt>
-        <dd>{formatRelativeTimestamp(device.last_upload_at)}</dd>
+        <dd>{lastUpload === undefined ? '—' : formatRelativeTimestamp(lastUpload)}</dd>
         <dt>Last activity</dt>
         <dd>{formatRelativeTimestamp(device.last_hash_at)}</dd>
       </dl>
@@ -249,7 +286,7 @@ function DeviceCard({
         </Button>
       </CardActions>
 
-      <Dialog dialogRef={dialogRef}>
+      <Dialog dialogRef={dialogRef} busy={saving}>
         <DialogHeader>Edit device</DialogHeader>
         <form onSubmit={handleSave}>
           <Field label="Name">
@@ -281,7 +318,7 @@ function DeviceCard({
         </form>
       </Dialog>
 
-      <Dialog dialogRef={deleteDialogRef}>
+      <Dialog dialogRef={deleteDialogRef} busy={deleting}>
         <DialogHeader>Delete device</DialogHeader>
         <p class="invite-desc">
           Delete "{device.name}"? This permanently removes its logs and uploads, and your partners

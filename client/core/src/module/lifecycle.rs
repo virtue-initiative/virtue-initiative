@@ -7,11 +7,26 @@ use crate::module::upload::{self, UploadState};
 use crate::platform::LifecycleHooks;
 
 pub(crate) const EXTRA_HIGH_RISK: f32 = 0.9;
+
+/// The score as a whole percent. Mirrors the web app's `getRiskRating`
+/// (`shared-web/risk.ts`), which rounds the score before choosing a level, so a score
+/// such as 0.8951 displays as "90% concern (Alert)" and must be treated as an alert
+/// here too. The product is computed in `f64` from the `f32` score because that is
+/// exactly the value the web app decodes.
+pub(crate) fn risk_percent(risk: f32) -> i64 {
+    (f64::from(risk) * 100.0).round() as i64
+}
+
+/// Whether `risk` is at the immediate-alert level (90% or more once rounded).
+pub(crate) fn is_extra_high_risk(risk: f32) -> bool {
+    risk_percent(risk) >= risk_percent(EXTRA_HIGH_RISK)
+}
+
 /// High-risk lifecycle alerts that are still noteworthy but don't warrant an
-/// immediate notification. The upload module routes `risk >= EXTRA_HIGH_RISK`
-/// through the immediate (emailed) path; keeping late-wakeup alerts just below
-/// that threshold flags them as high for review/sorting while letting them
-/// ride the normal batch.
+/// immediate notification. The upload module routes events where
+/// `is_extra_high_risk(risk)` holds through the immediate (emailed) path; keeping
+/// late-wakeup alerts just below that threshold flags them as high for review/sorting
+/// while letting them ride the normal batch.
 pub(crate) const HIGH_RISK_LIFECYCLE_ALERT: f32 = 0.8;
 
 /// See CORE-002.
@@ -48,11 +63,14 @@ pub struct LifecycleState {
     /// checked, or alerted on — so the gap the stop itself caused is never
     /// mistaken for tampering. See CORE-002.
     pub monitoring_stopped: bool,
-    /// Real UTC time and suspend-safe-clock (`LifecycleHooks::get_monotonic_clock_ms`)
-    /// reading, both captured at the end of the previous `tick()` call — the
-    /// baseline `tick()` diffs against to compute suspend evidence. `None`
-    /// before the first tick. See CORE-002.
+    /// The daemon's time, and the boot-clock and suspend-safe-clock
+    /// (`LifecycleHooks::get_boot_clock_ms`, `get_monotonic_clock_ms`)
+    /// readings, all captured at the previous `tick()` call. `tick()` diffs
+    /// the two clocks against them for suspend evidence (CORE-002), and a
+    /// restart starts the daemon's clock no earlier than the time (CORE-027).
+    /// `None` before the first tick.
     pub last_tick_utc_ms: Option<i64>,
+    pub last_tick_boot_ms: Option<i64>,
     pub last_tick_suspend_safe_ms: Option<i64>,
     /// UTC timestamps of recent daemon (re)starts, oldest first, pruned to
     /// RESTART_WINDOW_MS. See CORE-019.
@@ -100,13 +118,13 @@ pub fn tick(
 ) {
     // Captured unconditionally (even on an early return below) so the next
     // call always has a fresh baseline to diff suspend evidence against.
-    let previous_utc_ms = state.last_tick_utc_ms;
+    let previous_boot_ms = state.last_tick_boot_ms;
     let previous_suspend_safe_ms = state.last_tick_suspend_safe_ms;
+    let current_boot_ms = hooks.get_boot_clock_ms().ok();
     let current_suspend_safe_ms = hooks.get_monotonic_clock_ms().ok();
     state.last_tick_utc_ms = Some(now_ms);
-    if let Some(current) = current_suspend_safe_ms {
-        state.last_tick_suspend_safe_ms = Some(current);
-    }
+    state.last_tick_boot_ms = current_boot_ms;
+    state.last_tick_suspend_safe_ms = current_suspend_safe_ms;
 
     if expected_wakeup_at_ms == 0 || state.monitoring_stopped {
         return;
@@ -145,22 +163,27 @@ pub fn tick(
         _ => None,
     };
 
-    // Suspend evidence (CORE-002): the shortfall between real-time elapsed
+    // Suspend evidence (CORE-002): the shortfall between boot-clock elapsed
     // and suspend-safe-clock elapsed since the previous tick reveals how long
-    // the system was suspended over that span. Unlike the two signals above,
+    // the system was suspended over that span. Neither clock is moved by
+    // setting the system clock, and either going back means a reboot, which
+    // leaves nothing to compare. Unlike the two signals above,
     // this one can only ever support an excuse — it's left `None` (never
     // `Some(false)`) whenever it doesn't clearly explain the gap, so it can
     // never block a login/logout-supported excuse the way a contradicting
     // signal does.
     let suspend_evidence = match (
-        previous_utc_ms,
+        previous_boot_ms,
+        current_boot_ms,
         previous_suspend_safe_ms,
         current_suspend_safe_ms,
     ) {
-        (Some(prev_utc), Some(prev_suspend_safe), Some(current)) => {
-            let utc_elapsed_ms = now_ms - prev_utc;
-            let suspend_safe_elapsed_ms = current - prev_suspend_safe;
-            let suspended_ms = (utc_elapsed_ms - suspend_safe_elapsed_ms).max(0);
+        (Some(prev_boot), Some(boot), Some(prev_suspend_safe), Some(suspend_safe))
+            if boot >= prev_boot && suspend_safe >= prev_suspend_safe =>
+        {
+            let boot_elapsed_ms = boot - prev_boot;
+            let suspend_safe_elapsed_ms = suspend_safe - prev_suspend_safe;
+            let suspended_ms = (boot_elapsed_ms - suspend_safe_elapsed_ms).max(0);
             let explains_gap = suspended_ms + SUSPEND_EVIDENCE_SLACK_MS >= diff_ms;
             (suspended_ms >= SUSPEND_EVIDENCE_MIN_MS && explains_gap).then_some(true)
         }
@@ -174,12 +197,11 @@ pub fn tick(
     }
 
     state.late_wakeups.push_back(diff_ms);
-    while state.late_wakeups.len() > MAX_TRACKED_WAKEUPS {
-        state.late_wakeups.pop_front();
-    }
+    let excess = state.late_wakeups.len().saturating_sub(MAX_TRACKED_WAKEUPS);
+    state.late_wakeups.drain(..excess);
 
     let max_single = state.late_wakeups.iter().copied().max().unwrap_or(0);
-    let sum_nonneg: i64 = state.late_wakeups.iter().copied().filter(|&d| d > 0).sum();
+    let sum_nonneg: i64 = state.late_wakeups.iter().map(|&d| d.max(0)).sum();
 
     if max_single > SINGLE_LATE_THRESHOLD_MS || sum_nonneg > SUM_LATE_THRESHOLD_MS {
         upload::enqueue(
@@ -330,6 +352,19 @@ mod tests {
     use crate::module::upload::UploadState;
     use crate::testing::TestPlatformHooks;
 
+    // CORE-005: the forced-upload risk threshold uses the rounded percentage.
+    #[test]
+    fn extra_high_risk_uses_the_rounded_percentage_like_the_web_app() {
+        // 0.8951 shows as "90% concern (Alert)" on the website.
+        assert!(is_extra_high_risk(0.8951));
+        assert!(is_extra_high_risk(0.9));
+        assert!(is_extra_high_risk(1.0));
+        // 0.8949 rounds to 89%, which is still "High".
+        assert!(!is_extra_high_risk(0.8949));
+        assert!(!is_extra_high_risk(HIGH_RISK_LIFECYCLE_ALERT));
+        assert!(!is_extra_high_risk(0.0));
+    }
+
     /// Calls `tick`, first syncing `hooks`' mock clock to `now_ms` — matching
     /// the production invariant that `now_ms` passed into `tick` always
     /// equals `hooks.get_time_utc_ms()`/`get_monotonic_clock_ms()` at that
@@ -356,6 +391,7 @@ mod tests {
         upload.device_credentials = Some(crate::model::DeviceCredentials {
             device_id: "d".into(),
             refresh_token: "r".into(),
+            server: None,
         });
         upload
     }
@@ -379,6 +415,7 @@ mod tests {
             .any(|e| matches!(e.event, UploadKind::UserStart))
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn first_tick_with_no_scheduled_wakeup_is_a_noop() {
         let mut state = LifecycleState::default();
@@ -389,6 +426,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn small_lateness_is_tracked_but_does_not_alert() {
         let mut state = LifecycleState::default();
@@ -400,6 +438,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn single_wakeup_over_two_minutes_late_alerts() {
         let mut state = LifecycleState::default();
@@ -409,6 +448,7 @@ mod tests {
         assert!(has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn accumulated_lateness_over_five_minutes_alerts() {
         let mut state = LifecycleState::default();
@@ -428,6 +468,7 @@ mod tests {
         assert!(has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn negative_diffs_do_not_count_toward_the_sum_budget() {
         let mut state = LifecycleState::default();
@@ -444,6 +485,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn wakeup_near_login_is_excused() {
         let mut state = LifecycleState::default();
@@ -457,6 +499,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn wakeup_near_logout_is_excused() {
         let mut state = LifecycleState::default();
@@ -472,6 +515,7 @@ mod tests {
 
     // ── Suspend evidence (CORE-002) ───────────────────────────────────────
 
+    // CORE-002: tamper detection.
     #[test]
     fn suspend_that_explains_the_whole_gap_is_excused() {
         let mut state = LifecycleState::default();
@@ -490,6 +534,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn suspend_is_excused_even_with_a_stale_unrelated_login_and_logout_on_record() {
         // Regression test: on a real desktop, `get_last_login_utc_ms`/
@@ -513,6 +558,7 @@ mod tests {
         assert!(!has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn brief_suspend_coincident_with_a_long_kill_does_not_excuse() {
         // A daemon killed for ~2.7 hours, during which the machine also
@@ -537,6 +583,7 @@ mod tests {
         assert!(has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn kill_then_reboot_still_alerts_despite_a_nearby_login() {
         // The daemon was killed well before the machine was actually
@@ -557,6 +604,7 @@ mod tests {
         assert!(has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn never_restarted_after_reboot_still_alerts_despite_a_nearby_logout() {
         // Autostart is disabled: the machine rebooted (a real logout/login
@@ -576,6 +624,7 @@ mod tests {
         assert!(has_late_wakeup_alert(&upload));
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn late_wakeups_array_is_cleared_after_an_alert_is_sent() {
         // CORE-002: "The late wakeups array MUST be cleared after an alert
@@ -598,6 +647,7 @@ mod tests {
         );
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn accumulated_alert_does_not_duplicate_on_the_next_tick() {
         let mut state = LifecycleState::default();
@@ -625,6 +675,7 @@ mod tests {
         );
     }
 
+    // CORE-002: tamper detection.
     #[test]
     fn late_wakeups_array_evicts_beyond_ten_entries() {
         let mut state = LifecycleState::default();
@@ -639,6 +690,7 @@ mod tests {
         assert_eq!(state.late_wakeups.len(), MAX_TRACKED_WAKEUPS);
     }
 
+    // CORE-011: note_user_stop sends an immediate user_stop alert.
     #[test]
     fn user_stop_emits_immediate_extra_high_risk_alert() {
         let mut state = LifecycleState::default();
@@ -656,6 +708,7 @@ mod tests {
         );
     }
 
+    // CORE-011, CORE-002: a user stop excuses the gap until monitoring resumes.
     #[test]
     fn user_stop_suspends_lateness_checking_until_user_start() {
         // A kill-signal-triggered clean exit (SIGTERM etc.) must NOT excuse
@@ -682,6 +735,7 @@ mod tests {
             })
     }
 
+    // CORE-006: system login and logout events.
     #[test]
     fn first_observation_only_seeds_the_baseline_and_is_not_reported() {
         // CORE-006: "The first System Login/Logout time observed [...]
@@ -700,6 +754,7 @@ mod tests {
         assert_eq!(state.last_seen_logout_ms, Some(2_000));
     }
 
+    // CORE-006: system login and logout events.
     #[test]
     fn system_login_at_event_sent_when_login_time_changes_after_a_baseline_is_established() {
         // CORE-006: "When the daemon detects that the System Login time
@@ -717,6 +772,7 @@ mod tests {
         assert_eq!(state.last_seen_login_ms, Some(9_000));
     }
 
+    // CORE-006: system login and logout events.
     #[test]
     fn system_logout_at_event_sent_when_logout_time_changes_after_a_baseline_is_established() {
         // CORE-006: "When the daemon detects tha[t] th[e] System Logout
@@ -734,6 +790,7 @@ mod tests {
         assert_eq!(state.last_seen_logout_ms, Some(20_000));
     }
 
+    // CORE-006: system login and logout events.
     #[test]
     fn no_system_event_sent_when_login_and_logout_time_are_unchanged() {
         let mut state = LifecycleState::default();
@@ -753,6 +810,7 @@ mod tests {
         );
     }
 
+    // CORE-006: system login and logout events.
     #[test]
     fn system_event_sent_again_when_login_time_changes_a_second_time() {
         let mut state = LifecycleState::default();
@@ -775,6 +833,7 @@ mod tests {
 
     // ── Intentional-stop excuse (CORE-002) ────────────────────────────────
 
+    // CORE-002, CORE-022: the stop excuse survives ticks before the daemon actually stops.
     #[test]
     fn ticks_before_the_daemon_actually_stops_do_not_consume_the_excuse() {
         // Regression test: `note_user_stop` and the eventual process exit
@@ -819,6 +878,7 @@ mod tests {
         assert_eq!(state.late_wakeups.len(), 1);
     }
 
+    // CORE-022: note_user_start does nothing when no stop is active.
     #[test]
     fn note_user_start_is_a_no_op_when_not_stopped() {
         // A plain kill (no `note_user_stop`) must not be excused — asserted
@@ -843,6 +903,7 @@ mod tests {
             .count()
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn fewer_than_threshold_restarts_does_not_alert() {
         let mut state = LifecycleState::default();
@@ -854,6 +915,7 @@ mod tests {
         assert_eq!(state.restart_times.len(), RESTART_ALERT_THRESHOLD - 1);
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn threshold_restarts_within_window_alerts_once_and_clears() {
         let mut state = LifecycleState::default();
@@ -872,6 +934,7 @@ mod tests {
         assert!(entry.risk.unwrap() >= EXTRA_HIGH_RISK);
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn restarts_older_than_the_window_are_pruned_and_do_not_count() {
         let mut state = LifecycleState::default();
@@ -887,6 +950,7 @@ mod tests {
         assert_eq!(state.restart_times.len(), 1);
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn restarts_spread_past_the_window_never_accumulate_to_threshold() {
         let mut state = LifecycleState::default();
@@ -900,6 +964,7 @@ mod tests {
         assert_eq!(state.restart_times.len(), 1);
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn second_threshold_crossing_within_cooldown_is_suppressed() {
         let mut state = LifecycleState::default();
@@ -926,6 +991,7 @@ mod tests {
         );
     }
 
+    // CORE-019: repeated restart detection.
     #[test]
     fn alert_after_cooldown_expires_fires_again() {
         let mut state = LifecycleState::default();
@@ -946,5 +1012,70 @@ mod tests {
             2,
             "a burst after the cooldown expires should alert again"
         );
+    }
+
+    // CORE-002: suspend evidence is not computed when a clock reads lower than before.
+    #[test]
+    fn a_clock_that_went_back_gives_no_suspend_evidence() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        let hooks = TestPlatformHooks::new();
+        hooks.set_monotonic_clock_override(Some(5_000_000));
+        tick_at(&mut state, &mut upload, &hooks, 0, 0);
+
+        hooks.set_monotonic_clock_override(Some(0));
+        tick_at(&mut state, &mut upload, &hooks, 10_000_000, 300_000);
+
+        assert!(has_late_wakeup_alert(&upload));
+    }
+
+    // CORE-006: a login or logout time 1 second or less later is jitter.
+    #[test]
+    fn a_session_time_within_a_second_is_not_reported() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        let at = |ms| SessionTimes {
+            last_login_ms: Some(ms),
+            last_logout_ms: Some(ms),
+        };
+        note_session_events(&mut state, &mut upload, at(10_000), 20_000);
+        note_session_events(&mut state, &mut upload, at(11_000), 20_000);
+        assert!(upload.pending_hash_events.is_empty());
+
+        note_session_events(&mut state, &mut upload, at(11_001), 20_000);
+        assert!(system_event(&upload, 11_001, true).is_some());
+        assert!(system_event(&upload, 11_001, false).is_some());
+    }
+
+    /// A time of day as large as real ones, so sums and differences differ.
+    const NOW_MS: i64 = 1_700_000_000_000;
+
+    // CORE-019: a restart exactly 10 minutes old is still within the window.
+    #[test]
+    fn a_restart_exactly_ten_minutes_old_still_counts() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        for _ in 1..RESTART_ALERT_THRESHOLD {
+            note_restart(&mut state, &mut upload, NOW_MS);
+        }
+        note_restart(&mut state, &mut upload, NOW_MS + RESTART_WINDOW_MS);
+        assert_eq!(repeated_restarts_alert_count(&upload), 1);
+    }
+
+    // CORE-019: another alert is allowed exactly 30 minutes after the last, not before.
+    #[test]
+    fn the_restart_alert_cooldown_ends_at_thirty_minutes() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        for (at, alerts) in [
+            (NOW_MS, 1),
+            (NOW_MS + RESTART_ALERT_COOLDOWN_MS - 1, 1),
+            (NOW_MS + RESTART_ALERT_COOLDOWN_MS, 2),
+        ] {
+            for _ in 0..RESTART_ALERT_THRESHOLD {
+                note_restart(&mut state, &mut upload, at);
+            }
+            assert_eq!(repeated_restarts_alert_count(&upload), alerts, "at {at}");
+        }
     }
 }

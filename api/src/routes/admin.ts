@@ -1,9 +1,20 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { authenticateWebSession } from '../middleware/auth';
 import { requireAdmin } from '../middleware/admin';
 import { validateZ } from '../middleware/validation';
-import { listAnalyticsSnapshots } from '../lib/db';
+import {
+  createAnnouncement,
+  deleteAnnouncement,
+  deleteFeatureFlag,
+  listAnalyticsSnapshots,
+  listAnnouncements,
+  setUserFlagOverride,
+  upsertFeatureFlag,
+} from '../lib/db';
 import { snapshotAnalytics } from '../lib/analytics';
+import { clearAnnouncementCache } from '../lib/announcements';
+import { clearFeatureFlagCache, listFeatureFlagsWithOverrides } from '../lib/feature-flags';
 import {
   FullScanError,
   InvalidAdminQueryError,
@@ -14,8 +25,13 @@ import {
 import { Env, Variables } from '../types/bindings';
 import {
   adminQuerySchema,
+  createAnnouncementSchema,
+  featureFlagKeySchema,
+  setFeatureFlagOverrideSchema,
+  upsertFeatureFlagSchema,
   type AnalyticsMetrics,
   type AnalyticsSnapshot,
+  type Announcement,
 } from '../../../shared-web/types';
 
 const admin = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -84,6 +100,87 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     const message = error instanceof Error ? error.message : String(error);
     return c.json({ error: 'Query failed', details: { message } }, 400);
   }
+});
+
+const flagKeyParamSchema = z.object({ key: featureFlagKeySchema });
+
+async function findFeatureFlag(db: D1Database, key: string) {
+  return (await listFeatureFlagsWithOverrides(db)).find((flag) => flag.key === key) ?? null;
+}
+
+// API-062
+admin.get('/flags', async (c) => c.json(await listFeatureFlagsWithOverrides(c.env.DB)));
+
+// API-063
+admin.put(
+  '/flags/:key',
+  validateZ('param', flagKeyParamSchema),
+  validateZ('json', upsertFeatureFlagSchema),
+  async (c) => {
+    const { key } = c.req.valid('param');
+    const { rollout_percent, description } = c.req.valid('json');
+    await upsertFeatureFlag(c.env.DB, { key, rollout_percent, description, now: Date.now() });
+    clearFeatureFlagCache();
+    return c.json(await findFeatureFlag(c.env.DB, key));
+  },
+);
+
+// API-064
+admin.delete('/flags/:key', validateZ('param', flagKeyParamSchema), async (c) => {
+  const { key } = c.req.valid('param');
+  if (!(await deleteFeatureFlag(c.env.DB, key))) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  clearFeatureFlagCache();
+  return c.body(null, 204);
+});
+
+// API-065
+admin.put(
+  '/flags/:key/users',
+  validateZ('param', flagKeyParamSchema),
+  validateZ('json', setFeatureFlagOverrideSchema),
+  async (c) => {
+    const { key } = c.req.valid('param');
+    const { email, enabled } = c.req.valid('json');
+    if (!(await findFeatureFlag(c.env.DB, key))) {
+      return c.json({ error: 'Flag not found' }, 404);
+    }
+    const updated = await setUserFlagOverride(c.env.DB, email.trim().toLowerCase(), key, enabled);
+    if (!updated) {
+      return c.json({ error: 'User not found' }, 404);
+    }
+    return c.json(await findFeatureFlag(c.env.DB, key));
+  },
+);
+
+// API-069
+admin.get('/announcements', async (c) => c.json(await listAnnouncements(c.env.DB)));
+
+// API-070
+admin.post('/announcements', validateZ('json', createAnnouncementSchema), async (c) => {
+  const body = c.req.valid('json');
+  const announcement: Announcement = {
+    id: crypto.randomUUID(),
+    message: body.message,
+    url: body.url ?? null,
+    level: body.level,
+    platforms: body.platforms ?? null,
+    below_version: body.below_version ?? null,
+    created_at: Date.now(),
+  };
+  await createAnnouncement(c.env.DB, announcement);
+  clearAnnouncementCache();
+  return c.json(announcement);
+});
+
+// API-071. A malformed id is answered as unknown (API-004) by uuidToBytes.
+admin.delete('/announcements/:id', async (c) => {
+  if (!(await deleteAnnouncement(c.env.DB, c.req.param('id')))) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  clearAnnouncementCache();
+  return c.body(null, 204);
 });
 
 export default admin;

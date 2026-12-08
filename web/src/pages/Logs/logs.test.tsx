@@ -5,10 +5,10 @@ import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import { renderWithClient } from '../../test-utils';
 import { server } from '../../mocks/server';
-import { TEST_DEVICES } from '../../mocks/fixtures';
+import { TEST_DEVICES, TEST_WATCHING } from '../../mocks/fixtures';
 import type { FeedLog } from './types';
 import { Logs } from './index';
-import { LOG_CATEGORIES, LogDetailDialog } from './shared';
+import { formatDayAndTime, LOG_CATEGORIES, LogDetailDialog } from './shared';
 
 const DEFAULT_SAMPLE_LOGS: FeedLog[] = [
   {
@@ -83,7 +83,7 @@ vi.mock('../../utils/cache/client', () => ({
 // The component handles a null cacheClient gracefully (cacheQuery is a no-op), so
 // the UI renders correctly with empty log lists.
 
-describe('Logs — header', () => {
+describe('Logs — header (WEB-038)', () => {
   it('shows "My logs" heading by default', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
@@ -92,7 +92,7 @@ describe('Logs — header', () => {
   });
 });
 
-describe('Logs — device dropdown', () => {
+describe('Logs — device dropdown (WEB-039, WEB-038)', () => {
   it('shows device names in the device dropdown after devices load', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
@@ -119,7 +119,7 @@ describe('Logs — device dropdown', () => {
   });
 });
 
-describe('Logs — deactivated device', () => {
+describe('Logs — deactivated device (WEB-038)', () => {
   it('tags the heading when the selected device is logged out', async () => {
     const user = userEvent.setup();
     const loggedOut = { ...TEST_DEVICES[0], status: 'logged_out' as const };
@@ -154,7 +154,7 @@ describe('Logs — deactivated device', () => {
   });
 });
 
-describe('Logs — filter panel', () => {
+describe('Logs — filter panel (WEB-039)', () => {
   it('renders the filter toggle button', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
@@ -175,7 +175,7 @@ describe('Logs — filter panel', () => {
   });
 });
 
-describe('Logs — view switching', () => {
+describe('Logs — view switching (WEB-043)', () => {
   it('shows List and Gallery navigation links', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
@@ -185,7 +185,7 @@ describe('Logs — view switching', () => {
   });
 });
 
-describe('Logs — type filter', () => {
+describe('Logs — type filter (WEB-039, WEB-041)', () => {
   it('offers kind/reason-specific categories, not just generic types', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
@@ -228,7 +228,7 @@ describe('Logs — type filter', () => {
   });
 });
 
-describe('Logs — skipped screenshots filter', () => {
+describe('Logs — skipped screenshots filter (WEB-039)', () => {
   const skippedLog: FeedLog = {
     id: 'log-skipped',
     device_id: TEST_DEVICES[0].id,
@@ -285,7 +285,7 @@ describe('Logs — skipped screenshots filter', () => {
   });
 });
 
-describe('Logs — URL-driven filters (#659)', () => {
+describe('Logs — URL-driven filters (#659) (WEB-039)', () => {
   it('clears the device filter when the URL loses device_id', async () => {
     window.history.replaceState({}, '', `/logs?device_id=${TEST_DEVICES[0].id}`);
     renderWithClient(<Logs />);
@@ -307,7 +307,7 @@ describe('Logs — URL-driven filters (#659)', () => {
   });
 });
 
-describe('Logs — gallery is the default view (#661)', () => {
+describe('Logs — gallery is the default view (#661) (WEB-042, WEB-039)', () => {
   it('shows non-image logs and the type filter in the default (gallery) view', async () => {
     window.history.replaceState({}, '', '/logs');
     renderWithClient(<Logs />);
@@ -321,7 +321,7 @@ describe('Logs — gallery is the default view (#661)', () => {
   });
 });
 
-describe('LogDetailDialog — prev/next navigation (#660)', () => {
+describe('LogDetailDialog — prev/next navigation (#660) (WEB-044)', () => {
   const item = DEFAULT_SAMPLE_LOGS[0];
 
   // Virtualised rows don't paint in happy-dom (see the note above), so drive the
@@ -401,7 +401,99 @@ describe('LogDetailDialog — prev/next navigation (#660)', () => {
   });
 });
 
-describe('Logs — sync errors', () => {
+describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
+  function renderScreenshot(data: Record<string, unknown>) {
+    const item: FeedLog = {
+      ...DEFAULT_SAMPLE_LOGS[0],
+      id: 'log-scored',
+      type: 'screenshot',
+      data: { content_type: 'image/webp', ...data },
+    };
+    render(
+      <LogDetailDialog
+        item={item}
+        deviceName={() => TEST_DEVICES[0].name}
+        onClose={() => {}}
+        viewerId="user-1"
+      />,
+    );
+  }
+
+  it('lists each image the client scored in the Advanced dialog', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({
+      nsfw_detection: 0.8999999761581543,
+      model_runs: 3,
+      images: [
+        {
+          x: 40,
+          y: 120,
+          width: 640,
+          height: 360,
+          skin: 0.62,
+          nsfw: 0.97,
+          mirrored: 0.95,
+          score: 0.83,
+        },
+        { x: 700, y: 120, width: 200, height: 150, skin: 0.03 },
+        { x: 0, y: 500, width: 300, height: 300, skin: 0, gray: true, nsfw: 0.12, score: 0 },
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+
+    expect(screen.getByText('3 found on the screen, 2 checked by the model.')).toBeInTheDocument();
+    expect(screen.getByText('640×360')).toBeInTheDocument();
+    expect(screen.getByText('0.95')).toBeInTheDocument();
+    expect(screen.getByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText('Gray')).toBeInTheDocument();
+    // Other metadata keeps its list, with float noise rounded off.
+    expect(screen.getByText('model_runs')).toBeInTheDocument();
+    expect(screen.getByText('0.9')).toBeInTheDocument();
+  });
+
+  it('still shows whole-frame scores from clients without per-image scoring', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({ skin_detection: 0.42, nsfw_detection: 0.875 });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+
+    expect(screen.getByText('skin_detection')).toBeInTheDocument();
+    expect(screen.getByText('0.42')).toBeInTheDocument();
+    expect(screen.getByText('nsfw_detection')).toBeInTheDocument();
+    expect(screen.getByText('0.875')).toBeInTheDocument();
+    expect(screen.queryByText('Images')).not.toBeInTheDocument();
+  });
+
+  it('still opens Advanced for a screenshot with no scores at all', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({});
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+
+    expect(screen.getByText('content_type')).toBeInTheDocument();
+    expect(screen.queryByText('Images')).not.toBeInTheDocument();
+  });
+
+  it('ignores an images field that is not a list', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({ skin_detection: 0.1, images: 'unexpected' });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+
+    expect(screen.getByText('skin_detection')).toBeInTheDocument();
+    expect(screen.queryByText('Images')).not.toBeInTheDocument();
+  });
+
+  it('skips malformed image entries instead of failing', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({
+      images: [null, 7, { x: 0, y: 0, width: 50, height: 40, skin: 'bad', nsfw: 0.5 }],
+    });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+
+    expect(screen.getByText('1 found on the screen, 1 checked by the model.')).toBeInTheDocument();
+    expect(screen.getByText('50×40')).toBeInTheDocument();
+  });
+});
+
+describe('Logs — sync errors (WEB-040)', () => {
   it('shows a network failure instead of "Logs synced", and retries on request', async () => {
     SYNC_ERROR = { kind: 'timeout', message: 'signal timed out' };
     renderWithClient(<Logs />);
@@ -430,5 +522,87 @@ describe('Logs — sync errors', () => {
         'Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+const selectWith = (options: HTMLElement[]) => options[0].closest('select') as HTMLSelectElement;
+
+describe('Logs — filters and history (WEB-039)', () => {
+  it('pushes a history entry per filter change, so Back undoes it', async () => {
+    window.history.replaceState({}, '', '/logs');
+    const user = userEvent.setup();
+    renderWithClient(<Logs />);
+    const range = selectWith(await screen.findAllByRole('option', { name: 'Past week' }));
+
+    await user.selectOptions(range, 'week');
+    await waitFor(() => expect(window.location.search).toBe('?range=week'));
+
+    window.history.back();
+    await waitFor(() => expect(window.location.search).toBe(''));
+    await waitFor(() =>
+      expect(selectWith(screen.getAllByRole('option', { name: 'Past week' })).value).toBe('day'),
+    );
+  });
+
+  it('replaces, not pushes, when dropping an unknown device_id', async () => {
+    window.history.replaceState({}, '', '/start');
+    window.history.pushState({}, '', '/logs?device_id=not-a-device');
+    renderWithClient(<Logs />);
+    await waitFor(() => expect(window.location.search).toBe(''));
+
+    window.history.back();
+    await waitFor(() => expect(window.location.pathname).toBe('/start'));
+  });
+
+  it('shows the defaults for unknown range, concern and type values', async () => {
+    window.history.replaceState({}, '', '/logs?range=bogus&risk=xx&type=zzz');
+    renderWithClient(<Logs />);
+    await screen.findByText('Logs synced');
+
+    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(selectWith(screen.getAllByRole('option', { name: 'Past week' })).value).toBe('day');
+    expect(
+      selectWith(screen.getAllByRole('option', { name: 'Past week' })).selectedOptions[0].text,
+    ).toBe('Past day');
+    expect(selectWith(screen.getAllByRole('option', { name: 'Medium' })).value).toBe('all');
+    expect(selectWith(screen.getAllByRole('option', { name: 'System Login' })).value).toBe('');
+  });
+});
+
+describe('Logs — date label (WEB-043)', () => {
+  it("shows the first event's date in List view before any scrolling", async () => {
+    window.history.replaceState({}, '', '/logs/list?range=week');
+    renderWithClient(<Logs />);
+    const label = DEFAULT_SAMPLE_LOGS[0].ts;
+    await waitFor(() => {
+      expect(document.querySelector('.logs-sticky-date')).toHaveTextContent(
+        formatDayAndTime(label),
+      );
+    });
+  });
+});
+
+describe('Logs — unwatched person (WEB-038)', () => {
+  it('says the logs are unavailable and does not sync for someone the user does not monitor', async () => {
+    window.history.replaceState({}, '', '/logs/nonexistent-id');
+    renderWithClient(<Logs userId="nonexistent-id" />);
+
+    expect(
+      await screen.findByText(
+        "These logs aren't available. You can only see logs for people you monitor.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Logs synced')).not.toBeInTheDocument();
+    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Past week' })).not.toBeInTheDocument();
+    expect(cacheQueryCalls).not.toHaveBeenCalled();
+  });
+
+  it("still shows a watched person's logs", async () => {
+    renderWithClient(<Logs userId={TEST_WATCHING.user.id} />);
+    expect(
+      await screen.findByRole('heading', { name: `${TEST_WATCHING.user.name}'s logs` }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/aren't available/)).not.toBeInTheDocument();
   });
 });

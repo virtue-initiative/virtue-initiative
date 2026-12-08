@@ -1,6 +1,6 @@
 [package]
 name = "virtue-core"
-version = "0.1.6"
+version = "0.1.10"
 edition = "2024"
 
 [features]
@@ -30,7 +30,7 @@ flate2 = "1.1"
 # `LockFileEx`-backed on Windows.
 fs2 = "0.4"
 hkdf = "0.12.4"
-hpke = "0.13.0"
+hpke = { version = "0.15.2", default-features = false, features = ["aes", "alloc", "getrandom", "hkdfsha2", "mlkem", "x25519"] }
 # Every platform's `take_screenshot` returns PNG (`content_type: "image/png"`),
 # so PNG is the only decoder needed. WebP is encoded via the `webp` crate.
 image = { version = "0.25", default-features = false, features = ["png"] }
@@ -53,3 +53,7 @@ tracing = "0.1"
 ureq = { version = "3.4", default-features = false, features = ["cookies", "json", "platform-verifier", "rustls", "rustls-webpki-roots"] }
 virtue-text-detection = { path = "../text-detection" }
 webp = "0.3"
+
+[dev-dependencies]
+# Property tests (client/core/tests/properties.rs), see TESTING.md.
+proptest = "1"

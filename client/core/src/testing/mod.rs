@@ -12,6 +12,8 @@ pub use platform::TestPlatformHooks;
 pub use rng::TestRandomSource;
 pub use scenario::Scenario;
 
+// NO-SPEC: self-tests of the Scenario test support (fake clock, platform, API,
+// randomness). They guard the test helpers, not product behavior.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +55,7 @@ mod tests {
         let inspector = api.clone();
 
         api.register_device(
+            None,
             "alice@example.org",
             "secret",
             "test-device",
@@ -68,6 +71,8 @@ mod tests {
             hash_token: "canned-hash-token".into(),
         }));
         let batch = crate::model::BatchUpload {
+            start_seq: None,
+            end_seq: None,
             start_time_ms: 0,
             end_time_ms: 1,
             bytes: vec![1, 2, 3],
@@ -78,11 +83,11 @@ mod tests {
             screenshot_count: 0,
             notifications: Vec::new(),
         };
-        let response = api.upload_batch("tok", &batch).unwrap();
+        let response = api.upload_batch(None, "tok", &batch).unwrap();
         assert_eq!(response.id, "canned-batch");
         assert_eq!(inspector.state().batch_uploads.len(), 1);
 
-        let second = api.upload_batch("tok", &batch).unwrap();
+        let second = api.upload_batch(None, "tok", &batch).unwrap();
         assert_eq!(second.id, "mock-batch-1");
     }
 

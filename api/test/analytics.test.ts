@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
-import wranglerConfig from '../wrangler.json';
+import { CRONS } from '../src/crons';
 import { computeAnalyticsMetrics, snapshotAnalytics } from '../src/lib/analytics';
 import { perPersonAverage } from '../../shared-web/types';
 import { clearDB, createDeviceForUser, signupAndGetCookie, uuidToBytes } from './helpers';
@@ -14,14 +14,13 @@ const EMPTY_ACCESS_KEYS = JSON.stringify({ keys: {} });
 async function insertBatch(userId: string, deviceId: string, createdAt: number) {
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    `INSERT INTO batches (id, user_id, device_id, url, start_time, end_time, end_hash, access_keys, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       uuidToBytes(id),
       uuidToBytes(userId),
       uuidToBytes(deviceId),
-      `batches/${id}.enc`,
       createdAt,
       createdAt,
       `hash-${id}`,
@@ -36,14 +35,16 @@ async function insertPartner(
   watcherEmail: string,
   status: 'accepted' | 'pending',
   now: number,
+  watcherUserId?: string,
 ) {
   await env.DB.prepare(
-    `INSERT INTO partners (id, watching_user_id, watcher_email, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO partners (id, watching_user_id, watcher_user_id, watcher_email, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       uuidToBytes(crypto.randomUUID()),
       uuidToBytes(watchingUserId),
+      watcherUserId ? uuidToBytes(watcherUserId) : null,
       watcherEmail,
       status,
       now,
@@ -58,17 +59,19 @@ async function setUserCreatedAt(userId: string, createdAt: number) {
     .run();
 }
 
-describe('computeAnalyticsMetrics', () => {
+describe('computeAnalyticsMetrics (API-051)', () => {
   it('returns zeros on an empty database', async () => {
-    const metrics = await computeAnalyticsMetrics(env.DB, Date.now());
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, Date.now());
 
     expect(metrics.users).toEqual({ total: 0, verified: 0, new_1d: 0, new_7d: 0, new_30d: 0 });
     expect(metrics.active_users).toEqual({ d1: 0, d7: 0, d30: 0 });
+    expect(metrics.uploading_users).toEqual({ d1: 0, d7: 0, d30: 0 });
     expect(metrics.active_devices).toEqual({ d1: 0, d7: 0, d30: 0 });
     expect(metrics.devices).toEqual({ total: 0, owners: 0, by_platform: {} });
     expect(metrics.batches).toEqual({ total: 0, d1: 0, d7: 0 });
     expect(metrics.partners).toEqual({ total: 0, accepted: 0, pending: 0, watched_users: 0 });
     expect(metrics.locked_passwords).toEqual({ total: 0 });
+    expect(metrics.newsletter).toEqual({ subscribers: 0 });
   });
 
   it('counts users, devices, batches, and partners against the windows', async () => {
@@ -122,10 +125,11 @@ describe('computeAnalyticsMetrics', () => {
       )
       .run();
 
-    const metrics = await computeAnalyticsMetrics(env.DB, now);
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, now);
 
     expect(metrics.users).toEqual({ total: 3, verified: 1, new_1d: 0, new_7d: 1, new_30d: 2 });
     expect(metrics.active_users).toEqual({ d1: 1, d7: 1, d30: 2 });
+    expect(metrics.uploading_users).toEqual({ d1: 1, d7: 1, d30: 2 });
     // alice: laptop (1d) + phone (3d); bob: one laptop with uploads at 20d and 45d.
     expect(metrics.active_devices).toEqual({ d1: 1, d7: 2, d30: 3 });
     expect(metrics.devices).toEqual({
@@ -136,6 +140,67 @@ describe('computeAnalyticsMetrics', () => {
     expect(metrics.batches).toEqual({ total: 4, d1: 1, d7: 2 });
     expect(metrics.partners).toEqual({ total: 4, accepted: 3, pending: 1, watched_users: 2 });
     expect(metrics.locked_passwords).toEqual({ total: 1 });
+    expect(metrics.newsletter).toEqual({ subscribers: 0 });
+  });
+
+  it('counts accepted watchers of uploaders as active users without double-counting', async () => {
+    const now = Date.now();
+    const { userId: aliceId } = await signupAndGetCookie('alice@example.com');
+    const { userId: bobId } = await signupAndGetCookie('bob@example.com');
+    const { userId: carolId } = await signupAndGetCookie('carol@example.com');
+    const { userId: daveId } = await signupAndGetCookie('dave@example.com');
+    const { userId: eveId } = await signupAndGetCookie('eve@example.com');
+    const { userId: frankId } = await signupAndGetCookie('frank@example.com');
+    const { userId: graceId } = await signupAndGetCookie('grace@example.com');
+
+    const aliceDevice = await createDeviceForUser('alice@example.com');
+    const bobDevice = await createDeviceForUser('bob@example.com');
+    const frankDevice = await createDeviceForUser('frank@example.com');
+
+    await insertBatch(aliceId, aliceDevice.id, now - 60_000); // 1d, 7d, 30d
+    await insertBatch(bobId, bobDevice.id, now - 3 * DAY_MS); // 7d, 30d
+    await insertBatch(frankId, frankDevice.id, now - 20 * DAY_MS); // 30d
+
+    // bob both uploads and watches alice; carol watches both alice and bob.
+    await insertPartner(aliceId, 'bob@example.com', 'accepted', now, bobId);
+    await insertPartner(aliceId, 'carol@example.com', 'accepted', now, carolId);
+    await insertPartner(bobId, 'carol@example.com', 'accepted', now, carolId);
+    // Pending partnership does not make dave active.
+    await insertPartner(aliceId, 'dave@example.com', 'pending', now, daveId);
+    // Reverse direction: alice watches eve, who never uploaded, so eve is not active.
+    await insertPartner(eveId, 'alice@example.com', 'accepted', now, aliceId);
+    // grace watches frank (30d uploader only).
+    await insertPartner(frankId, 'grace@example.com', 'accepted', now, graceId);
+
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, now);
+
+    expect(metrics.uploading_users).toEqual({ d1: 1, d7: 2, d30: 3 });
+    expect(metrics.active_users).toEqual({ d1: 3, d7: 3, d30: 5 });
+    expect(metrics.active_devices).toEqual({ d1: 1, d7: 2, d30: 3 });
+    expect(perPersonAverage(metrics.active_devices.d7, metrics.uploading_users!.d7)).toBe(1);
+  });
+
+  it('counts confirmed newsletter subscribers that have not unsubscribed', async () => {
+    await env.DONATE_DB.batch([
+      env.DONATE_DB.prepare(
+        'INSERT INTO newsletter_signups (email, confirmed_at) VALUES (?, 100)',
+      ).bind('one@example.com'),
+      env.DONATE_DB.prepare(
+        'INSERT INTO newsletter_signups (email, confirmed_at) VALUES (?, 200)',
+      ).bind('two@example.com'),
+      env.DONATE_DB.prepare('INSERT INTO newsletter_signups (email) VALUES (?)').bind(
+        'unconfirmed@example.com',
+      ),
+      env.DONATE_DB.prepare(
+        'INSERT INTO newsletter_signups (email, confirmed_at, unsubscribed_at) VALUES (?, 100, 150)',
+      ).bind('unsubscribed@example.com'),
+      env.DONATE_DB.prepare(
+        'INSERT INTO newsletter_signups (email, confirmed_at, confirmation_sent_at, unsubscribed_at) VALUES (?, 100, 200, 150)',
+      ).bind('resubscribing@example.com'),
+    ]);
+
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, Date.now());
+    expect(metrics.newsletter).toEqual({ subscribers: 2 });
   });
 
   it('counts owners and watched users, not users without any', async () => {
@@ -152,7 +217,7 @@ describe('computeAnalyticsMetrics', () => {
     await insertPartner(userId, 'b@example.com', 'accepted', now);
     await insertPartner(userId, 'c@example.com', 'pending', now);
 
-    const metrics = await computeAnalyticsMetrics(env.DB);
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB);
     expect(metrics.devices.total).toBe(4);
     expect(metrics.devices.owners).toBe(2);
     expect(metrics.partners.accepted).toBe(2);
@@ -166,7 +231,7 @@ describe('computeAnalyticsMetrics', () => {
   });
 });
 
-describe('snapshotAnalytics', () => {
+describe('snapshotAnalytics (API-051)', () => {
   it('stores one row per UTC day and replaces it on rerun', async () => {
     const day = Date.UTC(2026, 8, 18, 3, 0, 0); // 2026-09-18T03:00Z
     const first = await snapshotAnalytics(env, day);
@@ -188,7 +253,7 @@ describe('snapshotAnalytics', () => {
   });
 });
 
-describe('scheduled handler', () => {
+describe('scheduled handler (API-051)', () => {
   async function snapshotCount() {
     const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM analytics_snapshots').first<{
       n: number;
@@ -215,10 +280,10 @@ describe('scheduled handler', () => {
     expect(await snapshotCount()).toBe(1);
   });
 
-  it('has a branch for every cron in wrangler.json', async () => {
+  it('has a branch for every cron in cloudflare.config.ts', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      for (const cron of wranglerConfig.triggers.crons) {
+      for (const cron of CRONS) {
         await fire(cron);
       }
       expect(errors).not.toHaveBeenCalledWith(expect.stringMatching(/unhandled cron/i));

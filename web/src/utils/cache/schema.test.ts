@@ -5,7 +5,7 @@ function currentSchema(): Map<string, Set<string>> {
   return new Map(CACHE_TABLES.map((t) => [t.name, new Set(t.columns)]));
 }
 
-describe('findSchemaDrift', () => {
+describe('findSchemaDrift (WEB-015)', () => {
   it('reports no drift for a database matching the declaration', () => {
     expect(findSchemaDrift(CACHE_SCHEMA_VERSION, currentSchema())).toBeNull();
   });
@@ -28,6 +28,11 @@ describe('findSchemaDrift', () => {
   it('reports drift when user_version is behind', () => {
     const reason = findSchemaDrift(0, currentSchema());
     expect(reason).toContain('schema version 0');
+  });
+
+  it('rebuilds the cache of releases without X-Wing, dropping their failed marks (WEB-015, WEB-016)', () => {
+    // Version 1 workers marked a batch with an X-Wing wrapped key as permanently failed.
+    expect(findSchemaDrift(1, currentSchema())).toContain('schema version 1');
   });
 
   it('reports drift when user_version is ahead', () => {
@@ -56,7 +61,7 @@ describe('findSchemaDrift', () => {
     expect(findSchemaDrift(CACHE_SCHEMA_VERSION, existing)).toBeNull();
   });
 
-  it('declares a column list matching each table DDL', () => {
+  it('declares a column list matching each table DDL (WEB-015)', () => {
     for (const table of CACHE_TABLES) {
       const body = table.ddl.slice(table.ddl.indexOf('(') + 1, table.ddl.lastIndexOf(')'));
       const declared = body

@@ -42,8 +42,10 @@ impl Scenario {
             device_credentials: Some(DeviceCredentials {
                 device_id: "scenario-device".into(),
                 refresh_token: "scenario-device-refresh".into(),
+                server: None,
             }),
             account_email: Some("scenario@example.org".into()),
+            remembered_server: None,
         };
         let settings = DeviceSettings {
             device_id: "scenario-device".into(),
@@ -53,8 +55,11 @@ impl Scenario {
                 user_id: "scenario-user".into(),
                 // X25519 base point (u=9); any valid curve point works here.
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                xwing_pub_key_base64: None,
             }],
             hash_base_url: None,
+            feature_flags: Vec::new(),
+            announcement: None,
         };
         Self::build(Some(auth), Some(settings))
     }
@@ -81,6 +86,15 @@ impl Scenario {
         settings: Option<DeviceSettings>,
         initial_ms: i64,
     ) -> Self {
+        Self::from_state_dir_configured(state_dir, settings, initial_ms, |_, _| {})
+    }
+
+    fn from_state_dir_configured(
+        state_dir: PathBuf,
+        settings: Option<DeviceSettings>,
+        initial_ms: i64,
+        configure: impl FnOnce(&TestPlatformHooks, &MockApiClient),
+    ) -> Self {
         let config = scenario_config(state_dir.clone());
         let clock = MockClock::new(initial_ms);
         let platform = TestPlatformHooks::with_clock(clock.clone());
@@ -88,8 +102,11 @@ impl Scenario {
         if let Some(ref s) = settings {
             api.state().default_device_settings = s.clone();
         }
+        // Like a real server's `Date` header (CORE-027).
+        api.serve_time(clock.clone(), 0);
         let api_handle = api.clone();
         let rng = TestRandomSource::new();
+        configure(&platform, &api_handle);
 
         let state_path = state_dir.join("event_state.json");
         let daemon = Daemon::new(config, platform.clone(), api, state_path)
@@ -121,6 +138,19 @@ impl Scenario {
         Self::from_state_dir(state_dir, None, now_ms)
     }
 
+    /// Same as [`Scenario::authenticated_with_state_dir_at`], but runs
+    /// `configure` on the test platform and mock API *before* `Daemon::new`,
+    /// so a test can shape what the one-time startup logic sees (e.g. a
+    /// platform whose `lifecycle_enabled` is false, or a canned startup
+    /// settings response).
+    pub fn authenticated_with_state_dir_configured(
+        state_dir: PathBuf,
+        now_ms: i64,
+        configure: impl FnOnce(&TestPlatformHooks, &MockApiClient),
+    ) -> Self {
+        Self::from_state_dir_configured(state_dir, None, now_ms, configure)
+    }
+
     // --- time control ---
 
     pub fn at_t(&mut self, ms: i64) -> &mut Self {
@@ -138,7 +168,7 @@ impl Scenario {
     /// Run one tick at the current clock time, single-threaded (no
     /// `run_forever` loop thread involved).
     pub fn tick(&mut self) -> &mut Self {
-        self.daemon.tick_once_for_test(self.clock.now_ms());
+        self.daemon.tick_once_for_test();
         self
     }
 
@@ -155,7 +185,17 @@ impl Scenario {
         password: &str,
         device_name: Option<&str>,
     ) -> CoreResult<String> {
-        self.daemon.test_login(email, password, device_name)
+        self.daemon.test_login(email, password, device_name, None)
+    }
+
+    /// Logs in to a server the user chose (CORE-028).
+    pub fn login_to_server(
+        &mut self,
+        email: &str,
+        password: &str,
+        server: &str,
+    ) -> CoreResult<String> {
+        self.daemon.test_login(email, password, None, Some(server))
     }
 
     pub fn logout(&mut self) -> CoreResult<()> {

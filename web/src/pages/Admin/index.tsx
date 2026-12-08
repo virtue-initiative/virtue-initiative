@@ -30,6 +30,9 @@ import {
 import { formatRelativeTimestamp } from '../../utils/time';
 import { csvFilename, downloadCsv, toCsv } from './csv';
 import { Trends } from './Trends';
+import { AnnouncementsSection } from './Announcements';
+import { FeatureFlagsSection } from './FeatureFlags';
+import { isForbidden } from './forbidden';
 import './style.css';
 
 const HISTORY_DAYS = 90;
@@ -122,17 +125,12 @@ export function Admin() {
         )}
       </section>
 
+      <FeatureFlagsSection />
+
+      <AnnouncementsSection />
+
       <QuerySection />
     </div>
-  );
-}
-
-function isForbidden(err: unknown) {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'status' in err &&
-    (err as { status?: unknown }).status === 403
   );
 }
 
@@ -141,7 +139,9 @@ function devicesPerPerson(metrics: AnalyticsMetrics) {
 }
 
 function activeDevicesPerActiveUser(metrics: AnalyticsMetrics) {
-  return perPersonAverage(metrics.active_devices.d7, metrics.active_users.d7);
+  // Snapshots stored before uploading_users existed used active_users for uploaders.
+  const uploaders = metrics.uploading_users ?? metrics.active_users;
+  return perPersonAverage(metrics.active_devices.d7, uploaders.d7);
 }
 
 function partnersPerPerson(metrics: AnalyticsMetrics) {
@@ -159,12 +159,14 @@ function StatTiles({ metrics }: { metrics: AnalyticsMetrics }) {
     {
       label: 'Active users',
       value: String(metrics.active_users.d7),
-      detail: `Uploaded in the last 7 days. ${metrics.active_users.d1} in the last day, ${metrics.active_users.d30} in the last 30 days.`,
+      detail: metrics.uploading_users
+        ? `Uploaded in the last 7 days, or is a partner of someone who did. ${metrics.active_users.d1} in the last day, ${metrics.active_users.d30} in the last 30 days. ${metrics.uploading_users.d7} uploaded in the last 7 days.`
+        : `Uploaded in the last 7 days. ${metrics.active_users.d1} in the last day, ${metrics.active_users.d30} in the last 30 days.`,
     },
     {
       label: 'Active devices',
       value: String(metrics.active_devices.d7),
-      detail: `Uploaded in the last 7 days. ${metrics.active_devices.d1} in the last day, ${metrics.active_devices.d30} in the last 30 days. ${activeDevicesPerActiveUser(metrics)} per active user.`,
+      detail: `Uploaded in the last 7 days. ${metrics.active_devices.d1} in the last day, ${metrics.active_devices.d30} in the last 30 days. ${activeDevicesPerActiveUser(metrics)} per uploading user.`,
     },
     {
       label: 'Devices',
@@ -189,6 +191,15 @@ function StatTiles({ metrics }: { metrics: AnalyticsMetrics }) {
       detail:
         'Entries stored and not deleted. Revealing one alerts every partner watching the owner.',
     },
+    ...(metrics.newsletter
+      ? [
+          {
+            label: 'Newsletter',
+            value: String(metrics.newsletter.subscribers),
+            detail: 'Confirmed subscribers.',
+          },
+        ]
+      : []),
   ];
 
   return (

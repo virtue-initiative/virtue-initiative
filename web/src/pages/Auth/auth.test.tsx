@@ -23,7 +23,15 @@ function renderAuth(mode: 'login' | 'signup' | 'forgot-password' = 'login') {
   );
 }
 
-describe('Auth — login', () => {
+/** API-010, API-014: a 32-byte X25519 pair and a 1,216-byte X-Wing pair. */
+function expectBothKeyPairs(body: Record<string, unknown>) {
+  expect(Uint8Array.fromBase64(body.pub_key as string)).toHaveLength(32);
+  expect(Uint8Array.fromBase64(body.xwing_pub_key as string)).toHaveLength(1216);
+  expect(body.encrypted_priv_key).toBeTruthy();
+  expect(body.encrypted_xwing_priv_key).toBeTruthy();
+}
+
+describe('Auth — login (WEB-029)', () => {
   it('renders email and password fields', () => {
     renderAuth('login');
     expect(screen.getByPlaceholderText('you@example.com')).toBeInTheDocument();
@@ -73,7 +81,7 @@ describe('Auth — login', () => {
   });
 });
 
-describe('Auth — signup', () => {
+describe('Auth — signup (WEB-030)', () => {
   it('renders email field for signup mode', () => {
     renderAuth('signup');
     expect(screen.getByPlaceholderText('you@example.com')).toBeInTheDocument();
@@ -102,7 +110,7 @@ describe('Auth — signup', () => {
 });
 
 describe('Auth — finish signup', () => {
-  it('renders a read-only email field populated from the signup token', async () => {
+  it('renders a read-only email field populated from the signup token (WEB-031)', async () => {
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
 
@@ -118,7 +126,7 @@ describe('Auth — finish signup', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('blocks account creation until the terms are accepted', async () => {
+  it('blocks account creation until the terms are accepted (WEB-031)', async () => {
     const user = userEvent.setup();
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
@@ -136,7 +144,7 @@ describe('Auth — finish signup', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('rejects a password shorter than 12 characters', async () => {
+  it('rejects a password shorter than 12 characters (WEB-021, WEB-031)', async () => {
     const user = userEvent.setup();
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
@@ -161,7 +169,7 @@ describe('Auth — finish signup', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('creates the account when the password is long enough', async () => {
+  it('creates the account when the password is long enough (WEB-031, WEB-021)', async () => {
     const user = userEvent.setup();
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
@@ -188,6 +196,7 @@ describe('Auth — finish signup', () => {
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(signupCalls).toBe(1), { timeout: 10000 });
+    expectBothKeyPairs(signupBody);
     // The newsletter box starts unchecked, so an untouched form never subscribes.
     expect(signupBody).not.toHaveProperty('newsletter_opt_in');
     expect(
@@ -200,7 +209,7 @@ describe('Auth — finish signup', () => {
     // The real argon2id derivation runs here, so allow past the default timeout.
   }, 15000);
 
-  it('sends the newsletter opt-in only when the box is ticked', async () => {
+  it('sends the newsletter opt-in only when the box is ticked (WEB-031)', async () => {
     const user = userEvent.setup();
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
@@ -231,7 +240,7 @@ describe('Auth — finish signup', () => {
     window.history.pushState({}, '', '/');
   }, 15000);
 
-  it('warns about a breached password without blocking submission', async () => {
+  it('warns about a breached password without blocking submission (WEB-021)', async () => {
     const password = 'password123456';
     const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password));
     const hash = Array.from(new Uint8Array(digest))
@@ -268,7 +277,7 @@ describe('Auth — finish signup', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('links to the Terms of Use and Privacy Policy', async () => {
+  it('links to the Terms of Use and Privacy Policy (WEB-031)', async () => {
     window.history.pushState({}, '', '/signup?signup_token=test-token');
     renderAuth('signup');
 
@@ -287,7 +296,29 @@ describe('Auth — finish signup', () => {
   });
 });
 
-describe('Auth — forgot password', () => {
+describe('Auth — forgot password (WEB-032)', () => {
+  it('creates both key pairs when resetting the password (WEB-032)', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/forgot-password?token=test-token');
+    renderAuth('forgot-password');
+    await screen.findByDisplayValue('test@example.com');
+
+    let resetBody: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${BASE}/password-reset/finalize`, async ({ request }) => {
+        resetBody = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await user.type(screen.getByPlaceholderText('Choose a new password'), 'a-long-enough-password');
+    await user.type(screen.getByPlaceholderText('Retype your password'), 'a-long-enough-password');
+    await user.click(screen.getByRole('button', { name: /reset password/i }));
+
+    await waitFor(() => expect(resetBody).toBeDefined(), { timeout: 10000 });
+    expectBothKeyPairs(resetBody!);
+    window.history.pushState({}, '', '/');
+  }, 15000);
+
   it('renders the forgot password hint', () => {
     renderAuth('forgot-password');
     expect(

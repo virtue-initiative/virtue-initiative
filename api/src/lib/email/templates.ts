@@ -10,6 +10,10 @@ const EMAIL_COLORS = {
   pageBg: '#f4efe3', // --bg / --paper
   surface: '#fbf7ea', // --surface / --paper-3
   border: '#d9d1bc', // --border
+  danger: '#9b2c2c',
+  dangerBg: '#f6e3df',
+  warning: '#7a5200',
+  warningBg: '#f5ebd0',
 } as const;
 
 // Mirrors --font / --font-serif in shared-web/tokens.css. Custom web fonts
@@ -42,6 +46,17 @@ function escapeHtml(value: string) {
     .replaceAll("'", '&#39;');
 }
 
+export const HELP_EMAIL = 'help@virtueinitiative.org';
+const HELP_LINE = `If you need help, reach out to ${HELP_EMAIL}.`;
+
+const ENCOURAGEMENT_NOTE =
+  'Remember, the goal is not to bring shame, but to bring encouragement to live with integrity.';
+
+const DIGEST_NOTE =
+  'If you need to reach out to your partner, remember the goal is not to bring shame, but to bring encouragement to live with integrity.';
+
+const ALERT_NOTE = `This email was sent because our automated checks found something possibly questionable. Please review the activity and talk with your partner. ${ENCOURAGEMENT_NOTE}`;
+
 function paragraph(text: string) {
   return `<p style="${inlineStyle({
     margin: '0 0 16px 0',
@@ -52,18 +67,20 @@ function paragraph(text: string) {
 }
 
 // Mirrors .vi-btn--primary in shared-web/components/Button/Button.css.
-function actionButton(url: string, label: string) {
-  return `<p style="${inlineStyle({ margin: '0 0 16px 0' })}"><a href="${escapeHtml(url)}" style="${inlineStyle(
+// `compact` is a smaller button for the repeated links inside a list of sections.
+function actionButton(url: string, label: string, options: { compact?: boolean } = {}) {
+  const compact = options.compact ?? false;
+  return `<p style="${inlineStyle({ margin: compact ? '0' : '0 0 16px 0' })}"><a href="${escapeHtml(url)}" style="${inlineStyle(
     {
       display: 'inline-block',
       background: EMAIL_COLORS.accent,
       color: EMAIL_COLORS.textOnAccent,
       'text-decoration': 'none',
       'font-weight': '500',
-      'font-size': '14px',
+      'font-size': compact ? '13px' : '14px',
       'letter-spacing': '0.005em',
       'line-height': '1',
-      padding: '11px 13px',
+      padding: compact ? '9px 12px' : '11px 13px',
       'border-radius': '2px',
     },
   )}">${escapeHtml(label)}</a></p>`;
@@ -176,14 +193,14 @@ function withFooter(input: {
   const settingsUrl = getSettingsUrl(input.appUrl);
   const contentHtml = [
     ...input.htmlSections,
-    paragraph('Thanks,'),
-    paragraph(`${input.appName} team`),
     `<p style="${inlineStyle({
-      margin: '0',
+      margin: '8px 0 0 0',
+      padding: '16px 0 0 0',
+      'border-top': `1px solid ${EMAIL_COLORS.border}`,
       color: EMAIL_COLORS.textMuted,
       'font-size': '12px',
-      'line-height': '1.5',
-    })}">${themedLink(settingsUrl, 'Manage email preferences')}</p>`,
+      'line-height': '1.6',
+    })}">Thanks,<br />${escapeHtml(input.appName)} team<br />${themedLink(settingsUrl, 'Manage email preferences')}</p>`,
   ].join('');
 
   return {
@@ -297,11 +314,12 @@ export function renderPasswordChangedTemplate(input: {
       summary,
       '',
       `If you did not do this, reset your password now: ${input.forgotPasswordUrl}`,
+      HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
-      paragraph('If you did not do this, reset your password now.'),
+      paragraph(`If you did not do this, reset your password now. ${HELP_LINE}`),
       actionButton(input.forgotPasswordUrl, 'Reset password'),
     ],
   });
@@ -334,7 +352,7 @@ export function renderAccountExistsTemplate(input: {
       `If this was you, log in instead: ${input.loginUrl}`,
       `Forgot your password? Reset it here: ${input.forgotPasswordUrl}`,
       '',
-      'If you did not expect this, you can safely ignore this email.',
+      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
     ],
     htmlSections: [
       paragraph(greeting),
@@ -348,7 +366,7 @@ export function renderAccountExistsTemplate(input: {
         'font-size': '13px',
         'line-height': '1.5',
       })}">Forgot your password? ${themedLink(input.forgotPasswordUrl, 'Reset it here')}.</p>`,
-      paragraph('If you did not expect this, you can safely ignore this email.'),
+      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
     ],
   });
 
@@ -378,7 +396,7 @@ export function renderEmailInUseTemplate(input: {
       '',
       `If you forgot your password, you can reset it here: ${input.forgotPasswordUrl}`,
       '',
-      'If you did not expect this, you can safely ignore this email.',
+      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
     ],
     htmlSections: [
       paragraph(greeting),
@@ -386,7 +404,7 @@ export function renderEmailInUseTemplate(input: {
         `Someone tried to change a ${appName} account's email address to this one, but it's already associated with your account.`,
       ),
       actionButton(input.forgotPasswordUrl, 'Reset password'),
-      paragraph('If you did not expect this, you can safely ignore this email.'),
+      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
     ],
   });
 
@@ -411,12 +429,14 @@ export function renderPartnerInviteTemplate(input: {
     appUrl: input.appUrl,
     headline: `${inviter} invited you`,
     textLines: [
-      `You were invited by ${inviter} to join them on ${appName}.`,
+      `You were invited by ${inviter} to be their accountability partner on ${appName}.`,
       '',
       `Open this invite link to sign in or create an account and accept: ${input.inviteUrl}`,
     ],
     htmlSections: [
-      paragraph(`You were invited by ${inviter} to join them on ${appName}.`),
+      paragraph(
+        `You were invited by ${inviter} to be their accountability partner on ${appName}. If you accept, you will be able to review their activity on their devices.`,
+      ),
       actionButton(input.inviteUrl, 'Accept invitation'),
     ],
   });
@@ -458,6 +478,44 @@ export function renderPartnerAcceptedTemplate(input: {
   };
 }
 
+export function renderPartnerRemovedTemplate(input: {
+  recipientName?: string | null;
+  otherName?: string | null;
+  otherEmail: string;
+  /** True when the recipient is the monitored account that the partner left. */
+  forOwner: boolean;
+  appName: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const other = input.otherName?.trim() || input.otherEmail;
+  const summary = input.forOwner
+    ? `${other} is no longer your accountability partner on ${appName}. They will no longer receive your alerts or reports.`
+    : `${other} removed you as their accountability partner on ${appName}. You will no longer receive their alerts or reports.`;
+  const followup = input.forOwner
+    ? `Reach out to ${other} if this was unexpected. ${HELP_LINE}`
+    : `Reach out to ${other} if you have questions.`;
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Partnership ended',
+    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(summary),
+      paragraph(followup),
+      actionButton(input.appUrl, 'Open dashboard'),
+    ],
+  });
+
+  return {
+    subject: `${other} and you are no longer accountability partners`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 export function renderDeviceDeletedTemplate(input: {
   appName: string;
   appUrl: string;
@@ -475,8 +533,8 @@ export function renderDeviceDeletedTemplate(input: {
     ? `${owner ?? 'One of your monitored accounts'} deleted the device "${input.deviceName}" (${input.devicePlatform}) from ${appName}.`
     : `Your device "${input.deviceName}" (${input.devicePlatform}) was deleted from ${appName}.`;
   const followup = input.forPartner
-    ? 'If you did not expect this, review the account dashboard and recent partner activity.'
-    : 'If you did not expect this change, review your account and reconnect any trusted clients.';
+    ? `Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
+    : `If this was unexpected, check your account activity. ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -514,8 +572,8 @@ export function renderDeviceLoggedOutTemplate(input: {
     ? `${owner ?? 'One of your monitored accounts'} logged out of the device "${input.deviceName}" (${input.devicePlatform}), so ${appName} is no longer monitoring it.`
     : `Your device "${input.deviceName}" (${input.devicePlatform}) logged out of ${appName} and is no longer being monitored.`;
   const followup = input.forPartner
-    ? 'If you did not expect this, review the account dashboard and recent activity.'
-    : 'If you did not expect this, review your account and sign the device back in.';
+    ? `Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
+    : `If this was unexpected, check your account activity. ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -536,6 +594,12 @@ export function renderDeviceLoggedOutTemplate(input: {
   };
 }
 
+const alertSeverityLabels: Record<TamperSeverity, string> = {
+  critical: 'High risk',
+  warning: 'Medium risk',
+  info: 'Low risk',
+};
+
 export function renderTamperAlertTemplate(input: {
   severity: TamperSeverity;
   ownerName?: string | null;
@@ -550,29 +614,33 @@ export function renderTamperAlertTemplate(input: {
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const detailText = input.details?.trim();
   const deviceLine = `Device: ${input.deviceName}`;
+  const alertLabel = `${alertSeverityLabels[input.severity]} alert`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: `${input.severity} tamper alert`,
+    headline: alertLabel,
     textLines: [
-      `${owner} triggered a ${input.severity} tamper alert.`,
+      `${owner} has a new ${alertLabel.toLowerCase()}.`,
       deviceLine,
       input.title,
       ...(detailText ? ['', detailText] : []),
       '',
+      ALERT_NOTE,
+      '',
       `Review recent screenshots and logs: ${input.appUrl}`,
     ],
     htmlSections: [
-      paragraph(`${owner} triggered a ${input.severity} tamper alert.`),
+      paragraph(`${owner} has a new ${alertLabel.toLowerCase()}.`),
       paragraph(deviceLine),
       paragraph(input.title),
       ...(detailText ? [paragraph(detailText)] : []),
+      paragraph(ALERT_NOTE),
       actionButton(input.appUrl, 'Review screenshots and logs'),
     ],
   });
 
   return {
-    subject: `[${input.severity}] ${owner}: ${input.title}`,
+    subject: `${alertLabel}: ${owner}: ${input.title}`,
     text: footer.text,
     html: footer.html,
   };
@@ -592,8 +660,12 @@ export function renderLockedPasswordAccessedTemplate(input: {
     appName,
     appUrl: input.appUrl,
     headline: 'Locked password accessed',
-    textLines: [line, '', `Review the account: ${input.appUrl}`],
-    htmlSections: [paragraph(line), actionButton(input.appUrl, 'Review account')],
+    textLines: [line, '', ENCOURAGEMENT_NOTE, '', `Review the account: ${input.appUrl}`],
+    htmlSections: [
+      paragraph(line),
+      paragraph(ENCOURAGEMENT_NOTE),
+      actionButton(input.appUrl, 'Review account'),
+    ],
   });
 
   return {
@@ -603,6 +675,92 @@ export function renderLockedPasswordAccessedTemplate(input: {
   };
 }
 
+type StatTone = 'danger' | 'warning';
+
+// A row of equal tiles, each a big number over a label. A toned tile is tinted
+// only when its number is above zero, so an all-clear report stays quiet and a
+// problem is the first thing the eye lands on.
+function statRow(stats: Array<{ value: number; label: string; tone?: StatTone }>) {
+  const cells = stats
+    .map(({ value, label, tone }) => {
+      const active = tone !== undefined && value > 0;
+      const color = !active
+        ? EMAIL_COLORS.text
+        : tone === 'danger'
+          ? EMAIL_COLORS.danger
+          : EMAIL_COLORS.warning;
+      const background = !active
+        ? EMAIL_COLORS.pageBg
+        : tone === 'danger'
+          ? EMAIL_COLORS.dangerBg
+          : EMAIL_COLORS.warningBg;
+      return `<td width="${Math.floor(100 / stats.length)}%" style="${inlineStyle({
+        background,
+        'border-radius': '4px',
+        padding: '12px 14px',
+        'vertical-align': 'top',
+      })}">
+        <div style="${inlineStyle({
+          'font-family': EMAIL_FONTS.serif,
+          'font-size': '28px',
+          'line-height': '1.1',
+          color,
+        })}">${escapeHtml(value.toLocaleString('en-US'))}</div>
+        <div style="${inlineStyle({
+          'margin-top': '4px',
+          'font-size': '12px',
+          'line-height': '1.3',
+          color: active ? color : EMAIL_COLORS.textMuted,
+        })}">${escapeHtml(label)}</div>
+      </td>`;
+    })
+    .join('');
+
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="${inlineStyle(
+    {
+      'border-collapse': 'separate',
+      'border-spacing': '6px 0',
+      margin: '0 -6px 16px -6px',
+      width: 'calc(100% + 12px)',
+    },
+  )}"><tr>${cells}</tr></table>`;
+}
+
+function missingLogsCallout(heading: string, entries: Array<{ name: string; detail?: string }>) {
+  const items = entries
+    .map(
+      ({ name, detail }) =>
+        `<li style="${inlineStyle({
+          margin: '0 0 4px 0',
+          color: EMAIL_COLORS.text,
+          'font-size': '14px',
+          'line-height': '1.5',
+        })}">${escapeHtml(name)}${
+          detail
+            ? ` <span style="${inlineStyle({ color: EMAIL_COLORS.textMuted })}">${escapeHtml(detail)}</span>`
+            : ''
+        }</li>`,
+    )
+    .join('');
+
+  return `<div style="${inlineStyle({
+    margin: '0 0 16px 0',
+    padding: '12px 14px',
+    background: EMAIL_COLORS.warningBg,
+    'border-left': `3px solid ${EMAIL_COLORS.warning}`,
+    'border-radius': '2px',
+  })}">
+    <p style="${inlineStyle({
+      margin: '0 0 8px 0',
+      color: EMAIL_COLORS.warning,
+      'font-size': '13px',
+      'font-weight': '600',
+      'line-height': '1.4',
+    })}">${escapeHtml(heading)}</p>
+    <ul style="${inlineStyle({ margin: '0', padding: '0 0 0 18px' })}">${items}</ul>
+  </div>`;
+}
+
 export function renderPartnerDigestTemplate(input: {
   cadence: DigestFrequency;
   partnerSummaries: Array<{
@@ -610,7 +768,11 @@ export function renderPartnerDigestTemplate(input: {
     ownerEmail: string;
     approxScreenshotCount: number;
     tamperCounts: Record<TamperSeverity, number>;
-    missingLogDays: string[];
+    /**
+     * Devices with no logs in the period. `days` lists the days missing, for a weekly digest;
+     * it is empty for a daily one, where the whole period is missing.
+     */
+    missingLogs: Array<{ deviceName: string; days: string[] }>;
     /** Web app report covering this digest's day or week for this person. */
     reportUrl: string;
   }>;
@@ -620,38 +782,31 @@ export function renderPartnerDigestTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const periodLabel = input.cadence === 'weekly' ? 'Weekly' : 'Daily';
   const accountCount = input.partnerSummaries.length;
+  const ownerLabel = (summary: (typeof input.partnerSummaries)[number]) =>
+    summary.ownerName?.trim() || summary.ownerEmail;
   const summaryTarget =
     accountCount === 1
-      ? input.partnerSummaries[0]?.ownerName?.trim() || input.partnerSummaries[0]?.ownerEmail
+      ? ownerLabel(input.partnerSummaries[0]!)
       : `${accountCount} monitored accounts`;
-  const totalTamperCounts = input.partnerSummaries.reduce<Record<TamperSeverity, number>>(
-    (totals, summary) => ({
-      info: totals.info + summary.tamperCounts.info,
-      warning: totals.warning + summary.tamperCounts.warning,
-      critical: totals.critical + summary.tamperCounts.critical,
-    }),
-    { info: 0, warning: 0, critical: 0 },
-  );
-  const totalScreenshots = input.partnerSummaries.reduce(
-    (total, summary) => total + summary.approxScreenshotCount,
-    0,
-  );
   const missingLogHeading =
     input.cadence === 'weekly'
       ? 'Devices with at least one day without logs:'
       : 'Devices without logs in the last 24 hours:';
+  const missingLogLine = (log: { deviceName: string; days: string[] }) =>
+    log.days.length > 0
+      ? `${log.deviceName}: no logs on ${log.days.join(', ')}`
+      : `${log.deviceName}: no logs in the last 24 hours`;
 
   const partnerSections = input.partnerSummaries.flatMap((summary) => {
-    const owner = summary.ownerName?.trim() || summary.ownerEmail;
+    const owner = ownerLabel(summary);
     return [
       '',
       owner,
       `Approximate screenshots available: ${summary.approxScreenshotCount}`,
-      `Critical tamper alerts: ${summary.tamperCounts.critical}`,
-      `Warning tamper alerts: ${summary.tamperCounts.warning}`,
-      `Info-only tamper events: ${summary.tamperCounts.info}`,
-      ...(summary.missingLogDays.length > 0
-        ? [missingLogHeading, ...summary.missingLogDays.map((line) => `- ${line}`)]
+      `High risk alerts and screenshots: ${summary.tamperCounts.critical}`,
+      `Medium risk alerts and screenshots: ${summary.tamperCounts.warning}`,
+      ...(summary.missingLogs.length > 0
+        ? [missingLogHeading, ...summary.missingLogs.map((log) => `- ${missingLogLine(log)}`)]
         : []),
       `Read ${owner}'s report: ${summary.reportUrl}`,
     ];
@@ -659,71 +814,53 @@ export function renderPartnerDigestTemplate(input: {
 
   // One person: a single call to action. Several: each section links its own report.
   const singleSummary = accountCount === 1 ? input.partnerSummaries[0] : undefined;
-  const singleOwner = singleSummary
-    ? singleSummary.ownerName?.trim() || singleSummary.ownerEmail
-    : null;
 
   const lines = [
     `${periodLabel} accountability summary for ${summaryTarget}`,
-    '',
-    `Monitored accounts: ${accountCount}`,
-    `Approximate screenshots available: ${totalScreenshots}`,
-    `Critical tamper alerts: ${totalTamperCounts.critical}`,
-    `Warning tamper alerts: ${totalTamperCounts.warning}`,
-    `Info-only tamper events: ${totalTamperCounts.info}`,
     ...partnerSections,
+    '',
+    DIGEST_NOTE,
   ];
 
-  const summaryItems = [
-    listItem(`Monitored accounts: ${accountCount}`),
-    listItem(`Approximate screenshots available: ${totalScreenshots}`),
-    listItem(`Critical tamper alerts: ${totalTamperCounts.critical}`),
-    listItem(`Warning tamper alerts: ${totalTamperCounts.warning}`),
-    listItem(`Info-only tamper events: ${totalTamperCounts.info}`),
-  ].join('');
+  const personBlock = (summary: (typeof input.partnerSummaries)[number], index: number) => {
+    const owner = ownerLabel(summary);
+    return `<div style="${inlineStyle({
+      margin: '0 0 16px 0',
+      padding: index === 0 ? '0' : '16px 0 0 0',
+      'border-top': index === 0 ? 'none' : `1px solid ${EMAIL_COLORS.border}`,
+    })}">
+      <p style="${inlineStyle({
+        margin: '0 0 10px 0',
+        color: EMAIL_COLORS.text,
+        'font-size': '16px',
+        'font-weight': '600',
+      })}">${escapeHtml(owner)}</p>
+      ${personStats(summary)}
+      ${actionButton(summary.reportUrl, `Read ${owner}'s report`, { compact: true })}
+    </div>`;
+  };
 
-  const partnerSummarySections = input.partnerSummaries
-    .map((summary) => {
-      const owner = summary.ownerName?.trim() || summary.ownerEmail;
-      const missingLogHtml =
-        summary.missingLogDays.length > 0
-          ? `<li style="${inlineStyle({
-              margin: '0 0 8px 0',
-              color: EMAIL_COLORS.text,
-              'font-size': '15px',
-              'line-height': '1.5',
-            })}">${escapeHtml(missingLogHeading)}<ul style="${inlineStyle({
-              margin: '8px 0 0 18px',
-              padding: '0',
-            })}">${summary.missingLogDays.map((line) => listItem(line)).join('')}</ul></li>`
-          : '';
+  const personStats = (summary: (typeof input.partnerSummaries)[number]) =>
+    statRow([
+      { value: summary.approxScreenshotCount, label: 'Screenshots' },
+      { value: summary.tamperCounts.critical, label: 'High risk', tone: 'danger' },
+      { value: summary.tamperCounts.warning, label: 'Medium risk', tone: 'warning' },
+    ]) +
+    (summary.missingLogs.length > 0
+      ? missingLogsCallout(
+          missingLogHeading,
+          summary.missingLogs.map((log) => ({
+            name: log.deviceName,
+            detail: log.days.length > 0 ? log.days.join(', ') : undefined,
+          })),
+        )
+      : '');
 
-      return `<div style="${inlineStyle({
-        margin: '0 0 16px 0',
-        padding: '16px',
-        border: `1px solid ${EMAIL_COLORS.border}`,
-        'border-radius': '4px',
-      })}">
-        <p style="${inlineStyle({
-          margin: '0 0 12px 0',
-          color: EMAIL_COLORS.text,
-          'font-size': '16px',
-          'font-weight': '600',
-        })}">${escapeHtml(owner)}</p>
-        <ul style="${inlineStyle({
-          margin: '0 0 0 18px',
-          padding: '0',
-        })}">
-          ${listItem(`Approximate screenshots available: ${summary.approxScreenshotCount}`)}
-          ${listItem(`Critical tamper alerts: ${summary.tamperCounts.critical}`)}
-          ${listItem(`Warning tamper alerts: ${summary.tamperCounts.warning}`)}
-          ${listItem(`Info-only tamper events: ${summary.tamperCounts.info}`)}
-          ${missingLogHtml}
-        </ul>
-        ${singleSummary ? '' : `<p style="${inlineStyle({ margin: '8px 0 0 0', 'font-size': '14px' })}">${themedLink(summary.reportUrl, `Read ${owner}'s report`)}</p>`}
-      </div>`;
-    })
-    .join('');
+  // One person's numbers sit directly under the intro. Several people each get a section.
+  // Counts are never summed across people.
+  const bodySections = singleSummary
+    ? [personStats(singleSummary)]
+    : [input.partnerSummaries.map(personBlock).join('')];
 
   const footer = withFooter({
     appName,
@@ -732,13 +869,10 @@ export function renderPartnerDigestTemplate(input: {
     textLines: lines,
     htmlSections: [
       paragraph(`${periodLabel} accountability summary for ${summaryTarget}.`),
-      `<ul style="${inlineStyle({
-        margin: '0 0 16px 18px',
-        padding: '0',
-      })}">${summaryItems}</ul>`,
-      partnerSummarySections,
+      ...bodySections,
+      paragraph(DIGEST_NOTE),
       ...(singleSummary
-        ? [actionButton(singleSummary.reportUrl, `Read ${singleOwner}'s report`)]
+        ? [actionButton(singleSummary.reportUrl, `Read ${ownerLabel(singleSummary)}'s report`)]
         : []),
     ],
   });
@@ -760,6 +894,7 @@ export function renderBugReportTemplate(input: {
   platform?: string | null;
   appVersion?: string | null;
   platformDetails?: string | null;
+  page?: string | null;
   hasLogAttachment?: boolean;
 }) {
   const details: string[] = [];
@@ -768,12 +903,13 @@ export function renderBugReportTemplate(input: {
   if (input.platform) details.push(`Platform: ${input.platform}`);
   if (input.appVersion) details.push(`App version: ${input.appVersion}`);
   if (input.platformDetails) details.push(`Platform details: ${input.platformDetails}`);
+  if (input.page) details.push(`Page: ${input.page}`);
   if (input.hasLogAttachment) details.push('Attached: recent-logs.txt');
 
   const text = [...details, '', input.message].join('\n');
 
   return {
-    subject: `Bug report: ${input.message.slice(0, 80)}`,
+    subject: `Issue report: ${input.message.slice(0, 80)}`,
     text,
     html: `<pre>${escapeHtml(text)}</pre>`,
   };
@@ -784,18 +920,46 @@ export function renderBugReportTemplate(input: {
 // text (API-042); otherwise the endpoint would relay arbitrary content.
 export function renderBugReportConfirmationTemplate(input: { appName: string; appUrl: string }) {
   const appName = normalizeAppName(input.appName);
-  const received = 'We received your bug report.';
+  const received = 'We received your issue report.';
   const addMore = 'Reply to this email to add details or screenshots.';
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'We received your bug report',
+    headline: 'We received your issue report',
     textLines: ['Hi,', '', received, '', addMore],
     htmlSections: [paragraph('Hi,'), paragraph(received), paragraph(addMore)],
   });
 
   return {
-    subject: 'We received your bug report',
+    subject: 'We received your issue report',
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
+// Sent to an address typed into the landing site's newsletter form (API-058).
+export function renderNewsletterConfirmationTemplate(input: {
+  appName: string;
+  appUrl: string;
+  confirmUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const asked = `Someone, hopefully you, asked to get ${appName} project updates at this address.`;
+  const ignore = "If this wasn't you, ignore this email and you won't hear from us again.";
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Confirm your subscription',
+    textLines: [asked, '', `Confirm your subscription: ${input.confirmUrl}`, '', ignore],
+    htmlSections: [
+      paragraph(asked),
+      actionButton(input.confirmUrl, 'Confirm subscription'),
+      paragraph(ignore),
+    ],
+  });
+
+  return {
+    subject: `Confirm your ${appName} newsletter subscription`,
     text: footer.text,
     html: footer.html,
   };

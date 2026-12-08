@@ -42,9 +42,8 @@ impl Default for MonitorStatusSnapshot {
 
 /// A running daemon plus the OS thread its `run_forever` loop occupies.
 /// `daemon` is shared so `app_login`/`app_logout`/`status_snapshot`/the
-/// stop functions below can call its synchronous methods directly — the
-/// daemon's own mutex+condvar already gives every caller the responsiveness
-/// the old hand-rolled `MonitorCommand` queue existed for.
+/// stop functions below can call its public methods directly; each sends a
+/// `DaemonRequest` to the loop thread and blocks on the reply.
 struct MonitorWorker {
     daemon: Arc<WindowsDaemon>,
     handle: thread::JoinHandle<()>,
@@ -214,10 +213,17 @@ pub fn note_login_state(logged_in: bool) {
     });
 }
 
-pub fn app_login(email: &str, password: &str, device_name: &str) -> Result<String> {
+/// `server` is a self-hosted server address, or `None` for the default
+/// server (CLIENT-034).
+pub fn app_login(
+    email: &str,
+    password: &str,
+    device_name: &str,
+    server: Option<&str>,
+) -> Result<String> {
     let daemon = current_daemon().ok_or_else(|| anyhow::anyhow!("monitoring is not running"))?;
     let device_id = daemon
-        .login(email, password, Some(device_name))
+        .login(email, password, Some(device_name), server)
         .map_err(anyhow::Error::from)?;
     note_login_state(true);
     Ok(device_id)

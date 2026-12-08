@@ -4,12 +4,23 @@ public sealed record SessionStatusPayload(
     bool LoggedIn,
     string? DeviceId,
     string? Email,
-    string BuildLabel);
+    string BuildLabel,
+    string? RememberedServer = null);
 
 public sealed record StatusErrorPayload(
     long AtMs,
     string Context,
     string Message);
+
+/// <summary>
+/// A message for the person using this device (client/SPEC.md CLIENT-033).
+/// <c>Level</c> is <c>info</c>, <c>warning</c> or <c>urgent</c>; anything else
+/// is shown as <c>info</c>.
+/// </summary>
+public sealed record AnnouncementPayload(
+    string Message,
+    string? Url,
+    string Level);
 
 /// <summary>
 /// The shared status-page payload (client/core/SPEC.md CORE-010) plus the
@@ -38,7 +49,9 @@ public sealed record MonitorStatusPayload(
     string? HashBaseUrl = null,
     long? CaptureIntervalSeconds = null,
     long? BatchWindowSeconds = null,
-    string? LogDirectory = null);
+    string? LogDirectory = null,
+    string? WebAppUrl = null,
+    AnnouncementPayload? Announcement = null);
 
 /// <summary>
 /// What a "Test Screenshot" run actually did, once its batch has had a chance
@@ -53,7 +66,8 @@ public sealed record ForceCapturePayload(
 internal sealed record LoginRequest(
     string Email,
     string Password,
-    string? DeviceName);
+    string? DeviceName,
+    string? Server);
 
 internal sealed record ReportIssueRequest(
     string Message,

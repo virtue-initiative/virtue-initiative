@@ -29,6 +29,16 @@ The wakeup time picked at the end of a tick MUST be the earliest time at which s
 
 The loop MUST NOT run a tick before the wakeup time unless a client request was applied. It MAY wake before the wakeup time (e.g. to bound how far a platform timer can drift across a system suspend), but MUST then go back to waiting without running a tick.
 
+## CORE-027 Time
+
+The daemon MUST take every time it records, schedules or compares from its own clock, not from the system clock, so changing the system clock while the daemon runs changes nothing.
+
+Its clock MUST be the server's time, read from the `Date` header of each API response and carried forward on the boot clock (CLIENT-018), which counts time spent suspended and which setting the system clock does not move. Before the first response since the daemon started, it MUST start from the system clock, but no earlier than the persisted last tick's time. A restart hidden by setting the system clock back is then caught by the correction alert below once the server is reached.
+
+When a response's time is more than 2 seconds from the daemon's clock, the daemon MUST move its clock to the response's time. It MUST move the next wakeup time, and every persisted time that later work is scheduled or measured from, by the same amount, so the correction neither holds off nor brings forward scheduled work. Events already recorded MUST keep their times. A correction made while the daemon starts, before it has recorded anything, MUST NOT move anything.
+
+Any other correction of more than 5 minutes MUST send an `alert` event (risk 80%) saying how far the clock was off. It MUST NOT be sent where `lifecycle_enabled` is false (CORE-002).
+
 ## CORE-002 Tamper detection
 
 It SHOULD do tamper detection by comparing the current time to the expected wakeup time. The difference SHOULD be added to the late wakeups array unless the gap is explained by a legitimate session transition, checked from both ends:
@@ -36,9 +46,9 @@ It SHOULD do tamper detection by comparing the current time to the expected wake
 - login evidence: the current time is within 2 minutes of the last system login
 - logout evidence: the expected wakeup time was within 2 minutes of the last system logout
 
-Each piece of evidence is either unavailable (the platform hook returned nothing), supporting (within its 2-minute window), or contradicting (available but outside the window). The gap MUST be excused (skipped, not added to the late wakeups array) only if at least one piece of evidence is supporting and neither piece is contradicting. A single contradicting signal MUST block the excuse even if the other signal is supporting — this is what keeps a daemon that was killed well before an eventual reboot (stale expected-wakeup vs. the reboot's logout) or one that isn't restarted until long after the surrounding login (e.g. autostart disabled) from riding a login/logout event it wasn't actually bracketed by.
+Each piece of evidence is either unavailable (the platform hook returned nothing), supporting (within its 2-minute window), or contradicting (available but outside the window). A timestamp outside its window is contradicting only when the other timestamp is supporting; on its own, or beside another out-of-window timestamp, it is just a stale record (e.g. a login from days ago) and counts as unavailable. The gap MUST be excused (skipped, not added to the late wakeups array) only if at least one piece of evidence is supporting and neither piece is contradicting. A single contradicting signal MUST block the excuse even if the other signal is supporting — this is what keeps a daemon that was killed well before an eventual reboot (stale expected-wakeup vs. the reboot's logout) or one that isn't restarted until long after the surrounding login (e.g. autostart disabled) from riding a login/logout event it wasn't actually bracketed by.
 
-A third piece of evidence — suspend evidence — MUST also be considered, to excuse a gap caused by the system being suspended rather than by tampering. It is computed by comparing the real-time elapsed since the previous tick against the elapsed time on a clock that does not advance while the system is suspended, over that same span; a shortfall reveals how much of the span the system spent suspended. Unlike login/logout evidence, suspend evidence MUST only ever support an excuse, never contradict one — it MUST NOT be able to block a login/logout-supported excuse. It MUST support the excuse only when the detected suspended duration accounts for essentially the whole gap (allowing a small amount of slack for wake-up scheduling jitter); a gap only partially covered by a brief suspend (e.g. a killed process whose downtime happens to also span a real suspend) MUST NOT be excused by this evidence.
+A third piece of evidence — suspend evidence — MUST also be considered, to excuse a gap caused by the system being suspended rather than by tampering. It is computed by comparing the elapsed time on the boot clock (CLIENT-018) since the previous tick against the elapsed time on a clock that does not advance while the system is suspended, over that same span; a shortfall reveals how much of the span the system spent suspended. It MUST NOT be computed when either clock reads lower than at the previous tick, since the span then crossed a reboot. Unlike login/logout evidence, suspend evidence MUST only ever support an excuse, never contradict one — it MUST NOT be able to block a login/logout-supported excuse. It MUST support the excuse only when the detected suspended duration accounts for essentially the whole gap (allowing a small amount of slack for wake-up scheduling jitter); a gap only partially covered by a brief suspend (e.g. a killed process whose downtime happens to also span a real suspend) MUST NOT be excused by this evidence.
 
 The late wakeups array SHOULD track the last 10 wakeups. If a single late wakeup is greater than 2 minutes or the sum (of the non-negative values) is greater than 5 minutes we SHOULD alert.
 
@@ -46,11 +56,21 @@ The late wakeups array MUST be cleared after an alert is sent (to prevent duplic
 
 The late wakeup event SHOULD be called "screenshot_missed".
 
+Login and logout times MUST be compared with the daemon's clock as the platform reports them, not adjusted for how far the system clock is off, so setting the system clock cannot make one look near.
+
+Tamper detection MUST be skipped, recording nothing, on a platform whose hooks report `lifecycle_enabled` as false (iOS, which has no boot or session signal to compare against).
+
 A user-initiated stop MUST excuse the gap that follows it — the lateness check MUST be skipped once, rather than recorded, so restarting after it isn't also reported as tampering on top of the user-stop alert. This skip MUST apply to the first tick of the monitoring session that follows the daemon actually stopping and restarting, not to any tick that runs beforehand in the same still-running session (e.g. while an already-requested stop is still being processed) — a tick that happens before the daemon has actually stopped isn't the gap being excused, and consuming the excuse there would leave the real gap unprotected. A stop MUST NOT be excused this way merely because the process exited cleanly (e.g. a caught termination signal) — only an actual user-initiated stop, since anything broader would let simply killing the process defeat tamper detection.
 
 ## CORE-003 Screenshots
 
-Screenshots MUST be captured randomly (i.e. every second there is the same chance as any other second) about every 5 minutes.
+Screenshots MUST be captured randomly (i.e. every second there is the same chance as any other second) about every 5 minutes. The first screenshot after login MUST be taken on the next tick. Nothing is captured while logged out.
+
+A capture that comes due while the screen is locked or a screensaver is active MUST be skipped: the daemon MUST send a `screenshot_skipped` event (reason `locked_or_screensaver`, BATCH-003) and draw the next capture time as usual.
+
+A capture that has not materially changed from the last uploaded frame MUST NOT be uploaded; the daemon MUST send a `screenshot_skipped` event (reason `static_screen`) instead. The comparison MUST be against the last uploaded frame, not the previous capture, so that gradual change eventually counts. A broad change, even a low-contrast one such as a terminal filling with text, and a change concentrated in one region, such as a video, MUST count as changed. A few isolated cells changing, such as a clock, MUST NOT. The grid compared MUST scale with the screen size, and a change of screen size MUST count as changed.
+
+A capture or image processing failure MUST NOT be uploaded as a screenshot. A panic anywhere in capture or processing MUST be caught and treated as the same kind of failure, so a crash loop still reaches partners as Capture Failed. It MUST be retained as in CORE-018 and counted towards CORE-006's `capture_failed` event.
 
 ### CORE-004 Content detection
 
@@ -58,7 +78,11 @@ Screenshots SHOULD be processed with the content detection logic.
 
 Screenshots SHOULD first be filtered based on a skin tone detector. If it rates it above a threashold, it SHOULD run a NSFW image classifier.
 
+When the `per_image_nsfw` feature flag is on (see /api/SPEC.md API-061), the daemon SHOULD instead find the photo-like regions of the screenshot and run the classifier on each region that passes its own skin tone filter, then combine the region scores into one risk. A grayscale region MAY skip the skin tone filter, since the detector can't see skin without color. When no region is found, the whole screenshot SHOULD be scored the same way, as a single region. The skin tone detector used for this SHOULD recognize dark skin tones. Phone screenshots MAY be scored differently from desktop ones, since a desktop can show several windows. When the flag is off, the daemon MUST score screenshots as described above.
+
 Screenshots SHOULD then be redacted using an OCR engine and then compressed into small WebP.
+
+The skin tone score MUST be 0 for an image with no skin-toned pixels (e.g. all white or all black) and 1 for an image that is entirely skin-toned. The WebP MUST be scaled down by the same fixed factor on each axis (rounding up, never below one pixel), so that each monitor keeps the same detail however the monitors are laid out.
 
 ## CORE-005 Uploading
 
@@ -66,11 +90,36 @@ Requests SHOULD be queued to be uploaded in a batch.
 
 See /api/SPEC.md and /hash-server/SPEC.md for details on the format.
 
-Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup.
+Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately. The first wait MUST be 1 second and each further failure MUST double it, up to 20 minutes, with up to 250 milliseconds of jitter added. After a success the next wait MUST start from 1 second again.
+
+Each hash upload MUST carry the daemon's time in whole seconds as `unix_time` (HASH-006). If the hash server rejects an event with a 400, the daemon MUST drop it. On a 409, it MUST retry the event with a higher `seq`.
+
+The first 3 batches after a login MUST upload without waiting for the batch interval. A batch the server turns out to have stored already counts as one of them.
+
+While no device credentials are stored, events MUST NOT be queued.
+
+A batch MUST NOT be uploaded while the screen is locked or a screensaver is active, unless an upload was forced by a heartbeat or `flush_batch_now`.
+
+An event with a risk of 90% or more, rounded to a whole percent, MUST force the next batch to upload without waiting for the batch interval. A `heartbeat` MUST do the same and MUST also bypass the screen-locked hold. In the batch's `event_counts` (API-038), an event MUST count as `high` at 70% or more and as `medium` from 40% to below 70%, using the same rounded percentage, so that the counts agree with the labels the web app shows.
 
 A batch MUST hold every event hashed since the last batch, in the order they were hashed (BATCH-006). Once 200 hashed events are waiting for a batch, the daemon MUST NOT upload more hashes until that batch has uploaded.
 
+The daemon MUST keep the hash server `seq` of each hashed event, and MUST send a batch's first and last as `start_seq` and `end_seq` (API-038) whenever every event in it has one. A batch upload can be stored with only its response lost, and the daemon keeps hashing while it retries, so these let the server say which events it already has:
+
+- On `batch_already_stored`, the daemon MUST drop the events whose `seq` is below the response's `first_seq` (every event, if its `seq` is 0), but only those it sent in an earlier attempt that may have been stored: one with no response, or a 5xx. A 4xx response means the batch was not stored, so it MUST NOT count. The daemon MUST retry the rest. If that drops nothing, the daemon MUST forget the `seq` of every waiting event, so the next attempt is stored without the check (and fails verification) rather than being refused forever.
+- On `hash_chain_moved`, the daemon MUST retry as after any other failure.
+
+The daemon MUST NOT hold hash uploads while it retries a batch, beyond the 200-event limit above.
+
 > Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object
+
+The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.
+
+The daemon MUST save `feature_flags` from the device settings with the rest of the settings, and MUST treat every flag as off until settings have been fetched (see /api/SPEC.md API-061).
+
+The daemon MUST send its version, from `client/version.properties`, in the `X-Virtue-Version` header of every API request, and MUST save `announcement` from the device settings with the rest of the settings (API-068).
+
+The hash server token returned with the device settings is valid for 2 hours (see /api/SPEC.md API-002). The daemon SHOULD keep using it until shortly before it expires, and MUST NOT refresh it on a schedule shorter than the batch interval. If the hash server rejects the token as unauthorized, the daemon MUST fetch a new one before its next hash upload.
 
 ## CORE-006 Other events
 
@@ -78,7 +127,11 @@ When the daemon detects that the System Login time changed, it MUST send a "syst
 
 When the daemon detects thtat hte System Logout time changed, it MUST send a "system logout at" event (risk 0%).
 
-The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against.
+While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours.
+
+When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
+
+The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against. A time that is not more than 1 second later than the last reported one is jitter and MUST NOT be reported.
 
 ## CORE-007 Client API
 
@@ -86,15 +139,15 @@ The core MUST expose the following methods to clients. Each blocks until the loo
 
 ### CORE-008 login
 
-`login(email, password, device_name?) -> device_id`
+`login(email, password, device_name?, server?) -> device_id`
 
-MUST revoke any existing device session first, then register a new device with the API. On success MUST store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. On failure MUST leave the client logged out. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
+When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
 
 ### CORE-009 logout
 
 `logout()`
 
-MUST best-effort revoke the device session with the API, MUST clear stored device credentials, and MUST disable screenshot capture.
+MUST best-effort revoke the device session with the API, and MUST reset all persisted state except the remembered server (CORE-008) to its initial value, which clears stored device credentials and queued events, returns the device to the build's default server (CORE-028) and disables screenshot capture. A logout the daemon performs because the server rejected the device MUST keep `recent_errors` (CORE-018), so that the reason stays visible. A batch upload that was in flight when the device logged out MUST have its result discarded, so that it cannot restore queued events.
 
 ### CORE-010 status
 
@@ -106,7 +159,8 @@ status() -> {
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, last_batch_at_ms,
   recent_errors,
-  api_base_url, hash_base_url, capture_interval_seconds, batch_window_seconds
+  api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
+  announcement
 }
 ```
 
@@ -120,7 +174,11 @@ MUST return, without blocking on the loop:
 - `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
 - `last_batch_at_ms` — when a batch last uploaded successfully.
 - `recent_errors` — see CORE-018.
-- `api_base_url`, `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
+- `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
+- `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.
+- `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
+- `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
+- `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
 
 Every field except `is_running` MUST be derivable from persisted state plus the compile-time configuration, so a client whose daemon process is not running can compute the same status from `state_path` alone and report only `is_running: false`.
 
@@ -129,6 +187,12 @@ Every field except `is_running` MUST be derivable from persisted state plus the 
 `note_user_stop(source)`
 
 MUST record that the user explicitly stopped monitoring while it was expected to be running (see §2's `user_stop` alert).
+
+### CORE-022 note_user_start
+
+`note_user_start()`
+
+MUST record that monitoring has resumed after a prior `note_user_stop`, so tamper detection (CORE-002) resumes, and MUST send a `user_start` event. A no-op, sending nothing, when no stop is active. The core MUST also offer `queue_note_user_start()`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it. A caller that is itself about to start the loop (Android's accessibility service restarting it) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
 
 ### CORE-012 queue_upload
 
@@ -140,13 +204,13 @@ MUST enqueue the given event directly for hashing and batch upload, bypassing th
 
 `flush_batch_now()`
 
-MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval.
+MUST force the next tick to upload the current batch immediately rather than waiting for the batch interval or a retry backoff.
 
 ### CORE-014 request_stop
 
 `request_stop()`
 
-MUST stop the loop after its current tick. The loop MAY be started again afterward.
+MUST stop the loop after its current tick. The loop MAY be started again afterward. The request stays queued until a loop consumes it, so a caller MUST NOT send it while no loop is running: the next loop to start would stop immediately.
 
 ### CORE-015 tick_once
 
@@ -164,7 +228,7 @@ A platform that drives the daemon with `tick_once` has no loop to service this r
 
 ## CORE-016 State persistence
 
-State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file.
+State MUST be persisted to a single JSON file (`state_path`) via a tmp-file-plus-rename so a reader never observes a partially-written file. The file MUST record the version of its format. A missing file, or one with no version, is version 0. Every read of the file that a write may follow MUST, before the state is changed, run each upgrade step in order from the file's version up to the current version, and a write MUST record the version those steps reached, so each step runs once. The step from 0 to 1 initializes the state and MUST NOT change its data, because clients before this rule saved version 0 with data already in the version 1 format. A reset of the state, such as a logout, MUST start again from version 0 and run the same steps. A file saved by a newer client MUST keep its version, and the client MUST NOT run any upgrade step on it. Recipients saved without an `xwing_pub_key`, as by clients that predate it, MUST load and are treated as having none.
 
 On platforms where more than one OS process can construct a `Daemon` against the same `state_path` concurrently (iOS: the Safari extension's own daemon and the app's on-demand daemon started to service a blocking client call), each read-modify-write of that state — whether applying a client request or running a tick — MUST be serialized against other processes by holding an OS-level advisory exclusive lock on a sibling lock file (`state_path` with its extension replaced by `.lock`) for the full span from re-reading state through persisting the result. The lock MUST be released between iterations/requests rather than held for a `Daemon`'s whole lifetime, so a process not currently mutating state cannot starve another process's access.
 
@@ -191,8 +255,39 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 The daemon SHOULD track the timestamps of its own restarts, pruned to a
 rolling 10-minute window, and SHOULD alert once 20 restarts fall within that
-window, regardless of user-stop status. Alerts MUST be rate-limited to at
-most one per 30 minutes. The restart-timestamps array MUST be cleared once
+window, regardless of user-stop status. A restart exactly 10 minutes old is
+still within it. Alerts MUST be rate-limited to at most one per 30 minutes,
+and one is allowed again exactly 30 minutes after the last. The restart-timestamps array MUST be cleared once
 the threshold is reached, alert sent or not. The event SHOULD be called
 "repeated_restarts". This check MUST be skipped where `lifecycle_enabled` is
 false (see CORE-002).
+
+## CORE-023 Logging
+
+The core MUST NOT install a logging subscriber itself; each platform does. The default log filter MUST be `info`, with `virtue_core` at `debug`, in release builds as well as debug builds.
+
+A platform with a rolling file log MUST keep only the 14 most recently modified files whose names start with the log prefix, and MUST NOT delete other files in the directory.
+
+The log excerpt attached to a bug report (API-042) MUST be built from file modified times, not file names. It MUST contain every log file modified in the last 24 hours, oldest first, or the newest file alone when none is that recent. Opaque session tokens and JWT-shaped strings in it MUST be replaced with `[redacted]`, and other text MUST be left unchanged. It MUST be absent when there are no log files or they are all empty.
+
+## CORE-024 Configuration
+
+The default API base URL is fixed at build time. It and any server chosen at login (CORE-028) MUST be stored with surrounding whitespace and any trailing slashes removed.
+
+## CORE-025 Cross-process IPC
+
+On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-007 methods to them over a Unix socket, using one JSON message per line, and MUST serve one client at a time: once a client disconnects, the next MUST be served. If the daemon replies to `login` or `logout` with a failure that has an empty message, the caller MUST receive the message `login failed` or `logout failed` respectively.
+
+## CORE-026 API error messages
+
+When the API replies with a non-2xx status, the error reported to the caller MUST be, in order of preference: the validation messages in the body's `details`, the body's non-empty `error` field, the body text, or, when the body is missing or empty, a non-empty message naming the HTTP status code and its reason phrase (e.g. `HTTP 502 Bad Gateway error`).
+
+## CORE-028 Choosing a server
+
+A user MAY sign in to a server other than the build's default (CLIENT-034). Before a login uses the URL the user gave, the core MUST resolve it:
+
+- Surrounding whitespace and trailing slashes MUST be removed, and a URL with no scheme MUST be read as `https://`.
+- The URL MUST use `https`, except that `http` MAY be used with a loopback host (`localhost`, `127.0.0.1` or `[::1]`). Any other URL MUST fail with "The server address must start with https://."
+- The core MUST ask for the health payload (API-007) at the URL and, if that does not reply with the name `Virtue Initiative API`, at the URL with `/api` added. It MUST accept the first that does. If neither does, it MUST fail with "No Virtue server found at <url>." naming the URL as resolved so far.
+- The accepted API URL, and the `app_url` from its health payload when present and an `http` or `https` URL, MUST be stored with the device credentials, so they last as long as the session and logout clears them (CORE-009).
+- A session with no stored server, including one from a build before this rule, MUST use the build's default API URL.

@@ -8,10 +8,10 @@ use once_cell::sync::OnceCell;
 use virtue_core::AuthState;
 use virtue_core::force_capture;
 use virtue_core::ipc::ClientController;
-use virtue_mac_platform::capture::{has_screen_capture_access, request_screen_capture_access};
-use virtue_mac_platform::config::{
-    ClientPaths, ClientState, build_core_config, read_auth_state, save_state,
+use virtue_mac_platform::capture::{
+    AccessCheck, CHECK_ACCESS_TIMEOUT, check_access_in_new_process, request_screen_capture_access,
 };
+use virtue_mac_platform::config::{ClientPaths, build_core_config, read_auth_state};
 use virtue_mac_platform::launch_agent;
 
 static CORE: OnceCell<MacCore> = OnceCell::new();
@@ -42,27 +42,27 @@ pub extern "C" fn virtue_mac_native_init() -> *mut c_char {
     into_c_result(result)
 }
 
+/// `server` is a self-hosted server address, or null for the default server
+/// (CLIENT-034).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_login(
     email: *const c_char,
     password: *const c_char,
     device_name: *const c_char,
+    server: *const c_char,
 ) -> *mut c_char {
     let result = (|| -> Result<()> {
         let core = core()?;
         let email = c_string_or_empty(email);
         let password = c_string_or_empty(password);
         let device_name = c_string_or_empty(device_name);
+        let server = Some(c_string_or_empty(server)).filter(|s| !s.trim().is_empty());
         let sock = core.paths.state_dir.join("daemon.sock");
         let mut client = ClientController::connect(&sock)
             .context("failed to connect to daemon (is it running?)")?;
         client
-            .login(&email, &password, Some(&device_name))
+            .login(&email, &password, Some(&device_name), server.as_deref())
             .context("login failed")?;
-        save_state(
-            &core.paths.ui_state_file,
-            &ClientState { email: Some(email) },
-        )?;
         Ok(())
     })();
     into_c_result(result)
@@ -78,7 +78,6 @@ pub extern "C" fn virtue_mac_native_logout() -> *mut c_char {
         client.logout().context("logout failed")?;
         // Do NOT stop the daemon — the app remains open and the user can log
         // back in.
-        save_state(&core.paths.ui_state_file, &ClientState { email: None })?;
         Ok(())
     })();
     into_c_result(result)
@@ -107,9 +106,7 @@ pub extern "C" fn virtue_mac_native_report_issue(
         let contact_email =
             (!contact_email.trim().is_empty()).then(|| contact_email.trim().to_string());
 
-        let bearer_token = local_auth_state(core)
-            .device_credentials
-            .map(|creds| creds.refresh_token);
+        let credentials = local_auth_state(core).device_credentials;
 
         let platform_details = mac_platform_details();
         let logs = include_logs
@@ -119,7 +116,7 @@ pub extern "C" fn virtue_mac_native_report_issue(
         let config = build_core_config(&core.paths);
         let api = virtue_core::api::HttpApiClient::new(&config)?;
         api.report_issue(
-            bearer_token.as_deref(),
+            credentials.as_ref(),
             &virtue_core::api::BugReportRequest {
                 message: &message,
                 contact_email: contact_email.as_deref(),
@@ -193,16 +190,24 @@ pub extern "C" fn virtue_mac_native_get_device_id() -> *mut c_char {
     optional_string_to_c(device_id)
 }
 
-/// The email address of the currently signed-in account, persisted to
-/// `ui_state_file` at login (see `virtue_mac_native_login`), or null when
-/// signed out. Used to pre-fill the "Report an Issue" contact-email field.
+/// The core status's account email (CORE-010), read from the state file so it
+/// is there with the daemon stopped, or null when there is none. Used to
+/// pre-fill the "Report an Issue" contact-email field (CLIENT-016).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_get_account_email() -> *mut c_char {
-    let email = core()
-        .ok()
-        .and_then(|c| virtue_mac_platform::config::load_state(&c.paths.ui_state_file).ok())
-        .and_then(|state| state.email);
+    let email = core().ok().and_then(|c| local_auth_state(c).account_email);
     optional_string_to_c(email)
+}
+
+/// The core's remembered server (CORE-010), read from the state file so it is
+/// there before the daemon is up, or null for the default server. Prefills the
+/// sign-in form (CLIENT-034).
+#[unsafe(no_mangle)]
+pub extern "C" fn virtue_mac_native_get_remembered_server() -> *mut c_char {
+    let server = core()
+        .ok()
+        .and_then(|c| local_auth_state(c).remembered_server);
+    optional_string_to_c(server)
 }
 
 /// Returns a JSON-serialized `ServiceStatus` (caller frees with
@@ -300,9 +305,20 @@ pub extern "C" fn virtue_mac_native_force_capture() -> *mut c_char {
     }
 }
 
+/// Fresh answer from a new `virtue-daemon` process, since macOS answers each
+/// process only once (CLIENT-025): "granted", "denied", or "failed: <cause>"
+/// when the check gave no answer.
 #[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_has_capture_permission() -> bool {
-    has_screen_capture_access()
+pub extern "C" fn virtue_mac_native_check_capture_permission_now(
+    daemon_exe_path: *const c_char,
+) -> *mut c_char {
+    let exe = c_string_or_empty(daemon_exe_path);
+    let answer = match check_access_in_new_process(Path::new(&exe), CHECK_ACCESS_TIMEOUT) {
+        AccessCheck::Granted => "granted".to_string(),
+        AccessCheck::Denied => "denied".to_string(),
+        AccessCheck::Failed(cause) => format!("failed: {cause}"),
+    };
+    string_to_c(answer)
 }
 
 #[unsafe(no_mangle)]

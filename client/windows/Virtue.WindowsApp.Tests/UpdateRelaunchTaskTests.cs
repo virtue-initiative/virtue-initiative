@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Virtue.WindowsApp.Tests;
 
+// CLIENT-029: the one-shot VirtueUpdateRelaunch task definition.
 public sealed class UpdateRelaunchTaskTests
 {
     private const string AliasPath = @"C:\Users\someone\AppData\Local\Microsoft\WindowsApps\virtue-initiative.exe";
@@ -53,6 +54,15 @@ public sealed class UpdateRelaunchTaskTests
         // A missed start boundary (asleep at the wrong moment) should still relaunch, up to the
         // trigger's end boundary.
         Assert.Equal("true", (string)settings.Element(Ns + "StartWhenAvailable")!);
+    }
+
+    // CLIENT-029: the relaunched app is the task's own process, so a run time limit would kill it.
+    [Fact]
+    public void BuildTaskXml_HasNoRunTimeLimit()
+    {
+        var settings = Build().Element(Ns + "Settings")!;
+
+        Assert.Equal("PT0S", (string)settings.Element(Ns + "ExecutionTimeLimit")!);
     }
 
     [Fact]

@@ -72,7 +72,7 @@ android {
 
     defaultConfig {
         applicationId = "org.virtueinitiative.virtue"
-        minSdk = 29
+        minSdk = 30
         // Google Play requires API 36 for new apps and updates from
         // 2026-08-31.
         targetSdk = 36
@@ -148,6 +148,11 @@ android {
     buildFeatures {
         buildConfig = true
         viewBinding = true
+    }
+
+    // Puts the merged manifest on the unit tests' classpath (BuildRequirementsTest).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     sourceSets {

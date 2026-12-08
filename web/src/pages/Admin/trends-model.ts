@@ -5,8 +5,13 @@ export type TrendVariable = {
   key: string;
   label: string;
   group: string;
-  read: (metrics: AnalyticsMetrics) => number;
+  read: (metrics: AnalyticsMetrics) => number | undefined;
 };
+
+// Snapshots stored before uploading_users existed used active_users for uploaders.
+function uploadingUsers(metrics: AnalyticsMetrics) {
+  return metrics.uploading_users ?? metrics.active_users;
+}
 
 const fixed: TrendVariable[] = [
   { key: 'users.total', label: 'Users', group: 'Users', read: (m) => m.users.total },
@@ -38,6 +43,24 @@ const fixed: TrendVariable[] = [
     read: (m) => m.active_users.d30,
   },
   {
+    key: 'uploading_users.d1',
+    label: 'Uploading users, 1 day',
+    group: 'Activity',
+    read: (m) => uploadingUsers(m).d1,
+  },
+  {
+    key: 'uploading_users.d7',
+    label: 'Uploading users, 7 days',
+    group: 'Activity',
+    read: (m) => uploadingUsers(m).d7,
+  },
+  {
+    key: 'uploading_users.d30',
+    label: 'Uploading users, 30 days',
+    group: 'Activity',
+    read: (m) => uploadingUsers(m).d30,
+  },
+  {
     key: 'active_devices.d1',
     label: 'Active devices, 1 day',
     group: 'Activity',
@@ -57,9 +80,9 @@ const fixed: TrendVariable[] = [
   },
   {
     key: 'derived.active_devices_per_active_user',
-    label: 'Active devices per active user, 7 days',
+    label: 'Active devices per uploading user, 7 days',
     group: 'Activity',
-    read: (m) => perPersonAverage(m.active_devices.d7, m.active_users.d7),
+    read: (m) => perPersonAverage(m.active_devices.d7, uploadingUsers(m).d7),
   },
   { key: 'devices.total', label: 'Devices', group: 'Devices', read: (m) => m.devices.total },
   {
@@ -113,6 +136,12 @@ const fixed: TrendVariable[] = [
     group: 'Locked passwords',
     read: (m) => m.locked_passwords.total,
   },
+  {
+    key: 'newsletter.subscribers',
+    label: 'Newsletter subscribers',
+    group: 'Newsletter',
+    read: (m) => m.newsletter?.subscribers,
+  },
 ];
 
 // Every fixed variable plus one per platform seen in any snapshot, so a new
@@ -143,11 +172,10 @@ export function dayToTime(day: string) {
 // than compressing time.
 export function seriesFor(variable: TrendVariable, snapshots: AnalyticsSnapshot[]): TrendPoint[] {
   return snapshots
-    .map((snapshot) => ({
-      day: snapshot.day,
-      t: dayToTime(snapshot.day),
-      value: variable.read(snapshot.metrics),
-    }))
+    .flatMap((snapshot) => {
+      const value = variable.read(snapshot.metrics);
+      return value === undefined ? [] : [{ day: snapshot.day, t: dayToTime(snapshot.day), value }];
+    })
     .sort((a, b) => a.t - b.t);
 }
 

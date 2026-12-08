@@ -27,7 +27,7 @@ function query(cookie: string, body: unknown) {
   });
 }
 
-describe('Admin access control', () => {
+describe('Admin access control (API-051)', () => {
   const routes: [string, string][] = [
     ['GET', '/admin/analytics'],
     ['POST', '/admin/analytics/refresh'],
@@ -67,7 +67,7 @@ describe('Admin access control', () => {
 });
 
 describe('Admin analytics', () => {
-  it('starts empty, then refresh writes one row and a second refresh replaces it', async () => {
+  it('starts empty, then refresh writes one row and a second refresh replaces it (API-053, API-052)', async () => {
     const { cookie } = await adminCookie();
 
     const empty = await SELF.fetch(`${BASE}/admin/analytics`, { headers: authHeaders(cookie) });
@@ -100,7 +100,7 @@ describe('Admin analytics', () => {
     expect(snapshots[0].created_at).toBe(secondBody.created_at);
   });
 
-  it('lists snapshots newest first and honours days', async () => {
+  it('lists snapshots newest first and honours days (API-052)', async () => {
     const { cookie } = await adminCookie();
     const metrics = JSON.stringify({ users: { total: 0 } });
     await env.DB.batch(
@@ -119,8 +119,8 @@ describe('Admin analytics', () => {
   });
 });
 
-describe('Admin queries', () => {
-  it('lists presets and every preset executes', async () => {
+describe('Admin queries (API-055)', () => {
+  it('lists presets and every preset executes (API-054)', async () => {
     const { cookie } = await adminCookie();
     await signupAndGetCookie('someone@example.com');
 
@@ -135,6 +135,32 @@ describe('Admin queries', () => {
       expect(Array.isArray(body.columns), preset.name).toBe(true);
       expect(body.truncated).toBe(false);
     }
+  });
+
+  it('sorts devices by version numerically, unknown last (API-054)', async () => {
+    const { cookie, userId } = await adminCookie();
+    const versions = ['0.9.0', null, '0.10.0', '0.1.9', '0.1.10', '1.0.0-dev', '0.10.0'];
+    for (const [i, version] of versions.entries()) {
+      await env.DB.prepare(
+        `INSERT INTO devices (id, owner, name, platform, app_version, created_at)
+         VALUES (?, ?, ?, 'linux', ?, 0)`,
+      )
+        .bind(uuidToBytes(crypto.randomUUID()), uuidToBytes(userId), `Device ${i}`, version)
+        .run();
+    }
+
+    const res = await query(cookie, { preset: 'devices_by_version' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as AdminQueryResult;
+    expect(body.columns).toEqual(['platform', 'app_version', 'devices']);
+    expect(body.rows).toEqual([
+      ['linux', '1.0.0-dev', 1],
+      ['linux', '0.10.0', 2],
+      ['linux', '0.9.0', 1],
+      ['linux', '0.1.10', 1],
+      ['linux', '0.1.9', 1],
+      ['linux', 'unknown', 1],
+    ]);
   });
 
   it('returns 404 for an unknown preset', async () => {
@@ -242,6 +268,7 @@ describe('Admin queries', () => {
     expect(body.columns).not.toContain('password_hash');
     expect(body.columns).not.toContain('password_salt');
     expect(body.columns).not.toContain('encrypted_priv_key');
+    expect(body.columns).not.toContain('encrypted_xwing_priv_key');
     expect(body.rows[0]).toHaveLength(body.columns.length);
     expect(body.rows[0][body.columns.indexOf('id')]).toBe(userId);
 
@@ -253,7 +280,7 @@ describe('Admin queries', () => {
   });
 });
 
-describe('Admin query cost guard', () => {
+describe('Admin query cost guard (API-055)', () => {
   it('reports rows_read on every result', async () => {
     const { cookie } = await adminCookie();
     await signupAndGetCookie('other@example.com');
@@ -292,7 +319,7 @@ describe('Admin query cost guard', () => {
     const { cookie } = await adminCookie();
 
     const indexed = await query(cookie, {
-      sql: 'SELECT b.id FROM batches b WHERE b.created_at > 0',
+      sql: "SELECT b.id FROM batches b WHERE b.user_id = x'00' AND b.created_at > 0",
     });
     expect(indexed.status).toBe(200);
 

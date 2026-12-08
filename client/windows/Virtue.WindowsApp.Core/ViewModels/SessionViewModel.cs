@@ -1,21 +1,36 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Virtue.WindowsApp.Core.Infrastructure;
 using Virtue.WindowsApp.Core.Interop;
 
 namespace Virtue.WindowsApp.Core.ViewModels;
 
+/// <summary>What the window and tray show, first match wins (CLIENT-027).</summary>
+public enum MonitorPhase
+{
+    Loading,
+    SignedOut,
+    Error,
+    Stopped,
+    Starting,
+    Active,
+}
+
 public sealed class SessionViewModel : INotifyPropertyChanged
 {
     private readonly IRustInteropClient _interopClient;
     private readonly string _windowsPackageVersion;
+    private readonly Func<TimeSpan, Task> _delay;
     private string _buildLabel = "unknown";
     private bool _loggedIn;
     private string _accountEmail = string.Empty;
     private string _emailInput = string.Empty;
     private string _passwordInput = string.Empty;
     private string _deviceNameInput = string.Empty;
-    private string _statusText = "Starting Virtue...";
+    private bool _advancedExpanded;
+    private string _serverAddressInput = string.Empty;
+    private bool _hasHydratedServer;
     private string _monitorState = "loading";
     private string? _monitorError;
     private string? _deviceId;
@@ -32,16 +47,36 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string? _updateCountdownText;
     private string? _updateCheckStatusText;
     private bool _updateInstalling;
+    private bool _isCheckingForUpdates;
+    private Task _currentAction = Task.CompletedTask;
 
-    public SessionViewModel(IRustInteropClient interopClient, string? windowsPackageVersion = null)
+    /// <summary>How long Test Screenshot waits before it captures (CLIENT-008).</summary>
+    public static readonly TimeSpan TestScreenshotDelay = TimeSpan.FromSeconds(10);
+
+    /// <summary>The countdown line for <paramref name="seconds"/> left (CLIENT-008).</summary>
+    public static string TestScreenshotWaitingMessage(int seconds) =>
+        seconds == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {seconds} seconds...";
+
+    /// <param name="delay">Waits out a delay; tests pass one that doesn't really wait.</param>
+    public SessionViewModel(
+        IRustInteropClient interopClient,
+        string? windowsPackageVersion = null,
+        Func<TimeSpan, Task>? delay = null)
     {
         _interopClient = interopClient;
+        _delay = delay ?? (span => Task.Delay(span));
         _windowsPackageVersion = windowsPackageVersion?.Trim() ?? string.Empty;
         RefreshCommand = new DelegateCommand(RefreshAsync, () => !IsBusy);
         LogoutCommand = new DelegateCommand(LogoutAsync, () => !IsBusy);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// Raised every time the update check line is set, even to the same text,
+    /// so the window can show each result of a check it started.
+    /// </summary>
+    public event EventHandler? UpdateCheckReported;
 
     public DelegateCommand RefreshCommand { get; }
 
@@ -67,6 +102,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _loggedIn, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LoggedInText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AccountSummary)));
             }
         }
     }
@@ -108,7 +144,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string AccountSummary => !HasLoadedStatus
         ? "Loading..."
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Not signed in" : AccountEmail);
+        : !LoggedIn ? "Not signed in"
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
 
     public string EmailInput
     {
@@ -134,11 +171,105 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         set => SetProperty(ref _deviceNameInput, value);
     }
 
-    public string StatusText
+    /// <summary>The default server's web app. A self-hosted server names its own (CLIENT-034).</summary>
+    public const string DefaultWebAppUrl = "https://app.virtueinitiative.org";
+
+    /// <summary>
+    /// Whether the sign-in form's Advanced section, which holds the "Custom
+    /// server URL" box, is open. Closing it clears the box, so a hidden value
+    /// never applies (CLIENT-034).
+    /// </summary>
+    public bool AdvancedExpanded
     {
-        get => _statusText;
-        private set => SetProperty(ref _statusText, value);
+        get => _advancedExpanded;
+        set
+        {
+            if (SetProperty(ref _advancedExpanded, value) && !value)
+            {
+                ServerAddressInput = string.Empty;
+                ErrorText = null;
+            }
+        }
     }
+
+    /// <summary>
+    /// The "Custom server URL" box, blank for the default server. Starts from
+    /// the last sign-in (CLIENT-034).
+    /// </summary>
+    public string ServerAddressInput
+    {
+        get => _serverAddressInput;
+        set => SetProperty(ref _serverAddressInput, value);
+    }
+
+    /// <summary>Whether sign-in goes to a server other than the default (CLIENT-034).</summary>
+    public bool HasCustomServer => !string.IsNullOrWhiteSpace(ServerAddressInput);
+
+    /// <summary>
+    /// A page of the web app: the self-hosted server's own when the status
+    /// names one, otherwise the default (CLIENT-034).
+    /// </summary>
+    public string WebAppUrl(string path)
+    {
+        var baseUrl = string.IsNullOrWhiteSpace(MonitorStatus?.WebAppUrl)
+            ? DefaultWebAppUrl
+            : MonitorStatus!.WebAppUrl!;
+        return baseUrl + path;
+    }
+
+    /// <summary>
+    /// The one state the headline, ring, tray and Status Details all follow
+    /// (CLIENT-027). Active needs a screenshot, so a fresh sign-in reads as
+    /// starting until the first one.
+    /// </summary>
+    public MonitorPhase Phase =>
+        MonitorState switch
+        {
+            "loading" => MonitorPhase.Loading,
+            "signed_out" => MonitorPhase.SignedOut,
+            "error" => MonitorPhase.Error,
+            "stopped" => MonitorPhase.Stopped,
+            _ => LastScreenshotAtMs is null ? MonitorPhase.Starting : MonitorPhase.Active,
+        };
+
+    /// <summary>The window's headline (CLIENT-027).</summary>
+    public string Headline =>
+        Phase switch
+        {
+            MonitorPhase.Loading => "Loading...",
+            MonitorPhase.SignedOut => "Signed out",
+            MonitorPhase.Error => "Monitoring needs attention",
+            MonitorPhase.Stopped => "Monitoring stopped",
+            MonitorPhase.Active => "Monitoring active",
+            _ => "Starting...",
+        };
+
+    /// <summary>The one sentence under <see cref="Headline"/> (CLIENT-027).</summary>
+    public string StatusSentence =>
+        Phase switch
+        {
+            MonitorPhase.Loading => "Checking your sign-in status...",
+            MonitorPhase.SignedOut => "Sign in to start monitoring on this device.",
+            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
+                ? "Virtue could not start monitoring."
+                : WithTerminalPunctuation(MonitorError!.Trim()),
+            MonitorPhase.Stopped => "Monitoring is stopped on this device.",
+            MonitorPhase.Active => $"Virtue is capturing every screen. Last screenshot at {FormatShortTime(LastScreenshotAtMs!.Value)}.",
+            _ => "Virtue is getting ready. The first screenshot is taken within a few minutes.",
+        };
+
+    /// <summary>The local time, with the date in front when it isn't today.</summary>
+    public static string FormatShortTime(long unixMs)
+    {
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToLocalTime();
+        var time = local.ToString("t", CultureInfo.CurrentCulture);
+        return local.Date == DateTimeOffset.Now.Date
+            ? time
+            : $"{local.ToString("M", CultureInfo.CurrentCulture)}, {time}";
+    }
+
+    private static string WithTerminalPunctuation(string text) =>
+        text.EndsWith('.') || text.EndsWith('!') || text.EndsWith('?') ? text : text + ".";
 
     public string MonitorState
     {
@@ -149,6 +280,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MonitorStateDisplay)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
             }
         }
     }
@@ -161,6 +293,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             if (SetProperty(ref _monitorError, value))
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
             }
         }
     }
@@ -180,7 +313,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public long? LastScreenshotAtMs
     {
         get => _lastScreenshotAtMs;
-        private set => SetProperty(ref _lastScreenshotAtMs, value);
+        private set
+        {
+            if (SetProperty(ref _lastScreenshotAtMs, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
+            }
+        }
     }
 
     /// <summary>
@@ -199,17 +339,19 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string TrayTooltip =>
         BaseTrayTooltip + (_updateReady ? " (update ready)" : string.Empty);
 
+    // Running and starting follow the headline, so the tray never says active
+    // while the window still says starting.
     private string BaseTrayTooltip =>
-        MonitorState switch
+        Phase switch
         {
-            "loading" => "Virtue: loading status",
-            "running" => "Virtue: monitoring active",
-            "starting" => "Virtue: starting monitoring",
-            "error" => string.IsNullOrWhiteSpace(MonitorError)
+            MonitorPhase.Loading => "Virtue: loading status",
+            MonitorPhase.SignedOut => "Virtue: sign in required",
+            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
                 ? "Virtue: monitoring error"
                 : $"Virtue: {MonitorError}",
-            "signed_out" => "Virtue: sign in required",
-            _ => "Virtue: monitoring stopped",
+            MonitorPhase.Stopped => "Virtue: monitoring stopped",
+            MonitorPhase.Active => "Virtue: monitoring active",
+            _ => "Virtue: starting monitoring",
         };
 
     /// <summary>
@@ -266,7 +408,22 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string? UpdateCheckStatusText
     {
         get => _updateCheckStatusText;
-        set => SetProperty(ref _updateCheckStatusText, value);
+        private set => SetProperty(ref _updateCheckStatusText, value);
+    }
+
+    /// <summary>True from "Checking for updates..." until that check reports its outcome.</summary>
+    public bool IsCheckingForUpdates
+    {
+        get => _isCheckingForUpdates;
+        private set => SetProperty(ref _isCheckingForUpdates, value);
+    }
+
+    /// <summary>Sets the update check line (CLIENT-029) and raises <see cref="UpdateCheckReported"/>.</summary>
+    public void ReportUpdateCheck(string text, bool checking)
+    {
+        UpdateCheckStatusText = text;
+        IsCheckingForUpdates = checking;
+        UpdateCheckReported?.Invoke(this, EventArgs.Empty);
     }
 
     public string? UpdateCountdownText
@@ -324,7 +481,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             _interopClient.Initialize();
             _interopClient.StartMonitoring();
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         });
     }
 
@@ -342,6 +498,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             return;
         }
 
+        var server = HasCustomServer ? ServerAddressInput.Trim() : null;
+
         var deviceName = string.IsNullOrWhiteSpace(DeviceNameInput)
             ? Environment.MachineName
             : DeviceNameInput.Trim();
@@ -350,10 +508,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             var email = EmailInput.Trim();
             var password = PasswordInput;
-            await Task.Run(() => _interopClient.Login(email, password, deviceName));
+            await Task.Run(() => _interopClient.Login(email, password, deviceName, server));
             PasswordInput = string.Empty;
+            // The next sign-in starts open only for a custom server (CLIENT-034).
+            if (server is null)
+            {
+                AdvancedExpanded = false;
+            }
+
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         }, "Signing in...");
     }
 
@@ -363,24 +526,39 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             await Task.Run(() => _interopClient.Logout());
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         }, "Signing out...");
     }
 
     /// <summary>
-    /// Runs a test screenshot and returns what it actually did — the interop
-    /// call only comes back once the resulting batch has landed or the wait
-    /// timed out. Null means the call failed; <see cref="ErrorText"/> says why.
+    /// Runs a test screenshot after counting down <see cref="TestScreenshotDelay"/>,
+    /// so the user can bring up the screen they want captured, and returns what it
+    /// actually did — the interop call only comes back once the resulting
+    /// batch has landed or the wait timed out. Null means the call failed;
+    /// <see cref="ErrorText"/> says why.
     /// </summary>
     public async Task<ForceCapturePayload?> ForceCaptureAsync()
     {
         ForceCapturePayload? result = null;
         await RunBusyAsync(async () =>
         {
-            result = await Task.Run(() => _interopClient.ForceScreenshotAndUpload());
+            for (var left = (int)TestScreenshotDelay.TotalSeconds; left > 0; left--)
+            {
+                TransitionMessage = TestScreenshotWaitingMessage(left);
+                await _delay(TimeSpan.FromSeconds(1));
+            }
+
+            TransitionMessage = "Screenshot uploading...";
+            try
+            {
+                result = await Task.Run(() => _interopClient.ForceScreenshotAndUpload());
+            }
+            catch (Exception ex)
+            {
+                // CLIENT-008: RunBusyAsync shows this message as the error.
+                throw new InvalidOperationException($"Test screenshot failed: {ex.Message}", ex);
+            }
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
-        }, "Screenshot uploading...");
+        });
         return result;
     }
 
@@ -400,7 +578,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         await RunBusyAsync(async () =>
         {
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         });
     }
 
@@ -451,6 +628,15 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             SetEmailInput(status.Email ?? string.Empty);
         }
 
+        // CLIENT-034: offer the last sign-in's server, once, so a refresh
+        // never undoes what the user picked.
+        if (!_hasHydratedServer)
+        {
+            _hasHydratedServer = true;
+            ServerAddressInput = status.RememberedServer ?? string.Empty;
+            AdvancedExpanded = status.RememberedServer is not null;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -489,21 +675,25 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public async Task StopMonitoringAsync()
     {
+        await WaitForIdleAsync();
         await RunBusyAsync(async () =>
         {
             await Task.Run(() => _interopClient.StopMonitoring());
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         });
     }
 
+    /// <summary>
+    /// Exit waits for a running action instead of being ignored (CLIENT-027),
+    /// so the user stop is always recorded before the app closes.
+    /// </summary>
     public async Task StopMonitoringFromTrayExitAsync()
     {
+        await WaitForIdleAsync();
         await RunBusyAsync(async () =>
         {
             await Task.Run(() => _interopClient.StopMonitoringFromTrayExit());
             await RefreshInternalAsync();
-            StatusText = BuildStatusText();
         });
     }
 
@@ -514,6 +704,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             return;
         }
 
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _currentAction = done.Task;
         try
         {
             IsBusy = true;
@@ -527,13 +719,34 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             ErrorText = ex.Message;
-            StatusText = ex.Message;
         }
         finally
         {
             TransitionMessage = null;
             IsBusy = false;
+            done.SetResult();
         }
+    }
+
+    private async Task WaitForIdleAsync()
+    {
+        while (IsBusy)
+        {
+            await _currentAction;
+        }
+    }
+
+    /// <summary>Clears a shown error, for example when the user leaves the screen it belongs to.</summary>
+    public void ClearError()
+    {
+        ErrorText = null;
+    }
+
+    private void RaiseHeadlineChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Phase)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Headline)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusSentence)));
     }
 
     private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
@@ -546,23 +759,5 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         return true;
-    }
-
-    private string BuildStatusText()
-    {
-        if (!LoggedIn)
-        {
-            return "Sign in to start monitoring.";
-        }
-
-        return MonitorState switch
-        {
-            "running" => "Monitoring is active on this device.",
-            "starting" => "Monitoring is starting for this device.",
-            "error" when !string.IsNullOrWhiteSpace(MonitorError) => $"Monitoring needs attention: {MonitorError}",
-            "error" => "Monitoring needs attention.",
-            "stopped" => "Monitoring is stopped on this device.",
-            _ => "Monitoring state is updating.",
-        };
     }
 }

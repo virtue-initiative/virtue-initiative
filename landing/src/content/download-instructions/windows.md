@@ -8,19 +8,22 @@
 
 ## Usage
 
-**To log out or pause monitoring**
+**To log out or stop monitoring**
 
 1. Open the app. (You can do this from the tray in the bottom right.)
    ![open the app from the tray](./win-usage-open-app.png)
-2. Hit logout (permanant) or pause monitoring (temporary). **Note: after you log out, logging back in will create a new device in your account. If you just want to stop monitoring, use "Stop Monitoring" instead**.
+2. To log out (permanent), open the menu (**☰**) and choose **Sign out**. To stop monitoring until you next sign in to Windows, select **Stop monitoring**. **Note: after you log out, logging back in will create a new device in your account. If you just want to stop monitoring, use "Stop monitoring" instead**.
    ![sign out or stop monitoring](./win-usage-logout.png)
-3. Done! **Note: the service will send an alert if you pause monitoring**
+3. Done! **Note: the service will send an alert if you stop monitoring.**
 
 ## Uninstall
 
-1. Go to Settings
+1. Go to Settings.
+
 2. Click "Apps" then "Installed Apps".
    ![settings apps](./win-uninstall-1.png)
-3. Search for "Virtue"
-4. Click "Uninstall"
+3. Search for "Virtue".
+
+4. Click "Uninstall".
+
    ![uninstall virtue](./win-uninstall-2.png)

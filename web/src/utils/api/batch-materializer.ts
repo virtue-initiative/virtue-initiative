@@ -1,6 +1,6 @@
 import { decode } from '@msgpack/msgpack';
 import type { Batch } from './api';
-import { decryptBatch, decompressGzip, verifyBatch } from './crypto';
+import { decryptBatch, decompressGzip, MissingPrivateKeyError, verifyBatch } from './crypto';
 import { FeedLog, toUint8Array } from '../../pages/Logs/types';
 import { decodeWebpDimensions } from '../webp-dimensions';
 
@@ -40,7 +40,7 @@ export async function decryptAndFlattenBatch(
     const rawEventBytes = eventBytes.map((e) => toUint8Array(e) ?? new Uint8Array());
     batch_status = await verifyBatch(rawEventBytes, startChainHash, batch.end_hash);
   } catch (err) {
-    if (err instanceof DecryptionError) throw err;
+    if (err instanceof DecryptionError || err instanceof MissingPrivateKeyError) throw err;
     throw new DecryptionError(`${(err as Error).message}`);
   }
 

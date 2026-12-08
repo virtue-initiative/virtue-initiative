@@ -72,6 +72,13 @@ pub enum UploadKind {
         /// was available.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         nsfw_detection: Option<f32>,
+        /// How many times the NSFW model ran. Only set by per-image scoring (CORE-004).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_runs: Option<u32>,
+        /// Every image per-image scoring found on the screen, largest first; empty when it
+        /// found none. `None` under whole-frame scoring.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        images: Option<Vec<ScoredImage>>,
     },
     /// The user explicitly quit the monitor while it was expected to be
     /// running. Always high risk.
@@ -114,6 +121,28 @@ pub enum UploadKind {
     },
 }
 
+/// One image found on a screenshot and how it scored (BATCH-003).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoredImage {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Skin-tone score ∈ [0.0, 1.0].
+    pub skin: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gray: bool,
+    /// The model's NSFW score ∈ [0.0, 1.0]; `None` when the skin gate skipped the image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nsfw: Option<f32>,
+    /// The NSFW score of the mirrored image, when the confirmation pass ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirrored: Option<f32>,
+    /// The image's final score, which the risk is built from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
+}
+
 /// Hand-written so the captured screenshot bytes never reach a log line
 /// verbatim — every other field prints exactly as `#[derive(Debug)]` would.
 impl std::fmt::Debug for UploadKind {
@@ -124,9 +153,11 @@ impl std::fmt::Debug for UploadKind {
                 content_type,
                 skin_detection,
                 nsfw_detection,
+                model_runs,
+                images,
             } => write!(
                 f,
-                "Screenshot {{ image: <{} bytes>, content_type: {content_type:?}, skin_detection: {skin_detection:?}, nsfw_detection: {nsfw_detection:?} }}",
+                "Screenshot {{ image: <{} bytes>, content_type: {content_type:?}, skin_detection: {skin_detection:?}, nsfw_detection: {nsfw_detection:?}, model_runs: {model_runs:?}, images: {images:?} }}",
                 image.len()
             ),
             UploadKind::UserStop => write!(f, "UserStop"),
@@ -202,6 +233,12 @@ pub struct LogEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchUpload {
+    /// The hash server `seq` of the batch's first and last event, when every
+    /// event has one (API-038). Set by `plan_batch`, not the builder.
+    #[serde(default)]
+    pub start_seq: Option<u32>,
+    #[serde(default)]
+    pub end_seq: Option<u32>,
     pub start_time_ms: i64,
     pub end_time_ms: i64,
     #[serde(with = "serde_bytes")]
@@ -246,6 +283,27 @@ pub struct BatchAccessKey {
 pub struct DeviceCredentials {
     pub device_id: String,
     pub refresh_token: String,
+    /// The server the user chose at login (CORE-028). `None` is the build's
+    /// default, which is also what every session from before this field reads as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<ChosenServer>,
+}
+
+impl DeviceCredentials {
+    /// The API base URL this session's requests go to, or `None` for the
+    /// build's default.
+    pub fn api_base_url(&self) -> Option<&str> {
+        self.server.as_ref().map(|s| s.api_base_url.as_str())
+    }
+}
+
+/// A server other than the build's default, as resolved at login (CORE-028).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChosenServer {
+    pub api_base_url: String,
+    /// The web app the server's emails link to (API-007), when it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_app_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,12 +317,54 @@ pub struct DeviceSettings {
     pub wrapping_keys: Vec<BatchRecipient>,
     #[serde(default)]
     pub hash_base_url: Option<String>,
+    /// Keys of the feature flags enabled for the device's owner (API-061). A key
+    /// not listed is off, as is every flag before settings are first fetched.
+    #[serde(default)]
+    pub feature_flags: Vec<String>,
+    /// The announcement the server chose for this device (API-068), shown by
+    /// every client through `ServiceStatus.announcement` (CLIENT-033).
+    #[serde(default)]
+    pub announcement: Option<DeviceAnnouncement>,
+}
+
+/// A message for the person using this device, such as a request to update by
+/// hand (API-068). The core only passes it through for the client to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceAnnouncement {
+    pub message: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub level: AnnouncementLevel,
+}
+
+/// How prominently a client shows an announcement (CLIENT-033). A level a newer
+/// server sends that this build doesn't know reads as `Info`, so it can never
+/// make the device settings unreadable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnnouncementLevel {
+    Warning,
+    Urgent,
+    // Last, because serde only allows `other` on the last variant.
+    #[default]
+    #[serde(other)]
+    Info,
+}
+
+impl DeviceSettings {
+    pub fn has_feature_flag(&self, key: &str) -> bool {
+        self.feature_flags.iter().any(|flag| flag == key)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchRecipient {
     pub user_id: String,
     pub pub_key_base64: String,
+    /// The recipient's X-Wing public key, when they have one (BATCH-005).
+    #[serde(default)]
+    pub xwing_pub_key_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,6 +387,10 @@ pub struct AuthState {
     /// existed, and cleared on logout.
     #[serde(default)]
     pub account_email: Option<String>,
+    /// The server of the last successful login as the user typed it, `None`
+    /// for the default. Logout keeps it (CORE-008, CORE-009).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
 }
 
 /// One entry in the daemon's recent-errors ring (CORE-018). `context` is a
@@ -338,12 +442,20 @@ pub struct ServiceStatus {
     pub recent_errors: Vec<StatusError>,
     #[serde(default)]
     pub api_base_url: String,
+    /// The chosen server's web app, absent for the build's default (CORE-010).
+    #[serde(default)]
+    pub web_app_url: Option<String>,
+    /// The server to offer at the next sign-in (CORE-010).
+    #[serde(default)]
+    pub remembered_server: Option<String>,
     #[serde(default)]
     pub hash_base_url: Option<String>,
     #[serde(default)]
     pub capture_interval_seconds: u64,
     #[serde(default)]
     pub batch_window_seconds: u64,
+    #[serde(default)]
+    pub announcement: Option<DeviceAnnouncement>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,6 +469,21 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // CORE-028: credentials saved before a server could be chosen use the default.
+    #[test]
+    fn credentials_without_a_server_use_the_default() {
+        let creds: DeviceCredentials =
+            serde_json::from_value(json!({ "device_id": "d", "refresh_token": "r" })).unwrap();
+        assert_eq!(creds.server, None);
+        assert_eq!(creds.api_base_url(), None);
+        assert_eq!(
+            serde_json::to_value(&creds).unwrap(),
+            json!({ "device_id": "d", "refresh_token": "r" }),
+            "the default server adds nothing to the state file"
+        );
+    }
+
+    // BATCH-003: event type and data encoding.
     #[test]
     fn upload_kind_user_stop_serializes_to_tagged_shape() {
         let upload = UploadKind::UserStop;
@@ -366,6 +493,7 @@ mod tests {
         );
     }
 
+    // BATCH-003: event type and data encoding.
     #[test]
     fn upload_kind_screenshot_missed_serializes_to_tagged_shape() {
         // CORE-002: "The late wakeup event SHOULD be called
@@ -377,6 +505,7 @@ mod tests {
         );
     }
 
+    // BATCH-003: event type and data encoding.
     #[test]
     fn upload_kind_system_login_serializes_to_tagged_shape() {
         let upload = UploadKind::SystemLogin { utc_ms: 1_000 };
@@ -389,6 +518,7 @@ mod tests {
         );
     }
 
+    // BATCH-003: event type and data encoding.
     #[test]
     fn upload_kind_system_logout_serializes_to_tagged_shape() {
         let upload = UploadKind::SystemLogout { utc_ms: 2_000 };
@@ -399,5 +529,92 @@ mod tests {
                 "data": { "utc_ms": 2_000 }
             })
         );
+    }
+
+    // BATCH-003: event type and data encoding.
+    #[test]
+    fn screenshot_per_image_details_serialize_only_what_was_measured() {
+        // BATCH-003: `gray` only when true, model scores only when the model ran.
+        let upload = UploadKind::Screenshot {
+            image: vec![1],
+            content_type: "image/webp".into(),
+            skin_detection: Some(0.5),
+            nsfw_detection: Some(0.25),
+            model_runs: Some(2),
+            images: Some(vec![
+                ScoredImage {
+                    x: 10,
+                    y: 20,
+                    width: 300,
+                    height: 200,
+                    skin: 0.5,
+                    gray: false,
+                    nsfw: Some(0.75),
+                    mirrored: Some(0.5),
+                    score: Some(0.0),
+                },
+                ScoredImage {
+                    x: 0,
+                    y: 0,
+                    width: 64,
+                    height: 64,
+                    skin: 0.0,
+                    gray: true,
+                    nsfw: None,
+                    mirrored: None,
+                    score: None,
+                },
+            ]),
+        };
+        let value = serde_json::to_value(upload).unwrap();
+        assert_eq!(value["data"]["model_runs"], json!(2));
+        assert_eq!(
+            value["data"]["images"],
+            json!([
+                { "x": 10, "y": 20, "width": 300, "height": 200, "skin": 0.5,
+                  "nsfw": 0.75, "mirrored": 0.5, "score": 0.0 },
+                { "x": 0, "y": 0, "width": 64, "height": 64, "skin": 0.0, "gray": true },
+            ])
+        );
+
+        let whole_frame = UploadKind::Screenshot {
+            image: vec![1],
+            content_type: "image/webp".into(),
+            skin_detection: None,
+            nsfw_detection: None,
+            model_runs: None,
+            images: None,
+        };
+        let value = serde_json::to_value(whole_frame).unwrap();
+        assert!(value["data"].get("model_runs").is_none());
+        assert!(value["data"].get("images").is_none());
+    }
+
+    // CORE-016: state persistence.
+    #[test]
+    fn screenshot_queued_by_an_older_client_still_loads() {
+        // A screenshot saved in event_state.json before per-image details existed.
+        let upload: UploadKind = serde_json::from_value(json!({
+            "type": "screenshot",
+            "data": {
+                "image": [1, 2],
+                "content_type": "image/webp",
+                "skin_detection": 0.5,
+                "nsfw_detection": 0.25
+            }
+        }))
+        .unwrap();
+        let UploadKind::Screenshot {
+            skin_detection,
+            nsfw_detection,
+            model_runs,
+            images,
+            ..
+        } = upload
+        else {
+            panic!("expected a screenshot");
+        };
+        assert_eq!((skin_detection, nsfw_detection), (Some(0.5), Some(0.25)));
+        assert_eq!((model_runs, images), (None, None));
     }
 }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -6,17 +6,18 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::api::ApiTransport;
+use crate::clock::{self, DaemonClock};
 use crate::config::Config;
 use crate::error::{CoreError, CoreResult};
 use crate::logging::log_warning;
-use crate::model::{AuthState, ServiceStatus};
+use crate::model::{AuthState, ServiceStatus, UploadKind};
 use crate::module::auth;
 use crate::module::capture_availability::{self, CaptureAvailabilityState};
 use crate::module::errors::{self, ErrorState};
 use crate::module::heartbeat::{self, HeartbeatState};
 use crate::module::lifecycle::{self, LifecycleState};
 use crate::module::screenshot::{
-    self, CaptureOutcome, ScreenshotState, risk_classifier::RiskClassifier,
+    self, CaptureOutcome, Scoring, ScreenshotState, risk_classifier::RiskClassifier,
 };
 use crate::module::status;
 use crate::module::upload::{self, Upload, UploadState};
@@ -26,10 +27,38 @@ use crate::state::{load_state, lock_state, store_state};
 use virtue_text_detection::ScreenshotOCR;
 
 /// Bump whenever `DaemonState`'s shape needs a breaking change that
-/// `#[serde(default)]` alone can't absorb; `Daemon::new` logs the version
-/// transition. No real migration step exists yet — every change so far has
-/// been additive/subtractive.
+/// `#[serde(default)]` alone can't absorb, and add the step from the old
+/// version to [`DaemonState::upgrade`] (CORE-016). No step changes any data
+/// yet — every change so far has been additive/subtractive.
 pub const DAEMON_STATE_VERSION: u32 = 1;
+
+/// Loads the state at `path` and runs its upgrade steps (CORE-016). Every
+/// read that may be written back goes through this, so each step's changes
+/// are what gets saved. Logs nothing, because it runs before every write:
+/// `Daemon::new` runs the same steps on its first load and logs them, once
+/// per start.
+fn load_current_state(path: &Path) -> CoreResult<DaemonState> {
+    let mut state: DaemonState = load_state(path)?;
+    state.upgrade();
+    Ok(state)
+}
+
+/// Logs what loading a state saved at `saved_version` does to it.
+fn log_state_upgrade(saved_version: u32) {
+    if saved_version > DAEMON_STATE_VERSION {
+        tracing::warn!(
+            version = saved_version,
+            current = DAEMON_STATE_VERSION,
+            "daemon state was saved by a newer client; not upgrading it"
+        );
+    } else if saved_version < DAEMON_STATE_VERSION {
+        tracing::info!(
+            from = saved_version,
+            to = DAEMON_STATE_VERSION,
+            "daemon state upgraded"
+        );
+    }
+}
 
 /// A caller's request to mutate the daemon's state, serviced only by the
 /// loop thread inside `run_forever`. Each variant (other than `Stop`) carries
@@ -41,6 +70,7 @@ enum DaemonRequest {
         email: String,
         password: String,
         device_name: Option<String>,
+        server: Option<String>,
         reply: mpsc::Sender<CoreResult<String>>,
     },
     Logout {
@@ -92,6 +122,33 @@ pub struct DaemonState {
     pub last_tick_at_ms: Option<i64>,
 }
 
+impl DaemonState {
+    /// An empty state at the current version: version 0 (nothing saved yet)
+    /// run through the upgrade steps, the same way a missing file is. A reset
+    /// such as a logout starts from this (CORE-016).
+    pub(crate) fn initial() -> Self {
+        let mut state = Self::default();
+        state.upgrade();
+        state
+    }
+
+    /// Runs each upgrade step from `self.version` up to
+    /// [`DAEMON_STATE_VERSION`], in order (CORE-016). Leaves a state saved by
+    /// a newer client alone.
+    fn upgrade(&mut self) {
+        while self.version < DAEMON_STATE_VERSION {
+            match self.version {
+                // 0 → 1 initializes the state and must not change its data:
+                // version 0 means no file, or one saved before versions were
+                // recorded, whose data is already in the version 1 format.
+                0 => {}
+                version => unreachable!("no upgrade step from daemon state version {version}"),
+            }
+            self.version += 1;
+        }
+    }
+}
+
 /// One sequential daemon loop: check lifecycle, maybe take a screenshot,
 /// upload what's queued, pick the next wakeup time, sleep. See
 /// `client/core/SPEC.md`.
@@ -111,6 +168,9 @@ pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
     classifier: Option<Arc<RiskClassifier>>,
     ocr: Option<Arc<ScreenshotOCR>>,
     rng: Arc<dyn RandomSource>,
+    /// Every time the daemon records, schedules or compares comes from here,
+    /// not the system clock. See CORE-027.
+    clock: Mutex<DaemonClock>,
 }
 
 impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
@@ -119,16 +179,15 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// on process startup" requirement).
     pub fn new(config: Config, platform: P, api: A, state_path: PathBuf) -> CoreResult<Self> {
         let mut state: DaemonState = load_state(&state_path)?;
-        if state.version != DAEMON_STATE_VERSION {
-            tracing::info!(
-                from = state.version,
-                to = DAEMON_STATE_VERSION,
-                "daemon state version upgraded"
-            );
-            state.version = DAEMON_STATE_VERSION;
-        }
+        log_state_upgrade(state.version);
+        state.upgrade();
 
         let (request_tx, request_rx) = mpsc::channel();
+        let clock = DaemonClock::start(
+            platform.get_time_utc_ms().unwrap_or(0),
+            boot_clock_ms(&platform),
+            state.lifecycle.last_tick_utc_ms,
+        );
 
         let daemon = Self {
             state: Arc::new(Mutex::new(state)),
@@ -141,7 +200,12 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             classifier: screenshot::load_classifier().map(Arc::new),
             ocr: screenshot::load_ocr().map(Arc::new),
             rng: Arc::new(OsRandomSource),
+            clock: Mutex::new(clock),
         };
+
+        // First, so the clock is set from the server before anything is
+        // recorded, when the server can be reached (CORE-027).
+        daemon.refresh_settings_on_startup();
 
         // Every fresh `Daemon` instance is a new monitoring session: if the
         // previous session ended via `note_user_stop`, resume normally
@@ -159,7 +223,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             });
         }
 
-        daemon.refresh_settings_on_startup();
         Ok(daemon)
     }
 
@@ -188,15 +251,24 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     }
 
     fn refresh_settings_on_startup(&self) {
-        let refresh_token = {
+        let creds = {
             let guard = self.state.lock().expect("daemon state lock poisoned");
             match guard.auth.device_credentials.as_ref() {
-                Some(creds) => creds.refresh_token.clone(),
+                Some(creds) => creds.clone(),
                 None => return,
             }
         };
+        let result = self
+            .api
+            .get_device_settings(creds.api_base_url(), &creds.refresh_token);
+        // Nothing is recorded on the clock yet, so nothing moves with it
+        // (CORE-027).
+        if let Some(server_ms) = self.api.take_server_time_ms() {
+            self.lock_clock()
+                .sync(server_ms, boot_clock_ms(&self.platform));
+        }
         let now_ms = self.now_ms();
-        match self.api.get_device_settings(&refresh_token) {
+        match result {
             Ok(result) => {
                 self.with_locked_state(|working| {
                     working.upload.settings = Some(result.settings);
@@ -218,10 +290,48 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     }
 
     fn now_ms(&self) -> i64 {
-        self.platform.get_time_utc_ms().unwrap_or(0)
+        self.lock_clock().now_ms(boot_clock_ms(&self.platform))
     }
 
+    fn lock_clock(&self) -> std::sync::MutexGuard<'_, DaemonClock> {
+        self.clock.lock().expect("daemon clock lock poisoned")
+    }
+
+    /// Sets the clock from the latest server response, if one came since the
+    /// last call. A correction moves every persisted time later work is
+    /// scheduled or measured from with it, and is reported when it's big.
+    /// See CORE-027.
+    fn sync_clock(&self, state: &mut DaemonState) {
+        let Some(server_ms) = self.api.take_server_time_ms() else {
+            return;
+        };
+        let correction_ms = self
+            .lock_clock()
+            .sync(server_ms, boot_clock_ms(&self.platform));
+        if correction_ms == 0 {
+            return;
+        }
+        tracing::warn!(correction_ms, "daemon clock corrected from the server");
+        shift_times(state, correction_ms);
+        if correction_ms.abs() > clock::CORRECTION_ALERT_MS && self.platform.lifecycle_enabled() {
+            upload::enqueue(
+                &mut state.upload,
+                self.now_ms(),
+                lifecycle::HIGH_RISK_LIFECYCLE_ALERT,
+                UploadKind::Alert {
+                    message: clock::correction_message(correction_ms),
+                },
+            );
+        }
+    }
+
+    /// Writes `state` with the version its upgrade steps reached (CORE-016).
     fn persist(&self, state: &DaemonState) {
+        debug_assert!(
+            state.version >= DAEMON_STATE_VERSION,
+            "persisting daemon state version {} that skipped its upgrade steps",
+            state.version
+        );
         if let Err(err) = store_state(&self.state_path, state) {
             tracing::error!(error = %err, "daemon: failed to persist state");
         }
@@ -248,7 +358,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             }
         };
 
-        let mut working = load_state(&self.state_path).unwrap_or_else(|err| {
+        let mut working = load_current_state(&self.state_path).unwrap_or_else(|err| {
             tracing::warn!(
                 error = %err,
                 "daemon: failed to reload state under lock; falling back to in-memory copy"
@@ -283,36 +393,32 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         email: &str,
         password: &str,
         device_name_override: Option<&str>,
+        server: Option<&str>,
         now_ms: i64,
     ) -> CoreResult<String> {
-        let DaemonState {
-            auth,
-            screenshot,
-            upload,
-            ..
-        } = state;
         auth::login(
-            auth,
-            screenshot,
-            upload,
+            state,
             &self.api,
             &self.config.device_name,
             &self.config.platform_name,
             email,
             password,
             device_name_override,
+            server,
             now_ms,
         )
     }
 
     fn apply_logout(&self, state: &mut DaemonState) {
-        let DaemonState {
-            auth,
-            screenshot,
-            upload,
-            ..
-        } = state;
-        auth::logout(auth, screenshot, upload, &self.api)
+        auth::logout(state, &self.api)
+    }
+
+    /// A logout nobody asked for: the server rejected the device. Keeps the
+    /// recent errors, which hold the reason (CORE-009).
+    fn apply_rejected_device_logout(&self, state: &mut DaemonState) {
+        let errors = std::mem::take(&mut state.errors);
+        self.apply_logout(state);
+        state.errors = errors;
     }
 
     fn apply_note_user_stop(&self, state: &mut DaemonState, now_ms: i64, source: &str) {
@@ -360,11 +466,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             }
         };
 
+        let scoring =
+            Scoring::for_device(state.upload.settings.as_ref(), &self.config.platform_name);
         let captured = plan.map(|plan| {
             screenshot::capture_and_process(
                 plan,
                 &self.platform,
                 self.classifier.as_deref(),
+                scoring,
                 self.ocr.as_deref(),
             )
         });
@@ -396,16 +505,20 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             .map_err(|_| CoreError::InvalidState("daemon loop unresponsive"))
     }
 
+    /// `server` is a server address the user chose (CORE-028), or `None` for
+    /// the build's default.
     pub fn login(
         &self,
         email: &str,
         password: &str,
         device_name: Option<&str>,
+        server: Option<&str>,
     ) -> CoreResult<String> {
         self.call(|reply| DaemonRequest::Login {
             email: email.to_string(),
             password: password.to_string(),
             device_name: device_name.map(str::to_string),
+            server: server.map(str::to_string),
             reply,
         })?
     }
@@ -438,10 +551,26 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// need this; it exists for platforms like Android where the same
     /// `Daemon` instance's loop can be stopped and resumed without a fresh
     /// `Daemon::new` in between.
+    ///
+    /// Blocks on the loop's reply, so it must only be called while the loop
+    /// is running. A caller that is about to start the loop itself must use
+    /// `queue_note_user_start` instead (CORE-022).
     pub fn note_user_start(&self) {
         if let Err(err) = self.call(|reply| DaemonRequest::NoteUserStart { reply }) {
             log_warning("note_user_start: daemon loop unreachable", Some(&err));
         }
+    }
+
+    /// `note_user_start` without the wait: enqueues the request and returns
+    /// immediately. The loop applies it ahead of anything queued afterward,
+    /// including a `login`, as soon as it next runs. For a caller that is
+    /// about to run `run_forever` itself, where the blocking form would sit
+    /// out its whole timeout waiting on a loop that has not started
+    /// (CORE-022).
+    pub fn queue_note_user_start(&self) {
+        // Nobody waits on this reply; the fire's send just fails quietly.
+        let (reply, _) = mpsc::channel();
+        let _ = self.request_tx.send(DaemonRequest::NoteUserStart { reply });
     }
 
     pub fn queue_upload(&self, upload: Upload) {
@@ -485,10 +614,11 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         email: &str,
         password: &str,
         device_name: Option<&str>,
+        server: Option<&str>,
     ) -> CoreResult<String> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
-        let result = self.apply_login(&mut guard, email, password, device_name, now_ms);
+        let result = self.apply_login(&mut guard, email, password, device_name, server, now_ms);
         self.persist(&guard);
         result
     }
@@ -545,7 +675,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// the real loop's per-tick body (clone, run phases, write back +
     /// persist) without needing a `run_forever` thread.
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn tick_once_for_test(&self, now_ms: i64) {
+    pub(crate) fn tick_once_for_test(&self) {
+        let now_ms = self.now_ms();
         let mut working = self
             .state
             .lock()
@@ -553,8 +684,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             .clone();
         let (screen_active, should_logout) = self.run_phases(&mut working, now_ms);
         if should_logout {
-            self.apply_logout(&mut working);
+            self.apply_rejected_device_logout(&mut working);
         }
+        // Read afresh, as `run_tick` does.
+        let now_ms = self.now_ms();
         working.next_wakeup_at_ms = self.compute_next_wakeup(&working, now_ms, screen_active);
         working.last_tick_at_ms = Some(now_ms);
         *self.state.lock().expect("daemon state lock poisoned") = working.clone();
@@ -597,6 +730,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                         email,
                         password,
                         device_name,
+                        server,
                         reply,
                     } => {
                         let result = self.apply_login(
@@ -604,6 +738,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                             &email,
                             &password,
                             device_name.as_deref(),
+                            server.as_deref(),
                             now_ms,
                         );
                         fires.push(Box::new(move || {
@@ -663,8 +798,11 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         self.with_locked_state(|working| {
             let (screen_active, should_logout) = self.run_phases(working, now_ms);
             if should_logout {
-                self.apply_logout(working);
+                self.apply_rejected_device_logout(working);
             }
+            // Read afresh: a tick that uploads can run for a while, and its
+            // uploads may have corrected the clock (CORE-027).
+            let now_ms = self.now_ms();
             working.next_wakeup_at_ms = self.compute_next_wakeup(working, now_ms, screen_active);
             working.last_tick_at_ms = Some(now_ms);
         });
@@ -678,7 +816,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             self.apply_flush_batch_now(working, now_ms);
             let (_, should_logout) = self.run_phases(working, now_ms);
             if should_logout {
-                self.apply_logout(working);
+                self.apply_rejected_device_logout(working);
             }
         });
     }
@@ -812,8 +950,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
 
     /// One full sequential pass over `working` — lifecycle check, screenshot
     /// plan/capture/commit, capture-availability, heartbeat, hash retries,
-    /// batch upload — with no locking anywhere in here (`working` is an
-    /// owned clone, not shared). Returns `(screen_active, should_logout)`;
+    /// batch upload — with no in-process locking anywhere in here (`working`
+    /// is the copy `with_locked_state` re-read under the file lock, not the
+    /// shared snapshot). Returns `(screen_active, should_logout)`;
     /// the caller applies the logout (never this function, to avoid
     /// recursing into the request-channel machinery).
     fn run_phases(&self, working: &mut DaemonState, now_ms: i64) -> (bool, bool) {
@@ -859,11 +998,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             }
         };
 
+        let scoring =
+            Scoring::for_device(working.upload.settings.as_ref(), &self.config.platform_name);
         let captured = capture_plan.map(|plan| {
             screenshot::capture_and_process(
                 plan,
                 &self.platform,
                 self.classifier.as_deref(),
+                scoring,
                 self.ocr.as_deref(),
             )
         });
@@ -905,6 +1047,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             })
             .unwrap_or(false);
 
+        // Last, after the uploads that brought the server's time.
+        self.sync_clock(working);
+
         (screen_active, should_logout)
     }
 
@@ -934,6 +1079,46 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     }
 }
 
+/// The platform's boot clock, or the system clock if it can't be read.
+fn boot_clock_ms(platform: &impl PlatformHooks) -> i64 {
+    platform
+        .get_boot_clock_ms()
+        .or_else(|_| platform.get_time_utc_ms())
+        .unwrap_or(0)
+}
+
+/// Moves every persisted time that later work is scheduled or measured from
+/// by `delta_ms`, along with a correction of the daemon's clock, so the
+/// correction neither holds that work off nor brings it forward. Recorded
+/// events, and times kept only to show on the status page, keep their
+/// times. 0 means "never" here and stays 0. See CORE-027.
+fn shift_times(state: &mut DaemonState, delta_ms: i64) {
+    let shift = |ms: &mut i64| {
+        if *ms != 0 {
+            *ms += delta_ms;
+        }
+    };
+    shift(&mut state.next_wakeup_at_ms);
+    state.last_tick_at_ms.as_mut().map(shift);
+    state.screenshot.next_screenshot_at_ms.as_mut().map(shift);
+    state.upload.last_batch_at_ms.as_mut().map(shift);
+    shift(&mut state.upload.hash_backoff.next_attempt_at_ms);
+    shift(&mut state.upload.batch_backoff.next_attempt_at_ms);
+    if let Some((_, fetched_at_ms)) = state.upload.hash_token_cache.as_mut() {
+        shift(fetched_at_ms);
+    }
+    shift(&mut state.heartbeat.last_heartbeat_ms);
+    state
+        .capture_availability
+        .recent_failures_ms
+        .iter_mut()
+        .for_each(shift);
+    let lifecycle = &mut state.lifecycle;
+    lifecycle.last_tick_utc_ms.as_mut().map(shift);
+    lifecycle.restart_times.iter_mut().for_each(shift);
+    lifecycle.last_restart_alert_at_ms.as_mut().map(shift);
+}
+
 /// Mirrors a failed capture into the status page's recent-errors ring
 /// (CORE-018). `screenshot::commit` consumes the outcome, so this runs just
 /// before it, and is shared by the scheduled and forced capture paths.
@@ -945,10 +1130,11 @@ fn record_capture_failure(errors: &mut ErrorState, outcome: Option<&CaptureOutco
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use crate::testing::Scenario;
 
+    // CORE-014: the loop can be started again after a stop.
     /// Android's accessibility service starts and stops this same loop
     /// repeatedly within one process (pause/resume monitoring, logout, the
     /// service reconnecting) — `run_forever` must tolerate being called
@@ -967,6 +1153,57 @@ mod tests {
                 // request/response path production code relies on rather
                 // than racing the thread spawn.
                 std::thread::sleep(Duration::from_millis(20));
+                daemon.request_stop();
+                handle.join().expect("run_forever must not panic");
+            }
+        });
+    }
+
+    /// Android restarts the loop from the thread that is about to run it.
+    /// `note_user_start` blocks on a reply that only the loop can send, so it
+    /// sat out its whole request timeout there and delayed everything queued
+    /// behind it, `login` included (CORE-022). The queued form must return
+    /// immediately with no loop running, the loop must apply it first when it
+    /// does run, and a `login` queued behind it must be served promptly,
+    /// across repeated restarts.
+    #[test]
+    fn queue_note_user_start_does_not_wait_for_a_loop_and_is_applied_first() {
+        let scenario = Scenario::new();
+        let daemon = &scenario.daemon;
+
+        std::thread::scope(|scope| {
+            for round in 0..2 {
+                daemon.test_note_user_stop("test");
+                assert!(
+                    daemon.state_snapshot().lifecycle.monitoring_stopped,
+                    "round {round}: stop must be recorded before the restart"
+                );
+
+                let started = Instant::now();
+                daemon.queue_note_user_start();
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "round {round}: queue_note_user_start must not wait for the loop"
+                );
+                // Still queued, not yet applied: nothing is servicing the channel.
+                assert!(daemon.state_snapshot().lifecycle.monitoring_stopped);
+
+                let handle = scope.spawn(|| daemon.run_forever());
+
+                // The request the platform queues right after starting the
+                // loop. Its result doesn't matter here, only that it isn't
+                // held up waiting out `REQUEST_TIMEOUT`.
+                let started = Instant::now();
+                let _ = daemon.login("user@example.com", "password", None, None);
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "round {round}: login was delayed by the loop start"
+                );
+                assert!(
+                    !daemon.state_snapshot().lifecycle.monitoring_stopped,
+                    "round {round}: the queued resume must be applied by the loop"
+                );
+
                 daemon.request_stop();
                 handle.join().expect("run_forever must not panic");
             }
