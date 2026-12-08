@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * Writes the Android self-update feed served at
- * https://virtueinitiative.org/android-update.json (read by AppUpdater in
- * client/android).
+ * https://virtueinitiative.org/android-update.json. Android builds up to
+ * 0.1.10 update themselves from it. Newer builds don't read it, but it must
+ * keep being served so older installs can move up (LAND-011).
  *
- * Only the stable release is offered: dev builds don't self-update. The feed
+ * Only the stable release is offered: dev builds never self-updated. The feed
  * points at the stable release's APK and carries the SHA-256 GitHub reports
  * for it, which the app checks after downloading:
  *
@@ -35,6 +36,10 @@ async function buildFeed() {
     return {};
   }
 
+  return feedFor(releaseData);
+}
+
+export function feedFor(releaseData) {
   const release = releaseData?.stableRelease;
   if (!release) {
     console.warn('build-android-update: no stable release in release data.');
@@ -68,10 +73,13 @@ async function main() {
   console.log(`build-android-update: wrote ${outputPath}.`);
 }
 
-main().catch((error) => {
-  // Non-fatal: an unexpected crash here must not break the site deploy.
-  console.error(
-    'build-android-update: unexpected failure, continuing without a feed update.',
-    error,
-  );
-});
+// Not when a test imports feedFor.
+if (process.argv[1] === __filename) {
+  main().catch((error) => {
+    // Non-fatal: an unexpected crash here must not break the site deploy.
+    console.error(
+      'build-android-update: unexpected failure, continuing without a feed update.',
+      error,
+    );
+  });
+}

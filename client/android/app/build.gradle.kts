@@ -54,18 +54,6 @@ fun loadVersionInfo(clientRoot: File): VersionInfo {
 
 val versionInfo = loadVersionInfo(rootDir.parentFile)
 
-// Mirrors virtue_release_channel in client/scripts/version.sh: stable only for
-// builds of main, unless VIRTUE_RELEASE_CHANNEL says otherwise.
-val releaseChannel = System.getenv("VIRTUE_RELEASE_CHANNEL")
-    ?: if (System.getenv("GITHUB_REF_NAME") == "main") "stable" else "dev"
-
-// Self-update only ships in stable release builds, so dev/staging and debug
-// builds never replace themselves with the stable APK. -PautoUpdate=true
-// forces it on for testing, with -PupdateManifestUrl pointing at a local feed.
-val autoUpdateOverride = (project.findProperty("autoUpdate") as String?)?.toBoolean()
-val updateManifestUrl = (project.findProperty("updateManifestUrl") as String?)
-    ?: "https://virtueinitiative.org/android-update.json"
-
 android {
     namespace = "org.virtueinitiative.virtue"
     compileSdk = 36
@@ -76,14 +64,9 @@ android {
         // Google Play requires API 36 for new apps and updates from
         // 2026-08-31.
         targetSdk = 36
-        // -PversionCodeOverride lets a local build stand in for a newer
-        // release when testing self-update.
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt()
-            ?: versionInfo.androidVersionCode
+        versionCode = versionInfo.androidVersionCode
         versionName = versionInfo.buildLabel
         buildConfigField("String", "VIRTUE_BUILD_LABEL", "\"${versionInfo.buildLabel}\"")
-        buildConfigField("String", "VIRTUE_BASE_VERSION", "\"${versionInfo.baseVersion}\"")
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -99,34 +82,8 @@ android {
         }
     }
 
-    // `direct` is the sideloaded APK published to GitHub releases, which
-    // updates itself (AppUpdater). `play` is the Google Play build: Play
-    // forbids self-updates and restricts the battery-optimization exemption
-    // prompt, so it leaves out the permissions in src/direct/AndroidManifest.xml
-    // and swaps AppUpdater for a no-op.
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("direct") {
-            dimension = "distribution"
-            isDefault = true
-            buildConfigField("boolean", "PLAY_STORE", "false")
-        }
-        create("play") {
-            dimension = "distribution"
-            buildConfigField("boolean", "PLAY_STORE", "true")
-        }
-    }
-
     buildTypes {
-        debug {
-            buildConfigField("boolean", "AUTO_UPDATE", "${autoUpdateOverride ?: false}")
-        }
         release {
-            buildConfigField(
-                "boolean",
-                "AUTO_UPDATE",
-                "${autoUpdateOverride ?: (releaseChannel == "stable")}"
-            )
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

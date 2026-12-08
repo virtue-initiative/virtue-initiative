@@ -63,7 +63,6 @@ private object Session {
     var detailsMessage: String? = null
     var sendingReport = false
     var reportError: String? = null
-    var installing = false
 }
 
 class MainActivity : AppCompatActivity() {
@@ -88,7 +87,6 @@ class MainActivity : AppCompatActivity() {
     private var signInAdvancedOpen = false
     private var loginErrorView: TextView? = null
     private var loginButton: com.google.android.material.button.MaterialButton? = null
-    private var installButton: com.google.android.material.button.MaterialButton? = null
 
     // Report an Issue form state. A null email means the form was not touched
     // yet, so it starts from the account's email.
@@ -130,9 +128,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         KeepAliveWorker.schedule(this)
-        AppUpdater.checkSoon(this)
         showScreen(screen)
-        handleIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -166,37 +162,6 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) Session.passwordDraft = ""
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent?.action == AppUpdater.ACTION_INSTALL_UPDATE) {
-            // Consume it so a rotation or recreation doesn't start a second install.
-            intent.action = null
-            installUpdate()
-        }
-    }
-
-    private fun installUpdate() {
-        // Each call commits its own install session, so a double tap would
-        // show two prompts.
-        if (Session.installing) return
-        Session.installing = true
-        installButton?.isEnabled = false
-        val app = applicationContext
-        Session.scope.launch {
-            val started = withContext(Dispatchers.IO) { AppUpdater.installReadyUpdate(app) }
-            Session.installing = false
-            Session.activity?.apply {
-                installButton?.isEnabled = true
-                if (!started) refreshUi()
-            }
-        }
-    }
-
     // Home follows the monitoring state while it is on screen, so "Waiting for
     // first capture" turns into "Monitoring active" without leaving the app.
     // Status Details polls too, so its relative ages (CLIENT-007) keep counting.
@@ -215,13 +180,11 @@ class MainActivity : AppCompatActivity() {
         // leave Session.activity null here, and a sign-in or test screenshot
         // would finish into nothing (#874).
         Session.activity = this
-        AppUpdater.uiVisible = true
         binding.root.postDelayed(homePoll, 3000)
     }
 
     override fun onStop() {
         super.onStop()
-        AppUpdater.uiVisible = false
         binding.root.removeCallbacks(homePoll)
     }
 
@@ -437,21 +400,13 @@ class MainActivity : AppCompatActivity() {
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
-        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions, AppUpdater.readyVersion(this))
+        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions)
         if (lastHomeKey == key && content.childCount > 0) return
         lastHomeKey = key
 
         content.removeAllViews()
         loginErrorView = null
         loginButton = null
-        installButton = null
-
-        AppUpdater.readyVersion(this)?.let { version ->
-            val install = tonalButton(getString(R.string.btn_install_update, version)) { installUpdate() }
-            install.isEnabled = !Session.installing
-            installButton = install
-            content.addView(install.topMargin(8))
-        }
 
         when (focus) {
             HomeFocus.SETUP_GUIDE -> {
@@ -962,10 +917,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestBatteryExemption() {
         if (!batteryExempt()) {
-            val intent = Intent(batteryExemptionAction(BuildConfig.PLAY_STORE))
-            // The settings list Play builds open takes no package (CLIENT-037).
-            if (!BuildConfig.PLAY_STORE) intent.data = Uri.parse("package:$packageName")
-            runCatching { startActivity(intent) }
+            // Google Play restricts asking for the exemption directly, so
+            // open the list and let the user pick Virtue (CLIENT-037).
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 
@@ -1461,14 +1415,6 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
-/**
- * How the guide asks for the battery exemption. Google Play restricts the
- * direct request, so the Play build opens the settings list instead (CLIENT-037).
- */
-internal fun batteryExemptionAction(playStore: Boolean): String =
-    if (playStore) Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-    else Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
-
 /** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
 internal fun accountEmail(status: JSONObject): String =
     // optString alone would read a JSON null as the text "null".
@@ -1487,11 +1433,10 @@ internal fun homeScreenKey(
     state: String,
     status: JSONObject,
     permissionsGranted: Boolean,
-    readyVersion: String?,
 ): String {
     val partners = if (status.isNull("partner_count")) 0 else status.optInt("partner_count", 0)
     val lastScreenshot = status.optLong("last_screenshot_at_ms", 0)
     // CLIENT-033: a new announcement shows without waiting for anything else to change.
     val announcement = Announcement.fromStatus(status)
-    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$readyVersion/$announcement"
+    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$announcement"
 }

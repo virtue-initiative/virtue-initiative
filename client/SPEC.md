@@ -161,8 +161,8 @@ An OS sign-out or shutdown MUST stop the daemon cleanly without recording a user
 
 Shared rules for every platform that updates itself:
 
-- A build made locally or for a pull request MUST NOT update itself: Linux only with `auto-update-enabled` = `1` (CLIENT-023), macOS only with a baked-in feed URL (CLIENT-026), Android only for stable release builds (CLIENT-031). Windows updates come from the Store listing or flight it was installed from (CLIENT-029). iOS updates come from TestFlight and the app does nothing itself.
-- An update MUST follow the channel of the installed build: stable builds take stable releases, dev builds take dev releases (Linux, macOS). Android dev builds do not update at all.
+- A build made locally or for a pull request MUST NOT update itself: Linux only with `auto-update-enabled` = `1` (CLIENT-023), macOS only with a baked-in feed URL (CLIENT-026). Android does not update itself (CLIENT-037). Windows updates come from the Store listing or flight it was installed from (CLIENT-029). iOS updates come from TestFlight and the app does nothing itself.
+- An update MUST follow the channel of the installed build: stable builds take stable releases, dev builds take dev releases (Linux, macOS).
 - Installing an update MUST NOT require the user to stop monitoring first, and monitoring MUST NOT be stopped ahead of the install (macOS, Windows). The new version MUST come back on its own.
 - A failed check or install MUST be retried later without user action.
 
@@ -335,7 +335,7 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
 ## CLIENT-030 Android: Accessibility and background services
 
 - The Accessibility service "Virtue Screen Monitor" is the capture permission and MUST run the daemon loop while connected and not paused. Turning it off in Android's settings MUST stop the loop. While the app is running and signed in, and not paused, the app MUST first record a user stop (CORE-011, source `accessibility_off`) so partners hear at once, and turning it back on sends the matching `user_start` (CORE-022). The app MUST do this only when Android's list of enabled accessibility services (`Settings.Secure`) no longer holds the service, so a short disconnect that leaves the setting on (a service rebind, a `uiautomator` dump) records nothing.
-- The setup guide MUST match the running Android version. On Android 13+ it MUST add the "Allow restricted settings" steps for apps installed from a downloaded file, and on Android 13 and 14 also when the first launch was such an install (an in-app update does not lift the block there).
+- The setup guide MUST match the running Android version. On Android 13+ it MUST add the "Allow restricted settings" steps for apps installed from a downloaded file, and on Android 13 and 14 also when the first launch was such an install (an in-app update, which builds up to 0.1.10 made, does not lift the block there).
 - The persistent notification (channel "Virtue monitoring") MUST be shown while signed in, starting as soon as sign-in succeeds, not at the next keep-alive run. When notifications are allowed only after sign-in, it MUST appear by the time the user returns to the app, even if Android had stopped it meanwhile. Opening the app or the keep-alive run MUST NOT bring back a notification the user dismissed. It MUST read "Monitoring active" while the Accessibility service is connected, and otherwise "Monitoring stopped" with "Accessibility is off. Tap to turn it on.", and tapping it then MUST open Android's Accessibility settings (the app instead, until the disclosure is accepted, CLIENT-037). It MUST follow the service connecting and disconnecting. If Android refuses to start it, monitoring MUST continue without it.
 - Restarting the loop MUST queue the resume (CORE-022) rather than wait for it, and MUST wait up to 15 s for a previous loop to finish stopping.
 - Home MUST show a top app bar with the V logo and "Virtue Initiative" (together one link to the website) and an overflow menu labelled "More options", and below it exactly one focus area chosen by the headline state:
@@ -345,15 +345,7 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
   - active, waiting for first capture or paused: a ring, the headline, one sentence and buttons. Active and waiting MUST offer "Add partners" (no partners) or "Add more partners", which open the Partners page on the website, and "Pause monitoring", which MUST ask for confirmation first. Paused MUST offer "Resume monitoring".
 - The overflow menu MUST list "Setup steps", "Status details", "What Virtue monitors", "Report an issue" and, only when signed in, "Delete account" (CLIENT-037) and "Sign out" (which MUST ask for confirmation, then stop the loop and remove the persistent notification, and MUST also work while paused or with Accessibility off, by running the loop just long enough to log out), with the build label as a last item that cannot be selected. Each item except "Delete account" and "Sign out" MUST open a full screen with a back arrow, and Back MUST return to Home. Setup Steps MUST list all steps of the guide.
 - Status Details MUST open with a summary (state, headline, one sentence), then sections Account, Android, Screenshots and Problems of rows with a status dot, label and value, and a hint only when the user must act. The Android section MUST show Accessibility, Notifications and Battery; Notifications off and a restricted battery setting MUST be shown as a warning, not as an error. Everything else in CLIENT-007 MUST sit in a collapsed Advanced section with the "Open log file" and "Take test screenshot" buttons. Problems MUST show the newest recent error, as a warning for 24 hours and as neutral after that, since a past error needs no action. Advanced MUST list every recent error.
-- Recreating the activity (rotation, dark mode, font scale) MUST keep the current screen and everything typed, and MUST NOT allow a second sign-in, test screenshot, report or update install while one is running. The password MUST NOT be written to the saved instance state.
-
-## CLIENT-031 Android: updates
-
-- Stable release builds of the `direct` build (CLIENT-037) MUST check `https://virtueinitiative.org/android-update.json` every 6 hours and when the app opens, on unmetered networks only.
-- The feed MUST be `{"version", "url", "sha256"}`. It offers no update when it is not JSON, is `{}`, or when the version is not dot-separated non-negative integers, the URL is not `https://` (`http://` allowed only in debug builds), or the hash is not 64 hex digits (case-insensitive).
-- An update MUST be offered only when the feed version is numerically newer, comparing part by part with missing parts as 0. Equal or unparseable versions are not newer.
-- The APK MUST match the feed's SHA-256, have this app's package name and a higher version code, or be discarded. A downloaded APK MUST be rechecked against its hash before installing.
-- On Android 12+, when Virtue is its own installer of record and may install packages, it MUST install silently, but only while the app is not on screen. Otherwise it MUST post "Virtue update available" / "Tap to install version <v>." and show "Install update <v>", which opens Android's confirmation. A successful install MUST clear the downloaded APK and notification.
+- Recreating the activity (rotation, dark mode, font scale) MUST keep the current screen and everything typed, and MUST NOT allow a second sign-in, test screenshot or report while one is running. The password MUST NOT be written to the saved instance state.
 
 ## CLIENT-032 iOS: Safari extension
 
@@ -404,12 +396,14 @@ Labels MUST follow the platform's own convention, and sentence case where it has
 - Every platform: headlines, status text, field labels and hints MUST use sentence case. Names of OS settings, such as Accessibility or Screen Recording, keep the OS's capitalization.
 - Elsewhere in this spec a feature is named in title case (Status Details, Report an Issue). The label the user sees follows this section.
 
-## CLIENT-037 Android: disclosure and the Google Play build
+## CLIENT-037 Android: disclosure, Google Play rules and updates
 
-The Android app is built twice from one source: `direct`, the sideloaded APK, and `play`, the Google Play build. They MUST behave the same except as listed here.
+There is one Android build, and it MUST meet Google Play's rules whether it comes from Google Play or is sideloaded from the APK on GitHub Releases.
 
-- Until the user accepts it, both MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered.
+- Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered.
 - "Delete account" MUST open the Settings page of the web app of the server signed in to (CLIENT-034).
-- `play` MUST NOT update itself, and MUST NOT request `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` or `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
-- In `play`, "Request permissions" MUST open Android's battery optimization list in place of asking for the exemption, and the step MUST say what to choose there.
-- `play` MUST declare `isMonitoringTool` = `other` in its manifest.
+- The app MUST NOT update itself. Google Play updates the installs it made, and a sideloaded install is updated by installing a newer APK over it.
+- Builds up to 0.1.10 updated themselves. After one is replaced, the app MUST delete its downloaded APK, notification and scheduled checks. Those installs find the new version through the feed in LAND-011.
+- The app MUST NOT request `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` or `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+- "Request permissions" MUST open Android's battery optimization list in place of asking for the exemption, and the step MUST say what to choose there.
+- The manifest MUST declare `isMonitoringTool` = `other`.

@@ -53,7 +53,8 @@ object AccessibilitySetupGuide {
      * isn't readable by the app (the app-op behind it needs GET_APP_OPS_STATS),
      * so the guide keeps showing those steps until Accessibility is on.
      *
-     * An in-app update ([AppUpdater]) resets the install source. Android 15+
+     * An in-app update, which builds up to 0.1.10 made, resets the install
+     * source. Android 15+
      * lifts the block along with it, but Android 13 and 14 keep it, so there
      * the source first recorded by [recordInstallSource] counts too.
      */

@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap is specified so far. Other pages of the site have no sections here yet.
+Only the roadmap and the Android update feed are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -64,3 +64,11 @@ The page MUST be linked from the site footer, with the text "Plans and progress"
 ## LAND-010 Copy
 
 All text on the roadmap page and in roadmap items MUST follow the copy style checklist in the repository's `AGENTS.md`, and MUST use the names the apps use in their UI.
+
+## LAND-011 Android update feed
+
+Android builds up to 0.1.10 update themselves from `https://virtueinitiative.org/android-update.json`. Later builds do not read it (CLIENT-037), but the site MUST keep serving it for as long as such installs may exist.
+
+- The feed MUST be `{"version", "url", "sha256"}` for the newest stable release: its tag (dot-separated numbers), the `https` download URL of its `virtue-android-*.apk` asset, and the SHA-256 of that file.
+- When any of these is unknown the feed MUST be `{}`, which offers no update, and the site build MUST NOT fail.
+- Stable releases MUST keep publishing that APK to GitHub Releases, with the package name `org.virtueinitiative.virtue`, the same signing key, a higher version code than any earlier release, and a minimum Android version of 11.

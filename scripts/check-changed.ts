@@ -147,7 +147,7 @@ const AREAS: Area[] = [
     steps: [
       {
         cwd: 'client/android',
-        cmd: './gradlew --no-daemon :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug :app:assembleDebug',
+        cmd: './gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug',
       },
     ],
     unavailable: () =>

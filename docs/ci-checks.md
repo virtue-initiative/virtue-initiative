@@ -229,16 +229,16 @@ Run these on a machine with JDK 17, the Android SDK, NDK `26.1.10909125`, and th
 From `client/android/`:
 
 ```bash
-./gradlew --no-daemon -PrustProfile=debug :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug :app:assembleDebug
+./gradlew --no-daemon -PrustProfile=debug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 Notes:
 
 - CI also installs `cargo-ndk`.
-- Pushes to `staging` and `main` run this instead, to build the signed release APK (`direct`) and the Google Play bundle (`play`):
+- Pushes to `staging` and `main` run this instead, to build the signed release APK and the app bundle for Google Play:
 
 ```bash
-./gradlew --no-daemon -PrustProfile=release :app:lintDirectRelease :app:lintPlayRelease :app:assembleDirectRelease :app:bundlePlayRelease
+./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
 ```
 
 ### iOS client CI (`.github/workflows/client-ios.yml`)
