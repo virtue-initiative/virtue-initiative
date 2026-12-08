@@ -400,7 +400,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // api/SPEC.md API-069 to API-072.
+  // api/SPEC.md API-069 to API-074.
   getAdminAnnouncements: () => req<Announcement[]>('/admin/announcements'),
 
   createAdminAnnouncement: (payload: CreateAnnouncementPayload) =>

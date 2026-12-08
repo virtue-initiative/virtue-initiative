@@ -1330,6 +1330,6 @@ The client MUST send:
 
 The server MUST delete the announcement, so that no device is sent it from then on. It MUST respond **HTTP 404** for an unknown id and otherwise **HTTP 204**.
 
-### API-072 `PUT /admin/announcements/:id`
+### API-074 `PUT /admin/announcements/:id`
 
 The client MUST send the same body as API-070. The server MUST validate it in the same way and respond **HTTP 400** otherwise. It MUST respond **HTTP 404** for an unknown id. Otherwise it MUST update the announcement's message, link, level, platforms and version rule, keeping its `id` and `created_at` unchanged, and respond **HTTP 200** with the updated `Announcement`. As with API-070 and API-071, it MUST clear the server's announcement cache so devices see the change when they next fetch their settings (API-068).

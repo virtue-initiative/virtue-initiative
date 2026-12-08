@@ -1735,7 +1735,7 @@ export async function createAnnouncement(db: D1Database, input: Announcement) {
     .run();
 }
 
-// API-072: reading one announcement so an edit can keep its id and created_at.
+// API-074: reading one announcement so an edit can keep its id and created_at.
 export async function getAnnouncement(db: D1Database, id: string): Promise<Announcement | null> {
   const statement = db
     .prepare(
@@ -1747,7 +1747,7 @@ export async function getAnnouncement(db: D1Database, id: string): Promise<Annou
   return row ? { ...row, platforms: parseAnnouncementPlatforms(row.platforms) } : null;
 }
 
-// API-072: created_at is deliberately not updated.
+// API-074: created_at is deliberately not updated.
 export async function updateAnnouncement(db: D1Database, input: Announcement) {
   const result = await db
     .prepare(

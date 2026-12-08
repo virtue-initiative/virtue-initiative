@@ -130,7 +130,7 @@ describe('Announcement admin routes (API-069, API-070, API-071)', () => {
     ).toBe(200);
   });
 
-  it('edit an announcement without changing its id or created_at (API-072)', async () => {
+  it('edit an announcement without changing its id or created_at (API-074)', async () => {
     const cookie = await adminCookie();
     const original = await createAnnouncement(cookie, { message: 'Hi' });
     const res = await putAnnouncement(cookie, original.id, {
@@ -155,7 +155,7 @@ describe('Announcement admin routes (API-069, API-070, API-071)', () => {
     expect((await list.json()) as Announcement[]).toEqual([updated]);
   });
 
-  it('validate edits and 404 for an unknown id (API-072)', async () => {
+  it('validate edits and 404 for an unknown id (API-074)', async () => {
     const cookie = await adminCookie();
     const { id } = await createAnnouncement(cookie, { message: 'Hi' });
     const bad = [
@@ -232,7 +232,7 @@ describe('Announcements in device settings (API-068)', () => {
     expect(await deviceAnnouncement(device.refresh_token, '0.1.9')).toBeNull();
   });
 
-  it('send an edited announcement after the cache is cleared (API-072, API-068)', async () => {
+  it('send an edited announcement after the cache is cleared (API-074, API-068)', async () => {
     const cookie = await adminCookie();
     const device = await createDeviceForUser('admin@example.com');
     const { id } = await createAnnouncement(cookie, { message: 'Before' });

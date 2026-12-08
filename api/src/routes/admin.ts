@@ -176,7 +176,7 @@ admin.post('/announcements', validateZ('json', createAnnouncementSchema), async 
   return c.json(announcement);
 });
 
-// API-072. A malformed id is answered as unknown (API-004) by getAnnouncement.
+// API-074. A malformed id is answered as unknown (API-004) by getAnnouncement.
 admin.put('/announcements/:id', validateZ('json', createAnnouncementSchema), async (c) => {
   const body = c.req.valid('json');
   const existing = await getAnnouncement(c.env.DB, c.req.param('id'));

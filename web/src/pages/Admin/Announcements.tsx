@@ -49,7 +49,7 @@ function platformsLabel(platforms: string[] | null) {
   return platforms.map((p) => PLATFORM_LABELS[p as AnnouncementPlatform] ?? p).join(', ');
 }
 
-// web/SPEC.md WEB-072; api/SPEC.md API-068 to API-072.
+// web/SPEC.md WEB-072; api/SPEC.md API-068 to API-074.
 export function AnnouncementsSection() {
   const { push: pushToast } = useToast();
   const [announcements, setAnnouncements] = useState<Announcement[] | null>(null);
@@ -155,8 +155,6 @@ function AnnouncementForm({
   const [saving, trackSave] = usePromise();
   const platformsValid = values.allPlatforms || values.platforms.length > 0;
 
-  useEffect(() => setValues(initialValues(initial)), [initial]);
-
   function set<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }));
   }
@@ -206,11 +204,7 @@ function AnnouncementForm({
         />
       </Field>
       <div class="admin-flag-row">
-        <Field
-          label="Link (optional)"
-          id={`${idPrefix}-url`}
-          class="admin-flag-description-field"
-        >
+        <Field label="Link (optional)" id={`${idPrefix}-url`} class="admin-flag-description-field">
           <Input
             id={`${idPrefix}-url`}
             type="url"
