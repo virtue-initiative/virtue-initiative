@@ -137,6 +137,31 @@ The first System Login/Logout time observed (i.e. there is no prior value to com
 
 The core MUST expose the following methods to clients. Each blocks until the loop thread has applied and persisted the request, except `status`, which reads the last-committed state directly, and `request_stop`, which is fire-and-forget.
 
+Apps MUST reach every method except `request_stop`, `tick_once` and `queue_note_user_start` through the requests of CORE-030. Those three, and setting the core up, concern the process the core runs in, so each platform calls them natively.
+
+### CORE-030 Requests and replies
+
+The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON the same way whether it travels over the socket (CORE-025) or through a platform's native function (CLIENT-015):
+
+| Request                                                 | Reply                                      |
+| ------------------------------------------------------- | ------------------------------------------ |
+| `Login { email, password, device_name?, server? }`      | `LoggedIn { device_id }` (CORE-008)        |
+| `Logout`                                                | `Ack` (CORE-009)                           |
+| `Status`                                                | `Status { status }` (CORE-010)             |
+| `NoteUserStop { source }`                               | `Ack` (CORE-011)                           |
+| `NoteUserStart`                                         | `Ack` (CORE-022)                           |
+| `QueueUpload { upload }`                                | `Ack` (CORE-012)                           |
+| `FlushBatchNow`                                         | `Ack` (CORE-013)                           |
+| `ForceCapture`                                          | `Captured { outcome, message }` (CORE-021) |
+| `ReportIssue { message, contact_email?, include_logs }` | `Ack` (API-042)                            |
+
+- A request that fails MUST get `Error { code, message }` in its place. `code` is for programs and MUST be one of `unknown_request`, `invalid_request`, `not_running` or `failed`; `message` is for a person. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
+- The names and fields of the requests the socket carried before this section MUST stay as they were, so an app and a daemon from either side of an upgrade still understand each other's older requests. A field added to a request MUST be optional.
+- Logs MUST NOT contain the `Login` password, including when the request cannot be decoded.
+- `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured` or `pending`, and `message` the matching CLIENT-008 wording.
+- `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "message is required" before anything is sent.
+- When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`.
+
 ### CORE-008 login
 
 `login(email, password, device_name?, server?) -> device_id`
@@ -296,7 +321,7 @@ The default API base URL is fixed at build time. It and any server chosen at log
 
 ## CORE-025 Cross-process IPC
 
-On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-007 methods to them over a Unix socket, using one JSON message per line, and MUST serve one client at a time: once a client disconnects, the next MUST be served. If the daemon replies to `login` or `logout` with a failure that has an empty message, the caller MUST receive the message `login failed` or `logout failed` respectively.
+On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-030 requests to them over a Unix socket, one JSON message per line, answering each with one reply line. It MUST serve each connection independently, so that one client's slow request, such as a sign-in, MUST NOT hold up another client's `Status`. Requests on one connection are answered in order. A caller MUST stop waiting for a reply after 2 minutes, so a daemon that never answers cannot leave it waiting forever. A reply the caller cannot decode, as from a daemon of another version still running after an upgrade, MUST fail with a message saying to restart Virtue. If the daemon replies to `login` or `logout` with a failure that has an empty message, the caller MUST receive the message `login failed` or `logout failed` respectively.
 
 ## CORE-026 API error messages
 

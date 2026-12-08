@@ -17,7 +17,7 @@ Multi-platform Rust monitoring client. All platforms share `core/`; each platfor
 | Linux    | `linux/src/daemon.rs`             | Separate process, IPC socket (`core/src/ipc.rs`)                 |
 | macOS    | `mac/src/daemon.rs`               | Separate process, IPC socket                                     |
 | Windows  | `windows/src/resident_monitor.rs` | In-process, through `windows/src/ffi.rs`                         |
-| Android  | `android/rust/src/lib.rs`         | In-process, through JNI                                          |
+| Android  | `android/rust/src/lib.rs`         | In-process, through JNI `nativeRequest` (CORE-030)               |
 | iOS      | `ios/rust/src/lib.rs`             | In-process, through C FFI, in two processes; lifecycle check off |
 
 ## Key invariants (don't change without cross-component review)

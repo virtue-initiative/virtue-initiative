@@ -94,7 +94,7 @@ Timestamps MUST be shown in local time followed by a relative age in parentheses
 
 ## CLIENT-008 Test Screenshot
 
-A signed-in user MUST be able to request a test screenshot. The app MUST wait 10 s before it calls CORE-021, so the user can bring up the screen they want captured. It MUST then poll status every 0.5 s for up to 20 s and report one outcome, with the same wording on every platform:
+A signed-in user MUST be able to request a test screenshot. The app MUST wait 10 s before it calls CORE-021, so the user can bring up the screen they want captured. It MUST then poll status every 0.5 s for up to 20 s (the core's `ForceCapture` reply does this, CORE-030) and report one outcome, with the same wording on every platform:
 
 - Uploaded: "Screenshot uploaded. Check the web logs page to view it."
 - Not taken, screen unchanged: "No screenshot was taken: the screen hasn't changed since the last one."
@@ -178,8 +178,9 @@ Shared rules for every platform that updates itself:
 
 ## CLIENT-015 Communication between UI and daemon
 
-- Linux and macOS: the CLI, tray and app MUST reach the daemon over the Unix socket `daemon.sock` in the state directory. The daemon serves one connection at a time, so callers SHOULD open a fresh connection per request rather than holding it.
-- When the socket is unreachable, status readers MUST fall back to computing status from `event_state.json` with `is_running` false (CORE-010), so a stopped daemon still reads as signed in.
+- Linux and macOS: the CLI, tray and app MUST reach the daemon over the Unix socket `daemon.sock` in the state directory (CORE-025).
+- When the socket is unreachable, status readers MUST fall back to computing status from `event_state.json` with `is_running` false (CORE-010), so a stopped daemon still reads as signed in. Linux MUST answer Report an Issue the same way (CORE-030).
+- Android: the app MUST reach the core through one native function that takes a CORE-030 request and returns its reply. Its other native functions MUST only set up the core and start and stop the daemon loop.
 - The macOS app MUST distinguish a refused connection (Stopped) from a connection that does not answer (Unreachable, shown as "Unreachable (busy)") and MUST NOT treat Unreachable as stopped.
 - Windows: native calls MUST return nothing on success or an error message, and status calls MUST return JSON. A status payload that is not JSON MUST surface as an error. Session status MUST carry `loggedIn`, `buildLabel` and `email`; monitor status MUST carry `state`, `loggedIn`, `pendingRequestCount`, `lastError`, every CORE-010 field in camelCase, and `logDirectory`. Validation errors MUST read "email is required", "password is required" and "message is required"; a call that needs the monitor while it is not running MUST fail with "monitoring is not running". Strings returned by the native layer MUST be released through it.
 - iOS: the app and the Safari extension MUST share the monitoring switch, the Capture Next Safari Page request and the extension's heartbeat and capture state through App Group defaults.

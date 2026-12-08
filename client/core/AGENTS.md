@@ -17,6 +17,7 @@ See `../../docs/contracts.md` for the exact wire formats and constraints.
 
 ## Rules that are easy to break
 
+- **Apps reach the core through `Request` and `Reply`** (`src/request.rs`, CORE-030). A new thing an app can ask for is a new `Request` variant with optional fields, answered in `Daemon::handle`, not a new native export or socket message. Keep the existing variants' names and fields: an app and a daemon from either side of an upgrade must still understand each other.
 - **Only the loop thread mutates `DaemonState`.** Public `Daemon` methods (`login`, `logout`, `flush_batch_now`, ...) send a `DaemonRequest` and block on the reply. Code running on the loop thread must call the private `apply_*` function instead, or it deadlocks waiting on its own reply. `status()` is the one direct read.
 - **No in-process locking inside a tick.** Each tick and each batch of requests runs in `with_locked_state`, which takes the cross-process file lock, re-reads the state from disk and persists it at the end (CORE-016). Don't persist any other way, or iOS's two processes can lose each other's writes. `run_phases` works on that working copy. Network I/O happens in the `execute_*` steps, which can't touch state; they hand results back for the `commit_*` steps.
 - **Keep `PlatformHooks` minimal.** A new hook needs a reason no platform-independent code can provide. `PlatformHooks` is a blanket impl over `ScreenshotHooks + LifecycleHooks`; platforms implement those two.
