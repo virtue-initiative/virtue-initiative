@@ -49,9 +49,8 @@ pub struct DeviceState {
     pub hash_token: String,
 }
 
-/// Request body for `POST /bug-report` (API-042). Not part of `ApiTransport`/
-/// `MockApiClient` — this is a standalone diagnostic action, not part of the
-/// daemon's login/upload lifecycle those exist to test.
+/// Request body for `POST /bug-report` (API-042), sent by the core's
+/// `ReportIssue` request (CORE-030).
 #[derive(Debug, Clone, Serialize)]
 pub struct BugReportRequest<'a> {
     pub message: &'a str,
@@ -221,6 +220,15 @@ pub trait ApiTransport: Send + Sync {
     fn take_server_time_ms(&self) -> Option<i64> {
         None
     }
+    /// `POST /bug-report` (API-042). `credentials` attribute the report to
+    /// this device and send it to its server (CLIENT-034); `None` sends it
+    /// anonymously to the build's default server.
+    fn report_issue(
+        &self,
+        credentials: Option<&DeviceCredentials>,
+        request: &BugReportRequest,
+        log_file: Option<&[u8]>,
+    ) -> CoreResult<()>;
 }
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -289,6 +297,15 @@ impl HttpApiClient {
 }
 
 impl ApiTransport for HttpApiClient {
+    fn report_issue(
+        &self,
+        credentials: Option<&DeviceCredentials>,
+        request: &BugReportRequest,
+        log_file: Option<&[u8]>,
+    ) -> CoreResult<()> {
+        HttpApiClient::report_issue(self, credentials, request, log_file)
+    }
+
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let url = normalize_server_address(address)?;
         for candidate in server_candidates(&url) {

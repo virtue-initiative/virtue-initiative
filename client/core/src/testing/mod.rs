@@ -6,7 +6,9 @@ pub mod platform;
 pub mod rng;
 pub mod scenario;
 
-pub use api::{BatchCall, HashCall, MockApiClient, MockApiState, NotifyCall, RegisterDeviceCall};
+pub use api::{
+    BatchCall, BugReportCall, HashCall, MockApiClient, MockApiState, NotifyCall, RegisterDeviceCall,
+};
 pub use clock::MockClock;
 pub use dns::{FakeDnsCheckRunner, FakeDnsProbe};
 pub use fixtures::{tiny_png_bytes, tiny_png_screenshot};

@@ -25,7 +25,7 @@ use crate::module::screenshot::{
 };
 use crate::module::status;
 use crate::module::upload::{self, Upload, UploadState};
-use crate::platform::PlatformHooks;
+use crate::platform::{NoReportHooks, PlatformHooks, ReportHooks};
 use crate::rng::{OsRandomSource, RandomSource};
 use crate::state::{load_state, lock_state, store_state};
 use virtue_text_detection::ScreenshotOCR;
@@ -69,7 +69,7 @@ fn log_state_upgrade(saved_version: u32) {
 /// its own reply channel so a caller's public method can block until its
 /// request has been applied and persisted, the same way a direct locked call
 /// used to behave.
-enum DaemonRequest {
+pub(crate) enum DaemonRequest {
     Login {
         email: String,
         password: String,
@@ -179,12 +179,12 @@ impl DaemonState {
 /// which clones it once per tick, mutates the clone with no locking, then
 /// writes the result back (to `state` and to disk) before the next tick.
 pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
-    state: Arc<Mutex<DaemonState>>,
+    pub(crate) state: Arc<Mutex<DaemonState>>,
     request_tx: mpsc::Sender<DaemonRequest>,
     request_rx: Mutex<Option<mpsc::Receiver<DaemonRequest>>>,
     platform: P,
-    api: A,
-    config: Config,
+    pub(crate) api: A,
+    pub(crate) config: Config,
     state_path: PathBuf,
     classifier: Option<Arc<RiskClassifier>>,
     ocr: Option<Arc<ScreenshotOCR>>,
@@ -194,6 +194,8 @@ pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
     dns_check: Mutex<DnsCheckSlot>,
     dns_outcome_tx: mpsc::Sender<(u64, DnsCheckOutcome)>,
     dns_outcome_rx: Mutex<mpsc::Receiver<(u64, DnsCheckOutcome)>>,
+    /// What the platform adds to Report an Issue (CORE-030).
+    pub(crate) report: Arc<dyn ReportHooks>,
     /// Every time the daemon records, schedules or compares comes from here,
     /// not the system clock. See CORE-027.
     clock: Mutex<DaemonClock>,
@@ -232,6 +234,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             dns_check: Mutex::new(DnsCheckSlot::default()),
             dns_outcome_tx,
             dns_outcome_rx: Mutex::new(dns_outcome_rx),
+            report: Arc::new(NoReportHooks),
             clock: Mutex::new(clock),
         };
 
@@ -271,6 +274,13 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// (CORE-029) — used by the test [`Scenario`] harness to script answers.
     ///
     /// [`Scenario`]: crate::testing::Scenario
+    /// What this platform adds to Report an Issue (CORE-030). Without it, a
+    /// report says `unknown` and attaches no logs.
+    pub fn with_report_hooks(mut self, report: Arc<dyn ReportHooks>) -> Self {
+        self.report = report;
+        self
+    }
+
     pub fn with_dns_probe(mut self, dns: Arc<dyn DnsProbe>) -> Self {
         self.dns = dns;
         self
@@ -602,7 +612,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     // Each blocks on a fresh reply channel until the loop thread has applied
     // and persisted the request, matching the old locked-call contract.
 
-    fn call<T>(&self, build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest) -> CoreResult<T> {
+    pub(crate) fn call<T>(
+        &self,
+        build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest,
+    ) -> CoreResult<T> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.request_tx
             .send(build(reply_tx))
