@@ -7,10 +7,20 @@ unresolved LFS pointer.
 
 ## Where it came from
 
-It was converted offline from a source ONNX model, `nsfw_small_v1.onnx`, by a
-one-off example, `examples/onnx_to_nnef.rs` (since deleted). <!-- doc-check: ignore --> That example read the ONNX file
-with `tract-onnx`, called `into_typed()`, and wrote the result out as an NNEF
-tar with `tract-nnef`.
+The weights are the MobileNetV2 (1.4, 224 px) model from
+[GantMan/nsfw_model](https://github.com/GantMan/nsfw_model), release 1.2.0, MIT
+licensed. Its notice is in
+[`THIRD_PARTY_NOTICES.md`](../../../THIRD_PARTY_NOTICES.md), which must change if
+the model does.
+
+A copy was downloaded from Hugging Face (which repository was not recorded) and
+converted to ONNX with `tf2onnx`. The match with release 1.2.0 was checked by
+comparing weight bytes with the release's `saved_model.tflite`.
+
+`nsfw_small_v1.nnef.tar` was made from that ONNX file, `nsfw_small_v1.onnx`, by
+a one-off example, `examples/onnx_to_nnef.rs` (since deleted). <!-- doc-check: ignore --> That example read the ONNX
+file with `tract-onnx`, called `into_typed()`, and wrote the result out as an
+NNEF tar with `tract-nnef`.
 
 The conversion stopped at `into_typed()` on purpose. `into_optimized()` fuses
 ops (for example `OptMulByScalar`) that NNEF's serializer has no writer for, so
