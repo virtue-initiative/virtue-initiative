@@ -48,10 +48,20 @@ running (a stopped Linux or macOS service), the caller answers `Status` and
 `ReportIssue` itself with `SavedState::handle`, from the state file, and
 every other request fails with `not_running`.
 
-So far Linux and Android are on requests. macOS keeps its native wrapper
-around the socket client's older calls (`ClientController::login`, ...),
-which now send requests underneath. Windows and iOS still export one native
-function per operation.
+A platform with no loop running, iOS, answers with `Daemon::handle_once`
+instead: a request the loop would apply is applied by one `tick_once` on the
+caller's thread, so a `ForceCapture` takes its screenshot and uploads in that
+tick (CORE-015, CORE-021).
+
+Every status carries `protocol_version` (`request::PROTOCOL_VERSION`), which
+goes up whenever a request or reply changes, so an app can tell what an older
+daemon understands. `core/vectors/requests.json` holds an example of every
+request and reply (CORE-031). The Rust types, Kotlin, Swift (`VirtueKit`) and
+C# are each tested against it, so renaming a field on one side fails CI.
+
+Windows keeps one piece of its own: a sign-in goes through `Daemon::login`
+rather than `handle`, because the CLIENT-004 wording depends on which
+`CoreError` it failed with, which an error reply does not carry yet (#959).
 
 ## Where things are
 
@@ -126,9 +136,9 @@ daemon.run_forever(); // blocking; call from its own thread
 One flat struct, persisted to `event_state.json`. Its top-level keys (`auth`,
 `lifecycle`, `screenshot`, `upload`, `capture_availability`, `heartbeat`) are
 what installs already have on disk, so renaming one breaks every existing
-install. Later keys such as `dns_filter` default when absent. Some readers also
-bypass the daemon and read the `auth` key directly (`read_auth_state` in
-`client/mac/src/config.rs`, and the iOS bridge's signed-in check):
+install. Later keys such as `dns_filter` default when absent. Readers with no daemon at
+hand build status from it with `SavedState`, and the iOS bridge builds its
+status from it directly, since the other process may have changed it:
 
 ```rust
 pub struct DaemonState {
@@ -278,7 +288,7 @@ target_os = "macos"))]` rather than being gated at its `mod` declaration,
 ## Platform process model
 
 Every platform drives the **same** `Daemon`; only how each host language
-reaches it differs. All but the iOS Safari extension run `run_forever()`.
+reaches it differs. All but iOS run `run_forever()`.
 
 ### Linux / Mac — separate daemon process
 
@@ -293,10 +303,10 @@ independent daemon-loop plumbing, not part of the core alerting model.
 
 No separate process. `resident_monitor::start_monitoring()` builds a
 `Daemon` once, spawns `run_forever()` on a background thread, and holds
-`Arc<Daemon<...>>` in process-global state. `app_login`/`app_logout`/
-`status_snapshot`/the stop functions call the daemon's public methods
-directly, which send a `DaemonRequest` and block on the reply like any other
-caller.
+`Arc<Daemon<...>>` in process-global state. `virtue_windows_request` passes
+each request to `resident_monitor::request`, which hands it to
+`Daemon::handle`, or to `SavedState` while the monitor is stopped. The only
+other entry points start and stop the monitor and report its own state.
 
 ### Android — JNI entry points, one shared `Arc<Daemon>`
 
@@ -316,15 +326,17 @@ next loop.
 ### iOS — two processes, C FFI, lifecycle disabled
 
 `virtue_ios_native_init` builds one `Daemon<IosPlatformHooks, HttpApiClient>`
-and stores it in process-global state, same pattern as Android's JNI bridge;
-every other `virtue_ios_native_*` call is a direct method call on that shared
-daemon.
+and stores it in process-global state, same pattern as Android's JNI bridge.
+Both processes send requests through `virtue_ios_native_request`, which
+answers `Status` and `ReportIssue` from the state file and everything else
+with `Daemon::handle_once`.
 
 Two processes do this against the same state file. The Safari extension does
 the monitoring: its native message handler calls `virtue_ios_native_tick_once`
 once per message, because the OS only keeps that process alive for one
-message's round trip. The app runs `run_forever()` only for the length of a
-call that blocks on the loop, such as sign-in. The file lock in `with_locked_state`
+message's round trip, and sends a `ForceCapture` request in its place when the
+app has asked for a test capture. The app never runs a loop: a sign-in or a
+pause is applied by the one tick `handle_once` runs. The file lock in `with_locked_state`
 keeps them from overwriting each other's state (CORE-016).
 
 `IosPlatformHooks::lifecycle_enabled()` returns `false`: the monitoring

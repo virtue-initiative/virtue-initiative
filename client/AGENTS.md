@@ -12,13 +12,13 @@ Multi-platform Rust monitoring client. All platforms share `core/`; each platfor
 
 ## Where each platform enters the core
 
-| Platform | Entry point                       | How the UI reaches the daemon                                    |
-| -------- | --------------------------------- | ---------------------------------------------------------------- |
-| Linux    | `linux/src/daemon.rs`             | Separate process, IPC socket (`core/src/ipc.rs`)                 |
-| macOS    | `mac/src/daemon.rs`               | Separate process, IPC socket                                     |
-| Windows  | `windows/src/resident_monitor.rs` | In-process, through `windows/src/ffi.rs`                         |
-| Android  | `android/rust/src/lib.rs`         | In-process, through JNI `nativeRequest` (CORE-030)               |
-| iOS      | `ios/rust/src/lib.rs`             | In-process, through C FFI, in two processes; lifecycle check off |
+| Platform | Entry point                       | How the UI reaches the daemon                                     |
+| -------- | --------------------------------- | ----------------------------------------------------------------- |
+| Linux    | `linux/src/daemon.rs`             | Separate process, IPC socket (`core/src/ipc.rs`)                  |
+| macOS    | `mac/src/daemon.rs`               | Separate process, IPC socket, through `virtue_mac_native_request` |
+| Windows  | `windows/src/resident_monitor.rs` | In-process, through `virtue_windows_request` (CORE-030)           |
+| Android  | `android/rust/src/lib.rs`         | In-process, through JNI `nativeRequest` (CORE-030)                |
+| iOS      | `ios/rust/src/lib.rs`             | In-process, `virtue_ios_native_request`, two processes, no loop   |
 
 ## Key invariants (don't change without cross-component review)
 
