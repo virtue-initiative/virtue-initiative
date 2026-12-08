@@ -46,6 +46,20 @@ describe('POST /bug-report (API-042)', () => {
     expect(report!.attachmentFileNames).toEqual([]);
   });
 
+  it('keeps a multi-line report subject on one line without splitting an emoji (API-042)', async () => {
+    const message = `${'A'.repeat(77)}\r\n\t🙂${'B'.repeat(10)}`;
+    const { form } = bugReportForm({ message });
+    const res = await SELF.fetch(`${BASE}/bug-report`, { method: 'POST', body: form });
+
+    expect(res.status).toBe(204);
+
+    const report = (await listEmailDeliveries()).find((d) => d.kind === 'bug_report');
+    expect(report).toBeTruthy();
+    expect(report!.subject).toBe(`Issue report: ${'A'.repeat(77)} 🙂B`);
+    expect(report!.subject).not.toMatch(/[\r\n]/);
+    expect(report!.text).toContain(message);
+  });
+
   it('attaches the authenticated user to the report when a web session is present', async () => {
     const { cookie } = await signupAndGetCookie('bug-reporter@example.com');
     const { form } = bugReportForm({ message: 'Something is broken.' });

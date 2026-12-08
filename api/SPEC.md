@@ -1160,7 +1160,7 @@ The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) wit
 
 The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
 
-The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity.
+The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity. The report email's subject MUST be a single line.
 
 The server SHOULD set the Reply-To header to the `contact_email` or the email of the authenticated account.
 
