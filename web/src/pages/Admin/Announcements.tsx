@@ -376,7 +376,8 @@ function AnnouncementCard({
         </Button>
       </div>
 
-      <Dialog dialogRef={editDialogRef} onCancel={() => setEditing(false)}>
+      {/* onClose also covers the × button and a click outside. */}
+      <Dialog dialogRef={editDialogRef} onClose={() => setEditing(false)}>
         <DialogHeader>Edit announcement</DialogHeader>
         {editing && (
           <AnnouncementForm

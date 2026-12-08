@@ -504,6 +504,21 @@ describe('Admin', () => {
     });
   });
 
+  it('drops unsaved edits when the dialog is closed (WEB-072)', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await screen.findByText(TEST_ANNOUNCEMENT.message);
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const dialog = screen.getByText('Edit announcement').closest('dialog')!;
+    await user.clear(within(dialog).getByLabelText('Message'));
+    await user.type(within(dialog).getByLabelText('Message'), 'Not saved');
+    await user.click(within(dialog).getByRole('button', { name: /close/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+
+    expect(within(dialog).getByLabelText('Message')).toHaveValue(TEST_ANNOUNCEMENT.message);
+  });
+
   it('deletes an announcement after confirming (WEB-072, WEB-020)', async () => {
     let deleted: unknown;
     server.use(
