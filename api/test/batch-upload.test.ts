@@ -143,7 +143,10 @@ describe('POST /d/batch metadata validation (API-038)', () => {
     const res = await uploadBatch(device.refresh_token, rawForm(mutate(validMetadata(userId))));
 
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'Invalid request data' });
+    expect(await res.json()).toMatchObject({
+      code: 'invalid_request',
+      error: 'The request is not valid. Check what you entered and try again.',
+    });
     await expectNothingStored();
     // The hash state is only reset once a batch is stored.
     expect(getHashState(device.id).seq).toBe(3);

@@ -468,7 +468,10 @@ describe('POST /logout (API-018)', () => {
     );
 
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Internal server error' });
+    expect(await res.json()).toEqual({
+      code: 'internal_error',
+      error: 'Something went wrong on our side. Try again later.',
+    });
     expect(res.headers.get('set-cookie') ?? '').toMatch(/refresh_token=;/);
     expect(logged).toHaveBeenCalledWith('[logout] failed to delete session', expect.any(Error));
   });

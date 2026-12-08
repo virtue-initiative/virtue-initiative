@@ -715,6 +715,7 @@ describe('POST /login (API-016)', () => {
     expect(res.status).toBe(403);
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(await res.json()).toEqual({
+      code: 'email_unverified',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
     const verification = (await deliveriesOfKind('email_verification')).at(-1)!;
