@@ -91,7 +91,7 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     if (error instanceof FullScanError) {
       return apiError(c, {
         code: 'query_full_scan',
-        message: 'Query would scan a large table. Add a filter or allow the scan.',
+        error: 'Query would scan a large table. Add a filter or allow the scan.',
         status: 400,
         details: { code: 'full_scan', tables: error.tables, plan: error.plan },
       });
@@ -99,7 +99,7 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     if (error instanceof InvalidAdminQueryError) {
       return apiError(c, {
         code: 'invalid_query',
-        message: 'The query is not valid. Check it and try again.',
+        error: 'The query is not valid. Check it and try again.',
         status: 400,
         details: { message: error.message },
       });
@@ -107,7 +107,7 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     const message = error instanceof Error ? error.message : String(error);
     return apiError(c, {
       code: 'query_failed',
-      message: 'The query failed. Check it and try again.',
+      error: 'The query failed. Check it and try again.',
       status: 400,
       details: { message },
     });
@@ -158,7 +158,7 @@ admin.put(
     if (!(await findFeatureFlag(c.env.DB, key))) {
       return apiError(c, {
         code: 'flag_not_found',
-        message: 'That feature flag does not exist. Check the key and try again.',
+        error: 'That feature flag does not exist. Check the key and try again.',
         status: 404,
       });
     }
@@ -166,7 +166,7 @@ admin.put(
     if (!updated) {
       return apiError(c, {
         code: 'user_not_found',
-        message: 'That user does not exist. Check the email and try again.',
+        error: 'That user does not exist. Check the email and try again.',
         status: 404,
       });
     }

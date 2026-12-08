@@ -53,7 +53,7 @@ partners.post(
       return apiError(c, {
         code: 'cannot_invite_self',
         // Released web clients match this exact string to read details (API-075).
-        message: 'Bad Request',
+        error: 'Bad Request',
         status: 400,
         details: { email: ['Cannot invite yourself'] },
       });
@@ -73,7 +73,7 @@ partners.post(
     if (existing && existing.id !== replaced?.id) {
       return apiError(c, {
         code: 'partnership_exists',
-        message: 'A partnership already exists with that address. Remove it before inviting again.',
+        error: 'A partnership already exists with that address. Remove it before inviting again.',
         status: 409,
       });
     }
@@ -145,7 +145,7 @@ partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (
   } catch {
     return apiError(c, {
       code: 'invalid_invite',
-      message: 'Invalid or expired invite. Ask for a new invitation.',
+      error: 'Invalid or expired invite. Ask for a new invitation.',
       status: 400,
     });
   }
@@ -161,7 +161,7 @@ partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (
   ) {
     return apiError(c, {
       code: 'invalid_invite',
-      message: 'Invalid or expired invite. Ask for a new invitation.',
+      error: 'Invalid or expired invite. Ask for a new invitation.',
       status: 400,
     });
   }
@@ -170,7 +170,7 @@ partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (
   if (!owner) {
     return apiError(c, {
       code: 'invalid_invite',
-      message: 'Invalid or expired invite. Ask for a new invitation.',
+      error: 'Invalid or expired invite. Ask for a new invitation.',
       status: 400,
     });
   }
@@ -200,7 +200,7 @@ partners.post(
     } catch {
       return apiError(c, {
         code: 'invalid_invite',
-        message: 'Invalid or expired invite. Ask for a new invitation.',
+        error: 'Invalid or expired invite. Ask for a new invitation.',
         status: 400,
       });
     }
@@ -210,7 +210,7 @@ partners.post(
     if (!currentUser || !invite) {
       return apiError(c, {
         code: 'invalid_invite',
-        message: 'Invalid or expired invite. Ask for a new invitation.',
+        error: 'Invalid or expired invite. Ask for a new invitation.',
         status: 400,
       });
     }
@@ -222,7 +222,7 @@ partners.post(
     if (invite.status !== 'pending') {
       return apiError(c, {
         code: 'invalid_invite',
-        message: 'Invalid or expired invite. Ask for a new invitation.',
+        error: 'Invalid or expired invite. Ask for a new invitation.',
         status: 400,
       });
     }
@@ -234,7 +234,7 @@ partners.post(
     ) {
       return apiError(c, {
         code: 'invalid_invite',
-        message: 'Invalid or expired invite. Ask for a new invitation.',
+        error: 'Invalid or expired invite. Ask for a new invitation.',
         status: 400,
       });
     }
@@ -242,7 +242,7 @@ partners.post(
     if (invite.watching_user_id === userId) {
       return apiError(c, {
         code: 'own_partner_invite',
-        message: 'You cannot accept your own partner invite. Ask someone else to accept it.',
+        error: 'You cannot accept your own partner invite. Ask someone else to accept it.',
         status: 409,
       });
     }
@@ -256,7 +256,7 @@ partners.post(
     if (existing) {
       return apiError(c, {
         code: 'partnership_exists',
-        message: 'A partnership with this person already exists. Check your Partners page.',
+        error: 'A partnership with this person already exists. Check your Partners page.',
         status: 409,
       });
     }

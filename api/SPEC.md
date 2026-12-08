@@ -1358,11 +1358,10 @@ Every error response MUST be built by the same helper in the API server. This in
 An error response MUST carry:
 
 - `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning; a new situation MUST get a new code rather than reuse one.
-- `message`: a full sentence for a person, saying what happened and what to do. It MUST be present on every error response and MUST be safe to show as is.
-- `error`: the same string as `message`, because released clients read `error`.
+- `error`: a full sentence for a person, saying what happened and what to do. It MUST be present on every error response and MUST be safe to show as is.
 
 A failed email and password check MUST use `code` `invalid_credentials`.
 
 An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs, such as `first_seq` and `seq` on a `batch_already_stored` conflict (API-038). Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
 
-Codes already read by clients MUST keep their names: `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). The `error` strings `Bad Request`, `Unauthorized` and `Not found` are read verbatim by released clients and MUST keep those exact values even though they predate the `message` rule. Any other `error` string a released client matches on MUST also keep its exact value.
+Codes already read by clients MUST keep their names: `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). The `error` strings `Bad Request`, `Unauthorized` and `Not found` are read verbatim by released clients and MUST keep those exact values even though they are not full sentences. Any other `error` string a released client matches on MUST also keep its exact value.

@@ -99,7 +99,7 @@ newsletter.post('/newsletter/unsubscribe', async (c) => {
       ? c.json({ ok: true })
       : apiError(c, {
           code: 'unknown_token',
-          message: 'That unsubscribe link is not valid. Check the link and try again.',
+          error: 'That unsubscribe link is not valid. Check the link and try again.',
           status: 400,
         });
   }

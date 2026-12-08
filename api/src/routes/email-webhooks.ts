@@ -69,14 +69,14 @@ emailWebhooks.post('/email/sns', async (c) => {
   if (!parseTopicArnAllowlist(c.env.SNS_TOPIC_ARNS).includes(body.TopicArn)) {
     return apiError(c, {
       code: 'invalid_sns_topic',
-      message: 'The SNS topic is not allowed. Check the server configuration.',
+      error: 'The SNS topic is not allowed. Check the server configuration.',
       status: 403,
     });
   }
   if (!(await verifySnsSignature(body))) {
     return apiError(c, {
       code: 'invalid_sns_signature',
-      message: 'The SNS signature is not valid. Check the message and try again.',
+      error: 'The SNS signature is not valid. Check the message and try again.',
       status: 403,
     });
   }
@@ -85,7 +85,7 @@ emailWebhooks.post('/email/sns', async (c) => {
     if (!body.SubscribeURL || !isSnsUrl(body.SubscribeURL)) {
       return apiError(c, {
         code: 'invalid_subscribe_url',
-        message: 'The subscription URL is not valid. Check the message and try again.',
+        error: 'The subscription URL is not valid. Check the message and try again.',
         status: 403,
       });
     }

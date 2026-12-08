@@ -193,7 +193,7 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   if (result.status === 'invalid') {
     return apiError(c, {
       code: 'invalid_credentials',
-      message: 'Wrong email or password.',
+      error: 'Wrong email or password.',
       status: 401,
     });
   }
@@ -219,7 +219,7 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   if (!settings) {
     return apiError(c, {
       code: 'hash_server_not_configured',
-      message: 'The server is not set up correctly. Try again later.',
+      error: 'The server is not set up correctly. Try again later.',
       status: 500,
     });
   }
@@ -248,7 +248,7 @@ deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), asyn
   if (!settings) {
     return apiError(c, {
       code: 'hash_server_not_configured',
-      message: 'The server is not set up correctly. Try again later.',
+      error: 'The server is not set up correctly. Try again later.',
       status: 500,
     });
   }
@@ -354,8 +354,7 @@ async function notifyAboutDeviceLogout(
 
 const hashChainMoved = {
   code: 'hash_chain_moved',
-  message:
-    'The device hashed more events after this batch was built. Send a new batch to continue.',
+  error: 'The device hashed more events after this batch was built. Send a new batch to continue.',
   status: 409,
 } as const;
 
@@ -407,7 +406,7 @@ deviceOnly.post(
       console.error(`[batch] hash server returned a malformed hash for device ${device.id}`);
       return apiError(c, {
         code: 'invalid_hash',
-        message: 'The hash server returned an invalid hash. Try again later.',
+        error: 'The hash server returned an invalid hash. Try again later.',
         status: 502,
       });
     }
@@ -420,7 +419,7 @@ deviceOnly.post(
         // and the device never got that response.
         return apiError(c, {
           code: 'batch_already_stored',
-          message:
+          error:
             'This batch begins with events that were already stored. Send a new batch to continue.',
           status: 409,
           fields: { first_seq: firstSeq, seq: hashState.seq },
@@ -492,7 +491,7 @@ deviceOnly.post(
     if (!settings) {
       return apiError(c, {
         code: 'hash_server_not_configured',
-        message: 'The server is not set up correctly. Try again later.',
+        error: 'The server is not set up correctly. Try again later.',
         status: 500,
       });
     }

@@ -119,7 +119,7 @@ app.onError((error, c) => {
       error.res ??
       apiError(c, {
         code: 'invalid_request',
-        message: INVALID_REQUEST_MESSAGE,
+        error: INVALID_REQUEST_MESSAGE,
         status: error.status as ContentfulStatusCode,
         details: { message: error.message },
       })

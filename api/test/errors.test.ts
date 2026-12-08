@@ -4,8 +4,8 @@ import worker from '../src/index';
 
 const BASE = 'https://api.example.com';
 
-function expected(code: string, message: string) {
-  return { code, message, error: message };
+function expected(code: string, error: string) {
+  return { code, error };
 }
 
 function post(path: string, body: string, headers: Record<string, string> = {}) {
@@ -63,7 +63,7 @@ describe('Error responses (API-075)', () => {
     );
   });
 
-  it('keeps an unexpected failure out of the message (API-075)', async () => {
+  it('keeps an unexpected failure out of the error text (API-075)', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failingDb = {
       prepare() {

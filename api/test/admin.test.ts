@@ -54,7 +54,6 @@ describe('Admin access control (API-051)', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       code: 'forbidden',
-      message: 'You do not have permission to do that. Ask an administrator for access.',
       error: 'You do not have permission to do that. Ask an administrator for access.',
     });
   });

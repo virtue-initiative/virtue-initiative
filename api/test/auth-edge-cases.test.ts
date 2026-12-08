@@ -470,7 +470,6 @@ describe('POST /logout (API-018)', () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({
       code: 'internal_error',
-      message: 'Something went wrong on our side. Try again later.',
       error: 'Something went wrong on our side. Try again later.',
     });
     expect(res.headers.get('set-cookie') ?? '').toMatch(/refresh_token=;/);

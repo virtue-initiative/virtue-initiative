@@ -243,7 +243,6 @@ describe('Auth routes', () => {
     expect(signupRes.status).toBe(400);
     expect(await signupRes.json()).toEqual({
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
       error: 'Invalid or expired verification token. Request a new link and try again.',
     });
 
@@ -280,7 +279,6 @@ describe('Auth routes', () => {
     expect(badRes.status).toBe(400);
     expect(await badRes.json()).toEqual({
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
       error: 'Invalid or expired verification token. Request a new link and try again.',
     });
 
@@ -304,7 +302,6 @@ describe('Auth routes', () => {
     expect(claimedRes.status).toBe(400);
     expect(await claimedRes.json()).toEqual({
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
       error: 'Invalid or expired verification token. Request a new link and try again.',
     });
   });
@@ -351,7 +348,6 @@ describe('Auth routes', () => {
     expect(loginRes.status).toBe(403);
     expect(await loginRes.json()).toEqual({
       code: 'email_unverified',
-      message: 'Please verify your email before logging in. A verification email has been sent.',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
 
@@ -458,7 +454,6 @@ describe('Auth routes', () => {
     expect(bad.status).toBe(400);
     expect(await bad.json()).toMatchObject({
       code: 'invalid_request',
-      message: 'The request is not valid. Check what you entered and try again.',
       error: 'The request is not valid. Check what you entered and try again.',
     });
     expect(await readSettings()).toMatchObject({ email_frequency: 'weekly', timezone: 'UTC' });

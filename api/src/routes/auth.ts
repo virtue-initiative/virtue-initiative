@@ -76,7 +76,7 @@ import { apiError, type ErrorContext, internalError, invalidRequest } from '../l
 function accountNotFound(c: ErrorContext) {
   return apiError(c, {
     code: 'account_not_found',
-    message: 'User account not found. Log in again.',
+    error: 'User account not found. Log in again.',
     status: 404,
   });
 }
@@ -369,7 +369,7 @@ auth.post('/signup-request', validateZ('json', signupRequestSchema), async (c) =
   ) {
     return apiError(c, {
       code: 'turnstile_failed',
-      message: 'We could not verify that you are human. Reload the page and try again.',
+      error: 'We could not verify that you are human. Reload the page and try again.',
       status: 403,
     });
   }
@@ -379,7 +379,7 @@ auth.post('/signup-request', validateZ('json', signupRequestSchema), async (c) =
   if (await findPermanentEmailBounce(c.env.DB, normalizedEmail)) {
     return apiError(c, {
       code: 'email_bounced',
-      message: EMAIL_BOUNCED_ERROR,
+      error: EMAIL_BOUNCED_ERROR,
       status: 422,
     });
   }
@@ -422,7 +422,7 @@ auth.post('/signup/validate', validateZ('json', signupValidateSchema), async (c)
   if (!record) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
       status: 400,
     });
   }
@@ -431,7 +431,7 @@ auth.post('/signup/validate', validateZ('json', signupValidateSchema), async (c)
   if (existingUser) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
       status: 400,
     });
   }
@@ -457,7 +457,7 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
   if (!record) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
       status: 400,
     });
   }
@@ -472,7 +472,7 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     await consumeEmailToken(c.env.DB, record, Date.now());
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired verification token. Request a new link and try again.',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
       status: 400,
     });
   }
@@ -540,7 +540,7 @@ auth.post('/login', validateZ('json', loginSchema), async (c) => {
   if (result.status === 'invalid') {
     return apiError(c, {
       code: 'invalid_credentials',
-      message: 'Wrong email or password.',
+      error: 'Wrong email or password.',
       status: 401,
     });
   }
@@ -629,7 +629,7 @@ auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema
   ) {
     return apiError(c, {
       code: 'invalid_dns_filter_domain',
-      message: `Virtue could not open https://${dns_filter_domain}. Use a domain with a working website, such as example.net.`,
+      error: `Virtue could not open https://${dns_filter_domain}. Use a domain with a working website, such as example.net.`,
       status: 400,
     });
   }
@@ -713,7 +713,7 @@ auth.post(
     if (!(await verifyPasswordAuth(decoded.data.current_password_auth, user.password_hash))) {
       return apiError(c, {
         code: 'incorrect_password',
-        message: 'Current password is incorrect. Check it and try again.',
+        error: 'Current password is incorrect. Check it and try again.',
         status: 403,
       });
     }
@@ -722,7 +722,7 @@ auth.post(
     if (user.xwing_pub_key && !decoded.data.encrypted_xwing_priv_key) {
       return apiError(c, {
         code: 'stale_key_material',
-        message: 'Reload this page, then change your password again.',
+        error: 'Reload this page, then change your password again.',
         status: 400,
       });
     }
@@ -740,7 +740,7 @@ auth.post(
       // Another request changed the password between our check and the update.
       return apiError(c, {
         code: 'incorrect_password',
-        message: 'Current password is incorrect. Check it and try again.',
+        error: 'Current password is incorrect. Check it and try again.',
         status: 403,
       });
     }
@@ -767,7 +767,7 @@ auth.delete('/user', authenticateWebSession(), validateZ('query', deleteUserSche
   if (confirm_email.trim().toLowerCase() !== user.email) {
     return apiError(c, {
       code: 'email_mismatch',
-      message: 'Confirmation email does not match your account email. Type it again.',
+      error: 'Confirmation email does not match your account email. Type it again.',
       status: 400,
     });
   }
@@ -796,7 +796,7 @@ auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), 
   if (!record || !record.user_id) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired token. Request a new one and try again.',
+      error: 'Invalid or expired token. Request a new one and try again.',
       status: 400,
     });
   }
@@ -810,7 +810,7 @@ auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), 
       await sendEmailInUseNotice(c, existingUser);
       return apiError(c, {
         code: 'invalid_token',
-        message: 'Invalid or expired token. Request a new one and try again.',
+        error: 'Invalid or expired token. Request a new one and try again.',
         status: 400,
       });
     }
@@ -868,7 +868,7 @@ auth.post('/password-reset/validate', validateZ('json', passwordResetValidateSch
   if (!record || !record.user_id) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired token. Request a new one and try again.',
+      error: 'Invalid or expired token. Request a new one and try again.',
       status: 400,
     });
   }
@@ -877,7 +877,7 @@ auth.post('/password-reset/validate', validateZ('json', passwordResetValidateSch
   if (!user) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired token. Request a new one and try again.',
+      error: 'Invalid or expired token. Request a new one and try again.',
       status: 400,
     });
   }
@@ -903,7 +903,7 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
   if (!record || !record.user_id) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired token. Request a new one and try again.',
+      error: 'Invalid or expired token. Request a new one and try again.',
       status: 400,
     });
   }
@@ -912,7 +912,7 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
   if (!user) {
     return apiError(c, {
       code: 'invalid_token',
-      message: 'Invalid or expired token. Request a new one and try again.',
+      error: 'Invalid or expired token. Request a new one and try again.',
       status: 400,
     });
   }

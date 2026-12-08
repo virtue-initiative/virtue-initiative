@@ -145,7 +145,6 @@ describe('POST /d/batch metadata validation (API-038)', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       code: 'invalid_request',
-      message: 'The request is not valid. Check what you entered and try again.',
       error: 'The request is not valid. Check what you entered and try again.',
     });
     await expectNothingStored();

@@ -38,7 +38,6 @@ describe('Per-device rate limiting (API-034)', () => {
     const limited = responses.find((res: Response) => res.status === 429)!;
     expect(await limited.json()).toEqual({
       code: 'too_many_requests',
-      message: 'Too many requests. Wait a moment and try again.',
       error: 'Too many requests. Wait a moment and try again.',
     });
   }, 20000); // 130 concurrent requests can outrun the default 10s timeout under CI load
@@ -98,7 +97,6 @@ describe('Per-IP rate limiting of the account lookup routes (API-012, API-015)',
       const limited = responses.find((res: Response) => res.status === 429)!;
       expect(await limited.json()).toEqual({
         code: 'too_many_requests',
-        message: 'Too many requests. Wait a moment and try again.',
         error: 'Too many requests. Wait a moment and try again.',
       });
 

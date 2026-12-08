@@ -7,7 +7,7 @@ export type ErrorContext = Pick<Context, 'json'>;
 
 interface ApiErrorOptions {
   code: string;
-  message: string;
+  error: string;
   status: ContentfulStatusCode;
   details?: unknown;
   /** Extra top-level fields an endpoint has always included in its error body. */
@@ -15,17 +15,15 @@ interface ApiErrorOptions {
 }
 
 /**
- * API-075: the single place every API error response is built. `error` repeats
- * `message` because released clients read it; `details` and `fields` keep the
- * shape each endpoint has always returned.
+ * API-075: the single place every API error response is built. `details` and
+ * `fields` keep the shape each endpoint has always returned.
  */
 export function apiError(c: ErrorContext, options: ApiErrorOptions) {
-  const { code, message, status, details, fields } = options;
+  const { code, error, status, details, fields } = options;
   return c.json(
     {
       code,
-      message,
-      error: message,
+      error,
       ...(details === undefined ? {} : { details }),
       ...fields,
     },
@@ -38,7 +36,7 @@ export function notFound(c: ErrorContext) {
   return apiError(c, {
     code: 'not_found',
     // Released web clients match this exact string (API-075).
-    message: 'Not found',
+    error: 'Not found',
     status: 404,
   });
 }
@@ -48,7 +46,7 @@ export function unauthorized(c: ErrorContext) {
   return apiError(c, {
     code: 'unauthorized',
     // Released web clients match this exact string (API-075).
-    message: 'Unauthorized',
+    error: 'Unauthorized',
     status: 401,
   });
 }
@@ -57,7 +55,7 @@ export function unauthorized(c: ErrorContext) {
 export function forbidden(c: ErrorContext) {
   return apiError(c, {
     code: 'forbidden',
-    message: 'You do not have permission to do that. Ask an administrator for access.',
+    error: 'You do not have permission to do that. Ask an administrator for access.',
     status: 403,
   });
 }
@@ -66,7 +64,7 @@ export function forbidden(c: ErrorContext) {
 export function rateLimited(c: ErrorContext) {
   return apiError(c, {
     code: 'too_many_requests',
-    message: 'Too many requests. Wait a moment and try again.',
+    error: 'Too many requests. Wait a moment and try again.',
     status: 429,
   });
 }
@@ -78,7 +76,7 @@ export const INVALID_REQUEST_MESSAGE =
 export function invalidRequest(c: ErrorContext, error: z.core.$ZodError) {
   return apiError(c, {
     code: 'invalid_request',
-    message: INVALID_REQUEST_MESSAGE,
+    error: INVALID_REQUEST_MESSAGE,
     status: 400,
     details: z.treeifyError(error),
   });
@@ -88,7 +86,7 @@ export function invalidRequest(c: ErrorContext, error: z.core.$ZodError) {
 export function internalError(c: ErrorContext, error?: unknown) {
   return apiError(c, {
     code: 'internal_error',
-    message: 'Something went wrong on our side. Try again later.',
+    error: 'Something went wrong on our side. Try again later.',
     status: 500,
     details:
       error === undefined
@@ -101,7 +99,7 @@ export function internalError(c: ErrorContext, error?: unknown) {
 export function versionGone(c: ErrorContext) {
   return apiError(c, {
     code: 'version_gone',
-    message: 'This API version is no longer supported. Update the app to continue.',
+    error: 'This API version is no longer supported. Update the app to continue.',
     status: 410,
   });
 }
