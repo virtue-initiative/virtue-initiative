@@ -65,7 +65,7 @@ The page MUST be linked from the site footer, with the text "Plans and progress"
 
 All text on the roadmap page and in roadmap items MUST follow the copy style checklist in the repository's `AGENTS.md`, and MUST use the names the apps use in their UI.
 
-## LAND-011 Android update feed
+## LAND-012 Android update feed
 
 Android builds up to 0.1.10 update themselves from `https://virtueinitiative.org/android-update.json`. Later builds do not read it (CLIENT-037), but the site MUST keep serving it for as long as such installs may exist.
 

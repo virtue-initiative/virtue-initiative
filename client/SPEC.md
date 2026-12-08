@@ -403,7 +403,7 @@ There is one Android build, and it MUST meet Google Play's rules whether it come
 - Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered.
 - "Delete account" MUST open the Settings page of the web app of the server signed in to (CLIENT-034).
 - The app MUST NOT update itself. Google Play updates the installs it made, and a sideloaded install is updated by installing a newer APK over it.
-- Builds up to 0.1.10 updated themselves. After one is replaced, the app MUST delete its downloaded APK, notification and scheduled checks. Those installs find the new version through the feed in LAND-011.
+- Builds up to 0.1.10 updated themselves. After one is replaced, the app MUST delete its downloaded APK, notification and scheduled checks. Those installs find the new version through the feed in LAND-012.
 - The app MUST NOT request `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` or `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 - "Request permissions" MUST open Android's battery optimization list in place of asking for the exemption, and the step MUST say what to choose there.
 - The manifest MUST declare `isMonitoringTool` = `other`.

@@ -30,7 +30,7 @@ monitoring. `ProjectionPermissionStore.kt` is a leftover MediaProjection helper 
 ## Updates
 
 The app doesn't update itself, because Google Play forbids it and there is only one build.
-Builds up to 0.1.10 did, from `https://virtueinitiative.org/android-update.json` (LAND-011).
+Builds up to 0.1.10 did, from `https://virtueinitiative.org/android-update.json` (LAND-012).
 Android lets such a build install the new APK without asking when it is its own installer of
 record, since the permission that matters is the one the old build holds. `RetiredUpdater`
 removes what the old updater left behind.

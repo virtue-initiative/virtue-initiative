@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
  * Writes the Android self-update feed served at
  * https://virtueinitiative.org/android-update.json. Android builds up to
  * 0.1.10 update themselves from it. Newer builds don't read it, but it must
- * keep being served so older installs can move up (LAND-011).
+ * keep being served so older installs can move up (LAND-012).
  *
  * Only the stable release is offered: dev builds never self-updated. The feed
  * points at the stable release's APK and carries the SHA-256 GitHub reports

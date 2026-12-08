@@ -10,7 +10,7 @@ const asset = {
 const release = { tag_name: '0.1.11', assets: [asset] };
 
 describe('Android update feed', () => {
-  it('LAND-011 offers the APK of the newest stable release', () => {
+  it('LAND-012 offers the APK of the newest stable release', () => {
     expect(feedFor({ stableRelease: release })).toEqual({
       version: '0.1.11',
       url: asset.browser_download_url,
@@ -18,7 +18,7 @@ describe('Android update feed', () => {
     });
   });
 
-  it('LAND-011 offers nothing when a part is unknown', () => {
+  it('LAND-012 offers nothing when a part is unknown', () => {
     expect(feedFor({})).toEqual({});
     expect(feedFor({ stableRelease: { ...release, assets: [] } })).toEqual({});
     expect(
