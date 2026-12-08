@@ -1,11 +1,13 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use virtue_core::ipc::ClientController;
-use virtue_core::module::status;
-use virtue_core::{AuthState, Config, DaemonState, ServiceStatus};
+use anyhow::{Context, Result, anyhow};
+use virtue_core::api::HttpApiClient;
+use virtue_core::{Config, CoreResult, Reply, Request, SavedState, ServiceStatus};
+
+use crate::report::MacReport;
 
 const DEFAULT_BASE_API_URL: &str = virtue_core::DEFAULT_API_BASE_URL;
 
@@ -77,37 +79,31 @@ pub fn build_core_config(paths: &ClientPaths) -> Config {
     )
 }
 
-/// Read the daemon's persisted auth state (`event_state.json`'s `auth` key).
-/// Returns the default (logged-out) state if the file is missing or malformed.
-pub fn read_auth_state(state_dir: &Path) -> Result<AuthState> {
-    let path = state_dir.join("event_state.json");
-    if !path.exists() {
-        return Ok(AuthState::default());
-    }
-    let bytes = fs::read(&path)?;
-    let state: serde_json::Value = serde_json::from_slice(&bytes)?;
-    if let Some(auth) = state.get("auth")
-        && !auth.is_null()
-    {
-        return Ok(serde_json::from_value(auth.clone())?);
-    }
-    Ok(AuthState::default())
+/// Sends `request` to the daemon, or answers it from the saved state when
+/// the daemon is not running (CORE-030).
+pub fn request(paths: &ClientPaths, request: Request) -> Reply {
+    let sock = paths.state_dir.join("daemon.sock");
+    virtue_core::ipc::request(&sock, request, || saved_state(paths))
 }
 
-/// The current service status: live from the daemon over IPC when it's
-/// reachable, or computed from its last state persisted to disk otherwise
-/// (e.g. the launchd agent is stopped) — the daemon process not running is
-/// not the same as the user being logged out. Either way this goes through
-/// `virtue_core::module::status::build`, the same pure function the daemon
-/// itself uses, so the two paths can't drift apart. See CORE-010.
+fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
+    let config = build_core_config(paths);
+    let api = HttpApiClient::new(&config)?;
+    Ok(SavedState {
+        config,
+        state_path: paths.state_dir.join("event_state.json"),
+        api,
+        report: Arc::new(MacReport::new(paths)),
+    })
+}
+
+/// The current service status: live from the daemon when it's reachable, or
+/// computed from its saved state otherwise (CORE-010), since the daemon not
+/// running is not the same as the user being logged out.
 pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
-    let sock = paths.state_dir.join("daemon.sock");
-    if let Ok(mut client) = ClientController::connect(&sock)
-        && let Ok(status) = client.get_status()
-    {
-        return Ok(status);
+    match request(paths, Request::Status) {
+        Reply::Status { status } => Ok(*status),
+        Reply::Error(error) => Err(anyhow!(error.message)),
+        other => Err(anyhow!("unexpected reply to status: {other:?}")),
     }
-    let state_path = paths.state_dir.join("event_state.json");
-    let state: DaemonState = virtue_core::load_state(&state_path)?;
-    Ok(status::build(&state, &build_core_config(paths), false))
 }

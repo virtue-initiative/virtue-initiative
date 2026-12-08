@@ -1,63 +1,14 @@
 import Foundation
+import VirtueKit
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @_silgen_name("virtue_mac_native_init")
 private func virtue_mac_native_init() -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_login")
-private func virtue_mac_native_login(
-    _ email: UnsafePointer<CChar>?,
-    _ password: UnsafePointer<CChar>?,
-    _ deviceName: UnsafePointer<CChar>?,
-    _ server: UnsafePointer<CChar>?
-) -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_logout")
-private func virtue_mac_native_logout() -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_report_issue")
-private func virtue_mac_native_report_issue(
-    _ message: UnsafePointer<CChar>?,
-    _ contactEmail: UnsafePointer<CChar>?,
-    _ includeLogs: Bool
-) -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_is_logged_in")
-private func virtue_mac_native_is_logged_in() -> Bool
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_get_device_id")
-private func virtue_mac_native_get_device_id() -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_get_account_email")
-private func virtue_mac_native_get_account_email() -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_get_remembered_server")
-private func virtue_mac_native_get_remembered_server() -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_get_status_json")
-private func virtue_mac_native_get_status_json() -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_poll_daemon_status")
-private func virtue_mac_native_poll_daemon_status() -> Int32
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_request_user_stop")
-private func virtue_mac_native_request_user_stop(
-    _ source: UnsafePointer<CChar>?
-) -> UnsafeMutablePointer<CChar>?
-
-// swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_mac_native_force_capture")
-private func virtue_mac_native_force_capture() -> UnsafeMutablePointer<CChar>?
+@_silgen_name("virtue_mac_native_request")
+private func virtue_mac_native_request(_ request: UnsafePointer<CChar>?)
+    -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @_silgen_name("virtue_mac_native_check_capture_permission_now")
@@ -109,23 +60,23 @@ private func virtue_mac_native_daemon_exe_path(
 @_silgen_name("virtue_mac_native_free_string")
 private func virtue_mac_native_free_string(_ value: UnsafeMutablePointer<CChar>?)
 
-/// Result of a single daemon status poll. The daemon's lifecycle module
-/// always reports `is_running: true` when it can answer a `StatusRequest`,
-/// so the meaningful distinction is *how* the poll failed: a refused
-/// connection means the daemon is genuinely gone, while a timeout means it
-/// is alive but busy (e.g. blocked on a login network call).
-enum DaemonStatus: Int32 {
-    case running = 0
-    case stopped = 1
-    case unreachable = 2
-}
+/// Result of a single daemon status poll (CLIENT-015). A running daemon
+/// answers with `is_running: true`. A refused connection means the daemon is
+/// genuinely gone, and the core then answers from the saved state with
+/// `is_running: false`. Any other failure, such as a timeout, means it is
+/// alive but busy (e.g. blocked on a login network call).
+enum DaemonStatus {
+    case running
+    case stopped
+    case unreachable
 
-/// `{"outcome": …, "message": …}` on success, `{"error": …}` on failure —
-/// the shape `virtue_mac_native_force_capture` returns.
-private struct ForceCaptureReport: Decodable {
-    let outcome: String?
-    let message: String?
-    let error: String?
+    init(reply: CoreReply) {
+        switch reply {
+        case .status(let status): self = status.isRunning ? .running : .stopped
+        case .error("not_running", _): self = .stopped
+        default: self = .unreachable
+        }
+    }
 }
 
 /// A Screen Recording check from a new process (CLIENT-025).
@@ -151,88 +102,47 @@ enum NativeBridge {
         }
     }
 
+    /// Sends one CORE-030 request to the core and returns its reply. Goes to
+    /// the daemon over its socket, so call it off the main actor.
+    static func request(_ json: String) -> CoreReply {
+        let reply = json.withCString { requestCString in
+            consumeOptionalString(virtue_mac_native_request(requestCString))
+        }
+        return CoreReply.decode(fromJson: reply)
+    }
+
+    static func status() -> CoreReply {
+        request(CoreRequest.status)
+    }
+
     /// `server` is a self-hosted server address, or nil for the default
     /// server (CLIENT-034).
     static func login(email: String, password: String, deviceName: String, server: String?)
-        -> String?
+        -> CoreReply
     {
-        callReturningError {
-            email.withCString { emailCString in
-                password.withCString { passwordCString in
-                    deviceName.withCString { deviceNameCString in
-                        withOptionalCString(server) { serverCString in
-                            virtue_mac_native_login(
-                                emailCString, passwordCString, deviceNameCString, serverCString)
-                        }
-                    }
-                }
-            }
-        }
+        request(
+            CoreRequest.login(
+                email: email, password: password, deviceName: deviceName, server: server))
     }
 
     static func logout() -> String? {
-        callReturningError {
-            virtue_mac_native_logout()
-        }
+        request(CoreRequest.logout).errorMessage
     }
 
     static func reportIssue(message: String, contactEmail: String?, includeLogs: Bool) -> String? {
-        callReturningError {
-            message.withCString { messageCString in
-                withOptionalCString(contactEmail) { contactEmailCString in
-                    virtue_mac_native_report_issue(messageCString, contactEmailCString, includeLogs)
-                }
-            }
-        }
+        request(
+            CoreRequest.reportIssue(
+                message: message, contactEmail: contactEmail, includeLogs: includeLogs)
+        ).errorMessage
     }
 
-    static func isLoggedIn() -> Bool {
-        virtue_mac_native_is_logged_in()
-    }
-
-    static func getDeviceId() -> String? {
-        consumeOptionalString(virtue_mac_native_get_device_id())
-    }
-
-    static func getStatusJson() -> String? {
-        consumeOptionalString(virtue_mac_native_get_status_json())
-    }
-
-    static func getAccountEmail() -> String? {
-        consumeOptionalString(virtue_mac_native_get_account_email())
-    }
-
-    /// The core's remembered server, or nil for the default (CLIENT-034).
-    static func getRememberedServer() -> String? {
-        consumeOptionalString(virtue_mac_native_get_remembered_server())
-    }
-
-    static func pollDaemonStatus() -> DaemonStatus {
-        DaemonStatus(rawValue: virtue_mac_native_poll_daemon_status()) ?? .stopped
-    }
-
-    static func requestUserStop(source: String) -> String? {
-        callReturningError {
-            source.withCString { sourceCString in
-                virtue_mac_native_request_user_stop(sourceCString)
-            }
-        }
-    }
-
-    /// Runs a forced capture and waits for its batch to land. The native side
-    /// answers with the message to show — either the shared outcome wording
-    /// from `virtue_core::force_capture`, or an error.
+    /// Runs a forced capture and waits for its batch to land. The core
+    /// answers with the message to show (CLIENT-008), or an error.
     static func forceCapture() -> ForceCaptureResult {
-        guard let json = consumeOptionalString(virtue_mac_native_force_capture()),
-            let data = json.data(using: .utf8),
-            let payload = try? JSONDecoder().decode(ForceCaptureReport.self, from: data)
-        else {
-            return .failed("the native layer returned no result")
+        switch request(CoreRequest.forceCapture) {
+        case .captured(_, let message): return .finished(message)
+        case let reply: return .failed(reply.errorMessage ?? "unexpected reply")
         }
-        if let error = payload.error {
-            return .failed(error)
-        }
-        return .finished(payload.message ?? "Test screenshot finished.")
     }
 
     /// Asks a new daemon process, so a change made while the app runs shows
@@ -305,15 +215,5 @@ enum NativeBridge {
         _ call: () -> UnsafeMutablePointer<CChar>?
     ) -> String? {
         consumeOptionalString(call())
-    }
-
-    private static func withOptionalCString<Result>(
-        _ value: String?,
-        _ body: (UnsafePointer<CChar>?) -> Result
-    ) -> Result {
-        guard let value else {
-            return body(nil)
-        }
-        return value.withCString(body)
     }
 }

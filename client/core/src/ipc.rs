@@ -27,8 +27,6 @@ use std::time::Duration;
 use crate::api::ApiTransport;
 use crate::daemon::Daemon;
 use crate::error::{CoreError, CoreResult};
-use crate::model::ServiceStatus;
-use crate::module::upload::Upload;
 use crate::platform::PlatformHooks;
 use crate::request::{self, ErrorCode, Reply, Request, SavedState};
 
@@ -122,6 +120,15 @@ pub fn request<A: ApiTransport>(
 ) -> Reply {
     let result = ClientController::connect(sock).and_then(|mut client| client.request(&request));
     match result {
+        Ok(Reply::Error(error)) if error.message.is_empty() => {
+            // CORE-025: an older daemon could fail a request with no message.
+            let what = match request {
+                Request::Login { .. } => "login",
+                Request::Logout => "logout",
+                _ => "request",
+            };
+            Reply::error(error.code, format!("{what} failed"))
+        }
         Ok(reply) => reply,
         Err(err) if is_not_running(&err) => match saved() {
             Ok(saved) => saved.handle(request),
@@ -196,74 +203,6 @@ impl ClientController {
                     .to_string(),
             )
         })
-    }
-
-    // The methods below are the macOS app's older calls, kept on top of
-    // `request` until it moves to requests itself.
-
-    /// Returns the device ID. `server` is a server address the user chose
-    /// (CORE-028), or `None` for the build's default.
-    pub fn login(
-        &mut self,
-        email: &str,
-        password: &str,
-        device_name: Option<&str>,
-        server: Option<&str>,
-    ) -> CoreResult<String> {
-        match self.request(&Request::Login {
-            email: email.into(),
-            password: password.into(),
-            device_name: device_name.map(String::from),
-            server: server.map(String::from),
-        })? {
-            Reply::LoggedIn { device_id } => Ok(device_id),
-            other => Err(unexpected(other, "login")),
-        }
-    }
-
-    pub fn logout(&mut self) -> CoreResult<()> {
-        self.expect_ack(&Request::Logout, "logout")
-    }
-
-    pub fn get_status(&mut self) -> CoreResult<ServiceStatus> {
-        match self.request(&Request::Status)? {
-            Reply::Status { status } => Ok(*status),
-            other => Err(unexpected(other, "status")),
-        }
-    }
-
-    pub fn request_user_stop(&mut self, source: &str) -> CoreResult<()> {
-        let request = Request::NoteUserStop {
-            source: source.into(),
-        };
-        self.expect_ack(&request, "user stop")
-    }
-
-    pub fn queue_upload(&mut self, upload: Upload) -> CoreResult<()> {
-        self.expect_ack(&Request::QueueUpload { upload }, "queue upload")
-    }
-
-    pub fn flush_batch_now(&mut self) -> CoreResult<()> {
-        self.expect_ack(&Request::FlushBatchNow, "flush")
-    }
-
-    fn expect_ack(&mut self, request: &Request, what: &str) -> CoreResult<()> {
-        match self.request(request)? {
-            Reply::Ack => Ok(()),
-            other => Err(unexpected(other, what)),
-        }
-    }
-}
-
-/// An error reply as the error it reports, with `<what> failed` in place of
-/// an empty message (CORE-025).
-fn unexpected(reply: Reply, what: &str) -> CoreError {
-    match reply {
-        Reply::Error(error) if error.message.is_empty() => {
-            CoreError::Remote(format!("{what} failed"))
-        }
-        Reply::Error(error) => CoreError::Remote(error.message),
-        _ => CoreError::Ipc(format!("unexpected reply to {what}")),
     }
 }
 
@@ -348,7 +287,9 @@ mod tests {
         let _daemon = spawn_test_daemon(&sock);
 
         let mut controller = ClientController::connect(&sock).expect("connect");
-        let status = controller.get_status().expect("status");
+        let Reply::Status { status } = controller.request(&Request::Status).expect("status") else {
+            panic!("expected a status reply");
+        };
         assert!(status.is_running);
         assert!(!status.is_authenticated);
 
@@ -412,13 +353,16 @@ mod tests {
         let slow_sock = sock.clone();
         thread::spawn(move || {
             let mut slow = ClientController::connect(&slow_sock).expect("connect slow");
-            let _ = slow.login("user@example.com", "password", None, None);
+            let _ = slow.request(&login());
         });
         thread::sleep(Duration::from_millis(100));
 
         let started = Instant::now();
         let mut fast = ClientController::connect(&sock).expect("connect fast");
-        assert!(fast.get_status().is_ok());
+        assert!(matches!(
+            fast.request(&Request::Status),
+            Ok(Reply::Status { .. })
+        ));
         assert!(
             started.elapsed() < Duration::from_secs(5),
             "status waited {:?} behind the sign-in",
@@ -435,11 +379,17 @@ mod tests {
         let _daemon = spawn_test_daemon(&sock);
 
         let mut first = ClientController::connect(&sock).expect("connect first");
-        assert!(first.get_status().is_ok());
+        assert!(matches!(
+            first.request(&Request::Status),
+            Ok(Reply::Status { .. })
+        ));
         drop(first);
 
         let mut second = ClientController::connect(&sock).expect("connect second");
-        assert!(second.get_status().is_ok());
+        assert!(matches!(
+            second.request(&Request::Status),
+            Ok(Reply::Status { .. })
+        ));
 
         let _ = std::fs::remove_file(&sock);
     }
@@ -505,21 +455,35 @@ mod tests {
         Some(Reply::error(ErrorCode::Failed, "").to_json())
     }
 
+    fn error_message(reply: Reply) -> String {
+        match reply {
+            Reply::Error(error) => error.message,
+            other => panic!("expected an error, got {other:?}"),
+        }
+    }
+
+    fn no_saved_state() -> CoreResult<SavedState<MockApiClient>> {
+        panic!("the daemon is running")
+    }
+
+    fn login() -> Request {
+        Request::Login {
+            email: "user@example.com".to_string(),
+            password: "password".into(),
+            device_name: None,
+            server: None,
+        }
+    }
+
     // CORE-025: cross-process IPC.
     #[test]
     fn empty_login_error_becomes_default_remote_message() {
         let sock = test_sock_path("login-empty-error");
         spawn_stub(&sock, empty_error());
 
-        let mut controller = ClientController::connect(&sock).expect("connect");
-        let err = controller
-            .login("user@example.com", "password", None, None)
-            .expect_err("login should fail");
+        let reply = request(&sock, login(), no_saved_state);
 
-        match err {
-            CoreError::Remote(message) => assert_eq!(message, "login failed"),
-            other => panic!("expected CoreError::Remote, got {other:?}"),
-        }
+        assert_eq!(error_message(reply), "login failed");
         let _ = std::fs::remove_file(&sock);
     }
 
@@ -529,13 +493,9 @@ mod tests {
         let sock = test_sock_path("logout-empty-error");
         spawn_stub(&sock, empty_error());
 
-        let mut controller = ClientController::connect(&sock).expect("connect");
-        let err = controller.logout().expect_err("logout should fail");
+        let reply = request(&sock, Request::Logout, no_saved_state);
 
-        match err {
-            CoreError::Remote(message) => assert_eq!(message, "logout failed"),
-            other => panic!("expected CoreError::Remote, got {other:?}"),
-        }
+        assert_eq!(error_message(reply), "logout failed");
         let _ = std::fs::remove_file(&sock);
     }
 
@@ -547,11 +507,8 @@ mod tests {
         let old_reply = r#"{"LoginResult":{"success":true,"error":null,"device_id":"d"}}"#;
         spawn_stub(&sock, Some(old_reply.to_string()));
 
-        let mut controller = ClientController::connect(&sock).expect("connect");
-        let err = controller
-            .login("user@example.com", "password", None, None)
-            .expect_err("an unknown reply should fail");
-        assert!(err.to_string().contains("Restart Virtue"), "{err}");
+        let message = error_message(request(&sock, login(), no_saved_state));
+        assert!(message.contains("Restart Virtue"), "{message}");
         let _ = std::fs::remove_file(&sock);
     }
 

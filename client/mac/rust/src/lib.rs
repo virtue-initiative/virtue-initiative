@@ -1,23 +1,18 @@
 use std::ffi::{CStr, CString};
-use std::os::raw::{c_char, c_int};
+use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use once_cell::sync::OnceCell;
 use virtue_core::ipc::ClientController;
-use virtue_core::{AuthState, Reply, Request};
+use virtue_core::{ErrorCode, Reply, Request};
 use virtue_mac_platform::capture::{
     AccessCheck, CHECK_ACCESS_TIMEOUT, check_access_in_new_process, request_screen_capture_access,
 };
-use virtue_mac_platform::config::{ClientPaths, build_core_config, read_auth_state};
+use virtue_mac_platform::config::ClientPaths;
 use virtue_mac_platform::launch_agent;
 
 static CORE: OnceCell<MacCore> = OnceCell::new();
-
-const DAEMON_STATUS_RUNNING: c_int = 0;
-const DAEMON_STATUS_STOPPED: c_int = 1;
-const DAEMON_STATUS_UNREACHABLE: c_int = 2;
 
 struct MacCore {
     paths: ClientPaths,
@@ -41,254 +36,20 @@ pub extern "C" fn virtue_mac_native_init() -> *mut c_char {
     into_c_result(result)
 }
 
-/// `server` is a self-hosted server address, or null for the default server
-/// (CLIENT-034).
+/// The one way the app reaches the core (CORE-030, CLIENT-015): takes a JSON
+/// request and returns its JSON reply, which the caller frees with
+/// `virtue_mac_native_free_string`. Goes to the daemon over its socket, or,
+/// when the daemon is not running, is answered from the saved state.
 #[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_login(
-    email: *const c_char,
-    password: *const c_char,
-    device_name: *const c_char,
-    server: *const c_char,
-) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let email = c_string_or_empty(email);
-        let password = c_string_or_empty(password);
-        let device_name = c_string_or_empty(device_name);
-        let server = Some(c_string_or_empty(server)).filter(|s| !s.trim().is_empty());
-        let sock = core.paths.state_dir.join("daemon.sock");
-        let mut client = ClientController::connect(&sock)
-            .context("failed to connect to daemon (is it running?)")?;
-        client
-            .login(&email, &password, Some(&device_name), server.as_deref())
-            .context("login failed")?;
-        Ok(())
-    })();
-    into_c_result(result)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_logout() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let sock = core.paths.state_dir.join("daemon.sock");
-        let mut client = ClientController::connect(&sock)
-            .context("failed to connect to daemon (is it running?)")?;
-        client.logout().context("logout failed")?;
-        // Do NOT stop the daemon — the app remains open and the user can log
-        // back in.
-        Ok(())
-    })();
-    into_c_result(result)
-}
-
-/// Submits `POST /bug-report` (API-042). `contact_email` is treated as unset
-/// when blank. Reads the device's refresh token straight off disk, same
-/// disk-fallback approach Linux/Windows use, so a report can be attributed to
-/// this device even when the resident daemon isn't reachable over IPC;
-/// gathers macOS version info via `sw_vers`; and, when `include_logs` is
-/// true, reads/redacts/trims the last two days of the daemon's own
-/// rotated log files (`paths.logs_dir`) for the optional attachment.
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_report_issue(
-    message: *const c_char,
-    contact_email: *const c_char,
-    include_logs: bool,
-) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let message = c_string_or_empty(message).trim().to_string();
-        if message.is_empty() {
-            return Err(anyhow!("message is required"));
-        }
-        let contact_email = c_string_or_empty(contact_email);
-        let contact_email =
-            (!contact_email.trim().is_empty()).then(|| contact_email.trim().to_string());
-
-        let credentials = local_auth_state(core).device_credentials;
-
-        let platform_details = mac_platform_details();
-        let logs = include_logs
-            .then(|| virtue_core::logging::recent_logs(&core.paths.logs_dir))
-            .flatten();
-
-        let config = build_core_config(&core.paths);
-        let api = virtue_core::api::HttpApiClient::new(&config)?;
-        api.report_issue(
-            credentials.as_ref(),
-            &virtue_core::api::BugReportRequest {
-                message: &message,
-                contact_email: contact_email.as_deref(),
-                platform: "macos",
-                app_version: virtue_core::BUILD_LABEL,
-                platform_details: Some(&platform_details),
-            },
-            logs.as_deref(),
-        )
-        .context("failed to submit bug report")?;
-        Ok(())
-    })();
-    into_c_result(result)
-}
-
-/// Best-effort "ProductName ProductVersion (Build BuildVersion)" string via
-/// `sw_vers`, e.g. `"macOS 14.5 (Build 23F79)"`. Falls back to a fixed
-/// placeholder on any error, mirroring the Windows client's registry-read
-/// fallback in `windows_platform_details`.
-fn mac_platform_details() -> String {
-    let product_name = sw_vers("-productName");
-    let product_version = sw_vers("-productVersion");
-    let build_version = sw_vers("-buildVersion");
-
-    let mut parts = Vec::new();
-    if let Some(product_name) = product_name {
-        parts.push(product_name);
-    }
-
-    let version_part = match (product_version, build_version) {
-        (Some(version), Some(build)) => Some(format!("{version} (Build {build})")),
-        (Some(version), None) => Some(version),
-        (None, Some(build)) => Some(format!("Build {build}")),
-        (None, None) => None,
+pub extern "C" fn virtue_mac_native_request(request_json: *const c_char) -> *mut c_char {
+    let json = c_string_or_empty(request_json);
+    let reply = match core() {
+        Ok(core) => virtue_core::request::handle_json(&json, |request| {
+            virtue_mac_platform::config::request(&core.paths, request)
+        }),
+        Err(err) => Reply::error(ErrorCode::Failed, format!("{err:#}")).to_json(),
     };
-    if let Some(version_part) = version_part {
-        parts.push(version_part);
-    }
-
-    if parts.is_empty() {
-        "macOS (unknown version)".to_string()
-    } else {
-        parts.join(" ")
-    }
-}
-
-fn sw_vers(flag: &str) -> Option<String> {
-    Command::new("sw_vers")
-        .arg(flag)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_is_logged_in() -> bool {
-    core()
-        .map(|c| local_auth_state(c).device_credentials.is_some())
-        .unwrap_or(false)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_get_device_id() -> *mut c_char {
-    let device_id = core()
-        .ok()
-        .and_then(|c| local_auth_state(c).device_credentials)
-        .map(|d| d.device_id);
-    optional_string_to_c(device_id)
-}
-
-/// The core status's account email (CORE-010), read from the state file so it
-/// is there with the daemon stopped, or null when there is none. Used to
-/// pre-fill the "Report an Issue" contact-email field (CLIENT-016).
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_get_account_email() -> *mut c_char {
-    let email = core().ok().and_then(|c| local_auth_state(c).account_email);
-    optional_string_to_c(email)
-}
-
-/// The core's remembered server (CORE-010), read from the state file so it is
-/// there before the daemon is up, or null for the default server. Prefills the
-/// sign-in form (CLIENT-034).
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_get_remembered_server() -> *mut c_char {
-    let server = core()
-        .ok()
-        .and_then(|c| local_auth_state(c).remembered_server);
-    optional_string_to_c(server)
-}
-
-/// Returns a JSON-serialized `ServiceStatus` (caller frees with
-/// `virtue_mac_native_free_string`), or null if the daemon can't be reached.
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_get_status_json() -> *mut c_char {
-    let json = (|| -> Result<String> {
-        let core = core()?;
-        let sock = core.paths.state_dir.join("daemon.sock");
-        let mut client = ClientController::connect(&sock)?;
-        let status = client.get_status()?;
-        Ok(serde_json::to_string(&status)?)
-    })();
-    match json {
-        Ok(value) => string_to_c(value),
-        Err(_) => std::ptr::null_mut(),
-    }
-}
-
-/// Poll the daemon, distinguishing a refused connection (daemon genuinely
-/// stopped, `1`) from a timeout/IPC error (daemon alive but busy, `2`). A
-/// successful status response always means running (`0`), since the
-/// lifecycle module hardcodes `is_running: true` whenever it can answer a
-/// status request at all.
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_poll_daemon_status() -> c_int {
-    let Ok(core) = core() else {
-        return DAEMON_STATUS_STOPPED;
-    };
-    let sock = core.paths.state_dir.join("daemon.sock");
-    match ClientController::connect(&sock) {
-        Err(_) => DAEMON_STATUS_STOPPED,
-        Ok(mut client) => match client.get_status() {
-            Ok(_) => DAEMON_STATUS_RUNNING,
-            Err(_) => DAEMON_STATUS_UNREACHABLE,
-        },
-    }
-}
-
-/// Tell the daemon a user requested a stop, and wait for a status round-trip
-/// on the same connection, guaranteeing the daemon processed it before the
-/// caller proceeds to stop the launch agent.
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_request_user_stop(source: *const c_char) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let source = c_string_or_empty(source);
-        let sock = core.paths.state_dir.join("daemon.sock");
-        let mut client = ClientController::connect(&sock)
-            .context("failed to connect to daemon (is it running?)")?;
-        client.request_user_stop(&source)?;
-        let _ = client.get_status();
-        Ok(())
-    })();
-    into_c_result(result)
-}
-
-/// Forces an immediate screenshot capture (bypassing the normal interval-due
-/// gate, but still honoring the locked/screensaver and fingerprint-dedup
-/// gates) and waits for its batch to land, so the UI can confirm what really
-/// happened rather than guessing. The daemon does the waiting (CORE-030).
-/// Returns JSON: either `{"outcome": …, "message": …}` (see
-/// `force_capture::ForcedCaptureOutcome`) or `{"error": …}`.
-#[unsafe(no_mangle)]
-pub extern "C" fn virtue_mac_native_force_capture() -> *mut c_char {
-    let result = (|| -> Result<String> {
-        let core = core()?;
-        let sock = core.paths.state_dir.join("daemon.sock");
-        let mut client = ClientController::connect(&sock)
-            .context("failed to connect to daemon (is it running?)")?;
-        match client.request(&Request::ForceCapture)? {
-            Reply::Captured { outcome, message } => {
-                Ok(serde_json::json!({ "outcome": outcome, "message": message }).to_string())
-            }
-            Reply::Error(error) => Err(anyhow!(error.message)),
-            other => Err(anyhow!("unexpected reply to force capture: {other:?}")),
-        }
-    })();
-    match result {
-        Ok(json) => string_to_c(json),
-        Err(err) => string_to_c(serde_json::json!({ "error": format!("{err:#}") }).to_string()),
-    }
+    string_to_c(reply)
 }
 
 /// Fresh answer from a new `virtue-daemon` process, since macOS answers each
@@ -334,10 +95,15 @@ pub extern "C" fn virtue_mac_native_stop_daemon(user_initiated: bool) -> *mut c_
         let core = core()?;
         if user_initiated {
             let sock = core.paths.state_dir.join("daemon.sock");
+            // A status on the same connection, so the daemon has applied
+            // the stop before the agent is stopped.
+            let stop = Request::NoteUserStop {
+                source: "mac_app_stop".to_string(),
+            };
             if let Ok(mut client) = ClientController::connect(&sock)
-                && client.request_user_stop("mac_app_stop").is_ok()
+                && let Ok(Reply::Ack) = client.request(&stop)
             {
-                let _ = client.get_status();
+                let _ = client.request(&Request::Status);
             }
         }
         launch_agent::stop_agent(&core.paths)
@@ -399,10 +165,6 @@ fn agent_is_registered(core: &MacCore) -> bool {
     core.paths.launch_agent_file.exists() || launch_agent::is_agent_loaded().unwrap_or(false)
 }
 
-fn local_auth_state(core: &MacCore) -> AuthState {
-    read_auth_state(&core.paths.state_dir).unwrap_or_default()
-}
-
 fn core() -> Result<&'static MacCore> {
     CORE.get().ok_or_else(|| anyhow!("core not initialized"))
 }
@@ -420,13 +182,6 @@ fn string_to_c(value: String) -> *mut c_char {
     CString::new(value)
         .map(CString::into_raw)
         .unwrap_or(std::ptr::null_mut())
-}
-
-fn optional_string_to_c(value: Option<String>) -> *mut c_char {
-    match value {
-        Some(value) => string_to_c(value),
-        None => std::ptr::null_mut(),
-    }
 }
 
 fn into_c_result(result: Result<()>) -> *mut c_char {
