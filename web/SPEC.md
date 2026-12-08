@@ -505,6 +505,7 @@ The section MUST list every announcement (API-069), newest first, with its messa
 
 - A new announcement MUST take a message of 1 to 280 characters, an optional https link, a level (default Info), a choice of platforms (default all) and an optional "show only below version" (API-070).
 - The form MUST say that devices pick it up when they next fetch their settings, about once an hour.
+- **Edit** MUST open a dialog prefilled with the announcement's fields, using the same inputs as the new form. **Save** MUST update it (API-072).
 - **Delete** MUST confirm before it removes the announcement from every device (API-071).
 
 ## WEB-070 Page not found

@@ -19,7 +19,7 @@ import {
   type AnnouncementLevel,
   type AnnouncementPlatform,
 } from '@virtueinitiative/shared-web/types';
-import { Announcement } from '../../utils/api/api';
+import { Announcement, CreateAnnouncementPayload } from '../../utils/api/api';
 import { api, describeError } from '../../utils/api';
 import { usePromise } from '../../hooks/usePromise';
 import { formatRelativeTimestamp } from '../../utils/time';
@@ -49,7 +49,7 @@ function platformsLabel(platforms: string[] | null) {
   return platforms.map((p) => PLATFORM_LABELS[p as AnnouncementPlatform] ?? p).join(', ');
 }
 
-// web/SPEC.md WEB-072; api/SPEC.md API-068 to API-071.
+// web/SPEC.md WEB-072; api/SPEC.md API-068 to API-072.
 export function AnnouncementsSection() {
   const { push: pushToast } = useToast();
   const [announcements, setAnnouncements] = useState<Announcement[] | null>(null);
@@ -90,6 +90,11 @@ export function AnnouncementsSection() {
             <AnnouncementCard
               key={announcement.id}
               announcement={announcement}
+              onSaved={(saved) =>
+                setAnnouncements((current) =>
+                  (current ?? []).map((a) => (a.id === saved.id ? saved : a)),
+                )
+              }
               onDeleted={(id) =>
                 setAnnouncements((current) => (current ?? []).filter((a) => a.id !== id))
               }
@@ -101,59 +106,100 @@ export function AnnouncementsSection() {
   );
 }
 
-function NewAnnouncementForm({ onCreated }: { onCreated: (announcement: Announcement) => void }) {
+type FormValues = {
+  message: string;
+  url: string;
+  level: AnnouncementLevel;
+  allPlatforms: boolean;
+  platforms: AnnouncementPlatform[];
+  belowVersion: string;
+};
+
+function initialValues(announcement?: Announcement): FormValues {
+  return {
+    message: announcement?.message ?? '',
+    url: announcement?.url ?? '',
+    level: announcement?.level ?? 'info',
+    allPlatforms: announcement?.platforms == null,
+    platforms: (announcement?.platforms ?? []) as AnnouncementPlatform[],
+    belowVersion: announcement?.below_version ?? '',
+  };
+}
+
+// WEB-072: the new and edit forms share these fields so they stay identical.
+function AnnouncementForm({
+  idPrefix,
+  formClass,
+  initial,
+  save,
+  submitLabel,
+  savingLabel,
+  successMessage,
+  failureMessage,
+  onSaved,
+  onCancel,
+}: {
+  idPrefix: string;
+  formClass?: string;
+  initial?: Announcement;
+  save: (payload: CreateAnnouncementPayload) => Promise<Announcement>;
+  submitLabel: string;
+  savingLabel: string;
+  successMessage: string;
+  failureMessage: string;
+  onSaved: (announcement: Announcement) => void;
+  onCancel?: () => void;
+}) {
   const { push: pushToast } = useToast();
-  const [message, setMessage] = useState('');
-  const [url, setUrl] = useState('');
-  const [level, setLevel] = useState<AnnouncementLevel>('info');
-  const [allPlatforms, setAllPlatforms] = useState(true);
-  const [platforms, setPlatforms] = useState<AnnouncementPlatform[]>([]);
-  const [belowVersion, setBelowVersion] = useState('');
+  const [values, setValues] = useState<FormValues>(() => initialValues(initial));
   const [saving, trackSave] = usePromise();
-  const platformsValid = allPlatforms || platforms.length > 0;
+  const platformsValid = values.allPlatforms || values.platforms.length > 0;
+
+  useEffect(() => setValues(initialValues(initial)), [initial]);
+
+  function set<K extends keyof FormValues>(key: K, value: FormValues[K]) {
+    setValues((current) => ({ ...current, [key]: value }));
+  }
 
   function togglePlatform(platform: AnnouncementPlatform, checked: boolean) {
-    setPlatforms((current) =>
-      announcementPlatforms.filter((p) => (p === platform ? checked : current.includes(p))),
-    );
+    setValues((current) => ({
+      ...current,
+      platforms: announcementPlatforms.filter((p) =>
+        p === platform ? checked : current.platforms.includes(p),
+      ),
+    }));
   }
 
   function handleSubmit(e: Event) {
     e.preventDefault();
-    if (!message.trim() || !platformsValid) return;
+    if (!values.message.trim() || !platformsValid) return;
     trackSave(
-      api
-        .createAdminAnnouncement({
-          message: message.trim(),
-          url: url.trim() || null,
-          level,
-          platforms: allPlatforms ? null : platforms,
-          below_version: belowVersion.trim() || null,
-        })
-        .then((created) => {
-          onCreated(created);
-          setMessage('');
-          setUrl('');
-          setLevel('info');
-          setAllPlatforms(true);
-          setPlatforms([]);
-          setBelowVersion('');
-          pushToast('Announcement created.', 'success');
+      save({
+        message: values.message.trim(),
+        url: values.url.trim() || null,
+        level: values.level,
+        platforms: values.allPlatforms ? null : values.platforms,
+        below_version: values.belowVersion.trim() || null,
+      })
+        .then((saved) => {
+          onSaved(saved);
+          if (!initial) setValues(initialValues());
+          pushToast(successMessage, 'success');
         })
         .catch((err: unknown) => {
-          const text = describeError(err, 'Failed to create announcement');
+          const text = describeError(err, failureMessage);
           if (text) pushToast(text, 'error');
         }),
     );
   }
 
   return (
-    <form class="admin-announcement-new" onSubmit={handleSubmit}>
-      <Field label="Message" id="admin-announcement-message">
+    <form class={formClass} onSubmit={handleSubmit}>
+      <Field label="Message" id={`${idPrefix}-message`}>
         <Textarea
-          id="admin-announcement-message"
-          value={message}
-          onInput={(e) => setMessage((e.target as HTMLTextAreaElement).value)}
+          id={`${idPrefix}-message`}
+          value={values.message}
+          onInput={(e) => set('message', (e.target as HTMLTextAreaElement).value)}
           maxLength={ANNOUNCEMENT_MESSAGE_MAX_LENGTH}
           rows={2}
           required
@@ -162,38 +208,40 @@ function NewAnnouncementForm({ onCreated }: { onCreated: (announcement: Announce
       <div class="admin-flag-row">
         <Field
           label="Link (optional)"
-          id="admin-announcement-url"
+          id={`${idPrefix}-url`}
           class="admin-flag-description-field"
         >
           <Input
-            id="admin-announcement-url"
+            id={`${idPrefix}-url`}
             type="url"
             pattern="https://.*"
             title="Use a link that starts with https."
             placeholder="https://virtueinitiative.org/download"
-            value={url}
-            onInput={(e) => setUrl((e.target as HTMLInputElement).value)}
+            value={values.url}
+            onInput={(e) => set('url', (e.target as HTMLInputElement).value)}
           />
         </Field>
-        <Field label="Level" id="admin-announcement-level">
+        <Field label="Level" id={`${idPrefix}-level`}>
           <Select
-            id="admin-announcement-level"
-            value={level}
-            onChange={(e) => setLevel((e.target as HTMLSelectElement).value as AnnouncementLevel)}
+            id={`${idPrefix}-level`}
+            value={values.level}
+            onChange={(e) =>
+              set('level', (e.target as HTMLSelectElement).value as AnnouncementLevel)
+            }
           >
             <option value="info">Info (small link)</option>
             <option value="warning">Warning (orange)</option>
             <option value="urgent">Urgent (red)</option>
           </Select>
         </Field>
-        <Field label="Show only below version" id="admin-announcement-version">
+        <Field label="Show only below version" id={`${idPrefix}-version`}>
           <Input
-            id="admin-announcement-version"
+            id={`${idPrefix}-version`}
             pattern={VERSION_PATTERN}
             title="Whole numbers separated by dots, such as 0.2.0."
             placeholder="Any version"
-            value={belowVersion}
-            onInput={(e) => setBelowVersion((e.target as HTMLInputElement).value)}
+            value={values.belowVersion}
+            onInput={(e) => set('belowVersion', (e.target as HTMLInputElement).value)}
             class="admin-announcement-version"
           />
         </Field>
@@ -201,18 +249,18 @@ function NewAnnouncementForm({ onCreated }: { onCreated: (announcement: Announce
       <fieldset class="admin-announcement-platforms">
         <legend>Platforms</legend>
         <Checkbox
-          id="admin-announcement-all-platforms"
+          id={`${idPrefix}-all-platforms`}
           label="All platforms"
-          checked={allPlatforms}
-          onChange={(e) => setAllPlatforms((e.target as HTMLInputElement).checked)}
+          checked={values.allPlatforms}
+          onChange={(e) => set('allPlatforms', (e.target as HTMLInputElement).checked)}
         />
-        {!allPlatforms &&
+        {!values.allPlatforms &&
           announcementPlatforms.map((platform) => (
             <Checkbox
               key={platform}
-              id={`admin-announcement-platform-${platform}`}
+              id={`${idPrefix}-platform-${platform}`}
               label={PLATFORM_LABELS[platform]}
-              checked={platforms.includes(platform)}
+              checked={values.platforms.includes(platform)}
               onChange={(e) => togglePlatform(platform, (e.target as HTMLInputElement).checked)}
             />
           ))}
@@ -221,25 +269,59 @@ function NewAnnouncementForm({ onCreated }: { onCreated: (announcement: Announce
         <Button
           variant="primary"
           type="submit"
-          disabled={saving || !message.trim() || !platformsValid}
+          disabled={saving || !values.message.trim() || !platformsValid}
         >
-          {saving ? 'Creating…' : 'Create announcement'}
+          {saving ? savingLabel : submitLabel}
         </Button>
+        {onCancel && (
+          <Button variant="ghost" type="button" disabled={saving} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );
 }
 
+function NewAnnouncementForm({ onCreated }: { onCreated: (announcement: Announcement) => void }) {
+  return (
+    <AnnouncementForm
+      idPrefix="admin-announcement"
+      formClass="admin-announcement-new"
+      save={(payload) => api.createAdminAnnouncement(payload)}
+      submitLabel="Create announcement"
+      savingLabel="Creating…"
+      successMessage="Announcement created."
+      failureMessage="Failed to create announcement"
+      onSaved={onCreated}
+    />
+  );
+}
+
 function AnnouncementCard({
   announcement,
+  onSaved,
   onDeleted,
 }: {
   announcement: Announcement;
+  onSaved: (announcement: Announcement) => void;
   onDeleted: (id: string) => void;
 }) {
   const { push: pushToast } = useToast();
   const [busy, trackBusy] = usePromise();
+  const [editing, setEditing] = useState(false);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const editDialogRef = useRef<HTMLDialogElement>(null);
+
+  function closeEdit() {
+    editDialogRef.current?.close();
+    setEditing(false);
+  }
+
+  function handleSave(saved: Announcement) {
+    closeEdit();
+    onSaved(saved);
+  }
 
   function handleDelete() {
     trackBusy(
@@ -280,6 +362,17 @@ function AnnouncementCard({
 
       <div class="admin-flag-footer">
         <Button
+          variant="ghost"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setEditing(true);
+            editDialogRef.current?.showModal();
+          }}
+        >
+          Edit
+        </Button>
+        <Button
           variant="danger"
           type="button"
           disabled={busy}
@@ -288,6 +381,23 @@ function AnnouncementCard({
           Delete
         </Button>
       </div>
+
+      <Dialog dialogRef={editDialogRef} onCancel={() => setEditing(false)}>
+        <DialogHeader>Edit announcement</DialogHeader>
+        {editing && (
+          <AnnouncementForm
+            idPrefix={`admin-announcement-edit-${announcement.id}`}
+            initial={announcement}
+            save={(payload) => api.updateAdminAnnouncement(announcement.id, payload)}
+            submitLabel="Save changes"
+            savingLabel="Saving…"
+            successMessage="Announcement updated."
+            failureMessage="Failed to update announcement"
+            onSaved={handleSave}
+            onCancel={closeEdit}
+          />
+        )}
+      </Dialog>
 
       <Dialog dialogRef={deleteDialogRef}>
         <DialogHeader>Delete announcement</DialogHeader>

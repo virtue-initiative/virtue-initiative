@@ -7,9 +7,11 @@ import {
   createAnnouncement,
   deleteAnnouncement,
   deleteFeatureFlag,
+  getAnnouncement,
   listAnalyticsSnapshots,
   listAnnouncements,
   setUserFlagOverride,
+  updateAnnouncement,
   upsertFeatureFlag,
 } from '../lib/db';
 import { snapshotAnalytics } from '../lib/analytics';
@@ -172,6 +174,26 @@ admin.post('/announcements', validateZ('json', createAnnouncementSchema), async 
   await createAnnouncement(c.env.DB, announcement);
   clearAnnouncementCache();
   return c.json(announcement);
+});
+
+// API-072. A malformed id is answered as unknown (API-004) by getAnnouncement.
+admin.put('/announcements/:id', validateZ('json', createAnnouncementSchema), async (c) => {
+  const body = c.req.valid('json');
+  const existing = await getAnnouncement(c.env.DB, c.req.param('id'));
+  if (!existing) {
+    return c.json({ error: 'Not found' }, 404);
+  }
+  const updated: Announcement = {
+    ...existing,
+    message: body.message,
+    url: body.url ?? null,
+    level: body.level,
+    platforms: body.platforms ?? null,
+    below_version: body.below_version ?? null,
+  };
+  await updateAnnouncement(c.env.DB, updated);
+  clearAnnouncementCache();
+  return c.json(updated);
 });
 
 // API-071. A malformed id is answered as unknown (API-004) by uuidToBytes.

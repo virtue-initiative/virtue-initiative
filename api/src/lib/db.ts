@@ -1735,6 +1735,38 @@ export async function createAnnouncement(db: D1Database, input: Announcement) {
     .run();
 }
 
+// API-072: reading one announcement so an edit can keep its id and created_at.
+export async function getAnnouncement(db: D1Database, id: string): Promise<Announcement | null> {
+  const statement = db
+    .prepare(
+      `SELECT id, message, url, level, platforms, below_version, created_at
+       FROM announcements WHERE id = ?`,
+    )
+    .bind(uuidToBytes(id));
+  const row = await firstWithUuidFields<AnnouncementRow>(statement, ['id']);
+  return row ? { ...row, platforms: parseAnnouncementPlatforms(row.platforms) } : null;
+}
+
+// API-072: created_at is deliberately not updated.
+export async function updateAnnouncement(db: D1Database, input: Announcement) {
+  const result = await db
+    .prepare(
+      `UPDATE announcements
+       SET message = ?, url = ?, level = ?, platforms = ?, below_version = ?
+       WHERE id = ?`,
+    )
+    .bind(
+      input.message,
+      input.url,
+      input.level,
+      input.platforms === null ? null : JSON.stringify(input.platforms),
+      input.below_version,
+      uuidToBytes(input.id),
+    )
+    .run();
+  return result.meta.changes > 0;
+}
+
 export async function deleteAnnouncement(db: D1Database, id: string) {
   const result = await db
     .prepare('DELETE FROM announcements WHERE id = ?')
