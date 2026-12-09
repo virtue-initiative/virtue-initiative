@@ -169,6 +169,7 @@ struct MonitorStatusPayload {
     last_screenshot_attempt_at_ms: Option<i64>,
     last_screenshot_at_ms: Option<i64>,
     last_skip_reason: Option<String>,
+    capture_failing: bool,
     last_batch_at_ms: Option<i64>,
     recent_errors: Vec<StatusErrorPayload>,
     api_base_url: Option<String>,
@@ -223,6 +224,7 @@ impl From<MonitorStatusSnapshot> for MonitorStatusPayload {
                 .as_ref()
                 .and_then(|s| s.last_skip_reason.as_ref())
                 .map(|reason| skip_reason_label(reason).to_string()),
+            capture_failing: core.as_ref().is_some_and(|s| s.capture_failing),
             last_batch_at_ms: core.as_ref().and_then(|s| s.last_batch_at_ms),
             recent_errors: core
                 .as_ref()

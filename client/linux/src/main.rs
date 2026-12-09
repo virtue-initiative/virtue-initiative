@@ -888,6 +888,12 @@ fn status_headline(status: &ServiceStatus) -> Headline {
             tone: Tone::Bad,
             fix_commands: &["virtue daemon start"],
         }
+    } else if status.capture_failing {
+        Headline {
+            text: "Monitoring needs attention",
+            tone: Tone::Bad,
+            fix_commands: &[],
+        }
     } else if status.last_screenshot_at_ms.is_some() {
         Headline {
             text: "Monitoring active",
@@ -1405,6 +1411,20 @@ mod tests {
         let headline = status_headline(&active);
         assert_eq!(headline.text, "Monitoring active");
         assert!(headline.fix_commands.is_empty());
+
+        // Capture failures win over an older screenshot, but not over stopped.
+        let failing = ServiceStatus {
+            capture_failing: true,
+            ..active
+        };
+        let headline = status_headline(&failing);
+        assert_eq!(headline.text, "Monitoring needs attention");
+        assert_eq!(headline.tone, Tone::Bad);
+        let failing_stopped = ServiceStatus {
+            is_running: false,
+            ..failing
+        };
+        assert_eq!(status_headline(&failing_stopped).text, "Monitoring stopped");
     }
 
     // CLIENT-007: ages read Ns, Nm, Nh Mm or Nd Nh ago, rounded down, without

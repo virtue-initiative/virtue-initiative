@@ -6,15 +6,15 @@ using Virtue.WindowsApp.Core.Interop;
 
 namespace Virtue.WindowsApp.Core.ViewModels;
 
-/// <summary>What the window and tray show, first match wins (CLIENT-027).</summary>
+/// <summary>What the window and tray show, first match wins (CLIENT-006, CLIENT-027).</summary>
 public enum MonitorPhase
 {
     Loading,
     SignedOut,
-    Error,
     Stopped,
-    Starting,
+    NeedsAttention,
     Active,
+    Waiting,
 }
 
 public sealed class SessionViewModel : INotifyPropertyChanged
@@ -36,6 +36,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string? _deviceId;
     private int _pendingRequestCount;
     private long? _lastScreenshotAtMs;
+    private bool _captureFailing;
     private MonitorStatusPayload? _monitorStatus;
     private bool _isBusy;
     private bool _hasLoadedStatus;
@@ -219,17 +220,18 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The one state the headline, ring, tray and Status Details all follow
-    /// (CLIENT-027). Active needs a screenshot, so a fresh sign-in reads as
-    /// starting until the first one.
+    /// (CLIENT-006, CLIENT-027). A monitor that failed to start reads as
+    /// stopped. Active needs a screenshot, so a fresh sign-in reads as
+    /// waiting until the first one.
     /// </summary>
     public MonitorPhase Phase =>
         MonitorState switch
         {
             "loading" => MonitorPhase.Loading,
             "signed_out" => MonitorPhase.SignedOut,
-            "error" => MonitorPhase.Error,
-            "stopped" => MonitorPhase.Stopped,
-            _ => LastScreenshotAtMs is null ? MonitorPhase.Starting : MonitorPhase.Active,
+            "error" or "stopped" => MonitorPhase.Stopped,
+            _ when CaptureFailing => MonitorPhase.NeedsAttention,
+            _ => LastScreenshotAtMs is null ? MonitorPhase.Waiting : MonitorPhase.Active,
         };
 
     /// <summary>The window's headline (CLIENT-027).</summary>
@@ -238,10 +240,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Loading...",
             MonitorPhase.SignedOut => "Signed out",
-            MonitorPhase.Error => "Monitoring needs attention",
             MonitorPhase.Stopped => "Monitoring stopped",
+            MonitorPhase.NeedsAttention => "Monitoring needs attention",
             MonitorPhase.Active => "Monitoring active",
-            _ => "Starting...",
+            _ => "Waiting for the first screenshot",
         };
 
     /// <summary>The one sentence under <see cref="Headline"/> (CLIENT-027).</summary>
@@ -250,10 +252,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Checking your sign-in status...",
             MonitorPhase.SignedOut => "Sign in to start monitoring on this device.",
-            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Virtue could not start monitoring."
+            MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
+                ? "Monitoring is stopped on this device."
                 : WithTerminalPunctuation(MonitorError!.Trim()),
-            MonitorPhase.Stopped => "Monitoring is stopped on this device.",
+            MonitorPhase.NeedsAttention => "Recent screenshot captures failed.",
             MonitorPhase.Active => $"Virtue is capturing every screen. Last screenshot at {FormatShortTime(LastScreenshotAtMs!.Value)}.",
             _ => "Virtue is getting ready. The first screenshot is taken within a few minutes.",
         };
@@ -310,6 +312,20 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _pendingRequestCount, value);
     }
 
+    /// <summary>Capture failures reached the Capture Failed threshold (CORE-006).</summary>
+    public bool CaptureFailing
+    {
+        get => _captureFailing;
+        private set
+        {
+            if (SetProperty(ref _captureFailing, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
+            }
+        }
+    }
+
     public long? LastScreenshotAtMs
     {
         get => _lastScreenshotAtMs;
@@ -346,12 +362,12 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Virtue: loading status",
             MonitorPhase.SignedOut => "Virtue: sign in required",
-            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Virtue: monitoring error"
+            MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
+                ? "Virtue: monitoring stopped"
                 : $"Virtue: {MonitorError}",
-            MonitorPhase.Stopped => "Virtue: monitoring stopped",
+            MonitorPhase.NeedsAttention => "Virtue: monitoring needs attention",
             MonitorPhase.Active => "Virtue: monitoring active",
-            _ => "Virtue: starting monitoring",
+            _ => "Virtue: waiting for the first screenshot",
         };
 
     /// <summary>
@@ -595,6 +611,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         MonitorError = _loggedIn ? monitorStatus.LastError : null;
         PendingRequestCount = _loggedIn ? monitorStatus.PendingRequestCount : 0;
         LastScreenshotAtMs = _loggedIn ? monitorStatus.LastScreenshotAtMs : null;
+        CaptureFailing = _loggedIn && monitorStatus.CaptureFailing;
         MonitorStatus = monitorStatus;
 
         return Task.CompletedTask;
@@ -618,6 +635,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         MonitorError = isSignedIn ? monitorStatus.LastError : null;
         PendingRequestCount = isSignedIn ? monitorStatus.PendingRequestCount : 0;
         LastScreenshotAtMs = isSignedIn ? monitorStatus.LastScreenshotAtMs : null;
+        CaptureFailing = isSignedIn && monitorStatus.CaptureFailing;
         MonitorStatus = monitorStatus;
         if (isSignedIn)
         {

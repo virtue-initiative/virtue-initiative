@@ -1012,7 +1012,7 @@ public sealed partial class MainWindow : Window
             0 => "Add partners",
             _ => "Add more partners",
         };
-        var needsAttention = ViewModel.Phase is MonitorPhase.Error or MonitorPhase.Stopped;
+        var needsAttention = ViewModel.Phase is MonitorPhase.NeedsAttention or MonitorPhase.Stopped;
         var signedIn = ViewModel.HasLoadedStatus && ViewModel.LoggedIn;
         _partnersButton.Visibility = VisibleIf(signedIn && !needsAttention);
         _reportFromHomeButton.Visibility = VisibleIf(signedIn && needsAttention);
@@ -1094,7 +1094,7 @@ public sealed partial class MainWindow : Window
         ViewModel.Phase switch
         {
             MonitorPhase.Loading or MonitorPhase.SignedOut => StatusKind.Neutral,
-            MonitorPhase.Error or MonitorPhase.Stopped => StatusKind.Bad,
+            MonitorPhase.NeedsAttention or MonitorPhase.Stopped => StatusKind.Bad,
             MonitorPhase.Active => StatusKind.Good,
             _ => StatusKind.Warn,
         };
@@ -1195,7 +1195,7 @@ public sealed partial class MainWindow : Window
     private string DetailsSentence() =>
         ViewModel.Phase switch
         {
-            MonitorPhase.Starting => "Waiting for the first screenshot.",
+            MonitorPhase.Waiting => "Waiting for the first screenshot.",
             MonitorPhase.Active => "Everything is working. Screenshots are being taken and uploaded.",
             _ => ViewModel.StatusSentence,
         };
@@ -1256,7 +1256,7 @@ public sealed partial class MainWindow : Window
     private RowSpec ProblemRow()
     {
         var status = ViewModel.MonitorStatus;
-        if (ViewModel.Phase == MonitorPhase.Error)
+        if (ViewModel.Phase == MonitorPhase.Stopped && !string.IsNullOrWhiteSpace(ViewModel.MonitorError))
         {
             return new RowSpec(StatusKind.Bad, "Last problem", "Monitoring could not start", ViewModel.StatusSentence);
         }
