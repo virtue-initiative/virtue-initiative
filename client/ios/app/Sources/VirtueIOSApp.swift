@@ -146,7 +146,7 @@ private struct HomeView: View {
             SignInForm(coordinator: coordinator)
         case .needsSetup, .needsPermission:
             SetupWizard(coordinator: coordinator, onStepChange: scrollToTop)
-        case .active, .paused:
+        case .active, .waiting, .needsAttention, .paused:
             StatusFocus(coordinator: coordinator, onPause: onPause)
         }
     }
@@ -302,6 +302,7 @@ private struct StatusFocus: View {
     private var partnersURL: URL { WebAppLink.url("/partners", status: coordinator.coreStatus) }
 
     private var paused: Bool { coordinator.monitoringState == .paused }
+    private var needsAttention: Bool { coordinator.monitoringState == .needsAttention }
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
@@ -312,10 +313,10 @@ private struct StatusFocus: View {
     var body: some View {
         VStack(spacing: 14) {
             StatusRing(
-                kind: paused ? .warn : .good,
+                kind: coordinator.monitoringState.kind,
                 size: 112,
                 border: 6,
-                systemImage: paused ? "pause.fill" : "checkmark"
+                systemImage: ringSymbol
             )
             .padding(.top, 16)
             Text(coordinator.monitoringState.headline)
@@ -347,6 +348,10 @@ private struct StatusFocus: View {
                         openURL(partnersURL)
                     }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                    if needsAttention {
+                        NavigationLink("Report an Issue", value: Route.reportIssue)
+                            .buttonStyle(IOSButtonStyle(fullWidth: true))
+                    }
                     Button("Pause Monitoring", action: onPause)
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
                     ExtensionCheckButton(coordinator: coordinator, style: .link)
@@ -365,9 +370,24 @@ private struct StatusFocus: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var ringSymbol: String {
+        switch coordinator.monitoringState {
+        case .paused: return "pause.fill"
+        case .needsAttention: return "exclamationmark"
+        case .waiting: return "ellipsis"
+        default: return "checkmark"
+        }
+    }
+
     private var sentence: String {
         if paused {
             return "Monitoring is stopped on this device until you resume it."
+        }
+        if needsAttention {
+            return "Recent screenshot captures failed."
+        }
+        if coordinator.monitoringState == .waiting {
+            return "Virtue is getting ready. The first screenshot is taken when you next browse in Safari."
         }
         var text = "Virtue is watching Safari."
         if let lastSeen = coordinator.safariSetup.lastMessageAt {
@@ -770,15 +790,17 @@ extension MonitoringState {
         case .paused: return "Monitoring paused"
         case .needsSetup: return "Setup not finished"
         case .needsPermission: return "Safari permission needed"
+        case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
+        case .waiting: return "Waiting for the first screenshot"
         }
     }
 
     var kind: StatusKind {
         switch self {
         case .signedOut: return .neutral
-        case .paused, .needsSetup: return .warn
-        case .needsPermission: return .bad
+        case .paused, .needsSetup, .waiting: return .warn
+        case .needsPermission, .needsAttention: return .bad
         case .active: return .good
         }
     }
@@ -794,8 +816,12 @@ extension MonitoringState {
         case .needsPermission:
             return
                 "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page."
+        case .needsAttention:
+            return "Recent screenshot captures failed."
         case .active:
             return "The Safari extension is on. Virtue takes screenshots as you browse in Safari."
+        case .waiting:
+            return "The Safari extension is on. The first screenshot is taken when you next browse in Safari."
         }
     }
 }

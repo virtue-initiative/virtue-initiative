@@ -68,7 +68,9 @@ struct ContentView: View {
     private var content: some View {
         switch screen {
         case .home:
-            HomeView(coordinator: coordinator) { showStopConfirmation = true }
+            HomeView(coordinator: coordinator, onReport: { screen = .report }) {
+                showStopConfirmation = true
+            }
         case .details:
             StatusDetailsView(coordinator: coordinator)
         case .monitors:
@@ -243,23 +245,24 @@ private struct WebsiteLink: View {
 /// The window's state, first match wins (CLIENT-006). Screen Recording comes
 /// first because CLIENT-025 asks for it before sign-in.
 enum HomeState {
-    case needsScreenRecording, signedOut, stopped, starting, active
+    case needsScreenRecording, signedOut, stopped, needsAttention, active, waiting
 
     var headline: String {
         switch self {
         case .needsScreenRecording: return "Screen Recording off"
         case .signedOut: return "Signed out"
         case .stopped: return "Monitoring stopped"
-        case .starting: return "Starting…"
+        case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
+        case .waiting: return "Waiting for the first screenshot"
         }
     }
 
     var kind: StatusKind {
         switch self {
-        case .needsScreenRecording, .stopped: return .bad
+        case .needsScreenRecording, .stopped, .needsAttention: return .bad
         case .signedOut: return .neutral
-        case .starting: return .warn
+        case .waiting: return .warn
         case .active: return .good
         }
     }
@@ -270,13 +273,15 @@ extension MonitoringCoordinator {
         if needsScreenRecording { return .needsScreenRecording }
         if !loggedIn { return .signedOut }
         if unexpectedStopMessage != nil { return .stopped }
+        if coreStatus?.captureFailing == true { return .needsAttention }
         if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
-        return .starting
+        return .waiting
     }
 }
 
 private struct HomeView: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
 
     var body: some View {
@@ -287,8 +292,8 @@ private struct HomeView: View {
                     ScreenRecordingSteps(coordinator: coordinator)
                 case .signedOut:
                     SignInForm(coordinator: coordinator)
-                case .stopped, .starting, .active:
-                    StatusFocus(coordinator: coordinator, onStop: onStop)
+                case .stopped, .needsAttention, .active, .waiting:
+                    StatusFocus(coordinator: coordinator, onReport: onReport, onStop: onStop)
                 }
             }
             .frame(maxWidth: 400)
@@ -483,6 +488,7 @@ private struct InputStyle: ViewModifier {
 
 private struct StatusFocus: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -519,6 +525,11 @@ private struct StatusFocus: View {
                         coordinator.restartApp()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                } else if state == .needsAttention {
+                    Button("Report an Issue", action: onReport)
+                        .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    Button("Stop Monitoring & Quit", action: onStop)
+                        .buttonStyle(VirtueButtonStyle(large: true))
                 } else {
                     Button(partnersTitle) {
                         openURL(partnersURL)
@@ -544,7 +555,7 @@ private struct StatusFocus: View {
     private var ringSymbol: String {
         switch state {
         case .active: return "checkmark"
-        case .stopped: return "exclamationmark"
+        case .stopped, .needsAttention: return "exclamationmark"
         default: return "ellipsis"
         }
     }
@@ -554,6 +565,8 @@ private struct StatusFocus: View {
         case .stopped:
             return (coordinator.unexpectedStopMessage ?? "")
                 .replacingOccurrences(of: "\n\n", with: " ")
+        case .needsAttention:
+            return "Recent screenshot captures failed."
         case .active:
             let last =
                 coordinator.coreStatus?.lastScreenshotAtMs.map {

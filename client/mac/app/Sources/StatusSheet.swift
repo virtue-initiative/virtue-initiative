@@ -79,8 +79,9 @@ struct StatusDetailsView: View {
         case .needsScreenRecording: return "Allow Screen Recording to start monitoring."
         case .signedOut: return "Log in to start monitoring."
         case .stopped: return stopMessage ?? "The background service is not running."
+        case .needsAttention: return "Recent screenshot captures failed."
         case .active: return "Everything is working. Screenshots are being taken and uploaded."
-        case .starting:
+        case .waiting:
             return coordinator.daemonStatus == .running
                 ? "Waiting for the first screenshot."
                 : "Waiting for the background service to start."

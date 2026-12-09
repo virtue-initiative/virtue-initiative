@@ -37,4 +37,12 @@ final class CoreServiceStatusTests: XCTestCase {
             decode(",\"remembered_server\":\"virtue.example.org\"")?.rememberedServer,
             "virtue.example.org")
     }
+
+    // CORE-010, CLIENT-006: capture_failing decodes from status and is absent
+    // from an older core.
+    func testDecodesCaptureFailing() {
+        XCTAssertNil(decode("")?.captureFailing)
+        XCTAssertEqual(decode(",\"capture_failing\":true")?.captureFailing, true)
+        XCTAssertEqual(decode(",\"capture_failing\":false")?.captureFailing, false)
+    }
 }

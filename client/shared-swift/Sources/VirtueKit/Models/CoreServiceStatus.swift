@@ -78,6 +78,9 @@ public struct CoreServiceStatus: Decodable {
     public let lastScreenshotAttemptAtMs: Int64?
     public let lastScreenshotAtMs: Int64?
     public let lastSkipReason: CoreSkipReason?
+    /// Capture failures reached the Capture Failed threshold and no capture
+    /// has succeeded since (CORE-006).
+    public let captureFailing: Bool?
     public let lastBatchAtMs: Int64?
     public let recentErrors: [CoreStatusError]?
     public let apiBaseUrl: String?
@@ -106,6 +109,7 @@ public struct CoreServiceStatus: Decodable {
         case lastScreenshotAttemptAtMs = "last_screenshot_attempt_at_ms"
         case lastScreenshotAtMs = "last_screenshot_at_ms"
         case lastSkipReason = "last_skip_reason"
+        case captureFailing = "capture_failing"
         case lastBatchAtMs = "last_batch_at_ms"
         case recentErrors = "recent_errors"
         case apiBaseUrl = "api_base_url"

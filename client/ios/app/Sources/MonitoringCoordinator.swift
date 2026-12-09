@@ -52,7 +52,7 @@ enum ExtensionCheck: Equatable {
     case failed
 }
 
-/// The one status the main screen shows.
+/// The one status the main screen shows, first match wins (CLIENT-006).
 enum MonitoringState: Equatable {
     case signedOut
     case paused
@@ -61,7 +61,11 @@ enum MonitoringState: Equatable {
     /// Safari reports that All Websites or Private Browsing is not allowed.
     /// This can happen before anything has ever been captured.
     case needsPermission
+    /// Capture failures reached the Capture Failed threshold (CORE-006).
+    case needsAttention
     case active
+    /// Set up, but no screenshot has been taken yet.
+    case waiting
 }
 
 final class MonitoringCoordinator: ObservableObject {
@@ -535,8 +539,12 @@ final class MonitoringCoordinator: ObservableObject {
             monitoringState = .needsSetup
         } else if setup.allSitesGranted == false || setup.privateAllowed == false {
             monitoringState = .needsPermission
-        } else {
+        } else if coreStatus?.captureFailing == true {
+            monitoringState = .needsAttention
+        } else if coreStatus?.lastScreenshotAtMs != nil {
             monitoringState = .active
+        } else {
+            monitoringState = .waiting
         }
     }
 
