@@ -524,7 +524,9 @@ pub extern "C" fn virtue_ios_native_request_pause_monitoring(source: *const c_ch
             "" => "ios_pause_button".to_string(),
             value => value.to_string(),
         };
-        core.daemon.note_user_stop(&source);
+        // A stop that wasn't recorded fails, so the switch stays on
+        // (CLIENT-011).
+        core.daemon.note_user_stop(&source)?;
         Ok(())
     })();
 
@@ -534,7 +536,7 @@ pub extern "C" fn virtue_ios_native_request_pause_monitoring(source: *const c_ch
 #[no_mangle]
 pub extern "C" fn virtue_ios_native_request_resume_monitoring() -> *mut c_char {
     let result = (|| -> Result<()> {
-        core()?.daemon.note_user_start();
+        core()?.daemon.note_user_start()?;
         Ok(())
     })();
 

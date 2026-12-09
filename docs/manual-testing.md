@@ -109,7 +109,7 @@ Build and run on a device or simulator.
 2. Browse in Safari and confirm screenshots appear in the web app within ~5 minutes.
 3. Disable the Safari extension; confirm Check Extension reports it off, new captures stop, any queued data still uploads, and no Screenshot Missed entry appears (iOS has no tamper detection).
 4. Force-quit Safari or the extension and reopen; confirm capture resumes when Safari is active again.
-5. Pause monitoring; confirm the confirmation prompt and a Monitoring Stopped by User entry and email.
+5. Pause monitoring; confirm the confirmation prompt and a Monitoring Stopped by User entry and email. Force-quit and reopen Virtue; confirm it still says "Monitoring paused" and no Monitoring Resumed by User entry arrives until you tap **Resume Monitoring**.
 6. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
 
 ## Specific tests

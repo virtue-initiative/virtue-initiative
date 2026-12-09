@@ -245,8 +245,10 @@ final class MonitoringCoordinator: ObservableObject {
     func toggleMonitoring() {
         guard !isSigningOut else { return }
         actionError = nil
-        let nextValue = !monitoringEnabled
-        guard !nextValue else {
+        // Paused by the switch or by the core: a pause recorded in the core
+        // lasts until resumed, whatever the switch says (CLIENT-032, CORE-033).
+        let resuming = isPaused
+        guard !resuming else {
             Task { @MainActor in
                 let error = await Task.detached(priority: .userInitiated) {
                     NativeBridge.requestResumeMonitoring()
@@ -525,11 +527,15 @@ final class MonitoringCoordinator: ObservableObject {
     /// foreground while this screen is, so both read as "stopped" every time
     /// someone looks. Setup facts persist, so they give the same answer
     /// whenever the app is opened.
+    /// Paused when the switch is off or the core reports a stop
+    /// (CLIENT-032). Opening the app never resumes.
+    var isPaused: Bool { !monitoringEnabled || coreStatus?.monitoringStopped == true }
+
     private func updateMonitoringState() {
         let setup = safariSetup
         if !loggedIn {
             monitoringState = .signedOut
-        } else if !monitoringEnabled {
+        } else if isPaused {
             monitoringState = .paused
         } else if !setup.extensionTurnedOn {
             monitoringState = .needsSetup
