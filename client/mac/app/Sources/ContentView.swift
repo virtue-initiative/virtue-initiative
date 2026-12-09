@@ -68,9 +68,11 @@ struct ContentView: View {
     private var content: some View {
         switch screen {
         case .home:
-            HomeView(coordinator: coordinator, onReport: { screen = .report }) {
-                showStopConfirmation = true
-            }
+            HomeView(
+                coordinator: coordinator,
+                onReport: { screen = .report },
+                onStop: { showStopConfirmation = true }
+            )
         case .details:
             StatusDetailsView(coordinator: coordinator)
         case .monitors:

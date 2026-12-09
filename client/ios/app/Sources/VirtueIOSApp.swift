@@ -387,7 +387,8 @@ private struct StatusFocus: View {
             return "Recent screenshot captures failed."
         }
         if coordinator.monitoringState == .waiting {
-            return "Virtue is getting ready. The first screenshot is taken when you next browse in Safari."
+            return "Virtue is getting ready. "
+                + "The first screenshot is taken when you next browse in Safari."
         }
         var text = "Virtue is watching Safari."
         if let lastSeen = coordinator.safariSetup.lastMessageAt {
@@ -821,7 +822,8 @@ extension MonitoringState {
         case .active:
             return "The Safari extension is on. Virtue takes screenshots as you browse in Safari."
         case .waiting:
-            return "The Safari extension is on. The first screenshot is taken when you next browse in Safari."
+            return "The Safari extension is on. "
+                + "The first screenshot is taken when you next browse in Safari."
         }
     }
 }
