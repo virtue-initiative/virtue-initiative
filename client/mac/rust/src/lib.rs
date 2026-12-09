@@ -247,9 +247,8 @@ pub extern "C" fn virtue_mac_native_poll_daemon_status() -> c_int {
     }
 }
 
-/// Tell the daemon a user requested a stop, and wait for a status round-trip
-/// on the same connection, guaranteeing the daemon processed it before the
-/// caller proceeds to stop the launch agent.
+/// Tell the daemon a user requested a stop. Returns once the daemon has
+/// recorded it, or the error when it could not (CLIENT-011).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_request_user_stop(source: *const c_char) -> *mut c_char {
     let result = (|| -> Result<()> {
@@ -259,7 +258,21 @@ pub extern "C" fn virtue_mac_native_request_user_stop(source: *const c_char) -> 
         let mut client = ClientController::connect(&sock)
             .context("failed to connect to daemon (is it running?)")?;
         client.request_user_stop(&source)?;
-        let _ = client.get_status();
+        Ok(())
+    })();
+    into_c_result(result)
+}
+
+/// Resumes monitoring the user paused (CORE-022). Returns the error when the
+/// daemon could not be reached or did not apply it.
+#[unsafe(no_mangle)]
+pub extern "C" fn virtue_mac_native_request_user_start() -> *mut c_char {
+    let result = (|| -> Result<()> {
+        let core = core()?;
+        let sock = core.paths.state_dir.join("daemon.sock");
+        let mut client = ClientController::connect(&sock)
+            .context("failed to connect to daemon (is it running?)")?;
+        client.request_user_start()?;
         Ok(())
     })();
     into_c_result(result)
@@ -338,21 +351,23 @@ pub extern "C" fn virtue_mac_native_ensure_daemon_running(
     into_c_result(result)
 }
 
-/// Stop the background daemon. When `user_initiated` is true, first tell the
-/// daemon a user requested the stop so it records a clean user stop (which
-/// fires a stop-time alert) instead of being classified as an unexpected
-/// `Other` stop that would trigger an unexpected-start alert on next launch.
+/// A user stop while signed in: records it and leaves the daemon running,
+/// paused, so nothing short of a resume, sign-in or sign-out ends it
+/// (CLIENT-011, CORE-033). Fails, changing nothing, when the stop could not
+/// be recorded. Signed out, there is nothing to record and the agent is
+/// stopped instead, as a plain Quit.
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_stop_daemon(user_initiated: bool) -> *mut c_char {
     let result = (|| -> Result<()> {
         let core = core()?;
         if user_initiated {
             let sock = core.paths.state_dir.join("daemon.sock");
-            if let Ok(mut client) = ClientController::connect(&sock)
-                && client.request_user_stop("mac_app_stop").is_ok()
-            {
-                let _ = client.get_status();
-            }
+            let mut client = ClientController::connect(&sock)
+                .context("failed to connect to daemon (is it running?)")?;
+            client
+                .request_user_stop("mac_app_stop")
+                .context("could not record the stop")?;
+            return Ok(());
         }
         launch_agent::stop_agent(&core.paths)
     })();

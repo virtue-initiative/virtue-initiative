@@ -63,6 +63,11 @@ final class MonitoringCoordinator: ObservableObject {
     /// re-renders every poll.
     private(set) var opensAtLogin = false
 
+    /// Why the last Resume Monitoring failed, shown in the Paused area
+    /// (CLIENT-011).
+    @Published private(set) var resumeError: String?
+    @Published private(set) var isResuming: Bool = false
+
     @Published private(set) var isForceCapturing: Bool = false
     @Published private(set) var forceCaptureMessage: String?
 
@@ -213,23 +218,62 @@ final class MonitoringCoordinator: ObservableObject {
         }
     }
 
-    /// Stops the background daemon (if registered) and quits. When the user
-    /// was logged in, this is tagged as a user-initiated stop so the daemon
-    /// records a clean user stop (fires a stop-time alert) rather than being
-    /// classified as an unexpected `Other` stop that would trigger an
-    /// unexpected-start alert on next launch. When logged out, the daemon is
-    /// still stopped (matching `main.rs`'s plain "Quit" behavior) but not
-    /// tagged as a user stop.
+    /// The user paused monitoring (CORE-033). The pause is the core's, so it
+    /// outlasts this app, the daemon and a reboot.
+    var isPaused: Bool { loggedIn && coreStatus?.monitoringStopped == true }
+
+    /// Stop Monitoring and Quit, or Quit (CLIENT-011). Signed in, records the
+    /// user stop and leaves the daemon running, paused; if the stop can't be
+    /// recorded, says why and does not quit, so monitoring keeps running.
+    /// Already paused, quits and leaves the daemon as it is. Signed out,
+    /// stops the daemon and quits, recording nothing.
     func stopMonitoringAndQuit() {
+        let recordStop = loggedIn && !isPaused
+        let stopAgent = !loggedIn
         gracefulShutdown = true
-        let wasLoggedIn = loggedIn
         Task {
-            if NativeBridge.agentIsRegistered() {
-                _ = await Task.detached(priority: .userInitiated) {
-                    NativeBridge.stopDaemon(userInitiated: wasLoggedIn)
+            if recordStop || (stopAgent && NativeBridge.agentIsRegistered()) {
+                let error = await Task.detached(priority: .userInitiated) {
+                    NativeBridge.stopDaemon(userInitiated: recordStop)
                 }.value
+                if recordStop, let error {
+                    gracefulShutdown = false
+                    showStopFailed(error)
+                    return
+                }
             }
             NSApplication.shared.terminate(nil)
+        }
+    }
+
+    private func showStopFailed(_ error: String) {
+        let alert = NSAlert()
+        alert.messageText = "Could not stop monitoring"
+        alert.informativeText = "Monitoring is still running. \(error)"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    /// Resume Monitoring, without asking (CLIENT-011). A failure shows in the
+    /// Paused area.
+    func resumeMonitoring() {
+        guard !isResuming else {
+            return
+        }
+        isResuming = true
+        resumeError = nil
+        Task {
+            let error = await Task.detached(priority: .userInitiated) {
+                NativeBridge.requestUserStart()
+            }.value
+            isResuming = false
+            if let error {
+                resumeError = "Could not resume monitoring: \(error)"
+                return
+            }
+            pollTick()
         }
     }
 

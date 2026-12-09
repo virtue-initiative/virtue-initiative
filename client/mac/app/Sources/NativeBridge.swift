@@ -56,6 +56,10 @@ private func virtue_mac_native_request_user_stop(
 ) -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
+@_silgen_name("virtue_mac_native_request_user_start")
+private func virtue_mac_native_request_user_start() -> UnsafeMutablePointer<CChar>?
+
+// swift-format-ignore: AlwaysUseLowerCamelCase
 @_silgen_name("virtue_mac_native_force_capture")
 private func virtue_mac_native_force_capture() -> UnsafeMutablePointer<CChar>?
 
@@ -216,6 +220,13 @@ enum NativeBridge {
             source.withCString { sourceCString in
                 virtue_mac_native_request_user_stop(sourceCString)
             }
+        }
+    }
+
+    /// Resumes paused monitoring (CORE-022). Returns the error, or nil.
+    static func requestUserStart() -> String? {
+        callReturningError {
+            virtue_mac_native_request_user_start()
         }
     }
 
