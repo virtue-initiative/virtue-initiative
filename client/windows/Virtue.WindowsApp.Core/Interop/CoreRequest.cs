@@ -72,12 +72,24 @@ public sealed class CoreReply
 
     public JsonElement? Body { get; }
 
-    /// <summary>The message of an <c>Error</c> reply, or null for any other.</summary>
-    public string? ErrorMessage =>
-        Kind == "Error" ? (Field("message") is { Length: > 0 } message ? message : "request failed") : null;
+    /// <summary>
+    /// CORE-032's message for the <c>failed</c> code, for a reply the app
+    /// cannot read or one with no message (CLIENT-015).
+    /// </summary>
+    public const string FailedMessage =
+        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening.";
 
-    /// <summary>The code of an <c>Error</c> reply, or null for any other.</summary>
+    /// <summary>The message of an <c>Error</c> reply, to show as it is, or null for any other.</summary>
+    public string? ErrorMessage =>
+        Kind == "Error"
+            ? (Field("message") is { } message && !string.IsNullOrWhiteSpace(message) ? message : FailedMessage)
+            : null;
+
+    /// <summary>The code of an <c>Error</c> reply, for branching on, or null for any other.</summary>
     public string? ErrorCode => Kind == "Error" ? Field("code") ?? "failed" : null;
+
+    /// <summary>The details of an <c>Error</c> reply, for developers only, or null.</summary>
+    public string? ErrorDetails => Kind == "Error" ? Field("details") : null;
 
     /// <summary>Reads a reply. Anything that is not one reads as an error reply.</summary>
     public static CoreReply Parse(string json)
@@ -101,11 +113,12 @@ public sealed class CoreReply
         catch (JsonException)
         {
         }
-        return Error($"Interop call returned a non-JSON payload: {json}");
+        return Failed($"Interop call returned a non-JSON payload: {json}");
     }
 
-    public static CoreReply Error(string message) =>
-        new("Error", JsonSerializer.SerializeToElement(new { code = "failed", message }));
+    /// <summary>A <c>failed</c> error with CORE-032's sentence, keeping <paramref name="details"/> for the log.</summary>
+    public static CoreReply Failed(string details) =>
+        new("Error", JsonSerializer.SerializeToElement(new { code = "failed", message = FailedMessage, details }));
 
     public string? Field(string name) =>
         Body is { ValueKind: JsonValueKind.Object } body
@@ -125,10 +138,24 @@ public sealed class CoreReply
     {
         if (ErrorMessage is { } message)
         {
-            throw new InvalidOperationException(message);
+            throw new CoreErrorException(ErrorCode!, message, ErrorDetails);
         }
         return this;
     }
+}
+
+/// <summary>
+/// An <c>Error</c> reply (CORE-032). <see cref="Exception.Message"/> is the
+/// core's sentence, shown as it is; <see cref="Code"/> is for branching on and
+/// <see cref="Details"/> for the log, never for display (CLIENT-015). The
+/// native layer has already logged both.
+/// </summary>
+public sealed class CoreErrorException(string code, string message, string? details)
+    : InvalidOperationException(message)
+{
+    public string Code { get; } = code;
+
+    public string? Details { get; } = details;
 }
 
 /// <summary>

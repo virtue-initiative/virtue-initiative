@@ -301,8 +301,8 @@ mod tests {
         }
     }
 
-    // CLIENT-015: a request that needs the monitor fails with "monitoring is
-    // not running" when it is not running.
+    // CLIENT-015: a request that needs the monitor fails with the core's
+    // `not_running` code and message when it is not running.
     #[test]
     fn force_capture_fails_when_monitoring_is_not_running() {
         let _guard = test_lock().lock().expect("test lock");
@@ -312,7 +312,10 @@ mod tests {
 
         let reply = request(r#""ForceCapture""#);
         assert_eq!(reply["Error"]["code"], "not_running");
-        assert_eq!(reply["Error"]["message"], "monitoring is not running");
+        assert_eq!(
+            reply["Error"]["message"],
+            virtue_core::ErrorCode::NotRunning.message()
+        );
     }
 
     // CLIENT-015, CORE-030, CORE-032: report issue with a blank message fails
