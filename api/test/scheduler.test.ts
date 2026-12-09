@@ -96,13 +96,14 @@ async function listDailyDigests() {
 }
 
 describe('Notification scheduler (API-057)', () => {
-  it('sends a daily digest at the configured local hour using the prior 24 hours', async () => {
+  it('sends a daily digest at the configured local hour covering the previous local day', async () => {
     const now = Date.UTC(2026, 0, 6, 11, 5, 0);
     const previousWindowStart = Date.UTC(2026, 0, 5, 11, 0, 0);
     const withinWindowBatchStart = Date.UTC(2026, 0, 5, 10, 0, 0);
     const withinWindowBatchEnd = Date.UTC(2026, 0, 5, 12, 0, 0);
-    const oldBatchStart = Date.UTC(2026, 0, 5, 0, 0, 0);
-    const oldBatchEnd = Date.UTC(2026, 0, 5, 2, 0, 0);
+    // Ends at local midnight starting Jan 5 in New York, so it is Jan 4's.
+    const oldBatchStart = Date.UTC(2026, 0, 5, 3, 0, 0);
+    const oldBatchEnd = Date.UTC(2026, 0, 5, 5, 0, 0);
 
     const { cookie: ownerCookie, userId: ownerId } = await signupAndGetCookie(
       'digest-owner@example.com',
@@ -203,7 +204,7 @@ describe('Notification scheduler (API-057)', () => {
     const digestDelivery = deliveries.find((delivery) => delivery.kind === 'daily_digest');
     expect(digestDelivery?.recipient_email).toBe('digest-partner@example.com');
     expect(digestDelivery?.status).toBe('sent');
-    expect(digestDelivery?.text).toContain('Approximate screenshots available: 12');
+    expect(digestDelivery?.text).toContain('Approximate screenshots available: 24');
     expect(digestDelivery?.text).toContain('High risk alerts and screenshots: 1');
     // Batches count as logs, so only the device without any is reported missing.
     expect(digestDelivery?.text).not.toContain('Digest Device: no logs');
@@ -715,21 +716,23 @@ describe('Notification scheduler D1 use (API-057)', () => {
     }
     const device = await createDeviceForUser('window-owner@example.com', 'pw', 'W', 'linux');
     const MIN = 60_000;
-    // Only in Kathmandu's window (from Jan 5 00:15 UTC): 2 screenshots.
+    // Local Jan 5 runs from Jan 4 18:15 UTC to Jan 5 18:15 UTC in Kathmandu
+    // and from Jan 4 19:00 UTC to Jan 5 19:00 UTC in Karachi.
+    // Only in Kathmandu's window: 2 screenshots.
     await insertBatch({
       id: DAILY_BATCH_ID,
       userId: ownerId,
       deviceId: device.id,
-      start: Date.UTC(2026, 0, 5, 0, 30),
-      end: Date.UTC(2026, 0, 5, 0, 30) + 10 * MIN,
+      start: Date.UTC(2026, 0, 4, 18, 30),
+      end: Date.UTC(2026, 0, 4, 18, 30) + 10 * MIN,
     });
-    // Only in Karachi's window (to Jan 6 01:00 UTC): 4 screenshots.
+    // Only in Karachi's window: 4 screenshots.
     await insertBatch({
       id: WEEKLY_BATCH_ID,
       userId: ownerId,
       deviceId: device.id,
-      start: Date.UTC(2026, 0, 6, 0, 30),
-      end: Date.UTC(2026, 0, 6, 0, 30) + 20 * MIN,
+      start: Date.UTC(2026, 0, 5, 18, 30),
+      end: Date.UTC(2026, 0, 5, 18, 30) + 20 * MIN,
     });
 
     await runNotificationSchedule(env, now);

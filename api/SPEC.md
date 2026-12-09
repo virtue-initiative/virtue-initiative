@@ -1073,7 +1073,7 @@ The server SHOULD delete an email's bounces when a `signup`, `email_change` or `
 
 The server MUST run a digest job every hour. It MUST send each verified watcher whose `email_frequency` is `daily` or `weekly` one digest email that summarizes every user they watch.
 
-A daily digest covers the 24 hours before 06:00 in the watcher's `timezone`. A weekly digest covers the 7 days before 06:00 on Monday in that timezone. The server MUST send a digest during the hour that starts at the end of the period it covers.
+A daily digest covers one calendar day in the watcher's `timezone`, from local midnight to the next local midnight (a local day can be 23 or 25 hours long where the clocks change). A weekly digest covers the seven calendar days from a Monday at local midnight to the next Monday at local midnight. The server MUST send a digest during the hour that starts at 06:00 local time on the day after the last day it covers: a daily digest every day, and a weekly digest on Monday. The report a digest links to MUST open on the day it covers, or on the last day of the week, and so cover the same period as the digest.
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
