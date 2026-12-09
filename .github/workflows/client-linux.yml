@@ -31,6 +31,11 @@ jobs:
       paths: |
         client/linux/**
         client/**/*.rs
+        client/**/Cargo.toml
+        client/about.toml
+        client/deny.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-linux.yml
 
   client-linux:
@@ -64,6 +69,19 @@ jobs:
           workspaces: |
             client -> target
             hash-server -> target
+
+      # Pinned, like the Swift formatter, so a new release can't change what
+      # passes. Prebuilt binaries, so this takes seconds.
+      - name: Install cargo-deny and cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-about@0.9.3
+
+      # An early gate on every crate's license, build-only crates included.
+      # The notices step below is the full check for what each app ships.
+      - name: Rust license check (workspace)
+        run: cargo deny --locked check licenses
+        working-directory: client
 
       - name: Rust format check (workspace)
         run: cargo fmt --all -- --check
@@ -115,6 +133,18 @@ jobs:
       - name: Install dependencies
         run: bun install
 
+      # One notices file per app, all made here since cargo-about needs only
+      # Cargo metadata. Fails on a license that isn't allowed or can't be
+      # found (CLIENT-037). The Linux one also goes into the .deb below.
+      - name: Generate third party notices
+        run: bun scripts/notices.ts
+
+      - name: Upload third party notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: third-party-notices
+          path: client/target-notices/
+
       - name: Run device -> api/hash integration test
         run: bun client/linux/scripts/integration-test.ts
 
@@ -146,6 +176,10 @@ jobs:
           else
             ./linux/scripts/build-deb-docker.sh --debug
           fi
+        working-directory: client
+
+      - name: Check the .deb (CLIENT-037)
+        run: VIRTUE_DEB="$(ls target-docker/debian/*.deb)" cargo test -p virtue-linux --test deb_package -- --ignored
         working-directory: client
 
       - name: Resolve version info
