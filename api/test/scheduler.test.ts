@@ -91,6 +91,15 @@ async function insertBatch(input: {
     .run();
 }
 
+// A window of `count` whole UTC days starting at `start`, as the digest query takes it.
+function utcDays(start: number, count: number) {
+  return {
+    start,
+    end: start + count * 24 * 60 * 60 * 1000,
+    days: Array.from({ length: count }, (_, i) => ({ start: start + i * 24 * 60 * 60 * 1000 })),
+  };
+}
+
 async function listDailyDigests() {
   return (await listEmailDeliveries()).filter((delivery) => delivery.kind === 'daily_digest');
 }
@@ -208,7 +217,7 @@ describe('Notification scheduler (API-057)', () => {
     expect(digestDelivery?.text).toContain('High risk alerts and screenshots: 1');
     // Batches count as logs, so only the device without any is reported missing.
     expect(digestDelivery?.text).not.toContain('Digest Device: no logs');
-    expect(digestDelivery?.text).toContain('Silent Device: no logs in the last 24 hours');
+    expect(digestDelivery?.text).toContain('Silent Device: no logs yesterday');
     expect(digestDelivery?.text).toContain(`${env.APP_URL}/settings`);
     // Links to the report for the covered day in the recipient's timezone
     // (06:05 America/New_York on Jan 6 covers Jan 5).
@@ -574,7 +583,7 @@ describe('Notification scheduler (API-057)', () => {
     const rows = await listDigestActivity(
       env.DB,
       userIds,
-      { start: Date.UTC(2026, 0, 5, 0, 0, 0), end: Date.UTC(2026, 0, 6, 0, 0, 0) },
+      utcDays(Date.UTC(2026, 0, 5), 1),
       300_000,
     );
 
@@ -589,16 +598,16 @@ describe('Notification scheduler (API-057)', () => {
       .run();
     const batch = (id: string, start: number, end: number, high: number, medium: number) =>
       insertBatch({ id, userId: ownerId, deviceId: device.id, start, end, high, medium });
-    // Days count from the device's creation (Jan 7 12:00), so this crosses from
-    // day 0 into day 1: 2 hours, 24 screenshots.
+    // Jan 8 is day 3 of the window (from Jan 5), so this crosses from day 3
+    // into day 4: 2 hours, 24 screenshots.
     await batch(
       '00000000-0000-4000-8000-000000000021',
-      Date.UTC(2026, 0, 8, 11),
-      Date.UTC(2026, 0, 8, 13),
+      Date.UTC(2026, 0, 8, 23),
+      Date.UTC(2026, 0, 9, 1),
       1,
       2,
     );
-    // Day 3: 10 minutes, 2 screenshots.
+    // Jan 10 is day 5: 10 minutes, 2 screenshots.
     await batch(
       '00000000-0000-4000-8000-000000000022',
       Date.UTC(2026, 0, 10, 12, 30),
@@ -618,7 +627,7 @@ describe('Notification scheduler (API-057)', () => {
     const rows = await listDigestActivity(
       env.DB,
       [ownerId],
-      { start: Date.UTC(2026, 0, 5), end: Date.UTC(2026, 0, 12) },
+      utcDays(Date.UTC(2026, 0, 5), 7),
       300_000,
     );
 
@@ -627,8 +636,8 @@ describe('Notification scheduler (API-057)', () => {
       .sort((a, b) => (a[0] ?? -1) - (b[0] ?? -1));
     expect(groups).toEqual([
       [null, null, 2, 3, 0],
-      [0, 1, 24, 1, 2],
-      [3, 3, 2, 0, 1],
+      [3, 4, 24, 1, 2],
+      [5, 5, 2, 0, 1],
     ]);
   });
 
@@ -636,7 +645,6 @@ describe('Notification scheduler (API-057)', () => {
     const { userId: ownerId } = await signupAndGetCookie('bound-owner@example.com', 'pw');
     const device = await createDeviceForUser('bound-owner@example.com', 'pw', 'Bound', 'linux');
     const windowStart = Date.UTC(2026, 0, 5, 0, 0, 0);
-    const windowEnd = Date.UTC(2026, 0, 6, 0, 0, 0);
     // POST /d/batch keeps end_time <= created_at, so a batch overlapping the
     // window can't have been stored over a day before it. This row breaks that
     // on purpose: it is only left out if the query bounds created_at.
@@ -649,14 +657,57 @@ describe('Notification scheduler (API-057)', () => {
       createdAt: windowStart - 2 * 24 * 60 * 60 * 1000,
     });
 
-    const rows = await listDigestActivity(
-      env.DB,
-      [ownerId],
-      { start: windowStart, end: windowEnd },
-      300_000,
-    );
+    const rows = await listDigestActivity(env.DB, [ownerId], utcDays(windowStart, 1), 300_000);
 
     expect(rows.map((row) => row.screenshots)).toEqual([null]);
+  });
+});
+
+describe('Notification scheduler missing days (API-057)', () => {
+  it('names missing days by local date in a week with a clock change', async () => {
+    // Monday Nov 2, 06:05 EST. The week is Oct 26 to Nov 1 in New York, and
+    // the clocks went back on Nov 1, so its last day has 25 hours.
+    const now = Date.UTC(2026, 10, 2, 11, 5);
+    const { cookie: ownerCookie, userId: ownerId } = await signupAndGetCookie(
+      'dst-owner@example.com',
+      'pw',
+    );
+    await addVerifiedWatcher(ownerCookie, 'dst-watcher@example.com', {
+      email_frequency: 'weekly',
+      timezone: 'America/New_York',
+    });
+    const device = await createDeviceForUser('dst-owner@example.com', 'pw', 'Laptop', 'linux');
+    await env.DB.prepare('UPDATE devices SET created_at = ? WHERE id = ?')
+      .bind(Date.UTC(2026, 9, 1), uuidToBytes(device.id))
+      .run();
+    // A batch at 23:30 local on every day but Wednesday Oct 28. Oct 26 to 31
+    // are EDT (UTC-4); the Nov 1 batch is in EST (UTC-5), the last half hour
+    // of the week. Counting 24 hour days from the week's start would put it
+    // on a day after the week and call Nov 1 missing.
+    const evenings = [
+      Date.UTC(2026, 9, 27, 3, 30),
+      Date.UTC(2026, 9, 28, 3, 30),
+      Date.UTC(2026, 9, 30, 3, 30),
+      Date.UTC(2026, 9, 31, 3, 30),
+      Date.UTC(2026, 10, 1, 3, 30),
+      Date.UTC(2026, 10, 2, 4, 30),
+    ];
+    for (const [i, start] of evenings.entries()) {
+      await insertBatch({
+        id: `00000000-0000-4000-8000-0000000001${i}0`,
+        userId: ownerId,
+        deviceId: device.id,
+        start,
+        end: start + 20 * 60_000,
+      });
+    }
+
+    await runNotificationSchedule(env, now);
+
+    const digest = (await listEmailDeliveries()).find(
+      (delivery) => delivery.kind === 'weekly_digest',
+    );
+    expect(digest?.text).toContain('Laptop: no logs on 2026-10-28\n');
   });
 });
 

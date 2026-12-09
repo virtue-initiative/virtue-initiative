@@ -82,7 +82,8 @@ function shiftDate(dateStr: string, days: number): string {
  * Digests go out during the hour starting 06:00 local. A daily one covers the
  * local calendar day before; a weekly one, sent on Monday, the seven local
  * days Monday to Sunday before. The window runs from local midnight up to,
- * not including, the next local midnight.
+ * not including, the next local midnight. `days` lists each local day in it
+ * with its start, since days are not always 24 hours.
  */
 export function getDigestWindowForRun(input: {
   cadence: DigestFrequency;
@@ -112,13 +113,13 @@ export function getDigestWindowForRun(input: {
   const sendDate = new Intl.DateTimeFormat('en-CA', { timeZone: input.timezone }).format(
     new Date(sendAt),
   );
-  return {
-    start: localMidnightMs(
-      input.timezone,
-      shiftDate(sendDate, input.cadence === 'weekly' ? -7 : -1),
-    ),
-    end: localMidnightMs(input.timezone, sendDate),
-  };
+  // The local days the window covers, oldest first.
+  const dayCount = input.cadence === 'weekly' ? 7 : 1;
+  const days = Array.from({ length: dayCount }, (_, i) => {
+    const date = shiftDate(sendDate, i - dayCount);
+    return { date, start: localMidnightMs(input.timezone, date) };
+  });
+  return { start: days[0].start, end: localMidnightMs(input.timezone, sendDate), days };
 }
 
 export function formatUtcDate(timestamp: number) {

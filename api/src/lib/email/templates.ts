@@ -838,11 +838,11 @@ export function renderPartnerDigestTemplate(input: {
   const missingLogHeading =
     input.cadence === 'weekly'
       ? 'Devices with at least one day without logs:'
-      : 'Devices without logs in the last 24 hours:';
+      : 'Devices without logs yesterday:';
   const missingLogLine = (log: { deviceName: string; days: string[] }) =>
     log.days.length > 0
       ? `${log.deviceName}: no logs on ${log.days.join(', ')}`
-      : `${log.deviceName}: no logs in the last 24 hours`;
+      : `${log.deviceName}: no logs yesterday`;
 
   const partnerSections = input.partnerSummaries.flatMap((summary) => {
     const owner = ownerLabel(summary);
