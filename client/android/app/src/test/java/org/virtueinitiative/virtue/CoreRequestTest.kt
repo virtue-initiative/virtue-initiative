@@ -84,7 +84,7 @@ class CoreRequestTest {
 
         assertEquals("Sign in failed. Server error.", reply("error").errorMessage)
         assertEquals("not_running", reply("error_not_running").body?.getString("code"))
-        assertEquals("request failed", CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
+        assertEquals(CoreReply.FAILED_MESSAGE, CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
     }
 
     // CORE-032: the cause of an unreadable state file is in `details`, not the message,
@@ -104,5 +104,16 @@ class CoreRequestTest {
         )
         assertTrue(!fromServer.isUnreadableState)
         assertTrue(!CoreReply.parse(""""Ack"""").isUnreadableState)
+    }
+
+    // CLIENT-015: a reply the app cannot read is a `failed` error with CORE-032's sentence,
+    // and the cause is kept in the details, never on the screen.
+    @Test
+    fun anUnreadableReplyIsAFailedErrorWithTheCauseInTheDetails() {
+        val reply = CoreReply.unreadable(IllegalStateException("not a reply: <html>"))
+        assertEquals("Error", reply.kind)
+        assertEquals("failed", reply.body?.getString("code"))
+        assertEquals(CoreReply.FAILED_MESSAGE, reply.errorMessage)
+        assertTrue(reply.body!!.getString("details").contains("not a reply: <html>"))
     }
 }

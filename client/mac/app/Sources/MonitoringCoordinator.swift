@@ -387,7 +387,7 @@ final class MonitoringCoordinator: ObservableObject {
         switch snapshot.screenRecording {
         case .granted: needsScreenRecording = false
         case .denied: needsScreenRecording = true
-        case .failed(let cause): NSLog("Screen Recording check failed: \(cause)")
+        case .failed(let cause): NSLog("%@", "Screen Recording check failed: \(cause)")
         case nil: break
         }
         // Only suppresses the "stopped unexpectedly" false-negative during a
@@ -547,7 +547,7 @@ final class MonitoringCoordinator: ObservableObject {
         NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) {
             _, error in
             if let error {
-                NSLog("Failed to relaunch after bundle replacement: \(error)")
+                NSLog("%@", "Failed to relaunch after bundle replacement: \(error)")
                 // Let a later poll try again rather than sitting on a stale
                 // bundle forever.
                 Task { @MainActor in

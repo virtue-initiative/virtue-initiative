@@ -84,7 +84,13 @@ enum NativeBridge {
             virtue_ios_free_string(ptr)
             return value
         }
-        return CoreReply.decode(fromJson: reply)
+        let decoded = CoreReply.decode(fromJson: reply)
+        // A reply the app could not read arrives as `failed` with what was
+        // received as its details, which only the log gets (CLIENT-015).
+        if decoded.errorCode == "failed" {
+            NSLog("%@", "Virtue request failed: details=\(decoded.errorDetails ?? "")")
+        }
+        return decoded
     }
 
     /// `server` is a self-hosted server address, or nil for the default

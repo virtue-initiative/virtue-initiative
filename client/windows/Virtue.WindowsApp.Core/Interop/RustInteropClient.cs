@@ -67,7 +67,23 @@ public sealed class RustInteropClient : IRustInteropClient
 
     /// <summary>Sends one CORE-030 request to the core and returns its reply (CLIENT-015).</summary>
     public static CoreReply Request(string requestJson) =>
-        CoreReply.Parse(TakeOwnedUtf8(NativeMethods.virtue_windows_request(requestJson)));
+        CoreReply.Parse(TakeOwnedUtf8(NativeMethods.virtue_windows_request(requestJson)), LogUnreadableReply);
+
+    /// <summary>Appends to <c>ui-startup.log</c>, the app's own log, a reply it could not read (CLIENT-015).</summary>
+    private static void LogUnreadableReply(string details)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataDirectory.Current);
+            File.AppendAllText(
+                Path.Combine(AppDataDirectory.Current, "ui-startup.log"),
+                $"[{DateTimeOffset.Now:O}] Could not read the core's reply: {details}{Environment.NewLine}");
+        }
+        catch
+        {
+            // A log that cannot be written must not hide the error it describes.
+        }
+    }
 
     private static CoreServiceStatus GetCoreStatus() =>
         Request(CoreRequest.Status).ThrowIfError().Status

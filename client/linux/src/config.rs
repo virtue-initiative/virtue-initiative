@@ -95,6 +95,9 @@ fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
     })
 }
 
+/// What `virtue daemon stop` calls its request in `reply_or_error`.
+pub const STOP_REQUEST: &str = "record stop intent";
+
 /// `reply`, or the error it carries, whose message is shown as it is
 /// (CLIENT-004, CLIENT-015). `what` names the request in the log line that
 /// records the error's code and details (CLIENT-017).
@@ -108,11 +111,18 @@ pub fn reply_or_error(reply: Reply, what: &'static str) -> Result<Reply> {
         "{what} failed"
     );
     if error.is(ErrorCode::NotRunning) {
-        // CLIENT-004: on Linux the service is started with a command.
-        return Err(anyhow!(
-            "{}\nRun `virtue daemon start` to start it.",
-            error.message
-        ));
+        // CLIENT-004: restarting Virtue is not how Linux starts the service,
+        // so keep the core's first sentence and say the command instead.
+        // Stopping a stopped daemon needs no start hint.
+        let first = error
+            .message
+            .split_once(". ")
+            .map_or(error.message.as_str(), |(first, _)| first);
+        let first = first.trim_end_matches('.');
+        if what == STOP_REQUEST {
+            return Err(anyhow!("{first}."));
+        }
+        return Err(anyhow!("{first}. Run `virtue daemon start` to start it."));
     }
     Err(anyhow!(error.message))
 }
@@ -145,7 +155,7 @@ mod tests {
 
     use virtue_core::{ErrorCode, ErrorReply, Reply};
 
-    use super::{ClientPaths, load_service_status, reply_or_error};
+    use super::{ClientPaths, STOP_REQUEST, load_service_status, reply_or_error};
 
     fn error_text(code: &str, message: &str, details: Option<&str>) -> String {
         let reply = Reply::Error(ErrorReply {
@@ -176,18 +186,23 @@ mod tests {
         );
     }
 
-    // CLIENT-004: with the daemon stopped, the core's `not_running` sentence
-    // comes first, then how to start it on Linux.
+    // CLIENT-004: with the daemon stopped, only the first sentence of the
+    // core's `not_running` message is kept, then how to start it on Linux.
     #[test]
-    fn a_stopped_daemon_shows_the_cores_sentence_and_the_start_command() {
+    fn a_stopped_daemon_shows_one_sentence_and_the_start_command() {
         let text = error_text("not_running", ErrorCode::NotRunning.message(), None);
         assert_eq!(
             text,
-            format!(
-                "{}\nRun `virtue daemon start` to start it.",
-                ErrorCode::NotRunning.message()
-            )
+            "Virtue's background service isn't running. Run `virtue daemon start` to start it."
         );
+    }
+
+    // CLIENT-004: `virtue daemon stop` on a stopped daemon gets no start hint.
+    #[test]
+    fn stopping_a_stopped_daemon_has_no_start_hint() {
+        let reply = Reply::error(ErrorCode::NotRunning, ErrorCode::NotRunning.message());
+        let text = format!("{:#}", reply_or_error(reply, STOP_REQUEST).unwrap_err());
+        assert_eq!(text, "Virtue's background service isn't running.");
     }
 
     // CLIENT-002: the state directory is `virtue` under the state root.

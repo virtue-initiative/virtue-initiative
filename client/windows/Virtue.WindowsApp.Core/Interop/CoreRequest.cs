@@ -91,8 +91,11 @@ public sealed class CoreReply
     /// <summary>The details of an <c>Error</c> reply, for developers only, or null.</summary>
     public string? ErrorDetails => Kind == "Error" ? Field("details") : null;
 
-    /// <summary>Reads a reply. Anything that is not one reads as an error reply.</summary>
-    public static CoreReply Parse(string json)
+    /// <summary>
+    /// Reads a reply. Anything that is not one reads as a <c>failed</c> error reply, and
+    /// <paramref name="logUnreadable"/>, if given, is told what was received (CLIENT-015).
+    /// </summary>
+    public static CoreReply Parse(string json, Action<string>? logUnreadable = null)
     {
         try
         {
@@ -113,7 +116,9 @@ public sealed class CoreReply
         catch (JsonException)
         {
         }
-        return Failed($"Interop call returned a non-JSON payload: {json}");
+        var details = $"Interop call returned a non-JSON payload: {json}";
+        logUnreadable?.Invoke(details);
+        return Failed(details);
     }
 
     /// <summary>A <c>failed</c> error with CORE-032's sentence, keeping <paramref name="details"/> for the log.</summary>
@@ -148,7 +153,8 @@ public sealed class CoreReply
 /// An <c>Error</c> reply (CORE-032). <see cref="Exception.Message"/> is the
 /// core's sentence, shown as it is; <see cref="Code"/> is for branching on and
 /// <see cref="Details"/> for the log, never for display (CLIENT-015). The
-/// native layer has already logged both.
+/// native layer logs the errors it sends; <see cref="RustInteropClient.Request"/>
+/// logs a reply it cannot read.
 /// </summary>
 public sealed class CoreErrorException(string code, string message, string? details)
     : InvalidOperationException(message)

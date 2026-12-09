@@ -42,7 +42,7 @@ object CoreRequest {
 class CoreReply(val kind: String, val body: JSONObject?) {
     /** The message of an `Error` reply, or null for any other. */
     val errorMessage: String?
-        get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { "request failed" } else null
+        get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { FAILED_MESSAGE } else null
 
     /**
      * Whether this is an `Error` caused by unreadable state files. The developer text
@@ -56,12 +56,29 @@ class CoreReply(val kind: String, val body: JSONObject?) {
             listOf("message", "details").any { body?.optString(it).orEmpty().contains("serialization error") }
 
     companion object {
+        /** CORE-032's `failed` sentence, for an error reply with no message (CLIENT-015). */
+        const val FAILED_MESSAGE =
+            "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+
         fun parse(json: String): CoreReply =
             when (val value = JSONTokener(json).nextValue()) {
                 is String -> CoreReply(value, null)
                 is JSONObject -> value.keys().next().let { kind -> CoreReply(kind, value.optJSONObject(kind)) }
                 else -> error("not a reply: $json")
             }
+
+        /**
+         * A reply the app cannot read, as CLIENT-015 says: `failed` with CORE-032's sentence.
+         * What went wrong is in the details, not on the screen.
+         */
+        fun unreadable(cause: Throwable): CoreReply =
+            CoreReply(
+                "Error",
+                JSONObject()
+                    .put("code", "failed")
+                    .put("message", FAILED_MESSAGE)
+                    .put("details", cause.toString()),
+            )
 
         fun error(message: String): CoreReply =
             CoreReply("Error", JSONObject().put("code", "failed").put("message", message))

@@ -28,7 +28,7 @@ use virtue_core::{
 
 use crate::capture::{CaptureBackend, LinuxPlatformHooks, detect_backend, probe_backend};
 use crate::config::{
-    ClientPaths, default_device_name, load_service_status, reply_or_error, request,
+    ClientPaths, STOP_REQUEST, default_device_name, load_service_status, reply_or_error, request,
 };
 
 const BUILD_LABEL: &str = virtue_core::BUILD_LABEL;
@@ -951,7 +951,7 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     let stop = Request::NoteUserStop {
         source: "cli_daemon_stop".to_string(),
     };
-    reply_or_error(request(&paths, stop), "record stop intent")?;
+    reply_or_error(request(&paths, stop), STOP_REQUEST)?;
 
     run_systemctl_user(["stop", &svc])?;
 
@@ -1195,6 +1195,11 @@ fn dev_add_log(paths: ClientPaths, args: DeveloperEventArgs) -> Result<()> {
 /// user can bring up the screen they want captured (CLIENT-008).
 const TEST_SCREENSHOT_DELAY_SECS: u32 = 10;
 
+/// `reply`, or its error after CLIENT-008's "Test screenshot failed" prefix.
+fn screenshot_reply(reply: Reply) -> Result<Reply> {
+    reply_or_error(reply, "test screenshot").context("Test screenshot failed")
+}
+
 fn force_screenshot(paths: ClientPaths) -> Result<()> {
     // Fail now, not after the wait, when the daemon isn't running. Any
     // failure to connect counts as that (CORE-030).
@@ -1203,14 +1208,14 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
             ErrorCode::NotRunning,
             err.details().unwrap_or_else(|| err.to_string()),
         );
-        return reply_or_error(not_running, "test screenshot").map(drop);
+        return screenshot_reply(not_running).map(drop);
     }
     count_down_to_screenshot();
 
     println!("Screenshot uploading...");
     // The reply comes once the screenshot's batch has landed or the wait ran
     // out (CORE-030), so it says what actually happened.
-    let reply = reply_or_error(request(&paths, Request::ForceCapture), "test screenshot")?;
+    let reply = screenshot_reply(request(&paths, Request::ForceCapture))?;
     let Reply::Captured { outcome, message } = reply else {
         anyhow::bail!("unexpected reply to a test screenshot");
     };
@@ -1349,11 +1354,20 @@ fn format_risk(risk: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, status_headline,
-        web_app_link,
+        Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, screenshot_reply,
+        status_headline, web_app_link,
     };
     use clap::Parser;
-    use virtue_core::ServiceStatus;
+    use virtue_core::{ErrorCode, Reply, ServiceStatus};
+
+    // CLIENT-008: a failed test screenshot shows the core's message after
+    // "Test screenshot failed".
+    #[test]
+    fn a_failed_test_screenshot_names_the_error() {
+        let reply = Reply::error(ErrorCode::CannotReachServer, "Can't reach Virtue.");
+        let text = format!("{:#}", screenshot_reply(reply).unwrap_err());
+        assert_eq!(text, "Test screenshot failed: Can't reach Virtue.");
+    }
 
     // CLIENT-006: the status headline, first match wins, with the fixing command for the
     // signed-out and stopped states.

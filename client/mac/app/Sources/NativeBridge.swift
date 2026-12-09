@@ -113,7 +113,8 @@ enum NativeBridge {
         }
         let reply = CoreReply.decode(fromJson: raw)
         if let code = reply.errorCode, code != "not_running" || !isStatusRequest(json) {
-            NSLog("Virtue request failed: code=\(code) details=\(reply.errorDetails ?? "")")
+            NSLog(
+                "%@", "Virtue request failed: code=\(code) details=\(reply.errorDetails ?? "")")
         }
         return reply
     }
