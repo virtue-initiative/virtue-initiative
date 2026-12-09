@@ -731,14 +731,8 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         Session.scope.launch {
             val error = withContext(Dispatchers.IO) {
-                var reply = NativeBridge.loginReply(email, password, deviceName, server)
-                if (reply.isUnreadableState) {
-                    // Corrupted state files — wipe core-data and retry
-                    android.util.Log.w("MainActivity", "Login serialization error, wiping core-data and retrying")
-                    app.filesDir.resolve("core-data").deleteRecursively()
-                    reply = NativeBridge.loginReply(email, password, deviceName, server)
-                }
-                reply.errorMessage
+                // CLIENT-004: no wipe and retry; the core recovers unreadable state (CORE-017).
+                NativeBridge.loginReply(email, password, deviceName, server).errorMessage
             }
             Session.signingIn = false
             if (error == null) {

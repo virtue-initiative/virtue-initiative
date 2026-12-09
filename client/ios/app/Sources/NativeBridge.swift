@@ -39,16 +39,8 @@ enum NativeBridge {
             return nil
         }
 
-        var error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
-        if let currentError = error, currentError.contains("serialization error") {
-            // Corrupted state files — wipe and retry once
-            try? FileManager.default.removeItem(atPath: dataDir)
-            try? FileManager.default.createDirectory(
-                atPath: dataDir,
-                withIntermediateDirectories: true
-            )
-            error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
-        }
+        // CLIENT-004: no wipe and retry; the core recovers unreadable state (CORE-017).
+        let error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
 
         if error == nil {
             initialized = true

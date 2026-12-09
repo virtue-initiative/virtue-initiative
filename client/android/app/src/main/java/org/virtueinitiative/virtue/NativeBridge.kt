@@ -27,21 +27,12 @@ object NativeBridge {
             val dataDir = context.filesDir.resolve("core-data")
             val details = androidPlatformDetails()
 
-            var error = nativeInit(
+            // CLIENT-004: no wipe and retry; the core recovers unreadable state (CORE-017).
+            val error = nativeInit(
                 context.filesDir.resolve("core-config").absolutePath,
                 dataDir.absolutePath,
                 details
             )
-            if (error != null && error.contains("serialization error")) {
-                // Corrupted state files — wipe and retry once
-                android.util.Log.w("NativeBridge", "Init serialization error, wiping core-data: $error")
-                dataDir.deleteRecursively()
-                error = nativeInit(
-                    context.filesDir.resolve("core-config").absolutePath,
-                    dataDir.absolutePath,
-                    details
-                )
-            }
             if (error == null) {
                 initialized = true
             }

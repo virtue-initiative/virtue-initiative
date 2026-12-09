@@ -49,7 +49,7 @@ The sign-in form MUST take an email, a password and an optional device name, and
 - Linux `virtue login` MUST mask the typed password with `*`, abort on Ctrl+C or Ctrl+D, prompt `Device name [<hostname>]:` unless `--device-name` is given, and skip the email prompt when `--email` is given. On success it MUST print the capture probe result (CLIENT-020), the device id, the partners instruction and the monitoring summary, plus a warning when the probe failed.
 - A failed sign-in MUST show the core's message (CORE-032) as it is, with no prefix or rewording of the app's own (Linux prints it after its usual `error:` prefix), so a rejected email or password, a server that cannot be reached and every other failure read the same on every platform. A failed sign-in MUST save nothing and leave the form usable.
 
-> OPEN: Android retries a sign-in that fails with "serialization error" after deleting the entire `core-data` directory, including any events still waiting to upload, although CORE-017 already recovers unreadable state — is the wipe still needed, and may it discard queued alerts?
+- An app MUST NOT delete the core's data directory to recover from a failed start or sign-in, since that discards queued events, alerts included. The core recovers unreadable state itself (CORE-017).
 
 ## CLIENT-005 Signing out and monitoring while signed out
 

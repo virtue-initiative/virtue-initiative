@@ -44,17 +44,6 @@ class CoreReply(val kind: String, val body: JSONObject?) {
     val errorMessage: String?
         get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { FAILED_MESSAGE } else null
 
-    /**
-     * Whether this is an `Error` caused by unreadable state files. The developer text
-     * (`details`) carries the cause now, not the message (CORE-032). Only a local
-     * `failed` error counts: a server's error never has that code, so text the server
-     * put in its details cannot make the app wipe core-data.
-     */
-    val isUnreadableState: Boolean
-        get() = kind == "Error" &&
-            body?.optString("code") == "failed" &&
-            listOf("message", "details").any { body?.optString(it).orEmpty().contains("serialization error") }
-
     companion object {
         /** CORE-032's `failed` sentence, for an error reply with no message (CLIENT-015). */
         const val FAILED_MESSAGE =
