@@ -7,7 +7,7 @@ mod tray;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
@@ -256,7 +256,7 @@ fn print_completions(shell: Shell) {
 async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> Result<()> {
     match command {
         None => daemon::run_daemon(&paths).await,
-        Some(DaemonCommands::Start) => daemon_start(),
+        Some(DaemonCommands::Start) => tokio::task::block_in_place(|| daemon_start(paths)),
         Some(DaemonCommands::Stop { yes }) => {
             tokio::task::block_in_place(|| daemon_stop(paths, yes))
         }
@@ -882,6 +882,12 @@ fn status_headline(status: &ServiceStatus) -> Headline {
                 &["virtue daemon start", "virtue login"]
             },
         }
+    } else if status.monitoring_stopped {
+        Headline {
+            text: "Monitoring paused",
+            tone: Tone::Bad,
+            fix_commands: &["virtue daemon start"],
+        }
     } else if !status.is_running {
         Headline {
             text: "Monitoring stopped",
@@ -910,17 +916,67 @@ fn service_name() -> String {
     }
 }
 
-fn daemon_start() -> Result<()> {
+/// How long `virtue daemon start` waits for a daemon it just started to
+/// answer: its startup settings refresh can wait on the network first.
+const DAEMON_START_WAIT: Duration = Duration::from_secs(30);
+
+/// Starts the service if needed, then resumes monitoring the user paused
+/// (CLIENT-011): starting the service no longer resumes anything on its own
+/// (CORE-033).
+fn daemon_start(paths: ClientPaths) -> Result<()> {
     let svc = service_name();
-    run_systemctl_user(["start", &svc])?;
-    println!("{}", style::good(&format!("Started {svc}.")));
+    if !is_user_service_active()? {
+        run_systemctl_user(["start", &svc])?;
+        println!("{}", style::good(&format!("Started {svc}.")));
+    }
+
+    let sock = paths.state_dir.join("daemon.sock");
+    let mut client = connect_within(&sock, DAEMON_START_WAIT)
+        .context("failed to connect to daemon (is it running?)")?;
+    let status = client.get_status().context("failed to read status")?;
+    if status.monitoring_stopped {
+        client
+            .request_user_start()
+            .context("failed to resume monitoring")?;
+        println!("{}", style::good("Monitoring resumed."));
+    } else if status.is_authenticated {
+        println!("Monitoring is already running.");
+    }
     Ok(())
 }
 
+/// Connects to the daemon, retrying until `wait` has passed, for a daemon
+/// that is still starting up.
+fn connect_within(sock: &Path, wait: Duration) -> virtue_core::CoreResult<ClientController> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match ClientController::connect(sock) {
+            Ok(client) => return Ok(client),
+            Err(err) if Instant::now() >= deadline => return Err(err),
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
+/// Records a user stop (CLIENT-011). The daemon keeps running, paused, and
+/// does nothing until `virtue daemon start` resumes it (CORE-033), so a
+/// service manager never sees it exit.
 fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     let svc = service_name();
     if !is_user_service_active()? {
         println!("{svc} is already stopped.");
+        return Ok(());
+    }
+
+    let sock = paths.state_dir.join("daemon.sock");
+    let mut client =
+        ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
+    if client
+        .get_status()
+        .context("failed to read status")?
+        .monitoring_stopped
+    {
+        println!("Monitoring is already paused.");
         return Ok(());
     }
 
@@ -931,21 +987,19 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    let sock = paths.state_dir.join("daemon.sock");
+    // The prompt may have waited a while; the daemon serves one connection
+    // at a time, so ask on a fresh one.
+    drop(client);
     let mut client =
         ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
     client
         .request_user_stop("cli_daemon_stop")
         .context("failed to record stop intent")?;
 
-    // `request_user_stop` already blocks until the daemon acks the stop
-    // request; this extra round trip is just cheap insurance against
-    // `systemctl stop`'s SIGTERM racing the daemon's persist of it.
-    let _ = client.get_status();
-
-    run_systemctl_user(["stop", &svc])?;
-
-    println!("{}", style::good(&format!("Stopped {svc}.")));
+    println!(
+        "{}",
+        style::good("Monitoring paused. Run `virtue daemon start` to resume.")
+    );
     Ok(())
 }
 
@@ -1387,6 +1441,21 @@ mod tests {
         let headline = status_headline(&stopped);
         assert_eq!(headline.text, "Monitoring stopped");
         assert_eq!(headline.fix_commands, ["virtue daemon start"]);
+
+        // A pause the user chose reads as paused, running or not, and is
+        // fixed the same way.
+        for is_running in [true, false] {
+            let paused = ServiceStatus {
+                is_authenticated: true,
+                is_running,
+                monitoring_stopped: true,
+                last_screenshot_at_ms: Some(1),
+                ..Default::default()
+            };
+            let headline = status_headline(&paused);
+            assert_eq!(headline.text, "Monitoring paused");
+            assert_eq!(headline.fix_commands, ["virtue daemon start"]);
+        }
 
         let waiting = ServiceStatus {
             is_authenticated: true,
