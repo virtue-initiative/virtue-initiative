@@ -71,8 +71,6 @@ class MainActivity : AppCompatActivity() {
 
     private enum class Screen { HOME, SETUP_STEPS, STATUS_DETAILS, MONITORS, REPORT }
 
-    /** The one thing Home shows, chosen by the headline state (CLIENT-030). */
-
     private var screen = Screen.HOME
     private var lastHomeKey: String? = null
     private var advancedOpen = false

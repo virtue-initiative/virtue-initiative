@@ -275,7 +275,7 @@ extension MonitoringCoordinator {
         if needsScreenRecording { return .needsScreenRecording }
         if !loggedIn { return .signedOut }
         if unexpectedStopMessage != nil { return .stopped }
-        if coreStatus?.captureFailing == true { return .needsAttention }
+        if daemonStatus == .running, coreStatus?.captureFailing == true { return .needsAttention }
         if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
         return .waiting
     }

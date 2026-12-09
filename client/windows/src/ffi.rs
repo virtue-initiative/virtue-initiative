@@ -707,6 +707,7 @@ mod tests {
             "batchWindowSeconds",
             "logDirectory",
             "announcement",
+            "captureFailing",
         ] {
             assert!(json.get(key).is_some(), "missing key: {key}");
         }

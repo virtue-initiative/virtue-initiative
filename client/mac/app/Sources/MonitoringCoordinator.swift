@@ -387,7 +387,7 @@ final class MonitoringCoordinator: ObservableObject {
         // Only suppresses the "stopped unexpectedly" false-negative during a
         // relaunch/launch restart race — must NOT also suppress recognizing
         // a genuinely successful `.running` poll, or the UI is stuck showing
-        // "Starting…" for the whole grace window even when the daemon came
+        // "Waiting for the first screenshot" for the whole grace window even when the daemon came
         // up within a second or two, as it normally does.
         let inGracePeriod =
             gracefulShutdown
