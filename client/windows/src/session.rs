@@ -2,9 +2,9 @@
 //!
 //! Every other request goes to the core as it is. A sign-in goes through
 //! `Daemon::login` instead of `Daemon::handle`, because the sentences
-//! CLIENT-004 requires depend on which `CoreError` it failed with, and a
-//! CORE-030 error reply does not carry that yet (#959 is to move this
-//! mapping into the core for every platform).
+//! CLIENT-004 requires for Windows depend on which `CoreError` it failed
+//! with, such as its HTTP status, which a CORE-030 error reply's code and
+//! message (CORE-032) do not carry.
 
 use virtue_core::api::ApiTransport;
 use virtue_core::{CoreError, Daemon, ErrorCode, PlatformHooks, Reply};

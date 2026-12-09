@@ -55,12 +55,19 @@ pub fn login<A: ApiTransport>(
     Ok(device_id)
 }
 
+/// What a server from before API-075 says, with no code, to an unverified
+/// account (API-016).
+const OLD_EMAIL_UNVERIFIED: &str =
+    "Please verify your email before logging in. A verification email has been sent.";
+
 /// CORE-008: a server from before API-075 refuses a sign-in with no code, so
-/// the core names the likely reason itself.
+/// the core names the likely reason itself. A 403 without a code is not
+/// blamed on the password unless it is the old unverified-account reply,
+/// since a proxy in front of the server can send one too.
 fn refused_sign_in(err: CoreError) -> CoreError {
     match err {
         CoreError::HttpStatus {
-            status: 400 | 401 | 403,
+            status: 400 | 401,
             code: None,
             details,
             ..
@@ -69,8 +76,32 @@ fn refused_sign_in(err: CoreError) -> CoreError {
             message: ErrorCode::InvalidCredentials.message().to_string(),
             details,
         },
+        CoreError::HttpStatus {
+            status: 403,
+            code: None,
+            details,
+            ..
+        } if old_error_text(details.as_deref()).as_deref() == Some(OLD_EMAIL_UNVERIFIED) => {
+            CoreError::HttpStatus {
+                status: 403,
+                code: Some("email_unverified".to_string()),
+                message: OLD_EMAIL_UNVERIFIED.to_string(),
+                details,
+            }
+        }
         other => other,
     }
+}
+
+/// The `error` text of an older server's reply body, kept as the details of
+/// a reply without a code (CORE-026).
+fn old_error_text(body: Option<&str>) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: Option<String>,
+    }
+    let body: Body = serde_json::from_str(body?).ok()?;
+    body.error.map(|text| text.trim().to_string())
 }
 
 /// One attempt at the batch queued under a session about to end. Its outcome

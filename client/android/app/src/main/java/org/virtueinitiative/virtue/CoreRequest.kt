@@ -46,10 +46,13 @@ class CoreReply(val kind: String, val body: JSONObject?) {
 
     /**
      * Whether this is an `Error` caused by unreadable state files. The developer text
-     * (`details`) carries the cause now, not the message (CORE-032).
+     * (`details`) carries the cause now, not the message (CORE-032). Only a local
+     * `failed` error counts: a server's error never has that code, so text the server
+     * put in its details cannot make the app wipe core-data.
      */
     val isUnreadableState: Boolean
         get() = kind == "Error" &&
+            body?.optString("code") == "failed" &&
             listOf("message", "details").any { body?.optString(it).orEmpty().contains("serialization error") }
 
     companion object {

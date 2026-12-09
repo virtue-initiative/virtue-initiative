@@ -88,7 +88,8 @@ class CoreRequestTest {
     }
 
     // CORE-032: the cause of an unreadable state file is in `details`, not the message,
-    // and the sign-in recovery that wipes core-data must still see it.
+    // and the sign-in recovery that wipes core-data must still see it, but only for the
+    // core's own `failed` code, never for a server's error carrying the same text.
     @Test
     fun unreadableStateIsFoundInTheDetailsOfAnErrorReply() {
         val reply = CoreReply.parse(
@@ -98,6 +99,10 @@ class CoreRequestTest {
         assertEquals("Something went wrong.", reply.errorMessage)
         val other = CoreReply.parse("""{"Error":{"code":"invalid_credentials","message":"Wrong password."}}""")
         assertTrue(!other.isUnreadableState)
+        val fromServer = CoreReply.parse(
+            """{"Error":{"code":"invalid_request","message":"That request isn't valid.","details":"serialization error: bad"}}""",
+        )
+        assertTrue(!fromServer.isUnreadableState)
         assertTrue(!CoreReply.parse(""""Ack"""").isUnreadableState)
     }
 }

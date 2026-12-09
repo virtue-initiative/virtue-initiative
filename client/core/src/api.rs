@@ -11,7 +11,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::config::Config;
 use crate::crypto::derive_password_auth;
-use crate::error::{CoreError, CoreResult, ErrorCode, server_message};
+use crate::error::{CoreError, CoreResult, ErrorCode, is_unreachable, server_message};
 use crate::model::{
     BatchUpload, ChosenServer, DeviceAnnouncement, DeviceCredentials, DeviceSettings, HashParams,
     NotifyPayload,
@@ -308,18 +308,31 @@ impl ApiTransport for HttpApiClient {
 
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let url = normalize_server_address(address)?;
+        // CORE-028: only when no probe got any reply is the server unreachable.
+        let mut unreachable = None;
+        let mut any_reply = false;
         for candidate in server_candidates(&url) {
-            if let Some(web_app_url) = self.probe_health(&candidate) {
-                return Ok(ChosenServer {
-                    api_base_url: candidate,
-                    web_app_url,
-                });
+            match self.probe_health(&candidate) {
+                Ok(Some(web_app_url)) => {
+                    return Ok(ChosenServer {
+                        api_base_url: candidate,
+                        web_app_url,
+                    });
+                }
+                Ok(None) => any_reply = true,
+                Err(err) => unreachable = Some(err),
             }
         }
-        Err(CoreError::with_message(
-            ErrorCode::ServerNotFound,
-            format!("No Virtue server found at {url}."),
-        ))
+        match unreachable {
+            Some(err) if !any_reply => Err(CoreError::coded(
+                ErrorCode::CannotReachServer,
+                format!("{url}: {err}"),
+            )),
+            _ => Err(CoreError::with_message(
+                ErrorCode::ServerNotFound,
+                format!("No Virtue server found at {url}."),
+            )),
+        }
     }
 
     fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()> {
@@ -581,25 +594,31 @@ impl HttpApiClient {
 }
 
 impl HttpApiClient {
-    /// Asks `api_base_url` for the health payload (API-007). `Some` when it is
-    /// a Virtue API, holding the web app URL it named, if any.
-    fn probe_health(&self, api_base_url: &str) -> Option<Option<String>> {
+    /// Asks `api_base_url` for the health payload (API-007). `Ok(Some)` when
+    /// it is a Virtue API, holding the web app URL it named, if any; `Ok(None)`
+    /// when something replied that is not one; `Err` when nothing replied.
+    fn probe_health(&self, api_base_url: &str) -> Result<Option<Option<String>>, ureq::Error> {
         #[derive(Deserialize)]
         struct Health {
             name: Option<String>,
             app_url: Option<String>,
         }
-        let response = self.get(Some(api_base_url), "/", None).call().ok()?;
+        let mut response = match self.get(Some(api_base_url), "/", None).call() {
+            Ok(response) => response,
+            Err(err) if is_unreachable(&err) => return Err(err),
+            Err(_) => return Ok(None),
+        };
         if !response.status().is_success() {
-            return None;
+            return Ok(None);
         }
-        let mut response = response;
-        let health: Health = response.body_mut().read_json().ok()?;
+        let Ok(health) = response.body_mut().read_json::<Health>() else {
+            return Ok(None);
+        };
         if health.name.as_deref() != Some(VIRTUE_API_NAME) {
-            return None;
+            return Ok(None);
         }
         // Every app opens this in a browser, so only a web address is kept.
-        Some(
+        Ok(Some(
             health
                 .app_url
                 .map(|url| url.trim().trim_end_matches('/').to_string())
@@ -607,7 +626,7 @@ impl HttpApiClient {
                     let lower = url.to_ascii_lowercase();
                     lower.starts_with("https://") || lower.starts_with("http://")
                 }),
-        )
+        ))
     }
 
     /// Keeps the response's `Date` for `take_server_time_ms`. An error status
@@ -1310,14 +1329,20 @@ mod tests {
         assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
     }
 
-    // CORE-028: an unreachable server is refused with the same message.
+    // CORE-028, CORE-032: a server that never replies cannot be reached,
+    // which is not the same as there being no Virtue server there.
     #[test]
-    fn resolve_server_refuses_an_unreachable_server() {
+    fn resolve_server_reports_an_unreachable_server_as_unreachable() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         drop(listener);
         let err = client().resolve_server(&url).unwrap_err();
-        assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
+        assert_eq!(err.code(), "cannot_reach_server");
+        assert_eq!(
+            err.message(),
+            "Can't reach Virtue. Check your internet connection and try again."
+        );
+        assert!(err.details().unwrap().contains(&url), "{:?}", err.details());
     }
 
     // CORE-028: addresses are trimmed and `https://` is assumed.

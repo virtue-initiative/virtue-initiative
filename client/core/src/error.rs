@@ -33,8 +33,9 @@ pub enum CoreError {
     /// A failure reply from the API or hash server (CORE-026). `code` is the
     /// server's, or `None` when the reply had none, as from a proxy or an
     /// older server. `message` is always a sentence for a person: the
-    /// server's, or the generic one for the status.
-    #[error("{message}")]
+    /// server's, or the generic one for the status. `Display` is developer
+    /// text for logs and `recent_errors`, so it names the status and code.
+    #[error("{}", http_status_display(*status, code.as_deref(), message, details.as_deref()))]
     HttpStatus {
         status: u16,
         code: Option<String>,
@@ -127,9 +128,7 @@ impl ErrorCode {
                 "The server sent a reply Virtue could not read. Try again later."
             }
             Self::ServerError => SERVER_FAILED,
-            Self::InvalidCredentials => {
-                "Sign in failed. Check your email and password and try again."
-            }
+            Self::InvalidCredentials => "Wrong email or password. Check them and try again.",
             Self::NotSignedIn => "This device is not signed in. Sign in and try again.",
             Self::NotRunning => {
                 "Virtue's background service isn't running. Restart Virtue and try again."
@@ -154,6 +153,20 @@ impl ErrorCode {
                  happening."
             }
         }
+    }
+}
+
+/// `HTTP 403 email_unverified: Please verify... (details)`, for logs.
+fn http_status_display(
+    status: u16,
+    code: Option<&str>,
+    message: &str,
+    details: Option<&str>,
+) -> String {
+    let code = code.unwrap_or(ErrorCode::ServerError.as_str());
+    match details.filter(|details| !details.trim().is_empty()) {
+        Some(details) => format!("HTTP {status} {code}: {message} ({details})"),
+        None => format!("HTTP {status} {code}: {message}"),
     }
 }
 
@@ -262,7 +275,7 @@ impl CoreError {
 }
 
 /// A request that never got a reply (CORE-032 `cannot_reach_server`).
-fn is_unreachable(err: &ureq::Error) -> bool {
+pub(crate) fn is_unreachable(err: &ureq::Error) -> bool {
     matches!(
         err,
         ureq::Error::Io(_)
@@ -322,6 +335,28 @@ mod tests {
             );
         }
         assert_eq!(ErrorCode::parse("invented_by_a_server"), None);
+    }
+
+    // CORE-032: a server error's log text names its status and code and keeps
+    // the details, while its message stays the sentence for a person.
+    #[test]
+    fn a_server_errors_log_text_names_its_status_and_code() {
+        let err = CoreError::HttpStatus {
+            status: 403,
+            code: Some("email_unverified".into()),
+            message: "Please verify your email.".into(),
+            details: Some("sent".into()),
+        };
+        assert_eq!(
+            err.to_string(),
+            "HTTP 403 email_unverified: Please verify your email. (sent)"
+        );
+        assert_eq!(err.message(), "Please verify your email.");
+        assert_eq!(
+            CoreError::http_status(502, "HTTP 502 Bad Gateway").to_string(),
+            "HTTP 502 server_error: The server had a problem. Try again later. \
+             (HTTP 502 Bad Gateway)"
+        );
     }
 
     // CORE-032: a local failure shows its code's sentence, and the underlying
