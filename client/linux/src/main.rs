@@ -22,7 +22,7 @@ use clap_complete::Shell;
 use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
 use virtue_core::{
-    AnnouncementLevel, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
+    AnnouncementLevel, ErrorCode, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
     StatusSkipReason, Upload, UploadKind,
 };
 
@@ -206,6 +206,12 @@ async fn run() -> Result<()> {
         return Ok(());
     }
 
+    // The daemon logs to the journal; every other command logs to stderr,
+    // and only when asked to (CLIENT-017).
+    if !matches!(cli.command, Commands::Daemon { command: None }) {
+        init_command_logging();
+    }
+
     let paths = ClientPaths::discover()?;
     paths.ensure_dirs()?;
 
@@ -254,6 +260,20 @@ fn print_completions(shell: Shell) {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| command.get_name().to_string());
     clap_complete::generate(shell, &mut command, bin_name, &mut io::stdout());
+}
+
+/// CLIENT-017: a command's logs, such as the code and details of a failed
+/// request (CLIENT-015), go to stderr only when `RUST_LOG` is set, so they
+/// never get in the way of the command's own output.
+fn init_command_logging() {
+    let Ok(filter) = tracing_subscriber::EnvFilter::try_from_default_env() else {
+        return;
+    };
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
+        .without_time()
+        .try_init();
 }
 
 async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> Result<()> {
@@ -316,8 +336,7 @@ fn login(
         device_name: Some(device_name),
         server,
     };
-    let Reply::LoggedIn { device_id } = reply_or_error(request(&paths, login), "login failed")?
-    else {
+    let Reply::LoggedIn { device_id } = reply_or_error(request(&paths, login), "login")? else {
         anyhow::bail!("unexpected reply to login");
     };
     let partners_url = load_service_status(&paths)
@@ -358,7 +377,7 @@ fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    reply_or_error(request(&paths, Request::Logout), "logout failed")?;
+    reply_or_error(request(&paths, Request::Logout), "logout")?;
 
     println!(
         "{} Monitoring is disabled on this device until you run {}.",
@@ -440,7 +459,7 @@ fn report_issue(
         contact_email,
         include_logs: true,
     };
-    reply_or_error(request(&paths, report), "failed to submit bug report")?;
+    reply_or_error(request(&paths, report), "report an issue")?;
 
     println!(
         "{}",
@@ -932,7 +951,7 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     let stop = Request::NoteUserStop {
         source: "cli_daemon_stop".to_string(),
     };
-    reply_or_error(request(&paths, stop), "failed to record stop intent")?;
+    reply_or_error(request(&paths, stop), "record stop intent")?;
 
     run_systemctl_user(["stop", &svc])?;
 
@@ -1122,7 +1141,7 @@ fn dev_send(paths: ClientPaths, args: SendLogArgs) -> Result<()> {
 fn queue_upload(paths: &ClientPaths, upload: Upload) -> Result<()> {
     reply_or_error(
         request(paths, Request::QueueUpload { upload }),
-        "failed to queue developer log",
+        "queue developer log",
     )?;
     Ok(())
 }
@@ -1177,20 +1196,21 @@ fn dev_add_log(paths: ClientPaths, args: DeveloperEventArgs) -> Result<()> {
 const TEST_SCREENSHOT_DELAY_SECS: u32 = 10;
 
 fn force_screenshot(paths: ClientPaths) -> Result<()> {
-    // Fail now, not after the wait, when the daemon isn't running.
-    drop(
-        ClientController::connect(&paths.state_dir.join("daemon.sock"))
-            .context("failed to connect to daemon (is it running? try `virtue daemon start`)")?,
-    );
+    // Fail now, not after the wait, when the daemon isn't running. Any
+    // failure to connect counts as that (CORE-030).
+    if let Err(err) = ClientController::connect(&paths.state_dir.join("daemon.sock")) {
+        let not_running = Reply::error_details(
+            ErrorCode::NotRunning,
+            err.details().unwrap_or_else(|| err.to_string()),
+        );
+        return reply_or_error(not_running, "test screenshot").map(drop);
+    }
     count_down_to_screenshot();
 
     println!("Screenshot uploading...");
     // The reply comes once the screenshot's batch has landed or the wait ran
     // out (CORE-030), so it says what actually happened.
-    let reply = reply_or_error(
-        request(&paths, Request::ForceCapture),
-        "failed to take a test screenshot",
-    )?;
+    let reply = reply_or_error(request(&paths, Request::ForceCapture), "test screenshot")?;
     let Reply::Captured { outcome, message } = reply else {
         anyhow::bail!("unexpected reply to a test screenshot");
     };

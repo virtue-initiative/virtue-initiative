@@ -95,14 +95,26 @@ fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
     })
 }
 
-/// `reply`, or the error it carries. `context` says what failed, except when
-/// the daemon is not running, whose message already says so (CLIENT-004).
-pub fn reply_or_error(reply: Reply, context: &'static str) -> Result<Reply> {
-    match reply {
-        Reply::Error(error) if error.is(ErrorCode::NotRunning) => Err(anyhow!(error.message)),
-        Reply::Error(error) => Err(anyhow!(error.message).context(context)),
-        reply => Ok(reply),
+/// `reply`, or the error it carries, whose message is shown as it is
+/// (CLIENT-004, CLIENT-015). `what` names the request in the log line that
+/// records the error's code and details (CLIENT-017).
+pub fn reply_or_error(reply: Reply, what: &'static str) -> Result<Reply> {
+    let Reply::Error(error) = reply else {
+        return Ok(reply);
+    };
+    tracing::warn!(
+        code = %error.code,
+        details = error.details.as_deref().unwrap_or(""),
+        "{what} failed"
+    );
+    if error.is(ErrorCode::NotRunning) {
+        // CLIENT-004: on Linux the service is started with a command.
+        return Err(anyhow!(
+            "{}\nRun `virtue daemon start` to start it.",
+            error.message
+        ));
     }
+    Err(anyhow!(error.message))
 }
 
 /// The current service status: live from the daemon when it's running, or
@@ -131,7 +143,52 @@ mod tests {
 
     use virtue_core::{AuthState, DeviceCredentials};
 
-    use super::{ClientPaths, load_service_status};
+    use virtue_core::{ErrorCode, ErrorReply, Reply};
+
+    use super::{ClientPaths, load_service_status, reply_or_error};
+
+    fn error_text(code: &str, message: &str, details: Option<&str>) -> String {
+        let reply = Reply::Error(ErrorReply {
+            code: code.to_string(),
+            message: message.to_string(),
+            details: details.map(str::to_string),
+        });
+        // `main` prints errors with `{:#}`, which would show any context too.
+        format!("{:#}", reply_or_error(reply, "login").unwrap_err())
+    }
+
+    // CLIENT-004, CLIENT-015: a failure shows the core's message as it is,
+    // with nothing added and nothing from the details.
+    #[test]
+    fn a_failure_shows_the_cores_message_as_it_is() {
+        assert_eq!(
+            error_text(
+                "invalid_credentials",
+                "Wrong email or password.",
+                Some("{\"attempts_left\":4}")
+            ),
+            "Wrong email or password."
+        );
+        let offline = ErrorCode::CannotReachServer.message();
+        assert_eq!(
+            error_text("cannot_reach_server", offline, Some("io: refused")),
+            offline
+        );
+    }
+
+    // CLIENT-004: with the daemon stopped, the core's `not_running` sentence
+    // comes first, then how to start it on Linux.
+    #[test]
+    fn a_stopped_daemon_shows_the_cores_sentence_and_the_start_command() {
+        let text = error_text("not_running", ErrorCode::NotRunning.message(), None);
+        assert_eq!(
+            text,
+            format!(
+                "{}\nRun `virtue daemon start` to start it.",
+                ErrorCode::NotRunning.message()
+            )
+        );
+    }
 
     // CLIENT-002: the state directory is `virtue` under the state root.
     #[test]
