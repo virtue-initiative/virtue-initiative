@@ -208,8 +208,10 @@ final class MonitoringCoordinator: ObservableObject {
                     server: server)
             }.value
             isSigningIn = false
+            // CLIENT-004: the core's sentence as it is; the native layer has
+            // logged its code and details.
             if let error {
-                statusMessage = "Login failed: \(error)"
+                statusMessage = error
                 loginError = error
                 return
             }

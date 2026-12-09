@@ -74,7 +74,7 @@ enum DaemonStatus {
     init(reply: CoreReply) {
         switch reply {
         case .status(let status): self = status.isRunning ? .running : .stopped
-        case .error("not_running", _): self = .stopped
+        case .error("not_running", _, _): self = .stopped
         default: self = .unreachable
         }
     }
@@ -104,12 +104,24 @@ enum NativeBridge {
     }
 
     /// Sends one CORE-030 request to the core and returns its reply. Goes to
-    /// the daemon over its socket, so call it off the main actor.
+    /// the daemon over its socket, so call it off the main actor. A failure
+    /// is logged with its code and details, which the app never shows
+    /// (CLIENT-015).
     static func request(_ json: String) -> CoreReply {
-        let reply = json.withCString { requestCString in
+        let raw = json.withCString { requestCString in
             consumeOptionalString(virtue_mac_native_request(requestCString))
         }
-        return CoreReply.decode(fromJson: reply)
+        let reply = CoreReply.decode(fromJson: raw)
+        if let code = reply.errorCode, code != "not_running" || !isStatusRequest(json) {
+            NSLog("Virtue request failed: code=\(code) details=\(reply.errorDetails ?? "")")
+        }
+        return reply
+    }
+
+    /// The status poll runs every 2 s and the core answers it from the saved
+    /// state when the daemon is stopped, so a `not_running` there is routine.
+    private static func isStatusRequest(_ json: String) -> Bool {
+        json == CoreRequest.status
     }
 
     static func status() -> CoreReply {
@@ -142,7 +154,7 @@ enum NativeBridge {
     static func forceCapture() -> ForceCaptureResult {
         switch request(CoreRequest.forceCapture) {
         case .captured(_, let message): return .finished(message)
-        case let reply: return .failed(reply.errorMessage ?? "unexpected reply")
+        case let reply: return .failed(reply.errorMessage ?? CoreReply.failedMessage)
         }
     }
 

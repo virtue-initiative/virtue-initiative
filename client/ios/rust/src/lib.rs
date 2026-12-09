@@ -291,24 +291,42 @@ pub extern "C" fn virtue_ios_native_init(
 pub extern "C" fn virtue_ios_native_request(request_json: *const c_char) -> *mut c_char {
     let json = c_string_or_empty(request_json);
     let reply = match core() {
-        Ok(core) => virtue_core::request::handle_json(&json, |request| match request {
-            Request::Status => match status_from_state_file(core) {
-                Ok(status) => Reply::Status {
-                    status: Box::new(status),
+        Ok(core) => virtue_core::request::handle_json(&json, |request| {
+            let name = request.name();
+            let reply = match request {
+                Request::Status => match status_from_state_file(core) {
+                    Ok(status) => Reply::Status {
+                        status: Box::new(status),
+                    },
+                    Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
                 },
-                Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
-            },
-            Request::ReportIssue { .. } => match saved_state(core) {
-                Ok(saved) => saved.handle(request),
-                Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
-            },
-            other => core.daemon.handle_once(other),
+                Request::ReportIssue { .. } => match saved_state(core) {
+                    Ok(saved) => saved.handle(request),
+                    Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
+                },
+                other => core.daemon.handle_once(other),
+            };
+            log_failure(name, &reply);
+            reply
         }),
         Err(err) => Reply::error_details(ErrorCode::NotRunning, format!("{err:#}")).to_json(),
     };
     CString::new(reply)
         .map(CString::into_raw)
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// CLIENT-015: the app shows a failed request's message; the log keeps the
+/// code and details behind it.
+fn log_failure(request: &str, reply: &Reply) {
+    if let Reply::Error(error) = reply {
+        tracing::warn!(
+            request,
+            code = %error.code,
+            details = error.details.as_deref().unwrap_or(""),
+            "request failed"
+        );
+    }
 }
 
 fn saved_state(core: &IosCore) -> Result<SavedState<HttpApiClient>> {
