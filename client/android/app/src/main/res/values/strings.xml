@@ -49,7 +49,6 @@
 
     <!-- Messages -->
     <string name="msg_sign_in_required_fields">Enter your email and password.</string>
-    <string name="msg_sign_in_failed">Sign in failed. %1$s</string>
     <string name="btn_open_accessibility_settings">Open Accessibility settings</string>
     <string name="btn_open_app_info">Open app info</string>
     <string name="btn_open_app_list">Open app list</string>

@@ -487,12 +487,32 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeReque
     native_string(&mut unowned_env, |_env| {
         let request: String = request.to_string();
         Some(match core() {
-            Ok(core) => {
-                virtue_core::request::handle_json(&request, |request| core.daemon.handle(request))
+            Ok(core) => virtue_core::request::handle_json(&request, |request| {
+                let name = request.name();
+                let reply = core.daemon.handle(request);
+                log_failure(name, &reply);
+                reply
+            }),
+            Err(err) => {
+                let reply = Reply::error_details(ErrorCode::NotRunning, err.to_string());
+                log_failure("request", &reply);
+                reply.to_json()
             }
-            Err(err) => Reply::error_details(ErrorCode::NotRunning, err.to_string()).to_json(),
         })
     })
+}
+
+/// CLIENT-015: the app shows a failed request's message; the log keeps the
+/// code and details behind it.
+fn log_failure(request: &str, reply: &Reply) {
+    if let Reply::Error(error) = reply {
+        tracing::warn!(
+            request,
+            code = %error.code,
+            details = error.details.as_deref().unwrap_or(""),
+            "request failed"
+        );
+    }
 }
 
 /// What Android adds to Report an Issue (CORE-030): the details Kotlin

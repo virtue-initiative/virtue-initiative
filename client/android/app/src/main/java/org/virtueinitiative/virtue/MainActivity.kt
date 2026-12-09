@@ -747,10 +747,9 @@ class MainActivity : AppCompatActivity() {
                 Session.passwordDraft = ""
                 Session.loginError = null
             } else {
-                // The API's messages (e.g. "Invalid email or password") carry no
-                // trailing period.
-                val detail = if (error.trimEnd().lastOrNull() in ".!?".toList()) error else "$error."
-                Session.loginError = app.getString(R.string.msg_sign_in_failed, detail)
+                // CLIENT-004: the core's sentence as it is; the native layer
+                // has logged its code and details.
+                Session.loginError = error
             }
             Session.activity?.onLoginFinished(error == null)
         }

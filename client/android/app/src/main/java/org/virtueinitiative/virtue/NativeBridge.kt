@@ -52,7 +52,25 @@ object NativeBridge {
     /** Sends one request and returns the reply. Blocks, so call it off the main thread. */
     fun request(request: String): CoreReply =
         runCatching { CoreReply.parse(nativeRequest(request)) }
-            .getOrElse { CoreReply.error(it.message ?: "request failed") }
+            .getOrElse { unreadableReply(it) }
+
+    /**
+     * CORE-032's `failed` sentence, for a reply the app cannot read (CLIENT-015). What went
+     * wrong goes to the log and the details, not the screen.
+     */
+    const val FAILED_MESSAGE =
+        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+
+    internal fun unreadableReply(cause: Throwable): CoreReply {
+        android.util.Log.w("NativeBridge", "could not read the core's reply", cause)
+        return CoreReply(
+            "Error",
+            JSONObject()
+                .put("code", "failed")
+                .put("message", FAILED_MESSAGE)
+                .put("details", cause.toString()),
+        )
+    }
 
     /** The CORE-010 status, or an empty object when the core cannot answer. */
     fun status(): JSONObject = request(CoreRequest.STATUS).body?.optJSONObject("status") ?: JSONObject()
