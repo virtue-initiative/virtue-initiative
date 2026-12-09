@@ -158,10 +158,10 @@ pub fn request(request: Request) -> Reply {
     let Some(daemon) = current_daemon() else {
         let reply = match saved_state() {
             Ok(saved) => saved.handle(request),
-            Err(err) => Reply::error(ErrorCode::Failed, format!("{err:#}")),
+            Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
         };
         return match reply {
-            Reply::Error(error) if error.code == ErrorCode::NotRunning => {
+            Reply::Error(error) if error.is(ErrorCode::NotRunning) => {
                 Reply::error(ErrorCode::NotRunning, "monitoring is not running")
             }
             other => other,

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::ApiTransport;
 use crate::clock::{self, DaemonClock};
 use crate::config::Config;
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::logging::log_warning;
 use crate::model::{AuthState, ServiceStatus, UploadKind};
 use crate::module::auth;
@@ -625,10 +625,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.request_tx
             .send(build(reply_tx))
-            .map_err(|_| CoreError::InvalidState("daemon loop is not running"))?;
+            .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
         reply_rx
             .recv_timeout(REQUEST_TIMEOUT)
-            .map_err(|_| CoreError::InvalidState("daemon loop unresponsive"))
+            .map_err(|_| CoreError::coded(ErrorCode::TimedOut, "daemon loop unresponsive"))
     }
 
     /// `call` for a platform with no loop (CORE-015): queues the request,
@@ -641,7 +641,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.request_tx
             .send(build(reply_tx))
-            .map_err(|_| CoreError::InvalidState("daemon loop is not running"))?;
+            .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
         self.tick_once();
         reply_rx
             .try_recv()

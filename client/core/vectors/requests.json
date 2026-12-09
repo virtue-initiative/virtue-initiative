@@ -78,7 +78,7 @@
             "url": "https://example.org/update",
             "level": "urgent"
           },
-          "protocol_version": 1
+          "protocol_version": 2
         }
       }
     },
@@ -94,7 +94,14 @@
     "error_not_running": {
       "Error": {
         "code": "not_running",
-        "message": "failed to connect to daemon (is it running?)"
+        "message": "Virtue's background service isn't running. Restart Virtue and try again."
+      }
+    },
+    "error_from_server": {
+      "Error": {
+        "code": "invalid_credentials",
+        "message": "Wrong email or password.",
+        "details": "{\"attempts_left\":4}"
       }
     }
   }

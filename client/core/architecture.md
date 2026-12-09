@@ -59,9 +59,17 @@ daemon understands. `core/vectors/requests.json` holds an example of every
 request and reply (CORE-031). The Rust types, Kotlin, Swift (`VirtueKit`) and
 C# are each tested against it, so renaming a field on one side fails CI.
 
+A failed request replies with `Error { code, message, details }` (CORE-032,
+`src/error.rs`). `code` is for programs: the server's own code when the
+server sent one (CORE-026), or one of the core's `ErrorCode`s. `message` is a
+sentence an app shows as it is, and `details` is the underlying error, for the
+log. `CoreError`'s `Display` is for logs too; an app sees it only through
+`details`.
+
 Windows keeps one piece of its own: a sign-in goes through `Daemon::login`
-rather than `handle`, because the CLIENT-004 wording depends on which
-`CoreError` it failed with, which an error reply does not carry yet (#959).
+rather than `handle`, and maps the `CoreError` to the CLIENT-004 wording
+itself. The core's codes and messages now cover that, so moving Windows onto
+`handle` is left for the app step of #959.
 
 ## Where things are
 

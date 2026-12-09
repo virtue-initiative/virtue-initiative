@@ -340,21 +340,21 @@ Every error the core reports to an app MUST carry:
 
 An error from the server MUST keep the server's code and message (CORE-026). A failure the core detects itself MUST use one of these codes, with the message given here unless a section names a more specific one:
 
-| Code                     | When                                                                                              | Message                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `cannot_reach_server`    | A request never got a reply: no network, unknown host, refused or timed out connection, TLS error | Can't reach Virtue. Check your internet connection and try again.                     |
-| `bad_server_reply`       | A successful reply the core cannot read                                                           | The server sent a reply Virtue could not read. Try again later.                       |
-| `server_error`           | A failure reply without a code (CORE-026)                                                         | As CORE-026 says.                                                                     |
-| `invalid_credentials`    | An older server refused a sign-in (CORE-008)                                                      | Sign in failed. Check your email and password and try again.                          |
-| `not_signed_in`          | The request needs a session and there is none                                                     | This device is not signed in. Sign in and try again.                                  |
-| `not_running`            | No daemon or loop is running to answer (CORE-030)                                                 | Virtue's background service isn't running. Restart Virtue and try again.             |
-| `timed_out`              | The daemon did not answer in time (CORE-025)                                                      | Virtue's background service didn't answer. Restart Virtue and try again.              |
-| `unknown_request`        | The core cannot decode a request (CORE-030)                                                       | Virtue could not understand this request. Restart Virtue to finish updating.          |
+| Code                     | When                                                                                              | Message                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `cannot_reach_server`    | A request never got a reply: no network, unknown host, refused or timed out connection, TLS error | Can't reach Virtue. Check your internet connection and try again.                      |
+| `bad_server_reply`       | A successful reply the core cannot read                                                           | The server sent a reply Virtue could not read. Try again later.                        |
+| `server_error`           | A failure reply without a code (CORE-026)                                                         | As CORE-026 says.                                                                      |
+| `invalid_credentials`    | An older server refused a sign-in (CORE-008)                                                      | Sign in failed. Check your email and password and try again.                           |
+| `not_signed_in`          | The request needs a session and there is none                                                     | This device is not signed in. Sign in and try again.                                   |
+| `not_running`            | No daemon or loop is running to answer (CORE-030)                                                 | Virtue's background service isn't running. Restart Virtue and try again.               |
+| `timed_out`              | The daemon did not answer in time (CORE-025)                                                      | Virtue's background service didn't answer. Restart Virtue and try again.               |
+| `unknown_request`        | The core cannot decode a request (CORE-030)                                                       | Virtue could not understand this request. Restart Virtue to finish updating.           |
 | `unknown_reply`          | A caller cannot decode the daemon's reply (CORE-025)                                              | Virtue's background service is a different version. Restart Virtue to finish updating. |
-| `invalid_request`        | A request asks for something invalid                                                              | That request isn't valid. Check what you entered and try again.                       |
-| `invalid_server_address` | A server address the core cannot use (CORE-028)                                                   | As CORE-028 says.                                                                     |
-| `server_not_found`       | No Virtue server at the address (CORE-028)                                                        | As CORE-028 says.                                                                     |
-| `failed`                 | Anything else                                                                                     | Something went wrong in Virtue. Try again, and report an issue if it keeps happening. |
+| `invalid_request`        | A request asks for something invalid                                                              | That request isn't valid. Check what you entered and try again.                        |
+| `invalid_server_address` | A server address the core cannot use (CORE-028)                                                   | As CORE-028 says.                                                                      |
+| `server_not_found`       | No Virtue server at the address (CORE-028)                                                        | As CORE-028 says.                                                                      |
+| `failed`                 | Anything else                                                                                     | Something went wrong in Virtue. Try again, and report an issue if it keeps happening.  |
 
 A local failure's details SHOULD hold the underlying error.
 

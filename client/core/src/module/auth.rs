@@ -1,6 +1,6 @@
 use crate::api::ApiTransport;
 use crate::daemon::DaemonState;
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::module::screenshot;
 use crate::module::upload::{self, POST_LOGIN_PROOF_BATCH_COUNT, UploadState};
 
@@ -33,8 +33,9 @@ pub fn login<A: ApiTransport>(
         .map(|address| api.resolve_server(address))
         .transpose()?;
     let api_base_url = server.as_ref().map(|s| s.api_base_url.as_str());
-    let mut registered =
-        api.register_device(api_base_url, email, password, resolved_name, platform_name)?;
+    let mut registered = api
+        .register_device(api_base_url, email, password, resolved_name, platform_name)
+        .map_err(refused_sign_in)?;
     registered.credentials.server = server;
 
     flush_pending_batch(&mut state.upload, api, now_ms);
@@ -52,6 +53,24 @@ pub fn login<A: ApiTransport>(
     state.upload.hash_token_cache = Some((registered.hash_token, now_ms));
     screenshot::enable(&mut state.screenshot);
     Ok(device_id)
+}
+
+/// CORE-008: a server from before API-075 refuses a sign-in with no code, so
+/// the core names the likely reason itself.
+fn refused_sign_in(err: CoreError) -> CoreError {
+    match err {
+        CoreError::HttpStatus {
+            status: 400 | 401 | 403,
+            code: None,
+            details,
+            ..
+        } => CoreError::Coded {
+            code: ErrorCode::InvalidCredentials,
+            message: ErrorCode::InvalidCredentials.message().to_string(),
+            details,
+        },
+        other => other,
+    }
 }
 
 /// One attempt at the batch queued under a session about to end. Its outcome
@@ -220,8 +239,9 @@ mod tests {
         let mut state = DaemonState::default();
         let api = MockApiClient::new();
         let _ = login_as(&mut state, &api, "alice@example.org");
-        api.program_resolve_server(Err(crate::error::CoreError::Remote(
-            "No Virtue server found at https://nowhere.example.org.".into(),
+        api.program_resolve_server(Err(crate::error::CoreError::with_message(
+            crate::error::ErrorCode::ServerNotFound,
+            "No Virtue server found at https://nowhere.example.org.",
         )));
         let result = login(
             &mut state,

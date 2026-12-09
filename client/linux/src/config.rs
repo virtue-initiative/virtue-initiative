@@ -99,7 +99,7 @@ fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
 /// the daemon is not running, whose message already says so (CLIENT-004).
 pub fn reply_or_error(reply: Reply, context: &'static str) -> Result<Reply> {
     match reply {
-        Reply::Error(error) if error.code == ErrorCode::NotRunning => Err(anyhow!(error.message)),
+        Reply::Error(error) if error.is(ErrorCode::NotRunning) => Err(anyhow!(error.message)),
         Reply::Error(error) => Err(anyhow!(error.message).context(context)),
         reply => Ok(reply),
     }
