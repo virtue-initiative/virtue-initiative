@@ -34,6 +34,8 @@ pub enum ForcedCaptureOutcome {
     /// A screenshot was captured, but no batch had landed by the deadline.
     /// The daemon keeps retrying on its own.
     Pending,
+    /// No screenshot was taken because monitoring is paused (CORE-033).
+    Paused,
 }
 
 impl ForcedCaptureOutcome {
@@ -44,6 +46,7 @@ impl ForcedCaptureOutcome {
             Self::Uploaded => "uploaded",
             Self::NotCaptured(_) => "not_captured",
             Self::Pending => "pending",
+            Self::Paused => "paused",
         }
     }
 
@@ -67,6 +70,7 @@ impl ForcedCaptureOutcome {
                 "The screen could not be captured. See the status page for details."
             }
             Self::NotCaptured(None) => "No screenshot was taken.",
+            Self::Paused => "No screenshot was taken: monitoring is paused.",
             Self::Pending => {
                 "Screenshot captured, but it hasn't finished uploading yet. \
                  The client will keep trying in the background."
@@ -92,6 +96,12 @@ pub fn wait_for_upload(
     mut sleep: impl FnMut(Duration),
 ) -> CoreResult<ForcedCaptureOutcome> {
     let mut current = status()?;
+
+    // A stopped daemon takes no screenshot (CORE-033); its last skip reason
+    // is from before the stop and says nothing about this request.
+    if current.monitoring_stopped {
+        return Ok(ForcedCaptureOutcome::Paused);
+    }
 
     // The capture itself is synchronous inside `force_capture_now`, so this
     // first read already knows whether a screenshot was taken.
@@ -205,6 +215,23 @@ mod tests {
             ForcedCaptureOutcome::NotCaptured(Some(StatusSkipReason::LockedOrScreensaver))
         );
         // A gated capture is known immediately — nothing to wait for.
+        assert_eq!(slept, Duration::ZERO);
+    }
+
+    // CLIENT-008, CORE-033: a paused device reports that it is paused, not a
+    // stale skip reason.
+    #[test]
+    fn reports_paused_when_monitoring_is_stopped() {
+        let before = status_at(Some(1_000), Some(2_000));
+        let mut paused = status_at(Some(1_000), Some(2_000));
+        paused.monitoring_stopped = true;
+        paused.last_skip_reason = Some(StatusSkipReason::StaticScreen);
+        let (outcome, slept) = run(&before, vec![paused], DEFAULT_UPLOAD_TIMEOUT);
+        assert_eq!(outcome, ForcedCaptureOutcome::Paused);
+        assert_eq!(
+            outcome.message(),
+            "No screenshot was taken: monitoring is paused."
+        );
         assert_eq!(slept, Duration::ZERO);
     }
 

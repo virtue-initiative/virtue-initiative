@@ -226,7 +226,14 @@ impl Scenario {
     }
 
     pub fn note_user_start(&mut self) -> &mut Self {
-        self.daemon.test_note_user_start();
+        self.daemon.test_note_user_start(None);
+        self
+    }
+
+    /// Resumes only a stop recorded with `source`, as the queued
+    /// `queue_note_user_start(source)` does (CORE-022).
+    pub fn note_user_start_after(&mut self, source: &str) -> &mut Self {
+        self.daemon.test_note_user_start(Some(source));
         self
     }
 

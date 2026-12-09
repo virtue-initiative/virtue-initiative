@@ -57,6 +57,8 @@ enum WireRequest {
     NoteUserStop {
         source: String,
     },
+    /// Resume monitoring after a user stop (CORE-022).
+    NoteUserStart,
     QueueUpload {
         upload: Upload,
     },
@@ -82,6 +84,11 @@ enum WireReply {
         status: Box<ServiceStatus>,
     },
     Ack,
+    /// A request that failed in the daemon, such as a user stop the loop
+    /// did not record (CORE-025).
+    Failed {
+        error: String,
+    },
 }
 
 fn write_line<W: Write>(writer: &mut W, reply: &WireReply) -> std::io::Result<()> {
@@ -132,10 +139,8 @@ where
         WireRequest::Status => WireReply::Status {
             status: Box::new(daemon.status()),
         },
-        WireRequest::NoteUserStop { source } => {
-            daemon.note_user_stop(&source);
-            WireReply::Ack
-        }
+        WireRequest::NoteUserStop { source } => ack_or_failed(daemon.note_user_stop(&source)),
+        WireRequest::NoteUserStart => ack_or_failed(daemon.note_user_start()),
         WireRequest::QueueUpload { upload } => {
             daemon.queue_upload(upload);
             WireReply::Ack
@@ -148,6 +153,15 @@ where
             daemon.force_capture_now();
             WireReply::Ack
         }
+    }
+}
+
+fn ack_or_failed(result: CoreResult<()>) -> WireReply {
+    match result {
+        Ok(()) => WireReply::Ack,
+        Err(err) => WireReply::Failed {
+            error: err.to_string(),
+        },
     }
 }
 
@@ -227,6 +241,14 @@ where
 }
 
 // ── Client ────────────────────────────────────────────────────────────────
+
+fn expect_ack(reply: WireReply) -> CoreResult<()> {
+    match reply {
+        WireReply::Ack => Ok(()),
+        WireReply::Failed { error } => Err(CoreError::Remote(error)),
+        _ => Err(CoreError::Ipc("unexpected reply from daemon".to_string())),
+    }
+}
 
 fn connect_error(err: std::io::Error) -> CoreError {
     if matches!(
@@ -334,11 +356,18 @@ impl ClientController {
         }
     }
 
+    /// Record a user stop (CORE-011). Fails when the daemon did not record
+    /// it, so the caller can refuse to stop (CLIENT-011).
     pub fn request_user_stop(&mut self, source: &str) -> CoreResult<()> {
-        self.call(WireRequest::NoteUserStop {
+        expect_ack(self.call(WireRequest::NoteUserStop {
             source: source.into(),
-        })?;
-        Ok(())
+        })?)
+    }
+
+    /// Resume monitoring after a user stop (CORE-022). A no-op when
+    /// monitoring is not stopped.
+    pub fn request_user_start(&mut self) -> CoreResult<()> {
+        expect_ack(self.call(WireRequest::NoteUserStart)?)
     }
 
     /// Queue `upload` into the daemon's live batch/hash pipeline.
@@ -433,6 +462,50 @@ mod tests {
 
         let mut controller = ClientController::connect(&sock).expect("connect");
         controller.force_capture_now().expect("force capture");
+
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    // CORE-025, CORE-011, CORE-022, CORE-033: a stop and a resume over IPC
+    // reach the daemon, and its status reports the stop.
+    #[test]
+    fn user_stop_and_start_round_trip_over_the_socket() {
+        let sock = test_sock_path("user-stop");
+        let daemon = spawn_test_daemon(&sock);
+        let loop_daemon = Arc::clone(&daemon);
+        let handle = thread::spawn(move || loop_daemon.run_forever());
+
+        let mut controller = ClientController::connect(&sock).expect("connect");
+        controller.request_user_stop("test").expect("stop");
+        let status = controller.get_status().expect("status");
+        assert!(status.monitoring_stopped);
+        assert!(status.monitoring_stopped_at_ms.is_some());
+
+        controller.request_user_start().expect("start");
+        let status = controller.get_status().expect("status");
+        assert!(!status.monitoring_stopped);
+        assert_eq!(status.monitoring_stopped_at_ms, None);
+
+        daemon.request_stop();
+        handle.join().expect("loop must not panic");
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    // CORE-025, CORE-011: a stop the daemon could not record reaches the
+    // caller as an error, so it can refuse to stop (CLIENT-011).
+    #[test]
+    fn a_user_stop_the_loop_did_not_record_fails_over_the_socket() {
+        let sock = test_sock_path("user-stop-fails");
+        let daemon = spawn_test_daemon(&sock);
+        // No loop runs, and a dropped receiver fails the request at once
+        // rather than after the request timeout.
+        daemon.close_requests_for_test();
+
+        let mut controller = ClientController::connect(&sock).expect("connect");
+        let err = controller
+            .request_user_stop("test")
+            .expect_err("an unrecorded stop must fail");
+        assert!(matches!(err, CoreError::Remote(_)), "got {err:?}");
 
         let _ = std::fs::remove_file(&sock);
     }
