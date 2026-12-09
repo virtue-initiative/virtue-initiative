@@ -10,14 +10,14 @@ and most problems show up there.
 
 ## What the app says
 
-| The app says                                                             | What to do                                                                               |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| **Signed out**                                                           | Sign in again. The device is added to your account as a new device.                      |
-| **Monitoring stopped** or **Monitoring paused**                          | Start or resume monitoring from the app. On Linux, run `virtue daemon start`.            |
-| **Screen Recording off** (Mac)                                           | Follow the steps in the app to turn on Screen Recording for Virtue.                      |
-| **Accessibility is off** (Android)                                       | Follow the steps in the app to turn Accessibility back on for Virtue.                    |
-| **Setup not finished** or **Safari permission needed** (iPhone and iPad) | Work through the setup steps the app shows. Virtue can only capture Safari.              |
-| **Monitoring needs attention** (Windows)                                 | Read the message under it, then use **Report an issue** in the app if it does not clear. |
+| The app says                                                             | What to do                                                                                                                  |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| **Signed out**                                                           | Sign in again. The device is added to your account as a new device.                                                         |
+| **Monitoring stopped** or **Monitoring paused**                          | Start or resume monitoring from the app. On Linux, run `virtue daemon start`.                                               |
+| **Screen Recording off** (Mac)                                           | Follow the steps in the app to turn on Screen Recording for Virtue.                                                         |
+| **Accessibility is off** (Android)                                       | Follow the steps in the app to turn Accessibility back on for Virtue.                                                       |
+| **Setup not finished** or **Safari permission needed** (iPhone and iPad) | Work through the setup steps the app shows. Virtue can only capture Safari.                                                 |
+| **Monitoring needs attention**                                           | Recent screenshots failed. Take a test screenshot to see why, then use **Report an issue** in the app if it does not clear. |
 
 On Linux, run `virtue status` to see the same information.
 

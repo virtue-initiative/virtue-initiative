@@ -129,7 +129,7 @@ When the daemon detects thtat hte System Logout time changed, it MUST send a "sy
 
 While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours.
 
-When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
+When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count. From then until a capture next succeeds, `capture_failing` (CORE-010) MUST be true. A capture of an unchanged screen counts as a success, and a skip for a locked screen changes nothing.
 
 The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against. A time that is not more than 1 second later than the last reported one is jitter and MUST NOT be reported.
 
@@ -157,7 +157,7 @@ status() -> {
   account_email, device_id, device_name, partner_count,
   pending_hash_count, pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
-  last_skip_reason, last_batch_at_ms,
+  last_skip_reason, capture_failing, last_batch_at_ms,
   recent_errors,
   api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
   announcement
@@ -172,6 +172,7 @@ MUST return, without blocking on the loop:
 - `pending_hash_count` / `pending_batch_count` — the number of events waiting to be uploaded to the hash server, and the number waiting to go out in a batch. `pending_request_count` is retained as the coarser combined figure.
 - `last_loop_at_ms` — the timestamp of the last completed tick (if any).
 - `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
+- `capture_failing` — see CORE-006.
 - `last_batch_at_ms` — when a batch last uploaded successfully.
 - `recent_errors` — see CORE-018.
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
