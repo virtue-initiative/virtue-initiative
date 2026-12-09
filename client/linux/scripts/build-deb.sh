@@ -37,7 +37,7 @@ PKG_NAME="${INSTANCE:+virtue-$INSTANCE}"
 PKG_NAME="${PKG_NAME:-virtue}"
 BIN_NAME="$PKG_NAME"
 
-# Third party notices for the Rust crates (CLIENT-037), made first so a crate
+# Third party notices for the Rust crates (CLIENT-038), made first so a crate
 # with a license that isn't allowed fails the build before the long compile.
 # build-deb-docker.sh makes them on the host, which has cargo-about and bun,
 # and passes the file in.
@@ -174,7 +174,7 @@ deb_package_of() {
     return 1
 }
 
-# Install the notices (CLIENT-022, CLIENT-037): the Rust crates' notices, then
+# Install the notices (CLIENT-022, CLIENT-038): the Rust crates' notices, then
 # the copyright file of each Debian package whose files are bundled above,
 # since the package doesn't depend on (or install) those packages.
 NOTICES_OUT="$PKG_DIR/usr/share/doc/$PKG_NAME/THIRD_PARTY_NOTICES.txt"

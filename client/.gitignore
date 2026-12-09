@@ -35,5 +35,5 @@ android/*.iml
 android/*.jks
 android/*.keystore
 
-# Third party notices from scripts/notices.ts (CLIENT-037)
+# Third party notices from scripts/notices.ts (CLIENT-038)
 target-notices/

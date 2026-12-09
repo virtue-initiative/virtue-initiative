@@ -22,7 +22,7 @@ IMAGE_TAG="virtue-linux-deb-builder"
 CARGO_CACHE_DIR="$CLIENT_ROOT/.docker-cargo-home"
 DOCKER_TARGET_DIR="$CLIENT_ROOT/target-docker"
 
-# The image has neither cargo-about nor bun, so make the notices (CLIENT-037)
+# The image has neither cargo-about nor bun, so make the notices (CLIENT-038)
 # here and hand build-deb.sh the file, which it finds under /workspace.
 bun "$CLIENT_ROOT/../scripts/notices.ts" linux
 export VIRTUE_NOTICES_FILE="target-notices/linux/THIRD_PARTY_NOTICES.txt"

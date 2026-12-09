@@ -2,7 +2,7 @@
 
 A `virtue` command, a systemd user service that runs the shared Rust core, and a tray icon,
 shipped as a `.deb` for Debian and Ubuntu. What it does for users is specified in
-`client/SPEC.md` (CLIENT-020 to CLIENT-023, CLIENT-036 and CLIENT-037), including every `virtue` subcommand.
+`client/SPEC.md` (CLIENT-020 to CLIENT-023, CLIENT-036 and CLIENT-038), including every `virtue` subcommand.
 
 - [DESIGN.md](DESIGN.md): how the `.deb` is built and how auto-update works.
 
@@ -29,7 +29,7 @@ takes `--debug` for a faster debug build, and `--instance <name>` for a side-by-
 
 ## Third party notices
 
-The `.deb` installs `/usr/share/doc/virtue/THIRD_PARTY_NOTICES.txt` (CLIENT-037).
+The `.deb` installs `/usr/share/doc/virtue/THIRD_PARTY_NOTICES.txt` (CLIENT-038).
 `scripts/build-deb.sh` starts it from `just notices linux` (`scripts/notices.ts` at the repo root),
 which lists every Rust crate the binary links, and then adds the Debian copyright file of each
 library and data file it bundles (Tesseract, Leptonica, libjpeg and the English language data). The

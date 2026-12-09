@@ -149,7 +149,7 @@ VIRTUE_DEB="$(ls target-docker/debian/*.deb)" cargo test -p virtue-linux --test 
 Notes:
 
 - CI pins `cargo-deny` 0.22.3 and `cargo-about` 0.9.3. Install the same with `cargo install --locked cargo-deny@0.22.3` and `cargo install --locked cargo-about@0.9.3 --features cli`.
-- `bun ../scripts/notices.ts` (`just notices`) writes every app's third party notices to `client/target-notices/<platform>/` and fails on a crate whose license isn't allowed in `client/about.toml` or can't be found (CLIENT-037). CI uploads them as the `third-party-notices` artifact. `cargo deny` checks the same allowlist (`client/deny.toml`) across the workspace, build-only crates included.
+- `bun ../scripts/notices.ts` (`just notices`) writes every app's third party notices to `client/target-notices/<platform>/` and fails on a crate whose license isn't allowed in `client/about.toml` or can't be found (CLIENT-038). CI uploads them as the `third-party-notices` artifact. `cargo deny` checks the same allowlist (`client/deny.toml`) across the workspace, build-only crates included.
 
 - This is the most complete Rust CI workflow and is the baseline for Linux or shared-core changes.
 - `build-deb-docker.sh` is the packaging step CI runs after the tests and the integration test. It builds inside a container with an older glibc, so the `.deb` runs on older distributions. Pushes to `staging` and `main` build without `--debug` and with `VIRTUE_ENABLE_AUTO_UPDATE=1`. Locally, `client/linux/scripts/build-deb.sh` builds the same package against this machine's glibc, without Docker.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Writes one third party notices file per client app (CLIENT-037).
+// Writes one third party notices file per client app (CLIENT-038).
 //
 //   bun scripts/notices.ts                  # every platform
 //   bun scripts/notices.ts linux windows    # just these

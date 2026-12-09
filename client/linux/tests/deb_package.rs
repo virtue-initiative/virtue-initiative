@@ -37,7 +37,7 @@ fn read_file_in_deb(deb: &str, path: &str) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-// CLIENT-037: the package installs the Linux notices at
+// CLIENT-038: the package installs the Linux notices at
 // /usr/share/doc/<package>/THIRD_PARTY_NOTICES.txt, with THIRD_PARTY_NOTICES.md,
 // every linked Rust crate with its license text and source link, and the
 // copyright files of the bundled Tesseract libraries and language data.

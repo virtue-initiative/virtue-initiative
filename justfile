@@ -185,7 +185,7 @@ shared-web-format:
 core-test:
     cargo test -p virtue-core
 
-# Write each app's third party notices to client/target-notices/<platform>/ (CLIENT-037), e.g. `just notices linux`. Needs cargo-about.
+# Write each app's third party notices to client/target-notices/<platform>/ (CLIENT-038), e.g. `just notices linux`. Needs cargo-about.
 [group('core')]
 notices *platforms:
     bun scripts/notices.ts {{platforms}}

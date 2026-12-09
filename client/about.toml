@@ -1,4 +1,4 @@
-# cargo-about config for the third party notices (CLIENT-037). scripts/notices.sh
+# cargo-about config for the third party notices (CLIENT-038). scripts/notices.sh
 # runs it once per app with that app's targets, so each notices file lists only
 # the crates that app links. deny.toml holds the same allowlist for
 # `cargo deny check licenses`; change both together.
