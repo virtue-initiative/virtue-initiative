@@ -86,4 +86,18 @@ class CoreRequestTest {
         assertEquals("not_running", reply("error_not_running").body?.getString("code"))
         assertEquals("request failed", CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
     }
+
+    // CORE-032: the cause of an unreadable state file is in `details`, not the message,
+    // and the sign-in recovery that wipes core-data must still see it.
+    @Test
+    fun unreadableStateIsFoundInTheDetailsOfAnErrorReply() {
+        val reply = CoreReply.parse(
+            """{"Error":{"code":"failed","message":"Something went wrong.","details":"serialization error: bad"}}""",
+        )
+        assertTrue(reply.isUnreadableState)
+        assertEquals("Something went wrong.", reply.errorMessage)
+        val other = CoreReply.parse("""{"Error":{"code":"invalid_credentials","message":"Wrong password."}}""")
+        assertTrue(!other.isUnreadableState)
+        assertTrue(!CoreReply.parse(""""Ack"""").isUnreadableState)
+    }
 }

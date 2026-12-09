@@ -44,6 +44,14 @@ class CoreReply(val kind: String, val body: JSONObject?) {
     val errorMessage: String?
         get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { "request failed" } else null
 
+    /**
+     * Whether this is an `Error` caused by unreadable state files. The developer text
+     * (`details`) carries the cause now, not the message (CORE-032).
+     */
+    val isUnreadableState: Boolean
+        get() = kind == "Error" &&
+            listOf("message", "details").any { body?.optString(it).orEmpty().contains("serialization error") }
+
     companion object {
         fun parse(json: String): CoreReply =
             when (val value = JSONTokener(json).nextValue()) {
