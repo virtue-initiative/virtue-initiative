@@ -111,14 +111,14 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var logoItem: some ToolbarContent {
         #if compiler(>=6.2)  // The macOS 26 SDK (Xcode 26) has this API.
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .navigation) { WebsiteLink() }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) { WebsiteLink() }
-        }
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+            }
         #else
-        ToolbarItem(placement: .navigation) { WebsiteLink() }
+            ToolbarItem(placement: .navigation) { WebsiteLink() }
         #endif
     }
 
@@ -140,14 +140,14 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var titleItem: some ToolbarContent {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .navigation) { titleText }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .navigation) { titleText }
-        }
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { titleText }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { titleText }
+            }
         #else
-        ToolbarItem(placement: .navigation) { titleText }
+            ToolbarItem(placement: .navigation) { titleText }
         #endif
     }
 
