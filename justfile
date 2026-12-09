@@ -185,6 +185,17 @@ shared-web-format:
 core-test:
     cargo test -p virtue-core
 
+# Write each app's third party notices to client/target-notices/<platform>/ (CLIENT-037), e.g. `just notices linux`. Needs cargo-about.
+[group('core')]
+notices *platforms:
+    bun scripts/notices.ts {{platforms}}
+
+# Check the Rust workspace's licenses against client/deny.toml. Needs cargo-deny.
+[group('core')]
+[working-directory: 'client']
+licenses-check:
+    cargo deny --locked check licenses
+
 # --- mutation testing ----------------------------------------------------
 # Occasional runs (not per PR) that look for code the tests do not really check.
 # See "Property and mutation testing" in TESTING.md. Reports: mutants.out/ (Rust),
