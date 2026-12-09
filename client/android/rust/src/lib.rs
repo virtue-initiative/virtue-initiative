@@ -496,17 +496,15 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeRunDa
         }
         let _reset = LoopStateReset(core);
 
-        // `Daemon::new` (in `nativeInit`) already does this once, but the
-        // accessibility service can stop and resume this same loop many
-        // times within one process without a fresh `nativeInit` in between
-        // — each resume needs its own `note_user_start` to clear a prior
-        // `note_user_stop`, or tamper detection would stay suspended for
-        // the rest of the process's life. A no-op when not currently
-        // stopped. Queued rather than awaited: this thread is the one about
-        // to run the loop, so a blocking request would only time out after
-        // 30s and delay a `nativeLogin` queued behind it. See CORE-002,
-        // CORE-022.
-        core.daemon.queue_note_user_start();
+        // The loop starts when the Accessibility service connects, so this
+        // is where turning Accessibility back on resumes the stop that
+        // turning it off recorded. Only that stop: a "Pause monitoring"
+        // stop lasts until the user resumes it (CLIENT-030, CORE-033). A
+        // no-op when not stopped. Queued rather than awaited: this thread is
+        // the one about to run the loop, so a blocking request would only
+        // time out after 30s and delay a `nativeLogin` queued behind it
+        // (CORE-022).
+        core.daemon.queue_note_user_start("accessibility_off");
 
         core.daemon.run_forever();
         Ok(())
@@ -545,7 +543,20 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeNoteU
     native_result(&mut unowned_env, |_env| -> Result<()> {
         let core = core()?;
         let source: String = source.to_string();
-        core.daemon.note_user_stop(&source);
+        core.daemon.note_user_stop(&source)?;
+        Ok(())
+    })
+}
+
+/// Resumes monitoring the user paused (CORE-022). Returns the error when the
+/// loop did not apply it.
+#[no_mangle]
+pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeNoteUserStart<'l>(
+    mut unowned_env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+) -> jstring {
+    native_result(&mut unowned_env, |_env| -> Result<()> {
+        core()?.daemon.note_user_start()?;
         Ok(())
     })
 }

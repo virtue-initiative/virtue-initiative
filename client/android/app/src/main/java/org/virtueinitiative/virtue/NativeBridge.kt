@@ -57,7 +57,15 @@ object NativeBridge {
     external fun nativeStopDaemon(): String?
     /** JSON: `{"outcome": …, "message": …}`, or `{"error": …}` on failure. */
     external fun nativeForceCapture(): String
+    /** Records a user stop (CORE-011). Returns the error when it was not recorded. */
     external fun nativeNoteUserStop(source: String): String?
+    /** Resumes paused monitoring (CORE-022). Returns the error when it failed. */
+    external fun nativeNoteUserStart(): String?
+
+    /** Whether the user paused monitoring (CORE-010 `monitoring_stopped`). */
+    fun monitoringPaused(): Boolean =
+        runCatching { org.json.JSONObject(nativeGetStatusJson()).optBoolean("monitoring_stopped", false) }
+            .getOrDefault(false)
     external fun nativeGetStatusJson(): String
     external fun nativeReportIssue(
         message: String,

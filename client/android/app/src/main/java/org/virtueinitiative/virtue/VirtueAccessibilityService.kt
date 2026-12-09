@@ -18,9 +18,6 @@ class VirtueAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var daemonJob: Job? = null
 
-    @Volatile
-    var paused = false
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeService = this
@@ -42,10 +39,10 @@ class VirtueAccessibilityService : AccessibilityService() {
         // sends a request over the daemon's mpsc channel and blocks for a reply
         // from the run_forever() loop thread, so it needs a loop thread already
         // running here — same as every other platform, which starts the loop
-        // unconditionally at process startup regardless of login state.
-        if (!paused) {
-            startDaemonLoop()
-        }
+        // unconditionally at process startup regardless of login state. It
+        // runs while paused too, so the pause itself is uploaded (CORE-033);
+        // the core takes no screenshots then.
+        startDaemonLoop()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -57,11 +54,14 @@ class VirtueAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        val wasRunning = !paused && daemonJob?.isActive == true
+        val wasRunning = daemonJob?.isActive == true
         // Tell partners while the loop can still send it (CLIENT-030). Only
         // when the setting really is off: a rebind or a uiautomator dump also
-        // destroys the service and must stay silent.
-        if (wasRunning && !MonitoringNotice.accessibilitySettingOn(applicationContext)) {
+        // destroys the service and must stay silent. Already paused, the core
+        // keeps the pause and records nothing (CORE-033).
+        if (wasRunning && NativeBridge.nativeIsLoggedIn() &&
+            !MonitoringNotice.accessibilitySettingOn(applicationContext)
+        ) {
             Log.i(TAG, "Accessibility turned off, recording a user stop")
             val t = Thread { runCatching { NativeBridge.nativeNoteUserStop("accessibility_off") } }
             t.start()
@@ -79,7 +79,6 @@ class VirtueAccessibilityService : AccessibilityService() {
 
     fun startDaemonLoop() {
         if (daemonJob?.isActive == true) return
-        paused = false
 
         daemonJob = scope.launch(Dispatchers.IO) {
             val error = NativeBridge.nativeRunDaemonLoop()
@@ -97,19 +96,12 @@ class VirtueAccessibilityService : AccessibilityService() {
         daemonJob = null
     }
 
-    fun pauseInternal() {
-        paused = true
-        stopDaemonLoop()
-    }
-
     private fun captureStatusInternal(): Int {
         // The service being connected and enabled IS the permission
         return CAPTURE_STATUS_READY
     }
 
     private fun capturePngInternal(): ByteArray? {
-        if (paused) return null
-
         var result: ByteArray? = null
         val latch = java.util.concurrent.CountDownLatch(1)
 
@@ -160,15 +152,16 @@ class VirtueAccessibilityService : AccessibilityService() {
         @Volatile
         private var activeService: VirtueAccessibilityService? = null
 
-        fun isEnabled(): Boolean = activeService?.let { !it.paused && it.daemonJob?.isActive == true } == true
-        fun isPaused(): Boolean = activeService?.paused == true
+        /** Whether the daemon loop runs. It runs while paused too (CORE-033). */
+        fun isLoopRunning(): Boolean = activeService?.daemonJob?.isActive == true
         fun isConnected(): Boolean = activeService != null
 
-        fun pause() {
-            activeService?.pauseInternal()
+        /** Stops the loop, for sign-out (CLIENT-030). Not a pause. */
+        fun stopLoop() {
+            activeService?.stopDaemonLoop()
         }
 
-        fun resume() {
+        fun startLoop() {
             activeService?.startDaemonLoop()
         }
 

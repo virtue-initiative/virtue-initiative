@@ -377,13 +377,16 @@ class MainActivity : AppCompatActivity() {
     // and nativeIsLoggedIn parses the whole state file on each call.
     private fun signedIn(json: JSONObject): Boolean = json.optBoolean("is_authenticated", false)
 
+    // The pause lives in the core and outlasts the app (CORE-033).
+    private fun paused(json: JSONObject): Boolean = json.optBoolean("monitoring_stopped", false)
+
     private fun currentState(json: JSONObject = statusJson()): State {
         val connected = VirtueAccessibilityService.isConnected()
         return when {
             !connected -> State.A11Y_OFF
             !signedIn(json) -> State.SIGNED_OUT
-            VirtueAccessibilityService.isPaused() -> State.PAUSED
-            VirtueAccessibilityService.isEnabled() ->
+            paused(json) -> State.PAUSED
+            VirtueAccessibilityService.isLoopRunning() ->
                 if (lastScreenshotMs(json) > 0) State.ACTIVE else State.WAITING
             else -> State.NOT_RUNNING
         }
@@ -704,14 +707,14 @@ class MainActivity : AppCompatActivity() {
         // nativeLogin() blocks waiting for a reply from the daemon loop thread,
         // so the loop must already be running before we call it. The loop is
         // only ever started by the accessibility service (on connect, or via
-        // resume() after a prior logout paused it) — require that first rather
+        // startLoop() after a sign-out stopped it) — require that first rather
         // than attempting a login that can only time out.
         if (!VirtueAccessibilityService.isConnected()) {
             refreshUi()
             return
         }
-        if (!VirtueAccessibilityService.isEnabled()) {
-            VirtueAccessibilityService.resume()
+        if (!VirtueAccessibilityService.isLoopRunning()) {
+            VirtueAccessibilityService.startLoop()
         }
 
         val email = emailDraft.trim()
@@ -779,10 +782,10 @@ class MainActivity : AppCompatActivity() {
             .setMessage(getString(R.string.dialog_sign_out_message))
             .setPositiveButton(getString(R.string.btn_sign_out)) { _, _ ->
                 val app = applicationContext
-                // nativeLogout() waits for the daemon loop, which a pause stopped.
+                // nativeLogout() waits for the daemon loop.
                 val connected = VirtueAccessibilityService.isConnected()
-                if (connected && !VirtueAccessibilityService.isEnabled()) {
-                    VirtueAccessibilityService.resume()
+                if (connected && !VirtueAccessibilityService.isLoopRunning()) {
+                    VirtueAccessibilityService.startLoop()
                 }
                 Session.scope.launch {
                     withContext(Dispatchers.IO) {
@@ -800,7 +803,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    VirtueAccessibilityService.pause()
+                    VirtueAccessibilityService.stopLoop()
                     ScreenshotService.stop(app)
                     Session.passwordDraft = ""
                     Session.activity?.apply {
@@ -816,10 +819,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleMonitoring() {
-        val isRunning = VirtueAccessibilityService.isEnabled()
+        val isRunning = !paused(statusJson())
         // Resuming needs Accessibility; without it the guide takes the place of
         // the question (CLIENT-011).
-        if (!isRunning && !VirtueAccessibilityService.isConnected()) {
+        if (!VirtueAccessibilityService.isConnected()) {
             refreshUi()
             return
         }
@@ -831,18 +834,32 @@ class MainActivity : AppCompatActivity() {
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton(confirm) { _, _ ->
-                if (isRunning) {
-                    lifecycleScope.launch(Dispatchers.IO) {
+                // The loop keeps running either way; the core pauses and
+                // resumes (CORE-033). A failure leaves monitoring as it was
+                // and says why (CLIENT-011).
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val error = if (isRunning) {
                         NativeBridge.nativeNoteUserStop("android_pause_button")
-                        VirtueAccessibilityService.pause()
-                        withContext(Dispatchers.Main) { refreshUi() }
+                    } else {
+                        NativeBridge.nativeNoteUserStart()
                     }
-                } else {
-                    VirtueAccessibilityService.resume()
-                    binding.root.postDelayed({ refreshUi() }, 400)
+                    ScreenshotService.refreshNotification()
+                    withContext(Dispatchers.Main) {
+                        refreshUi()
+                        if (error != null) showToggleError(isRunning, error)
+                    }
                 }
             }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .show()
+    }
+
+    private fun showToggleError(pausing: Boolean, error: String) {
+        val detail = if (error.trimEnd().lastOrNull() in ".!?".toList()) error else "$error."
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(if (pausing) R.string.dialog_pause_failed_title else R.string.dialog_resume_failed_title))
+            .setMessage(detail)
+            .setPositiveButton(getString(R.string.a11y_warning_button_ok), null)
             .show()
     }
 
@@ -1130,14 +1147,15 @@ class MainActivity : AppCompatActivity() {
             else -> StatusTimestamp.NONE
         }
         // The capture loop is Android's daemon (CLIENT-007).
+        val loopRunning = VirtueAccessibilityService.isLoopRunning()
         val monitorState = when {
-            VirtueAccessibilityService.isEnabled() -> "Running"
-            VirtueAccessibilityService.isPaused() -> "Paused"
+            loopRunning && paused(json) -> "Paused"
+            loopRunning -> "Running"
             else -> "Stopped"
         }
         val a11yStatus = when {
-            VirtueAccessibilityService.isEnabled() -> "Active"
-            VirtueAccessibilityService.isPaused() -> "Paused"
+            loopRunning && paused(json) -> "Paused"
+            loopRunning -> "Active"
             VirtueAccessibilityService.isConnected() -> "Connected (not running)"
             else -> "Not enabled"
         }

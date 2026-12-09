@@ -97,8 +97,8 @@ Install the APK and launch.
 3. Swipe the app away from Recents; confirm monitoring continues via the foreground service.
 4. Reboot the device; confirm monitoring restarts automatically and new activity appears in the web app.
 5. Force-stop the app from Android Settings → Apps and leave it more than 2 minutes; confirm a Screenshot Missed entry once monitoring resumes.
-6. Pause monitoring; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and a Monitoring Resumed by User entry after resuming.
-7. Turn off the Accessibility service mid-session; confirm the app does not crash, capture stops, and capture resumes when it is turned back on.
+6. Pause monitoring; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and that the notification reads "Monitoring paused". Force-stop the app, reboot, and turn Accessibility off and on again; confirm it stays paused with no Monitoring Resumed by User entry. Resume monitoring; confirm a Monitoring Resumed by User entry.
+7. Turn off the Accessibility service mid-session; confirm the app does not crash, capture stops with a Monitoring Stopped by User entry, and capture resumes with a Monitoring Resumed by User entry when it is turned back on.
 8. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
 
 ## iOS

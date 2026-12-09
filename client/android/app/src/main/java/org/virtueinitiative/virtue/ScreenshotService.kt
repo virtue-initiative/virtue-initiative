@@ -139,7 +139,8 @@ class ScreenshotService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val notice = MonitoringNotice.text(VirtueAccessibilityService.isConnected())
+        val connected = VirtueAccessibilityService.isConnected()
+        val notice = MonitoringNotice.text(connected, connected && NativeBridge.monitoringPaused())
         val target = if (notice.opensAccessibilitySettings) {
             Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
         } else {

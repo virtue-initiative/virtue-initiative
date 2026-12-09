@@ -67,6 +67,8 @@
     <string name="dialog_pause_message">This will stop monitoring on this device. People monitoring you may be alerted.</string>
     <string name="dialog_resume_title">Resume monitoring?</string>
     <string name="dialog_resume_message">Resume monitoring on this device?</string>
+    <string name="dialog_pause_failed_title">Could not pause monitoring</string>
+    <string name="dialog_resume_failed_title">Could not resume monitoring</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_report_bug_title">Report an issue</string>
     <string name="report_bug_description_hint">Describe the issue</string>
