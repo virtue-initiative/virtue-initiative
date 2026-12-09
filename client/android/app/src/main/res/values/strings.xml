@@ -169,6 +169,7 @@
     <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. No interaction data is collected.</string>
     <string name="a11y_guide_restricted_note">Android blocks this permission for apps installed from a downloaded file, so it takes a few extra steps.</string>
     <string name="a11y_section_downloaded_apps">Downloaded apps</string>
+    <string name="a11y_section_installed_apps_aside">" (\"Installed apps\" on some phones)"</string>
     <string name="a11y_section_downloaded_services">Downloaded services</string>
     <string name="a11y_toggle_use_service_named">Use %1$s</string>
     <string name="a11y_toggle_use_service">Use service</string>
@@ -178,8 +179,8 @@
     <string name="a11y_warning_button_close">Close</string>
     <string name="a11y_screenshot_description">Screenshot for the step: %1$s.</string>
     <string name="a11y_step_open_title">Open Accessibility settings</string>
-    <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\", tap &lt;b>%2$s&lt;/b>.</string>
-    <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\", tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
+    <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>.</string>
+    <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
     <string name="a11y_step_warning_title">Close the warning</string>
     <string name="a11y_step_warning_body">Android shows &lt;b>%1$s&lt;/b>. Tap &lt;b>%2$s&lt;/b>, then come back to this app.</string>
     <string name="a11y_step_unlock_title">Allow restricted settings</string>

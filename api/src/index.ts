@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { cors } from 'hono/cors';
 import { HTTPException } from 'hono/http-exception';
 import { InvalidUuidError } from './lib/db';
@@ -26,6 +27,13 @@ import {
 import { runNotificationSchedule } from './lib/scheduler';
 import { Env, Variables } from './types/bindings';
 import { DAILY_CRON, HOURLY_CRON } from './crons';
+import {
+  apiError,
+  INVALID_REQUEST_MESSAGE,
+  internalError,
+  notFound,
+  versionGone,
+} from './lib/errors';
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>({
   getPath: (request, options) => {
@@ -39,7 +47,7 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>({
 
 app.use('/*', async (c, next) => {
   if (isApiVersionGone(c.req.raw)) {
-    return c.json({ error: 'This API version is no longer supported' }, 410);
+    return versionGone(c);
   }
   await next();
 });
@@ -85,14 +93,14 @@ app.route('/dev', devEmails);
 app.get('/r2/*', async (c) => {
   // API-040: only local dev turns this on.
   if (c.env.DEV_R2_ROUTE !== 'true') {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const key = c.req.path.replace(/^\/r2\//, '');
   const object = await c.env.BUCKET.get(key);
 
   if (!key || !object) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const headers = new Headers();
@@ -107,17 +115,25 @@ app.get('/r2/*', async (c) => {
 app.onError((error, c) => {
   // API-004: the validator throws this for a body that is not valid JSON.
   if (error instanceof HTTPException) {
-    return error.res ?? c.json({ error: error.message }, error.status);
+    return (
+      error.res ??
+      apiError(c, {
+        code: 'invalid_request',
+        error: INVALID_REQUEST_MESSAGE,
+        status: error.status as ContentfulStatusCode,
+        details: { message: error.message },
+      })
+    );
   }
   // API-004: a path ID that is not a UUID names nothing. Any other bad UUID is a server bug.
   if (error instanceof InvalidUuidError && Object.values(c.req.param()).includes(error.uuid)) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
   console.error(error);
-  return c.json({ error: 'Internal server error', details: { message: error.message } }, 500);
+  return internalError(c, error);
 });
 
-app.notFound((c) => c.json({ error: 'Not found' }, 404));
+app.notFound((c) => notFound(c));
 
 export default {
   fetch: app.fetch,

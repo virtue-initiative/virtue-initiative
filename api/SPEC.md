@@ -399,7 +399,7 @@ If the account exists, the server SHOULD send a password reset email. It MUST NO
 
 The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response.
 
-The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
 ### API-013 `POST /password-reset/validate`
 
@@ -887,7 +887,7 @@ The server MUST only return batches where `created_at > since`.
 
 ## API-034 Device Only
 
-The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
+The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
 
 ### API-035 `POST /d/device`
 
@@ -1158,7 +1158,7 @@ A client that attaches logs MUST warn the user what will be sent (that up to two
 
 The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) with **HTTP 400**.
 
-The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
 The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity. The report email's subject MUST be a single line.
 
@@ -1231,14 +1231,14 @@ Rows read are billed, so the server SHOULD inspect the plan of raw `sql` (`EXPLA
 
 ```js
 {
-  "error": "Query would scan a large table",
+  "code": "query_full_scan",
   "details": { "code": "full_scan", "tables": ["batches"], "plan": ["SCAN batches", ...] }
 }
 ```
 
 Presets are trusted and skip the plan check.
 
-The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `error: "Query failed"` and the database message in `details`.
+The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `code: "query_failed"` and the database message in `details`.
 
 ## API-061 Feature flags
 
@@ -1350,3 +1350,18 @@ The server MUST delete the announcement, so that no device is sent it from then 
 ### API-074 `PUT /admin/announcements/:id`
 
 The client MUST send the same body as API-070. The server MUST validate it in the same way and respond **HTTP 400** otherwise. It MUST respond **HTTP 404** for an unknown id. Otherwise it MUST update the announcement's message, link, level, platforms and version rule, keeping its `id` and `created_at` unchanged, and respond **HTTP 200** with the updated `Announcement`. As with API-070 and API-071, it MUST clear the server's announcement cache so devices see the change when they next fetch their settings (API-068).
+
+## API-075 Error responses
+
+Every error response MUST be built by the same helper in the API server. This includes request validation failures (API-004), unknown routes, unsupported API versions (API-005) and unexpected errors. Error examples elsewhere in this spec show only the fields particular to their endpoint; the fields below are present on every error response.
+
+An error response MUST carry:
+
+- `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning; a new situation MUST get a new code rather than reuse one.
+- `error`: a full sentence for a person, saying what happened and what to do. It MUST be present on every error response and MUST be safe to show as is.
+
+A failed email and password check MUST use `code` `invalid_credentials`.
+
+An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs, such as `first_seq` and `seq` on a `batch_already_stored` conflict (API-038). Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
+
+Codes already read by clients MUST keep their names: `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). The `error` strings `Bad Request`, `Unauthorized` and `Not found` are read verbatim by released clients and MUST keep those exact values even though they are not full sentences. Any other `error` string a released client matches on MUST also keep its exact value.

@@ -15,6 +15,7 @@ import { enabledFeatureFlags } from '../lib/feature-flags';
 import { serializeUser, serializeWatchers, serializeWatching } from '../lib/serializers';
 import { validateZ } from '../middleware/validation';
 import { Env, Variables } from '../types/bindings';
+import { notFound } from '../lib/errors';
 
 const data = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -41,7 +42,7 @@ data.get('/', authenticateWebSession(), validateZ('query', listDataSchema), asyn
   ]);
 
   if (!user) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const [batches, featureFlags] = await Promise.all([

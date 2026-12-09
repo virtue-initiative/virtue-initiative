@@ -15,6 +15,7 @@ import {
 import { sendEmail } from '../lib/email';
 import { renderLockedPasswordAccessedTemplate } from '../lib/email/templates';
 import { Env, Variables } from '../types/bindings';
+import { notFound } from '../lib/errors';
 import {
   createLockedPasswordSchema,
   type RevealLockedPasswordResponse,
@@ -104,7 +105,7 @@ lockedPasswords.post('/:id/reveal', authenticateWebSession(), async (c) => {
   const entry = await findOwnedLockedPassword(c.env.DB, id, ownerId);
 
   if (!entry) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const wasAccessed = entry.accessed_at !== null;
@@ -127,7 +128,7 @@ lockedPasswords.delete('/:id', authenticateWebSession(), async (c) => {
   const entry = await findOwnedLockedPassword(c.env.DB, id, c.get('sub'));
 
   if (!entry) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   await markLockedPasswordDeleted(c.env.DB, id, Date.now());
@@ -140,7 +141,7 @@ lockedPasswords.post('/:id/restore', authenticateWebSession(), async (c) => {
   const entry = await findOwnedLockedPassword(c.env.DB, id, c.get('sub'));
 
   if (!entry) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   await restoreLockedPassword(c.env.DB, id);
@@ -153,7 +154,7 @@ lockedPasswords.delete('/:id/permanent', authenticateWebSession(), async (c) => 
   const entry = await findOwnedLockedPassword(c.env.DB, id, c.get('sub'));
 
   if (!entry) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   await deleteLockedPasswordById(c.env.DB, id);

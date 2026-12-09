@@ -18,6 +18,7 @@ import { renderDeviceDeletedTemplate } from '../lib/email/templates';
 import { deleteObject } from '../lib/r2';
 import { Env, Variables } from '../types/bindings';
 import { updateDeviceSchema } from '../../../shared-web/types';
+import { notFound } from '../lib/errors';
 
 const devices = new Hono<{ Bindings: Env; Variables: Variables }>();
 const ONLINE_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -75,7 +76,7 @@ devices.patch(
     const device = await findOwnedDevice(c.env.DB, deviceId, c.get('sub'));
 
     if (!device) {
-      return c.json({ error: 'Not found' }, 404);
+      return notFound(c);
     }
 
     const { name, dns_filter_disabled } = c.req.valid('json');
@@ -103,7 +104,7 @@ devices.delete('/:id', authenticateWebSession(), async (c) => {
   const device = await findOwnedDevice(c.env.DB, deviceId, c.get('sub'));
 
   if (!device) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const owner = await findUserById(c.env.DB, c.get('sub'));
