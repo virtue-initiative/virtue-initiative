@@ -385,11 +385,9 @@ fn a_failed_login_keeps_the_existing_session() {
     assert!(scenario.daemon.status().is_authenticated);
 }
 
-// CORE-008, CORE-030, CORE-032: a failed sign-in replies with a code and a
-// sentence: the server's when it sent them, `invalid_credentials` when an
-// older server refused it without a code, `email_unverified` for an older
-// server's unverified-account reply, and the generic one otherwise, even for
-// a 403 that a proxy may have sent.
+// CORE-008, CORE-030, CORE-032: a failed sign-in replies with the server's
+// code and sentence, and with the generic one for a reply without a code,
+// such as a proxy's 403 or 401 page, so the password is not blamed.
 #[test]
 fn a_failed_sign_in_replies_with_a_code_and_a_sentence() {
     let cases = [
@@ -403,31 +401,14 @@ fn a_failed_sign_in_replies_with_a_code_and_a_sentence() {
             ("invalid_credentials", "Wrong email or password."),
         ),
         (
-            CoreError::http_status(401, r#"{"error":"Invalid credentials"}"#),
-            (
-                "invalid_credentials",
-                "Wrong email or password. Check them and try again.",
-            ),
-        ),
-        (
-            CoreError::http_status(400, r#"{"error":"Bad Request"}"#),
-            (
-                "invalid_credentials",
-                "Wrong email or password. Check them and try again.",
-            ),
-        ),
-        (
-            CoreError::http_status(
-                403,
-                r#"{"error":"Please verify your email before logging in. A verification email has been sent."}"#,
-            ),
-            (
-                "email_unverified",
-                "Please verify your email before logging in. A verification email has been sent.",
-            ),
-        ),
-        (
             CoreError::http_status(403, "<html>Access denied</html>"),
+            (
+                "server_error",
+                "The server could not complete this request. Try again later.",
+            ),
+        ),
+        (
+            CoreError::http_status(401, r#"{"error":"Unauthorized"}"#),
             (
                 "server_error",
                 "The server could not complete this request. Try again later.",

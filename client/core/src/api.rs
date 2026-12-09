@@ -1129,7 +1129,7 @@ mod tests {
         }
     }
 
-    // CORE-026: a reply without a code (a proxy page, an older server) gets
+    // CORE-026: a reply without a code (such as a proxy page) gets
     // `server_error` and a generic sentence, and its body goes to the
     // details, never to the message, even when it has an `error` or
     // validation `details`.

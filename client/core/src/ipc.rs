@@ -518,11 +518,6 @@ mod tests {
                 "not_running",
                 ErrorCode::NotRunning.message(),
             ),
-            (
-                login(),
-                "invalid_credentials",
-                ErrorCode::InvalidCredentials.message(),
-            ),
             (login(), "a_code_from_a_server", ErrorCode::Failed.message()),
         ] {
             let sock = test_sock_path("empty-error");

@@ -1,6 +1,6 @@
 use crate::api::ApiTransport;
 use crate::daemon::DaemonState;
-use crate::error::{CoreError, CoreResult, ErrorCode};
+use crate::error::CoreResult;
 use crate::module::screenshot;
 use crate::module::upload::{self, POST_LOGIN_PROOF_BATCH_COUNT, UploadState};
 
@@ -33,9 +33,8 @@ pub fn login<A: ApiTransport>(
         .map(|address| api.resolve_server(address))
         .transpose()?;
     let api_base_url = server.as_ref().map(|s| s.api_base_url.as_str());
-    let mut registered = api
-        .register_device(api_base_url, email, password, resolved_name, platform_name)
-        .map_err(refused_sign_in)?;
+    let mut registered =
+        api.register_device(api_base_url, email, password, resolved_name, platform_name)?;
     registered.credentials.server = server;
 
     flush_pending_batch(&mut state.upload, api, now_ms);
@@ -53,55 +52,6 @@ pub fn login<A: ApiTransport>(
     state.upload.hash_token_cache = Some((registered.hash_token, now_ms));
     screenshot::enable(&mut state.screenshot);
     Ok(device_id)
-}
-
-/// What a server from before API-075 says, with no code, to an unverified
-/// account (API-016).
-const OLD_EMAIL_UNVERIFIED: &str =
-    "Please verify your email before logging in. A verification email has been sent.";
-
-/// CORE-008: a server from before API-075 refuses a sign-in with no code, so
-/// the core names the likely reason itself. A 403 without a code is not
-/// blamed on the password unless it is the old unverified-account reply,
-/// since a proxy in front of the server can send one too.
-fn refused_sign_in(err: CoreError) -> CoreError {
-    match err {
-        CoreError::HttpStatus {
-            status: 400 | 401,
-            code: None,
-            details,
-            ..
-        } => CoreError::Coded {
-            code: ErrorCode::InvalidCredentials,
-            message: ErrorCode::InvalidCredentials.message().to_string(),
-            details,
-        },
-        CoreError::HttpStatus {
-            status: 403,
-            code: None,
-            details,
-            ..
-        } if old_error_text(details.as_deref()).as_deref() == Some(OLD_EMAIL_UNVERIFIED) => {
-            CoreError::HttpStatus {
-                status: 403,
-                code: Some("email_unverified".to_string()),
-                message: OLD_EMAIL_UNVERIFIED.to_string(),
-                details,
-            }
-        }
-        other => other,
-    }
-}
-
-/// The `error` text of an older server's reply body, kept as the details of
-/// a reply without a code (CORE-026).
-fn old_error_text(body: Option<&str>) -> Option<String> {
-    #[derive(serde::Deserialize)]
-    struct Body {
-        error: Option<String>,
-    }
-    let body: Body = serde_json::from_str(body?).ok()?;
-    body.error.map(|text| text.trim().to_string())
 }
 
 /// One attempt at the batch queued under a session about to end. Its outcome

@@ -31,8 +31,8 @@ pub enum CoreError {
     #[error("argon2 error: {0}")]
     Argon2(String),
     /// A failure reply from the API or hash server (CORE-026). `code` is the
-    /// server's, or `None` when the reply had none, as from a proxy or an
-    /// older server. `message` is always a sentence for a person: the
+    /// server's, or `None` when the reply had none, as from a proxy.
+    /// `message` is always a sentence for a person: the
     /// server's, or the generic one for the status. `Display` is developer
     /// text for logs and `recent_errors`, so it names the status and code.
     #[error("{}", http_status_display(*status, code.as_deref(), message, details.as_deref()))]
@@ -81,7 +81,6 @@ pub enum ErrorCode {
     CannotReachServer,
     BadServerReply,
     ServerError,
-    InvalidCredentials,
     NotSignedIn,
     NotRunning,
     TimedOut,
@@ -99,7 +98,6 @@ impl ErrorCode {
             Self::CannotReachServer => "cannot_reach_server",
             Self::BadServerReply => "bad_server_reply",
             Self::ServerError => "server_error",
-            Self::InvalidCredentials => "invalid_credentials",
             Self::NotSignedIn => "not_signed_in",
             Self::NotRunning => "not_running",
             Self::TimedOut => "timed_out",
@@ -128,7 +126,6 @@ impl ErrorCode {
                 "The server sent a reply Virtue could not read. Try again later."
             }
             Self::ServerError => SERVER_FAILED,
-            Self::InvalidCredentials => "Wrong email or password. Check them and try again.",
             Self::NotSignedIn => "This device is not signed in. Sign in and try again.",
             Self::NotRunning => {
                 "Virtue's background service isn't running. Restart Virtue and try again."
@@ -314,7 +311,6 @@ mod tests {
             CannotReachServer,
             BadServerReply,
             ServerError,
-            InvalidCredentials,
             NotSignedIn,
             NotRunning,
             TimedOut,
