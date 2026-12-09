@@ -10,7 +10,8 @@
     <string name="status_signed_out">Signed out</string>
     <string name="status_monitoring">Monitoring active</string>
     <string name="status_paused">Monitoring paused</string>
-    <string name="status_waiting">Waiting for first capture</string>
+    <string name="status_needs_attention">Monitoring needs attention</string>
+    <string name="status_waiting">Waiting for the first screenshot</string>
     <string name="status_a11y_off">Accessibility is off</string>
 
     <!-- What Virtue monitors. Short summary; the full list is on the linked help
@@ -94,6 +95,7 @@
     <string name="sentence_active">Virtue is capturing your screen. Last screenshot at %1$s.</string>
     <string name="sentence_waiting">Virtue is on. The first screenshot is taken within a few minutes.</string>
     <string name="sentence_not_running">Virtue is not running. Resume monitoring to start capturing.</string>
+    <string name="sentence_needs_attention">Recent screenshot captures failed.</string>
     <string name="sentence_paused">Monitoring is stopped on this device until you resume it.</string>
     <string name="tone_good">Good</string>
     <string name="tone_warn">Warning</string>
