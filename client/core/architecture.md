@@ -128,9 +128,18 @@ request stays queued until a loop consumes it, it must not be sent while no
 loop is running (CORE-014).
 
 Blocking on the reply means a request can only be served once the loop is
-running. A caller that is about to start the loop itself (Android's restart)
-therefore uses `queue_note_user_start()`, which only enqueues the resume; the
-loop applies it ahead of anything queued after it (CORE-022).
+running. A caller that is about to start the loop itself (Android's restart
+after Accessibility comes back on) therefore uses
+`queue_note_user_start(only_source)`, which only enqueues the resume, and
+resumes only a stop recorded with that source; the loop applies it ahead of
+anything queued after it (CORE-022).
+
+A user stop is a state, not an event: `LifecycleState.monitoring_stopped`
+(with `stopped_at_ms` and `stopped_source`) lives in the state file, and
+nothing but `note_user_start`, `login` or `logout` clears it. Constructing a
+`Daemon` never does. While it is set, `run_phases` skips everything that
+records something of its own (lifecycle, capture, heartbeat, capture
+failures, DNS filter checks) and only uploads what is queued (CORE-033).
 
 A platform with no thread that can stay alive between calls uses
 `tick_once()` instead of `run_forever()`: it applies whatever requests are
