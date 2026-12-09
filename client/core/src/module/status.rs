@@ -37,6 +37,7 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
         last_screenshot_attempt_at_ms: state.screenshot.last_attempt_at_ms,
         last_screenshot_at_ms: state.screenshot.last_capture_at_ms,
         last_skip_reason: state.screenshot.last_skip_reason.clone(),
+        capture_failing: state.capture_availability.failing,
         last_batch_at_ms: state.upload.last_batch_at_ms,
         recent_errors: state.errors.recent.iter().cloned().collect(),
         api_base_url: server
@@ -172,6 +173,14 @@ mod tests {
             status.last_skip_reason,
             Some(StatusSkipReason::LockedOrScreensaver)
         );
+    }
+
+    #[test]
+    fn capture_failing_is_surfaced() {
+        let mut state = authenticated_state();
+        assert!(!build(&state, &config(), true).capture_failing);
+        state.capture_availability.failing = true;
+        assert!(build(&state, &config(), true).capture_failing);
     }
 
     #[test]

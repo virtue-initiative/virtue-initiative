@@ -464,6 +464,10 @@ pub struct ServiceStatus {
     pub last_screenshot_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+    /// Capture failures reached the CORE-006 threshold and no capture has
+    /// succeeded since.
+    #[serde(default)]
+    pub capture_failing: bool,
     #[serde(default)]
     pub last_batch_at_ms: Option<i64>,
     #[serde(default)]
