@@ -85,4 +85,25 @@ describe('Digest windows (API-057)', () => {
     });
     expect(reportDateForWindow(window, 'Australia/Sydney')).toBe('2026-01-05');
   });
+
+  it('starts the day at the jump where the clocks skip midnight', () => {
+    // Beirut, 2024-03-31: clocks went from 00:00 straight to 01:00 (UTC+2 to UTC+3).
+    const tz = 'Asia/Beirut';
+    const mar30 = getDigestWindowForRun({
+      cadence: 'daily',
+      now: Date.UTC(2024, 2, 31, 3, 5),
+      timezone: tz,
+    })!;
+    const mar31 = getDigestWindowForRun({
+      cadence: 'daily',
+      now: Date.UTC(2024, 3, 1, 3, 5),
+      timezone: tz,
+    })!;
+    expect(mar30.end).toBe(Date.UTC(2024, 2, 30, 22));
+    expect(mar31).toMatchObject({
+      start: Date.UTC(2024, 2, 30, 22),
+      end: Date.UTC(2024, 2, 31, 21),
+    });
+    expect(reportDateForWindow(mar31, tz)).toBe('2024-03-31');
+  });
 });

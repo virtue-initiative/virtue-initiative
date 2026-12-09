@@ -60,15 +60,19 @@ function offsetMsAt(timezone: string, ms: number): number {
 /**
  * The instant local midnight starts `dateStr` (YYYY-MM-DD) in `timezone`. It
  * uses the offset in force at that midnight, so a 23 or 25 hour day gets the
- * right start rather than 24 hours after the last one.
+ * right start rather than 24 hours after the last one. Where the clocks jump
+ * over midnight (Beirut, Cairo), the day starts at the jump.
  */
 function localMidnightMs(timezone: string, dateStr: string): number {
   const utcMs = new Date(`${dateStr}T00:00:00Z`).getTime();
-  let ms = utcMs;
-  for (let i = 0; i < 3; i++) {
-    ms = utcMs - offsetMsAt(timezone, ms);
-  }
-  return ms;
+  const localDate = new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
+  // Midnight under the offset a day before and a day after: one of them is right,
+  // and in a gap the earliest that falls on `dateStr` is the jump itself.
+  const candidates = [
+    utcMs - offsetMsAt(timezone, utcMs - DAY_MS),
+    utcMs - offsetMsAt(timezone, utcMs + DAY_MS),
+  ].filter((ms) => localDate.format(new Date(ms)) === dateStr);
+  return candidates.length > 0 ? Math.min(...candidates) : utcMs - offsetMsAt(timezone, utcMs);
 }
 
 function shiftDate(dateStr: string, days: number): string {
@@ -120,10 +124,6 @@ export function getDigestWindowForRun(input: {
     return { date, start: localMidnightMs(input.timezone, date) };
   });
   return { start: days[0].start, end: localMidnightMs(input.timezone, sendDate), days };
-}
-
-export function formatUtcDate(timestamp: number) {
-  return new Date(timestamp).toISOString().slice(0, 10);
 }
 
 /**
