@@ -158,6 +158,9 @@ struct StatusErrorPayload {
 struct MonitorStatusPayload {
     state: String,
     logged_in: bool,
+    /// CORE-010: whether the user paused monitoring, and since when.
+    monitoring_stopped: bool,
+    monitoring_stopped_at_ms: Option<i64>,
     account_email: Option<String>,
     device_id: Option<String>,
     device_name: Option<String>,
@@ -207,6 +210,8 @@ impl From<MonitorStatusSnapshot> for MonitorStatusPayload {
         Self {
             state: value.state,
             logged_in: value.logged_in,
+            monitoring_stopped: core.as_ref().is_some_and(|s| s.monitoring_stopped),
+            monitoring_stopped_at_ms: core.as_ref().and_then(|s| s.monitoring_stopped_at_ms),
             account_email: core.as_ref().and_then(|s| s.account_email.clone()),
             device_id: core.as_ref().and_then(|s| s.device_id.clone()),
             device_name: core.as_ref().and_then(|s| s.device_name.clone()),
@@ -512,6 +517,12 @@ pub extern "C" fn virtue_windows_stop_monitoring_from_tray_exit() -> *mut c_char
     into_error_ptr(resident_monitor::stop_monitoring_from_tray_exit())
 }
 
+/// Resumes monitoring the user paused (CLIENT-011, CORE-022).
+#[unsafe(no_mangle)]
+pub extern "C" fn virtue_windows_resume_monitoring() -> *mut c_char {
+    into_error_ptr(resident_monitor::resume_monitoring())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_windows_stop_monitoring_for_os_session_end() -> *mut c_char {
     into_error_ptr(resident_monitor::stop_monitoring_for_os_session_end())
@@ -697,6 +708,8 @@ mod tests {
             "lastScreenshotAtMs",
             "lastSkipReason",
             "lastBatchAtMs",
+            "monitoringStopped",
+            "monitoringStoppedAtMs",
             "recentErrors",
             "apiBaseUrl",
             "webAppUrl",
@@ -715,6 +728,14 @@ mod tests {
     fn force_capture_returns_a_useful_error_string_when_monitoring_is_not_running() {
         let _guard = test_lock().lock().expect("test lock");
         let error = ptr_to_string(virtue_windows_force_capture());
+        assert_eq!(error, "monitoring is not running");
+    }
+
+    // CLIENT-015, CLIENT-011: resuming fails with "monitoring is not running" when it is not running.
+    #[test]
+    fn resume_returns_a_useful_error_string_when_monitoring_is_not_running() {
+        let _guard = test_lock().lock().expect("test lock");
+        let error = ptr_to_string(virtue_windows_resume_monitoring());
         assert_eq!(error, "monitoring is not running");
     }
 

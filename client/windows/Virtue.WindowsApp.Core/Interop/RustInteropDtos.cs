@@ -51,7 +51,9 @@ public sealed record MonitorStatusPayload(
     long? BatchWindowSeconds = null,
     string? LogDirectory = null,
     string? WebAppUrl = null,
-    AnnouncementPayload? Announcement = null);
+    AnnouncementPayload? Announcement = null,
+    bool MonitoringStopped = false,
+    long? MonitoringStoppedAtMs = null);
 
 /// <summary>
 /// What a "Test Screenshot" run actually did, once its batch has had a chance

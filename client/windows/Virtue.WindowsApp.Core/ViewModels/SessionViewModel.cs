@@ -12,6 +12,7 @@ public enum MonitorPhase
     Loading,
     SignedOut,
     Error,
+    Paused,
     Stopped,
     Starting,
     Active,
@@ -228,6 +229,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             "loading" => MonitorPhase.Loading,
             "signed_out" => MonitorPhase.SignedOut,
             "error" => MonitorPhase.Error,
+            "paused" => MonitorPhase.Paused,
             "stopped" => MonitorPhase.Stopped,
             _ => LastScreenshotAtMs is null ? MonitorPhase.Starting : MonitorPhase.Active,
         };
@@ -239,6 +241,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             MonitorPhase.Loading => "Loading...",
             MonitorPhase.SignedOut => "Signed out",
             MonitorPhase.Error => "Monitoring needs attention",
+            MonitorPhase.Paused => "Monitoring paused",
             MonitorPhase.Stopped => "Monitoring stopped",
             MonitorPhase.Active => "Monitoring active",
             _ => "Starting...",
@@ -253,6 +256,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
                 ? "Virtue could not start monitoring."
                 : WithTerminalPunctuation(MonitorError!.Trim()),
+            MonitorPhase.Paused => MonitorStatus?.MonitoringStoppedAtMs is long since
+                ? $"Monitoring has been paused on this device since {FormatShortTime(since)}."
+                : "Monitoring is paused on this device.",
             MonitorPhase.Stopped => "Monitoring is stopped on this device.",
             MonitorPhase.Active => $"Virtue is capturing every screen. Last screenshot at {FormatShortTime(LastScreenshotAtMs!.Value)}.",
             _ => "Virtue is getting ready. The first screenshot is taken within a few minutes.",
@@ -331,8 +337,18 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public MonitorStatusPayload? MonitorStatus
     {
         get => _monitorStatus;
-        private set => SetProperty(ref _monitorStatus, value);
+        private set
+        {
+            if (SetProperty(ref _monitorStatus, value))
+            {
+                // The paused sentence names when the pause began.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusSentence)));
+            }
+        }
     }
+
+    /// <summary>Whether the user paused monitoring (CORE-033), so Exit has nothing to record.</summary>
+    public bool IsPaused => Phase == MonitorPhase.Paused;
 
     public string MonitorStateDisplay => MonitorState.Replace('_', ' ');
 
@@ -349,6 +365,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
                 ? "Virtue: monitoring error"
                 : $"Virtue: {MonitorError}",
+            MonitorPhase.Paused => "Virtue: monitoring paused",
             MonitorPhase.Stopped => "Virtue: monitoring stopped",
             MonitorPhase.Active => "Virtue: monitoring active",
             _ => "Virtue: starting monitoring",
@@ -685,16 +702,31 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Exit waits for a running action instead of being ignored (CLIENT-027),
-    /// so the user stop is always recorded before the app closes.
+    /// so the user stop is always recorded before the app closes. Returns
+    /// false, with <see cref="ErrorText"/> saying why, when the stop could
+    /// not be recorded; monitoring then keeps running (CLIENT-011).
     /// </summary>
-    public async Task StopMonitoringFromTrayExitAsync()
+    public async Task<bool> StopMonitoringFromTrayExitAsync()
     {
         await WaitForIdleAsync();
+        var stopped = false;
         await RunBusyAsync(async () =>
         {
             await Task.Run(() => _interopClient.StopMonitoringFromTrayExit());
+            stopped = true;
             await RefreshInternalAsync();
         });
+        return stopped;
+    }
+
+    /// <summary>Resumes monitoring the user paused, without asking (CLIENT-011).</summary>
+    public async Task ResumeMonitoringAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            await Task.Run(() => _interopClient.ResumeMonitoring());
+            await RefreshInternalAsync();
+        }, "Resuming monitoring...");
     }
 
     private async Task RunBusyAsync(Func<Task> action, string? transitionMessage = null)

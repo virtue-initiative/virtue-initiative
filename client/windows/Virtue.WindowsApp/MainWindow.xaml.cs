@@ -130,6 +130,7 @@ public sealed partial class MainWindow : Window
     private readonly Button _partnersButton = CreatePrimaryButton(string.Empty);
     private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an issue");
     private readonly Button _stopButton = CreateSecondaryButton("Stop monitoring");
+    private readonly Button _resumeButton = CreatePrimaryButton("Resume monitoring");
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
@@ -571,6 +572,8 @@ public sealed partial class MainWindow : Window
         // Partners are managed in the web app, not from this client.
         _partnersButton.Click += (_, _) => OpenInBrowser(ViewModel.WebAppUrl("/partners"));
         _reportFromHomeButton.Click += (_, _) => Navigate(Screen.Report);
+        // CLIENT-011: resumes without asking; an error shows in the home error bar.
+        _resumeButton.Click += async (_, _) => await ViewModel.ResumeMonitoringAsync();
         _stopButton.Click += async (_, _) =>
         {
             if (Application.Current is App app)
@@ -580,7 +583,7 @@ public sealed partial class MainWindow : Window
         };
 
         var actions = new StackPanel { Spacing = 10, Width = 280, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var button in new[] { _partnersButton, _reportFromHomeButton, _stopButton })
+        foreach (var button in new[] { _resumeButton, _partnersButton, _reportFromHomeButton, _stopButton })
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             actions.Children.Add(button);
@@ -1012,11 +1015,13 @@ public sealed partial class MainWindow : Window
             0 => "Add partners",
             _ => "Add more partners",
         };
-        var needsAttention = ViewModel.Phase is MonitorPhase.Error or MonitorPhase.Stopped;
+        var paused = ViewModel.Phase is MonitorPhase.Paused;
+        var needsAttention = ViewModel.Phase is MonitorPhase.Error or MonitorPhase.Stopped or MonitorPhase.Paused;
         var signedIn = ViewModel.HasLoadedStatus && ViewModel.LoggedIn;
+        _resumeButton.Visibility = VisibleIf(signedIn && paused);
         _partnersButton.Visibility = VisibleIf(signedIn && !needsAttention);
         _reportFromHomeButton.Visibility = VisibleIf(signedIn && needsAttention);
-        _stopButton.Visibility = VisibleIf(signedIn);
+        _stopButton.Visibility = VisibleIf(signedIn && !paused);
 
         // CLIENT-033. Rebuilt only when it changes, since button colors are
         // fixed once its template is applied.
@@ -1031,6 +1036,7 @@ public sealed partial class MainWindow : Window
         var busy = ViewModel.IsBusy;
         // While an action runs others are ignored (CLIENT-027).
         _stopButton.IsEnabled = !busy;
+        _resumeButton.IsEnabled = !busy;
         _emailTextBox.IsEnabled = !busy;
         _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
@@ -1094,7 +1100,7 @@ public sealed partial class MainWindow : Window
         ViewModel.Phase switch
         {
             MonitorPhase.Loading or MonitorPhase.SignedOut => StatusKind.Neutral,
-            MonitorPhase.Error or MonitorPhase.Stopped => StatusKind.Bad,
+            MonitorPhase.Error or MonitorPhase.Stopped or MonitorPhase.Paused => StatusKind.Bad,
             MonitorPhase.Active => StatusKind.Good,
             _ => StatusKind.Warn,
         };

@@ -124,11 +124,7 @@ pub fn start_monitoring() -> Result<()> {
     let status = daemon.status();
     state.snapshot.logged_in = status.is_authenticated;
     state.snapshot.pending_request_count = status.pending_request_count;
-    state.snapshot.state = if status.is_authenticated {
-        "running".to_string()
-    } else {
-        "signed_out".to_string()
-    };
+    state.snapshot.state = monitor_state(&status).to_string();
 
     let loop_daemon = Arc::clone(&daemon);
     let handle = thread::spawn(move || loop_daemon.run_forever());
@@ -162,11 +158,37 @@ pub fn stop_monitoring() -> Result<()> {
     Ok(())
 }
 
+/// Records the user stop, then stops the loop. A stop that could not be
+/// recorded fails before anything stops, so monitoring keeps running
+/// (CLIENT-011). Already paused or signed out, there is nothing to record.
 pub fn stop_monitoring_from_tray_exit() -> Result<()> {
     if let Some(daemon) = current_daemon() {
-        daemon.note_user_stop("tray_stop_monitoring");
+        let status = daemon.status();
+        if status.is_authenticated && !status.monitoring_stopped {
+            daemon
+                .note_user_stop("tray_stop_monitoring")
+                .map_err(|err| anyhow::anyhow!("could not record the stop: {err}"))?;
+        }
     }
     stop_monitoring()
+}
+
+/// Resumes monitoring the user paused (CORE-022). A no-op when it is not
+/// paused.
+pub fn resume_monitoring() -> Result<()> {
+    let daemon = current_daemon().ok_or_else(|| anyhow::anyhow!("monitoring is not running"))?;
+    daemon.note_user_start().map_err(anyhow::Error::from)
+}
+
+/// The app's monitor state for a running daemon's status (CLIENT-027).
+fn monitor_state(status: &ServiceStatus) -> &'static str {
+    if !status.is_authenticated {
+        "signed_out"
+    } else if status.monitoring_stopped {
+        "paused"
+    } else {
+        "running"
+    }
 }
 
 pub fn stop_monitoring_for_os_session_end() -> Result<()> {
@@ -184,11 +206,7 @@ pub fn status_snapshot() -> MonitorStatusSnapshot {
             snapshot.pending_request_count = status.pending_request_count;
             snapshot.core = Some(status.clone());
             if snapshot.state != "error" {
-                snapshot.state = if status.is_authenticated {
-                    "running".to_string()
-                } else {
-                    "signed_out".to_string()
-                };
+                snapshot.state = monitor_state(&status).to_string();
             }
         });
     }

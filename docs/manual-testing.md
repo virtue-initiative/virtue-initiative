@@ -66,11 +66,12 @@ Install the MSIX and launch from Start.
 3. Sleep and wake the machine; confirm capture resumes automatically and no Screenshot Missed entry appears.
 4. Reboot the machine; confirm zero-risk login and logout entries, no Screenshot Missed entry, and that monitoring restarts via the startup task without re-login.
 5. Sign out of the Windows user session and back in; confirm a zero-risk logout entry and no Screenshot Missed entry.
-6. Use tray → Exit; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and a Monitoring Resumed by User entry with no Screenshot Missed entry when you start Virtue again.
+6. Use tray → Exit; confirm the confirmation prompt and a Monitoring Stopped by User entry and email. Start Virtue again (or reboot) and confirm the window says "Monitoring paused", no Monitoring Resumed by User entry arrives, and no screenshots are taken. Select **Resume monitoring**; confirm a Monitoring Resumed by User entry with no Screenshot Missed entry.
 7. Select **Stop monitoring** in the window; confirm the same prompt and entries as tray → Exit.
-8. Open the window menu (**☰**) and choose **Sign out**; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
-9. Force-kill `Virtue.WindowsApp.exe` from Task Manager (End Task); confirm the watchdog relaunches it within a minute and no entry is logged.
-10. Disable the `VirtueTrayStartup` task and reboot, then start Virtue by hand more than 2 minutes after signing in; confirm a Screenshot Missed entry.
+8. Make the state folder read-only (or otherwise stop the stop from being saved) and use tray → Exit; confirm the app stays open with an error and monitoring keeps running.
+9. Open the window menu (**☰**) and choose **Sign out**; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
+10. Force-kill `Virtue.WindowsApp.exe` from Task Manager (End Task); confirm the watchdog relaunches it within a minute and no entry is logged.
+11. Disable the `VirtueTrayStartup` task and reboot, then start Virtue by hand more than 2 minutes after signing in; confirm a Screenshot Missed entry.
 
 ## Linux
 

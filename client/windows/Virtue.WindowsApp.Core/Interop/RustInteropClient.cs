@@ -39,6 +39,12 @@ public sealed class RustInteropClient : IRustInteropClient
         ThrowIfError(error);
     }
 
+    public void ResumeMonitoring()
+    {
+        var error = NativeMethods.virtue_windows_resume_monitoring();
+        ThrowIfError(error);
+    }
+
     public void StopMonitoringForOsSessionEnd()
     {
         var error = NativeMethods.virtue_windows_stop_monitoring_for_os_session_end();
@@ -170,6 +176,9 @@ public sealed class RustInteropClient : IRustInteropClient
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_stop_monitoring_from_tray_exit();
+
+        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
+        internal static extern IntPtr virtue_windows_resume_monitoring();
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_stop_monitoring_for_os_session_end();

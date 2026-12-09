@@ -6,6 +6,8 @@ public interface IRustInteropClient
     void StartMonitoring();
     void StopMonitoring();
     void StopMonitoringFromTrayExit();
+    /// <summary>Resumes monitoring the user paused (CLIENT-011).</summary>
+    void ResumeMonitoring();
     SessionStatusPayload GetSessionStatus();
     MonitorStatusPayload GetMonitorStatus();
     /// <param name="server">A self-hosted server address, or null for the default server (CLIENT-034).</param>
