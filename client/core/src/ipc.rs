@@ -415,6 +415,9 @@ mod tests {
             std::process::id(),
             COUNTER_FOR_STATE_DIR.fetch_add(1, Ordering::Relaxed)
         ));
+        // The loop re-reads its state from disk on every tick, so it needs
+        // somewhere to write it.
+        std::fs::create_dir_all(&state_dir).expect("create the state dir");
         let config = Config::new(
             "https://ipc-test.invalid",
             "test-device",
