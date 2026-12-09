@@ -22,6 +22,11 @@ IMAGE_TAG="virtue-linux-deb-builder"
 CARGO_CACHE_DIR="$CLIENT_ROOT/.docker-cargo-home"
 DOCKER_TARGET_DIR="$CLIENT_ROOT/target-docker"
 
+# The image has neither cargo-about nor bun, so make the notices (CLIENT-037)
+# here and hand build-deb.sh the file, which it finds under /workspace.
+bun "$CLIENT_ROOT/../scripts/notices.ts" linux
+export VIRTUE_NOTICES_FILE="target-notices/linux/THIRD_PARTY_NOTICES.txt"
+
 docker build -t "$IMAGE_TAG" -f linux/docker/Dockerfile linux/docker
 
 mkdir -p "$CARGO_CACHE_DIR" "$DOCKER_TARGET_DIR"
@@ -43,6 +48,7 @@ docker run --rm \
     -e VIRTUE_BUILD_DATE \
     -e VIRTUE_GIT_REF_NAME \
     -e VIRTUE_ENABLE_AUTO_UPDATE \
+    -e VIRTUE_NOTICES_FILE \
     -e VIRTUE_DEFAULT_API_URL \
     -e VIRTUE_DEFAULT_CAPTURE_INTERVAL_SECONDS \
     -e VIRTUE_DEFAULT_BATCH_WINDOW_SECONDS \

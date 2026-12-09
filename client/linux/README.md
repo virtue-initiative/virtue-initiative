@@ -2,7 +2,7 @@
 
 A `virtue` command, a systemd user service that runs the shared Rust core, and a tray icon,
 shipped as a `.deb` for Debian and Ubuntu. What it does for users is specified in
-`client/SPEC.md` (CLIENT-020 to CLIENT-023 and CLIENT-036), including every `virtue` subcommand.
+`client/SPEC.md` (CLIENT-020 to CLIENT-023, CLIENT-036 and CLIENT-037), including every `virtue` subcommand.
 
 - [DESIGN.md](DESIGN.md): how the `.deb` is built and how auto-update works.
 
@@ -12,7 +12,7 @@ shipped as a `.deb` for Debian and Ubuntu. What it does for users is specified i
   `tray.rs` the tray icon, `capture.rs` the screenshot backends.
 - `packaging/`: the Debian maintainer scripts, the systemd units and the update-check script.
 - `scripts/build-deb.sh`, `scripts/build-deb-docker.sh`: build the `.deb`.
-- `tests/`: tests for the `status` output and the maintainer scripts.
+- `tests/`: tests for the `status` output, the maintainer scripts and the built `.deb`.
 
 ## Build and install
 
@@ -23,8 +23,18 @@ just linux-install   # build, then sudo dpkg -i it
 ```
 
 `just linux-build` runs `scripts/build-deb.sh`, which builds natively. It needs
-`libleptonica-dev`, `libtesseract-dev`, `libclang-dev`, `clang` and `patchelf`. It takes
-`--debug` for a faster debug build, and `--instance <name>` for a side-by-side install (below).
+`libleptonica-dev`, `libtesseract-dev`, `libclang-dev`, `clang` and `patchelf`, plus `bun` and
+`cargo-about` (`cargo install --locked cargo-about --features cli`) for the third party notices. It
+takes `--debug` for a faster debug build, and `--instance <name>` for a side-by-side install (below).
+
+## Third party notices
+
+The `.deb` installs `/usr/share/doc/virtue/THIRD_PARTY_NOTICES.txt` (CLIENT-037).
+`scripts/build-deb.sh` starts it from `just notices linux` (`scripts/notices.ts` at the repo root),
+which lists every Rust crate the binary links, and then adds the Debian copyright file of each
+library and data file it bundles (Tesseract, Leptonica, libjpeg and the English language data). The
+build fails if a crate's license isn't in `client/about.toml`, or a bundled file's license can't be
+found. `tests/deb_package.rs` checks a built package; CI runs it after the Docker build.
 
 Release `.deb`s are built in Docker instead, so they run on older distributions too:
 
