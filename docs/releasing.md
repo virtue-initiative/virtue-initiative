@@ -50,6 +50,14 @@ PR into `main` must raise all three, and `version-check.yml` fails it otherwise.
 version, each build gets a label of the form `<tag>-<date>-<commit>` (`virtue_build_label`), so
 two dev builds of the same version can still be told apart.
 
+Android's version code is `ANDROID_VERSION_CODE` × 1000 for a release, so 0.1.11 (code 21) is 21000.
+A `staging` build sits between the last release and the next: (`ANDROID_VERSION_CODE` − 1) × 1000
+plus one for each commit since `ANDROID_VERSION_CODE` changed, so 20001, 20002 and so on before
+0.1.11 (`virtue_android_build_version_code`). Each staging bundle can therefore go to Google Play's
+internal testing without using up the release's code, which Play accepts only once. Two catches:
+between a release and the next version bump, staging builds come out below the release, so don't
+upload those to Play; and after 998 commits without a bump the build fails until you bump.
+
 ## A release, step by step
 
 We track each release in a GitHub issue titled "Release x.y.z". The issue is a checklist of the

@@ -105,14 +105,24 @@ jobs:
         if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
+      - name: Test Android version codes
+        shell: bash
+        run: ./client/scripts/version-test.sh
+
       - name: Resolve version info
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
         id: version
         shell: bash
         run: |
+          # A dev build's version code counts commits since the last version bump.
+          if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+            git fetch --quiet --unshallow origin
+          fi
           source ./scripts/version.sh
           echo "release_tag=$(virtue_release_tag)" >> "$GITHUB_OUTPUT"
           echo "build_label=$(virtue_build_label)" >> "$GITHUB_OUTPUT"
+          android_version_code="$(virtue_android_build_version_code)"
+          echo "android_version_code=${android_version_code}" >> "$GITHUB_OUTPUT"
         working-directory: client
 
       - name: Android unit tests + lint + build (debug)
@@ -146,6 +156,8 @@ jobs:
       # a workflow artifact, for uploading to Play Console by hand.
       - name: Android lint + build (release)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        env:
+          VIRTUE_ANDROID_BUILD_VERSION_CODE: ${{ steps.version.outputs.android_version_code }}
         run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
         working-directory: client/android
 

@@ -21,7 +21,11 @@ fun loadVersionInfo(clientRoot: File): VersionInfo {
 
     val baseVersion = properties.getProperty("VERSION")
         ?: error("VERSION missing from ${versionFile.absolutePath}")
-    val androidVersionCode = properties.getProperty("ANDROID_VERSION_CODE")?.toInt()
+    // CI passes the code for the build's channel (virtue_android_build_version_code in
+    // client/scripts/version.sh). Elsewhere it is the stable code, ANDROID_VERSION_CODE x 1000.
+    val androidVersionCode = System.getenv("VIRTUE_ANDROID_BUILD_VERSION_CODE")
+        ?.takeIf { it.isNotBlank() }?.toInt()
+        ?: properties.getProperty("ANDROID_VERSION_CODE")?.toInt()?.times(1000)
         ?: error("ANDROID_VERSION_CODE missing from ${versionFile.absolutePath}")
     val buildDate = System.getenv("VIRTUE_BUILD_DATE")
         ?: ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_LOCAL_DATE)
