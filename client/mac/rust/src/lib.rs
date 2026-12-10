@@ -351,11 +351,12 @@ pub extern "C" fn virtue_mac_native_ensure_daemon_running(
     into_c_result(result)
 }
 
-/// A user stop while signed in: records it and leaves the daemon running,
-/// paused, so nothing short of a resume, sign-in or sign-out ends it
-/// (CLIENT-011, CORE-033). Fails, changing nothing, when the stop could not
-/// be recorded. Signed out, there is nothing to record and the agent is
-/// stopped instead, as a plain Quit.
+/// Quit's stop of the daemon (CLIENT-011). With `user_initiated` (signed in
+/// and not paused), first records the user stop, and fails, changing
+/// nothing, when it could not be recorded. Then unloads the agent, so
+/// nothing runs from the app once it has quit; its daemon sends what it can
+/// on the way out (CORE-014). The stop is in the state file, so the next
+/// launch starts paused (CORE-033).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_stop_daemon(user_initiated: bool) -> *mut c_char {
     let result = (|| -> Result<()> {
@@ -367,6 +368,14 @@ pub extern "C" fn virtue_mac_native_stop_daemon(user_initiated: bool) -> *mut c_
             client
                 .request_user_stop("mac_app_stop")
                 .context("could not record the stop")?;
+            // Recorded: the stop is in force even if the agent stays loaded,
+            // so this is no reason to keep the app open.
+            if let Err(err) = launch_agent::stop_agent(&core.paths) {
+                virtue_core::logging::log_warning(
+                    "stopped monitoring, but the agent stayed loaded",
+                    Some(&format!("{err:#}")),
+                );
+            }
             return Ok(());
         }
         launch_agent::stop_agent(&core.paths)

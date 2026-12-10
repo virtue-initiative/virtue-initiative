@@ -222,38 +222,53 @@ final class MonitoringCoordinator: ObservableObject {
     /// outlasts this app, the daemon and a reboot.
     var isPaused: Bool { loggedIn && coreStatus?.monitoringStopped == true }
 
-    /// Stop Monitoring and Quit, or Quit (CLIENT-011). Signed in, records the
-    /// user stop and leaves the daemon running, paused; if the stop can't be
-    /// recorded, says why and does not quit, so monitoring keeps running.
-    /// Already paused, quits and leaves the daemon as it is. Signed out,
-    /// stops the daemon and quits, recording nothing.
+    /// Stop Monitoring and Quit, or Quit (CLIENT-011). Signed in and not
+    /// paused, records the user stop first; if it can't be recorded, says why
+    /// and does not quit, so monitoring keeps running, unless the daemon is
+    /// not running at all, when it offers to quit anyway. Then, paused or
+    /// not, unloads the agent and quits, so nothing runs from the app once it
+    /// has quit. The stop is in the state file, so the next launch is paused.
     func stopMonitoringAndQuit() {
         let recordStop = loggedIn && !isPaused
-        let stopAgent = !loggedIn
         gracefulShutdown = true
         Task {
-            if recordStop || (stopAgent && NativeBridge.agentIsRegistered()) {
+            if recordStop || NativeBridge.agentIsRegistered() {
                 let error = await Task.detached(priority: .userInitiated) {
                     NativeBridge.stopDaemon(userInitiated: recordStop)
                 }.value
                 if recordStop, let error {
-                    gracefulShutdown = false
-                    showStopFailed(error)
-                    return
+                    // Nothing to protect when no daemon is monitoring.
+                    let daemonDown = await Task.detached(priority: .userInitiated) {
+                        NativeBridge.pollDaemonStatus() == .stopped
+                    }.value
+                    guard showStopFailed(error, offerQuitAnyway: daemonDown) else {
+                        gracefulShutdown = false
+                        return
+                    }
                 }
             }
             NSApplication.shared.terminate(nil)
         }
     }
 
-    private func showStopFailed(_ error: String) {
+    /// Says why the stop failed. Returns true when the user chose Quit
+    /// Anyway, offered only when `offerQuitAnyway` (CLIENT-011).
+    private func showStopFailed(_ error: String, offerQuitAnyway: Bool) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Could not stop monitoring"
-        alert.informativeText = "Monitoring is still running. \(error)"
+        if offerQuitAnyway {
+            alert.informativeText =
+                "The background service is not running, so nothing is being monitored. \(error)"
+            alert.addButton(withTitle: "Quit Anyway")
+            alert.addButton(withTitle: "Cancel")
+        } else {
+            alert.informativeText = "Monitoring is still running. \(error)"
+            alert.addButton(withTitle: "OK")
+        }
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "OK")
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        let response = alert.runModal()
+        return offerQuitAnyway && response == .alertFirstButtonReturn
     }
 
     /// Resume Monitoring, without asking (CLIENT-011). A failure shows in the
