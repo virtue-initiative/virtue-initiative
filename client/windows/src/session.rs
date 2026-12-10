@@ -2,9 +2,9 @@
 //!
 //! Every other request goes to the core as it is. A sign-in goes through
 //! `Daemon::login` instead of `Daemon::handle`, because the sentences
-//! CLIENT-004 requires depend on which `CoreError` it failed with, and a
-//! CORE-030 error reply does not carry that yet (#959 is to move this
-//! mapping into the core for every platform).
+//! CLIENT-004 requires for Windows depend on which `CoreError` it failed
+//! with, such as its HTTP status, which a CORE-030 error reply's code and
+//! message (CORE-032) do not carry.
 
 use virtue_core::api::ApiTransport;
 use virtue_core::{CoreError, Daemon, ErrorCode, PlatformHooks, Reply};
@@ -35,7 +35,7 @@ fn login_error_message(err: &CoreError) -> String {
             ..
         } => BAD_CREDENTIALS.to_string(),
         CoreError::Http(_) | CoreError::Io(_) => UNREACHABLE.to_string(),
-        other => with_period(&format!("Sign in failed. {other}")),
+        other => with_period(&format!("Sign in failed. {}", other.message())),
     }
 }
 
@@ -59,10 +59,7 @@ mod tests {
     // CLIENT-004: a rejected email or password reads as a plain sign-in failure.
     #[test]
     fn rejected_credentials_show_the_plain_sign_in_failure() {
-        let err = CoreError::HttpStatus {
-            status: 401,
-            message: "Invalid email or password".to_string(),
-        };
+        let err = CoreError::http_status(401, "Invalid email or password");
         assert_eq!(msg(err), BAD_CREDENTIALS);
     }
 
@@ -76,10 +73,10 @@ mod tests {
     // CLIENT-004: any other failure keeps its detail, with a terminal period.
     #[test]
     fn other_failures_get_a_prefix_and_a_period() {
-        let err = CoreError::HttpStatus {
-            status: 500,
-            message: "Server error".to_string(),
-        };
-        assert_eq!(msg(err), "Sign in failed. Server error.");
+        let err = CoreError::http_status(500, "Server error");
+        assert_eq!(
+            msg(err),
+            "Sign in failed. The server had a problem. Try again later."
+        );
     }
 }

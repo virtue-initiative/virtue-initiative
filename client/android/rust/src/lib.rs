@@ -490,7 +490,7 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeReque
             Ok(core) => {
                 virtue_core::request::handle_json(&request, |request| core.daemon.handle(request))
             }
-            Err(err) => Reply::error(ErrorCode::NotRunning, err.to_string()).to_json(),
+            Err(err) => Reply::error_details(ErrorCode::NotRunning, err.to_string()).to_json(),
         })
     })
 }

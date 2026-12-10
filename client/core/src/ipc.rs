@@ -26,9 +26,9 @@ use std::time::Duration;
 
 use crate::api::ApiTransport;
 use crate::daemon::Daemon;
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::platform::PlatformHooks;
-use crate::request::{self, ErrorCode, Reply, Request, SavedState};
+use crate::request::{self, Reply, Request, SavedState};
 
 /// How long a caller waits for a reply before giving up (CORE-025). Longer
 /// than any request takes: `ForceCapture` waits up to 30 s for the loop and
@@ -126,33 +126,31 @@ pub fn request<A: ApiTransport>(
         Err(_) => {
             return match saved() {
                 Ok(saved) => saved.handle(request),
-                Err(err) => Reply::error(ErrorCode::Failed, err.to_string()),
+                Err(err) => Reply::failed(&err),
             };
         }
     };
     match client.request(&request) {
-        Ok(Reply::Error(error)) if error.message.is_empty() => {
-            // CORE-025: an older daemon could fail a request with no message.
-            let what = match request {
-                Request::Login { .. } => "login",
-                Request::Logout => "logout",
-                _ => "request",
-            };
-            Reply::error(error.code, format!("{what} failed"))
+        // CORE-025: no daemon is meant to fail with no message, but if one
+        // does, the caller still gets a sentence.
+        Ok(Reply::Error(mut error)) if error.message.trim().is_empty() => {
+            error.message = ErrorCode::parse(&error.code)
+                .unwrap_or(ErrorCode::Failed)
+                .message()
+                .to_string();
+            Reply::Error(error)
         }
         Ok(reply) => reply,
-        Err(err) => Reply::error(ErrorCode::Failed, err.to_string()),
+        Err(err) => Reply::failed(&err),
     }
 }
-
-const NOT_RUNNING: &str = "daemon is not running";
 
 fn connect_error(err: std::io::Error) -> CoreError {
     if matches!(
         err.kind(),
         ErrorKind::NotFound | ErrorKind::ConnectionRefused
     ) {
-        CoreError::Ipc(NOT_RUNNING.to_string())
+        CoreError::coded(ErrorCode::NotRunning, err.to_string())
     } else {
         CoreError::Io(err)
     }
@@ -188,24 +186,25 @@ impl ClientController {
 
         let mut line = String::new();
         match self.reader.read_line(&mut line) {
-            Ok(0) => return Err(CoreError::Ipc("connection to daemon closed".to_string())),
+            Ok(0) => {
+                return Err(CoreError::coded(
+                    ErrorCode::TimedOut,
+                    "the daemon closed the connection without answering",
+                ));
+            }
             Ok(_) => {}
             Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                return Err(CoreError::Ipc(
-                    "the Virtue background service did not answer".to_string(),
+                return Err(CoreError::coded(
+                    ErrorCode::TimedOut,
+                    "the daemon did not answer in time",
                 ));
             }
             Err(err) => return Err(err.into()),
         }
         // A daemon of another version, still running after an upgrade, can
         // answer in a shape this one does not know (CORE-025).
-        serde_json::from_str(line.trim_end()).map_err(|_| {
-            CoreError::Ipc(
-                "the Virtue background service is a different version. Restart Virtue to finish \
-                 updating."
-                    .to_string(),
-            )
-        })
+        serde_json::from_str(line.trim_end())
+            .map_err(|err| CoreError::coded(ErrorCode::UnknownReply, err.to_string()))
     }
 }
 
@@ -213,6 +212,7 @@ impl ClientController {
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::request::ErrorReply;
     use crate::testing::{MockApiClient, TestPlatformHooks};
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Instant;
@@ -336,7 +336,7 @@ mod tests {
         );
         for reply in &replies[..2] {
             match reply {
-                Reply::Error(error) => assert_eq!(error.code, ErrorCode::UnknownRequest),
+                Reply::Error(error) => assert!(error.is(ErrorCode::UnknownRequest), "{error:?}"),
                 other => panic!("expected an error, got {other:?}"),
             }
         }
@@ -424,7 +424,7 @@ mod tests {
             other => panic!("expected Status, got {other:?}"),
         }
         match request(&sock, Request::Logout, saved) {
-            Reply::Error(error) => assert_eq!(error.code, ErrorCode::NotRunning),
+            Reply::Error(error) => assert!(error.is(ErrorCode::NotRunning), "{error:?}"),
             other => panic!("expected not_running, got {other:?}"),
         }
     }
@@ -457,7 +457,7 @@ mod tests {
             other => panic!("expected Status, got {other:?}"),
         }
         match request(&sock, Request::Logout, saved) {
-            Reply::Error(error) => assert_eq!(error.code, ErrorCode::NotRunning),
+            Reply::Error(error) => assert!(error.is(ErrorCode::NotRunning), "{error:?}"),
             other => panic!("expected not_running, got {other:?}"),
         }
     }
@@ -487,13 +487,9 @@ mod tests {
         thread::sleep(Duration::from_millis(50));
     }
 
-    fn empty_error() -> Option<String> {
-        Some(Reply::error(ErrorCode::Failed, "").to_json())
-    }
-
-    fn error_message(reply: Reply) -> String {
+    fn error(reply: Reply) -> ErrorReply {
         match reply {
-            Reply::Error(error) => error.message,
+            Reply::Error(error) => error,
             other => panic!("expected an error, got {other:?}"),
         }
     }
@@ -511,40 +507,59 @@ mod tests {
         }
     }
 
-    // CORE-025: cross-process IPC.
+    // CORE-025, CORE-032: a failure with an empty message reaches the caller
+    // with the generic sentence for its code.
     #[test]
-    fn empty_login_error_becomes_default_remote_message() {
-        let sock = test_sock_path("login-empty-error");
-        spawn_stub(&sock, empty_error());
+    fn an_empty_error_message_becomes_the_codes_sentence() {
+        for (sent, code, message) in [
+            (login(), "failed", ErrorCode::Failed.message()),
+            (
+                Request::Logout,
+                "not_running",
+                ErrorCode::NotRunning.message(),
+            ),
+            (login(), "a_code_from_a_server", ErrorCode::Failed.message()),
+        ] {
+            let sock = test_sock_path("empty-error");
+            let reply = format!(r#"{{"Error":{{"code":"{code}","message":" "}}}}"#);
+            spawn_stub(&sock, Some(reply));
 
-        let reply = request(&sock, login(), no_saved_state);
+            let error = error(request(&sock, sent, no_saved_state));
 
-        assert_eq!(error_message(reply), "login failed");
-        let _ = std::fs::remove_file(&sock);
+            assert_eq!(error.code, code);
+            assert_eq!(error.message, message);
+            let _ = std::fs::remove_file(&sock);
+        }
     }
 
-    // CORE-025: cross-process IPC.
+    // CORE-030, CORE-032: a server's code, message and details cross the
+    // socket as they are.
     #[test]
-    fn empty_logout_error_becomes_default_remote_message() {
-        let sock = test_sock_path("logout-empty-error");
-        spawn_stub(&sock, empty_error());
+    fn a_servers_error_crosses_the_socket_whole() {
+        let sock = test_sock_path("server-error");
+        let sent = ErrorReply {
+            code: "invalid_credentials".to_string(),
+            message: "Wrong email or password.".to_string(),
+            details: Some("POST /d/device 401".to_string()),
+        };
+        spawn_stub(&sock, Some(Reply::Error(sent.clone()).to_json()));
 
-        let reply = request(&sock, Request::Logout, no_saved_state);
-
-        assert_eq!(error_message(reply), "logout failed");
+        assert_eq!(error(request(&sock, login(), no_saved_state)), sent);
         let _ = std::fs::remove_file(&sock);
     }
 
     // CORE-025: a reply from a daemon of another version, such as the
-    // `LoginResult` daemons sent before CORE-030, says to restart Virtue.
+    // `LoginResult` daemons sent before CORE-030, fails with `unknown_reply`,
+    // which says to restart Virtue.
     #[test]
     fn a_reply_in_an_unknown_shape_says_to_restart() {
         let sock = test_sock_path("old-daemon");
         let old_reply = r#"{"LoginResult":{"success":true,"error":null,"device_id":"d"}}"#;
         spawn_stub(&sock, Some(old_reply.to_string()));
 
-        let message = error_message(request(&sock, login(), no_saved_state));
-        assert!(message.contains("Restart Virtue"), "{message}");
+        let error = error(request(&sock, login(), no_saved_state));
+        assert!(error.is(ErrorCode::UnknownReply), "{error:?}");
+        assert!(error.message.contains("Restart Virtue"), "{error:?}");
         let _ = std::fs::remove_file(&sock);
     }
 
@@ -558,8 +573,9 @@ mod tests {
             ClientController::connect_with_timeout(&sock, Duration::from_millis(200))
                 .expect("connect");
         let started = Instant::now();
-        assert!(controller.request(&Request::NoteUserStart).is_err());
+        let err = controller.request(&Request::NoteUserStart).unwrap_err();
         assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(err.code(), "timed_out");
         let _ = std::fs::remove_file(&sock);
     }
 }

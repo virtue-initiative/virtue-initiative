@@ -72,7 +72,7 @@ public sealed class CoreRequestTests
         Assert.Equal(
             new AnnouncementPayload("Update Virtue this week.", "https://example.org/update", "urgent"),
             status.Announcement);
-        Assert.Equal(1, status.ProtocolVersion);
+        Assert.Equal(2, status.ProtocolVersion);
 
         var captured = Reply("captured");
         Assert.Equal("not_captured", captured.Field("outcome"));

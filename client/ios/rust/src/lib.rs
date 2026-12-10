@@ -296,15 +296,15 @@ pub extern "C" fn virtue_ios_native_request(request_json: *const c_char) -> *mut
                 Ok(status) => Reply::Status {
                     status: Box::new(status),
                 },
-                Err(err) => Reply::error(ErrorCode::Failed, format!("{err:#}")),
+                Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
             },
             Request::ReportIssue { .. } => match saved_state(core) {
                 Ok(saved) => saved.handle(request),
-                Err(err) => Reply::error(ErrorCode::Failed, format!("{err:#}")),
+                Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
             },
             other => core.daemon.handle_once(other),
         }),
-        Err(err) => Reply::error(ErrorCode::NotRunning, format!("{err:#}")).to_json(),
+        Err(err) => Reply::error_details(ErrorCode::NotRunning, format!("{err:#}")).to_json(),
     };
     CString::new(reply)
         .map(CString::into_raw)

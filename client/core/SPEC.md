@@ -155,11 +155,11 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 | `ForceCapture`                                          | `Captured { outcome, message }` (CORE-021) |
 | `ReportIssue { message, contact_email?, include_logs }` | `Ack` (API-042)                            |
 
-- A request that fails MUST get `Error { code, message }` in its place. `code` is for programs and MUST be one of `unknown_request`, `invalid_request`, `not_running` or `failed`; `message` is for a person. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
+- A request that fails MUST get `Error { code, message, details? }` in its place, carrying the error as CORE-032 describes. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
 - The names and fields of the requests the socket carried before this section MUST stay as they were, so an app and a daemon from either side of an upgrade still understand each other's older requests. A field added to a request MUST be optional.
 - Logs MUST NOT contain the `Login` password, including when the request cannot be decoded.
 - `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured` or `pending`, and `message` the matching CLIENT-008 wording.
-- `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "message is required" before anything is sent.
+- `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "Describe the issue before sending the report." before anything is sent.
 - When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`. Over the socket, any failure to connect MUST count as the daemon not running; only a daemon that accepts the connection and then fails to answer is reported as a failure.
 - A platform that drives the daemon with `tick_once` (CORE-015) MUST answer through `handle_once(request) -> reply`, which applies a request the loop would apply with one `tick_once` on the caller's thread, then replies. Its `ForceCapture` reply MUST NOT wait beyond that tick.
 - `protocol_version` in the status (CORE-010) MUST go up by one whenever a request or reply is added or changed.
@@ -172,7 +172,7 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 
 `login(email, password, device_name?, server?) -> device_id`
 
-When `server` is present and not blank, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent or blank, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent or blank. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
+When `server` is present and not blank, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent or blank, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. A refusal of the registration or its login material MUST fail the login with the server's code and message (API-075, CORE-026). On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent or blank. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
 
 ### CORE-009 logout
 
@@ -328,18 +328,50 @@ The default API base URL is fixed at build time. It and any server chosen at log
 
 ## CORE-025 Cross-process IPC
 
-On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-030 requests to them over a Unix socket, one JSON message per line, answering each with one reply line. It MUST serve each connection independently, so that one client's slow request, such as a sign-in, MUST NOT hold up another client's `Status`. Requests on one connection are answered in order. A caller MUST stop waiting for a reply after 2 minutes, so a daemon that never answers cannot leave it waiting forever. A reply the caller cannot decode, as from a daemon of another version still running after an upgrade, MUST fail with a message saying to restart Virtue. If the daemon replies to `login` or `logout` with a failure that has an empty message, the caller MUST receive the message `login failed` or `logout failed` respectively.
+On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-030 requests to them over a Unix socket, one JSON message per line, answering each with one reply line. It MUST serve each connection independently, so that one client's slow request, such as a sign-in, MUST NOT hold up another client's `Status`. Requests on one connection are answered in order. A caller MUST stop waiting for a reply after 2 minutes, so a daemon that never answers cannot leave it waiting forever. A caller that gives up this way MUST fail with `timed_out`. A reply the caller cannot decode, as from a daemon of another version still running after an upgrade, MUST fail with `unknown_reply`, whose message says to restart Virtue. A failure reply with an empty message, which no daemon is meant to send, MUST reach the caller with the generic message for its code (CORE-032).
+
+## CORE-032 Errors
+
+Every error the core reports to an app MUST carry:
+
+- `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning. An app MUST NOT branch on the message.
+- `message`: a full sentence for a person, saying what happened and what to do. It MUST always be present and MUST be safe to show as is, so it MUST NOT be developer text such as an HTTP status line, a file path or a library's error.
+- `details`: optional, for developers. An app MUST NOT show it as the message, and SHOULD log it.
+
+An error from the server MUST keep the server's code and message (CORE-026). A failure the core detects itself MUST use one of these codes, with the message given here unless a section names a more specific one:
+
+| Code                     | When                                                                                              | Message                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `cannot_reach_server`    | A request never got a reply: no network, unknown host, refused or timed out connection, TLS error | Can't reach Virtue. Check your internet connection and try again.                      |
+| `bad_server_reply`       | A successful reply the core cannot read                                                           | The server sent a reply Virtue could not read. Try again later.                        |
+| `server_error`           | A failure reply without a code (CORE-026)                                                         | As CORE-026 says.                                                                      |
+| `not_signed_in`          | The request needs a session and there is none                                                     | This device is not signed in. Sign in and try again.                                   |
+| `not_running`            | No daemon or loop is running to answer (CORE-030)                                                 | Virtue's background service isn't running. Restart Virtue and try again.               |
+| `timed_out`              | The daemon did not answer in time (CORE-025)                                                      | Virtue's background service didn't answer. Restart Virtue and try again.               |
+| `unknown_request`        | The core cannot decode a request (CORE-030)                                                       | Virtue could not understand this request. Restart Virtue to finish updating.           |
+| `unknown_reply`          | A caller cannot decode the daemon's reply (CORE-025)                                              | Virtue's background service is a different version. Restart Virtue to finish updating. |
+| `invalid_request`        | A request asks for something invalid                                                              | That request isn't valid. Check what you entered and try again.                        |
+| `invalid_server_address` | A server address the core cannot use (CORE-028)                                                   | As CORE-028 says.                                                                      |
+| `server_not_found`       | No Virtue server at the address (CORE-028)                                                        | As CORE-028 says.                                                                      |
+| `failed`                 | Anything else                                                                                     | Something went wrong in Virtue. Try again, and report an issue if it keeps happening.  |
+
+A local failure's details SHOULD hold the underlying error.
 
 ## CORE-026 API error messages
 
-When the API replies with a non-2xx status, the error reported to the caller MUST be, in order of preference: the validation messages in the body's `details`, the body's non-empty `error` field, the body text, or, when the body is missing or empty, a non-empty message naming the HTTP status code and its reason phrase (e.g. `HTTP 502 Bad Gateway error`).
+When the API or the hash server replies with a non-2xx status, the error reported to the caller (CORE-032) MUST be read from the body:
+
+- When the body is a JSON object with a non-empty string `code` and a non-empty string `message` or `error` (`message` first: the hash server sends it (HASH-002), the API sends `error` (API-075)), the error MUST carry that `code`, that text as its message, and the body's `details`, if any, as its details. The texts `Bad Request`, `Unauthorized` and `Not found`, which the API keeps only for released clients (API-075), MUST be replaced by the generic sentence below.
+- Otherwise, as with a proxy's error page, the error MUST have the code `server_error` and a generic sentence for the status as its message: "The server had a problem. Try again later." for a 5xx status, and "The server could not complete this request. Try again later." for any other. Its details MUST be the body text, or the status code and its reason phrase (e.g. `HTTP 502 Bad Gateway`) when the body is missing or empty.
+
+Validation `details` MUST NOT be used as the message.
 
 ## CORE-028 Choosing a server
 
 A user MAY sign in to a server other than the build's default (CLIENT-034). Before a login uses the URL the user gave, the core MUST resolve it:
 
 - Surrounding whitespace and trailing slashes MUST be removed, and a URL with no scheme MUST be read as `https://`.
-- The URL MUST use `https`, except that `http` MAY be used with a loopback host (`localhost`, `127.0.0.1` or `[::1]`). Any other URL MUST fail with "The server address must start with https://."
-- The core MUST ask for the health payload (API-007) at the URL and, if that does not reply with the name `Virtue Initiative API`, at the URL with `/api` added. It MUST accept the first that does. If neither does, it MUST fail with "No Virtue server found at <url>." naming the URL as resolved so far.
+- The URL MUST use `https`, except that `http` MAY be used with a loopback host (`localhost`, `127.0.0.1` or `[::1]`). Any other URL MUST fail with `invalid_server_address` and "The server address must start with https://."
+- The core MUST ask for the health payload (API-007) at the URL and, if that does not reply with the name `Virtue Initiative API`, at the URL with `/api` added. It MUST accept the first that does. If neither does, it MUST fail with `server_not_found` and "No Virtue server found at <url>." naming the URL as resolved so far, except that when neither request got any HTTP reply, as with no network or an unknown host, it MUST fail with `cannot_reach_server`.
 - The accepted API URL, and the `app_url` from its health payload when present and an `http` or `https` URL, MUST be stored with the device credentials, so they last as long as the session and logout clears them (CORE-009).
 - A session with no stored server, including one from a build before this rule, MUST use the build's default API URL.

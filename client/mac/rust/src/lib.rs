@@ -47,7 +47,7 @@ pub extern "C" fn virtue_mac_native_request(request_json: *const c_char) -> *mut
         Ok(core) => virtue_core::request::handle_json(&json, |request| {
             virtue_mac_platform::config::request(&core.paths, request)
         }),
-        Err(err) => Reply::error(ErrorCode::Failed, format!("{err:#}")).to_json(),
+        Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")).to_json(),
     };
     string_to_c(reply)
 }

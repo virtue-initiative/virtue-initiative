@@ -731,14 +731,14 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         Session.scope.launch {
             val error = withContext(Dispatchers.IO) {
-                var result = NativeBridge.login(email, password, deviceName, server)
-                if (result != null && result.contains("serialization error")) {
+                var reply = NativeBridge.loginReply(email, password, deviceName, server)
+                if (reply.isUnreadableState) {
                     // Corrupted state files — wipe core-data and retry
                     android.util.Log.w("MainActivity", "Login serialization error, wiping core-data and retrying")
                     app.filesDir.resolve("core-data").deleteRecursively()
-                    result = NativeBridge.login(email, password, deviceName, server)
+                    reply = NativeBridge.loginReply(email, password, deviceName, server)
                 }
-                result
+                reply.errorMessage
             }
             Session.signingIn = false
             if (error == null) {

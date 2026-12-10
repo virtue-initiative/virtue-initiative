@@ -21,7 +21,7 @@ use crate::api::{ApiTransport, BugReportRequest};
 use crate::build_info::BUILD_LABEL;
 use crate::config::Config;
 use crate::daemon::{Daemon, DaemonRequest, DaemonState};
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::force_capture;
 use crate::logging::log_attachment;
 use crate::model::{DeviceCredentials, Redacted, ServiceStatus};
@@ -33,7 +33,7 @@ use crate::state::read_state;
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
 /// or changed, so an app can tell what the daemon it talks to understands.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Something an app asks of the core.
 ///
@@ -119,41 +119,50 @@ pub enum Reply {
     Error(ErrorReply),
 }
 
-/// A failed request (CORE-030).
+/// A failed request (CORE-030), carrying the error as CORE-032 describes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorReply {
-    pub code: ErrorCode,
-    /// For a person. Today it is the core's error text; #959 is to make it a
-    /// full sentence for every code.
+    /// For programs: one of the core's [`ErrorCode`]s, or the server's own
+    /// code passed through (CORE-026), so it is a string.
+    pub code: String,
+    /// For a person: a full sentence, safe to show as is.
     pub message: String,
+    /// For developers: logged, never shown as the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorCode {
-    /// The core could not decode the request, e.g. one from a newer app.
-    UnknownRequest,
-    /// The request was decoded but asks for something invalid.
-    InvalidRequest,
-    /// No daemon is running to answer it.
-    NotRunning,
-    /// Anything else. The message says what.
-    Failed,
-    /// A code from a newer core that this one does not know.
-    #[serde(other)]
-    Other,
+impl ErrorReply {
+    /// Whether this failed with the core's own `code`.
+    pub fn is(&self, code: ErrorCode) -> bool {
+        self.code == code.as_str()
+    }
 }
 
 impl Reply {
+    /// A failure the core describes with `message`.
     pub fn error(code: ErrorCode, message: impl Into<String>) -> Self {
         Self::Error(ErrorReply {
-            code,
+            code: code.as_str().to_string(),
             message: message.into(),
+            details: None,
         })
     }
 
-    fn failed(err: &CoreError) -> Self {
-        Self::error(ErrorCode::Failed, err.to_string())
+    /// A failure with the code's own sentence and `details` underneath, for
+    /// an error whose text is for developers, such as a platform's setup
+    /// failing.
+    pub fn error_details(code: ErrorCode, details: impl Into<String>) -> Self {
+        Self::failed(&CoreError::coded(code, details))
+    }
+
+    /// A request that failed with `err`.
+    pub fn failed(err: &CoreError) -> Self {
+        Self::Error(ErrorReply {
+            code: err.code(),
+            message: err.message(),
+            details: err.details(),
+        })
     }
 
     fn from_result(result: CoreResult<()>) -> Self {
@@ -185,7 +194,7 @@ pub fn handle_json(json: &str, handle: impl FnOnce(Request) -> Reply) -> String 
             );
             Reply::error(
                 ErrorCode::UnknownRequest,
-                "Virtue could not understand this request. Restart Virtue to finish updating.",
+                ErrorCode::UnknownRequest.message(),
             )
         }
     };
@@ -385,14 +394,14 @@ impl<A: ApiTransport> SavedState<A> {
     }
 }
 
-/// The reply to a request that needs a daemon when none is running. The
-/// wording is CLIENT-004's for Linux and macOS.
+/// The reply to a request that needs a daemon when none is running
+/// (CLIENT-004 for Linux and macOS).
 pub fn not_running() -> Reply {
-    Reply::error(
-        ErrorCode::NotRunning,
-        "failed to connect to daemon (is it running?)",
-    )
+    Reply::error(ErrorCode::NotRunning, ErrorCode::NotRunning.message())
 }
+
+/// CORE-030: the message for a report with nothing in it.
+const BLANK_REPORT: &str = "Describe the issue before sending the report.";
 
 fn report_issue<A: ApiTransport + ?Sized>(
     api: &A,
@@ -405,7 +414,7 @@ fn report_issue<A: ApiTransport + ?Sized>(
 ) -> Reply {
     let message = message.trim();
     if message.is_empty() {
-        return Reply::error(ErrorCode::InvalidRequest, "message is required");
+        return Reply::error(ErrorCode::InvalidRequest, BLANK_REPORT);
     }
     let contact_email = contact_email
         .map(str::trim)
@@ -424,10 +433,7 @@ fn report_issue<A: ApiTransport + ?Sized>(
     };
     match api.report_issue(credentials, &request, logs.as_deref()) {
         Ok(()) => Reply::Ack,
-        Err(err) => Reply::error(
-            ErrorCode::Failed,
-            format!("failed to submit bug report: {err}"),
-        ),
+        Err(err) => Reply::failed(&err),
     }
 }
 
@@ -516,7 +522,7 @@ mod tests {
         });
         assert!(!reply.contains("hunter2"), "{reply}");
         match serde_json::from_str(&reply).unwrap() {
-            Reply::Error(error) => assert_eq!(error.code, ErrorCode::UnknownRequest),
+            Reply::Error(error) => assert!(error.is(ErrorCode::UnknownRequest), "{error:?}"),
             other => panic!("expected an error, got {other:?}"),
         }
     }
@@ -550,8 +556,11 @@ mod tests {
         let scenario = Scenario::new();
         match scenario.daemon.handle(report_issue("   ", false)) {
             Reply::Error(error) => {
-                assert_eq!(error.code, ErrorCode::InvalidRequest);
-                assert_eq!(error.message, "message is required");
+                assert!(error.is(ErrorCode::InvalidRequest), "{error:?}");
+                assert_eq!(
+                    error.message,
+                    "Describe the issue before sending the report."
+                );
             }
             other => panic!("expected an error, got {other:?}"),
         }
@@ -622,7 +631,7 @@ mod tests {
             Request::NoteUserStart,
         ] {
             match saved.handle(request) {
-                Reply::Error(error) => assert_eq!(error.code, ErrorCode::NotRunning),
+                Reply::Error(error) => assert!(error.is(ErrorCode::NotRunning), "{error:?}"),
                 other => panic!("expected not_running, got {other:?}"),
             }
         }

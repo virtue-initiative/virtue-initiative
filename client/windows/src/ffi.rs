@@ -315,8 +315,8 @@ mod tests {
         assert_eq!(reply["Error"]["message"], "monitoring is not running");
     }
 
-    // CLIENT-015, CORE-030: report issue with a blank message fails with
-    // "message is required".
+    // CLIENT-015, CORE-030, CORE-032: report issue with a blank message fails
+    // with the core's sentence.
     #[test]
     fn report_issue_refuses_a_blank_message() {
         let _guard = test_lock().lock().expect("test lock");
@@ -325,6 +325,9 @@ mod tests {
         paths.ensure_dirs().expect("ensure dirs");
 
         let reply = request(r#"{"ReportIssue":{"message":"   ","include_logs":false}}"#);
-        assert_eq!(reply["Error"]["message"], "message is required");
+        assert_eq!(
+            reply["Error"]["message"],
+            "Describe the issue before sending the report."
+        );
     }
 }

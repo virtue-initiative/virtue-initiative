@@ -25,7 +25,7 @@ pub use config::{
     Config, DEFAULT_API_BASE_URL, default_batch_window_seconds, default_capture_interval_seconds,
 };
 pub use daemon::{DAEMON_STATE_VERSION, Daemon, DaemonState};
-pub use error::{CoreError, CoreResult};
+pub use error::{CoreError, CoreResult, ErrorCode};
 pub use force_capture::{ForcedCaptureOutcome, wait_for_upload as wait_for_forced_capture_upload};
 pub use model::{
     AnnouncementLevel, DeviceAnnouncement, DeviceCredentials, DeviceSettings, Redacted,
@@ -38,6 +38,6 @@ pub use model::{
 pub use module::dns_filter::{DnsProbe, SystemDnsProbe};
 pub use module::upload::Upload;
 pub use platform::{LifecycleHooks, NoReportHooks, PlatformHooks, ReportHooks, ScreenshotHooks};
-pub use request::{ErrorCode, ErrorReply, Reply, Request, SavedState};
+pub use request::{ErrorReply, Reply, Request, SavedState};
 pub use rng::{OsRandomSource, RandomSource};
 pub use state::{load_state, read_state, store_state};

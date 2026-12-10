@@ -100,7 +100,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.captureIntervalSeconds, 300)
         XCTAssertEqual(status.batchWindowSeconds, 3600)
         XCTAssertEqual(status.announcement?.level, .urgent)
-        XCTAssertEqual(status.protocolVersion, 1)
+        XCTAssertEqual(status.protocolVersion, 2)
 
         guard
             case .captured(let outcome, let message) = CoreReply.decode(
