@@ -795,6 +795,25 @@ public sealed class SessionViewModelTests
         Assert.Null(viewModel.ErrorText);
     }
 
+    // CLIENT-016: Send warns first only when signed out with a blank contact email.
+    [Fact]
+    public async Task NeedsEmailWarning_OnlyWhenSignedOutWithNoEmail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "me@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        Assert.True(viewModel.NeedsEmailWarning(" "));
+        Assert.False(viewModel.NeedsEmailWarning("me@example.com"));
+
+        await viewModel.RefreshAsync();
+
+        Assert.False(viewModel.NeedsEmailWarning(string.Empty));
+    }
+
     // CLIENT-016: a failed report shows the error.
     [Fact]
     public async Task SubmitBugReportAsync_ReturnsFalseAndSetsErrorTextOnFailure()
