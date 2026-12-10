@@ -239,3 +239,57 @@ fn the_status_reports_the_stop() {
     assert!(status.monitoring_stopped);
     assert_eq!(status.monitoring_stopped_at_ms, Some(T0 + 5_000));
 }
+
+/// `previous`'s state file rewritten as a client before CORE-033 saved it:
+/// state version 1, with a stop that has no source or start time.
+fn save_as_legacy_stop(previous: &Scenario) {
+    let path = previous.state_dir_path().join("event_state.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    saved["version"] = 1.into();
+    let lifecycle = saved["lifecycle"].as_object_mut().unwrap();
+    lifecycle.insert("monitoring_stopped".into(), true.into());
+    lifecycle.remove("stopped_source");
+    lifecycle.remove("stopped_at_ms");
+    std::fs::write(&path, saved.to_string()).unwrap();
+}
+
+// CORE-033, CORE-016: a stop saved before stops had a source stays stopped
+// after the upgrade, sends nothing, and is tagged as a stop of its own.
+#[test]
+fn a_legacy_stop_stays_stopped_after_the_upgrade() {
+    let first = stopped_scenario("cli_daemon_stop");
+    save_as_legacy_stop(&first);
+
+    let mut second = restart(&first, T0 + HOUR_MS);
+    tick_hourly(&mut second, T0 + HOUR_MS, 3);
+
+    assert!(second.status().monitoring_stopped);
+    assert_eq!(second.platform.take_call_count(), 0, "no screenshot taken");
+    assert_eq!(queued_count(&second, "user_start"), 0);
+    let saved = persisted(&second);
+    assert_eq!(saved.version, virtue_core::DAEMON_STATE_VERSION);
+    assert_eq!(
+        saved.lifecycle.stopped_source.as_deref(),
+        Some("legacy_stop")
+    );
+}
+
+// CORE-033, CORE-022: a legacy stop is not ended by a resume limited to
+// another source, such as Accessibility coming back on, but a normal resume
+// ends it.
+#[test]
+fn a_legacy_stop_ends_only_with_a_normal_resume() {
+    let first = stopped_scenario("android_pause_button");
+    save_as_legacy_stop(&first);
+    let mut second = restart(&first, T0 + HOUR_MS);
+
+    second.note_user_start_after("accessibility_off").tick();
+    assert!(second.status().monitoring_stopped);
+    assert_eq!(queued_count(&second, "user_start"), 0);
+
+    second.at_t(T0 + 2 * HOUR_MS).note_user_start().tick();
+    assert!(!second.status().monitoring_stopped);
+    assert_eq!(queued_count(&second, "user_start"), 1);
+    assert_eq!(second.platform.take_call_count(), 1, "capture is back");
+}

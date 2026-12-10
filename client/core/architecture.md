@@ -134,6 +134,14 @@ after Accessibility comes back on) therefore uses
 resumes only a stop recorded with that source; the loop applies it ahead of
 anything queued after it (CORE-022).
 
+`note_user_stop` and `note_user_start` must not take effect when they
+report failure (CORE-011). Each carries a `Ticket` that the loop takes
+before applying it and the caller cancels when it times out, so a request
+given up on is skipped rather than applied late. Their request batch runs
+through `with_locked_state_checked(true, …)`, which reports a failed persist
+to them and leaves the in-memory state as it was read, so nothing unsaved
+shows in `status` either.
+
 A user stop is a state, not an event: `LifecycleState.monitoring_stopped`
 (with `stopped_at_ms` and `stopped_source`) lives in the state file, and
 nothing but `note_user_start`, `login` or `logout` clears it. Constructing a
@@ -154,17 +162,17 @@ thread) can drive the daemon synchronously.
 
 ### The modules
 
-| Module                 | Owns                                                         | Notable functions                                                                                                                                                               |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth`                 | nothing (writes into the `DaemonState` passed in)            | `login()`, `logout()`                                                                                                                                                           |
-| `lifecycle`            | `LifecycleState` (`late_wakeups: VecDeque<i64>`)             | `tick()`, `note_user_stop()`                                                                                                                                                    |
-| `screenshot`           | `ScreenshotState`                                            | `plan()`, `capture_and_process()`, `commit()`                                                                                                                                   |
-| `upload`               | `UploadState`                                                | `enqueue()`, `plan_hash_retries()`/`execute_hash_retries()`/`commit_hash_retries()`, `plan_batch()`/`execute_batch()`/`commit_batch()`                                          |
-| `capture_availability` | `CaptureAvailabilityState`                                   | `note_failure()`, `tick()`                                                                                                                                                      |
-| `heartbeat`            | `HeartbeatState`                                             | `tick()` (reads `upload.device_credentials` for auth — no separate flag)                                                                                                        |
+| Module                 | Owns                                                         | Notable functions                                                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`                 | nothing (writes into the `DaemonState` passed in)            | `login()`, `logout()`                                                                                                                                                                                                                                               |
+| `lifecycle`            | `LifecycleState` (`late_wakeups: VecDeque<i64>`)             | `tick()`, `note_user_stop()`                                                                                                                                                                                                                                        |
+| `screenshot`           | `ScreenshotState`                                            | `plan()`, `capture_and_process()`, `commit()`                                                                                                                                                                                                                       |
+| `upload`               | `UploadState`                                                | `enqueue()`, `plan_hash_retries()`/`execute_hash_retries()`/`commit_hash_retries()`, `plan_batch()`/`execute_batch()`/`commit_batch()`                                                                                                                              |
+| `capture_availability` | `CaptureAvailabilityState`                                   | `note_failure()`, `tick()`                                                                                                                                                                                                                                          |
+| `heartbeat`            | `HeartbeatState`                                             | `tick()` (reads `upload.device_credentials` for auth — no separate flag)                                                                                                                                                                                            |
 | `dns_filter`           | `DnsFilterState`                                             | `plan()`/`execute()`/`commit()`, `next_check_at_ms()` — CORE-029; lookups and TLS handshakes go through the injectable `DnsProbe` (`SystemDnsProbe` by default, `Daemon::with_dns_probe`), run off the loop by a `DnsCheckRunner` (`Daemon::with_dns_check_runner`) |
-| `errors`               | `ErrorState` (`recent: VecDeque<StatusError>`, capped at 20) | `record()`, `record_all()` — the recent-errors ring the status page shows (CORE-018)                                                                                            |
-| `status`               | nothing                                                      | `build()` — pure `ServiceStatus` assembly from `&DaemonState` + `&Config` (CORE-010)                                                                                            |
+| `errors`               | `ErrorState` (`recent: VecDeque<StatusError>`, capped at 20) | `record()`, `record_all()` — the recent-errors ring the status page shows (CORE-018)                                                                                                                                                                                |
+| `status`               | nothing                                                      | `build()` — pure `ServiceStatus` assembly from `&DaemonState` + `&Config` (CORE-010)                                                                                                                                                                                |
 
 ### Screenshot dedup (two gates) + random cadence
 
@@ -198,7 +206,9 @@ version, in order, from the saved version up to `DAEMON_STATE_VERSION`.
 Version 0 means nothing saved yet (a missing or unparseable file, or a
 logout's reset via `DaemonState::initial`), and 0 → 1 changes no data,
 because clients before CORE-016's versioning rule saved 0 with data already
-in the version 1 format. A file from a newer client keeps its version and
+in the version 1 format. 1 → 2 gives a stop saved without a source (by a
+client before CORE-033) the source `legacy_stop`, so it stays stopped and
+ends like any other user stop. A file from a newer client keeps its version and
 runs no steps. A breaking change to the shape bumps `DAEMON_STATE_VERSION`
 and adds its step to `upgrade`.
 

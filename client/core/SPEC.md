@@ -70,6 +70,8 @@ While monitoring is stopped the daemon MUST NOT capture screenshots, a forced ca
 
 Only `note_user_start` (CORE-022), `login` (CORE-008) and `logout` (CORE-009) MAY end a stop. Constructing the daemon, starting the process or starting its loop again MUST NOT end one, and the core MUST NOT call `note_user_start` itself. A `note_user_stop` while monitoring is already stopped MUST change nothing and send nothing, so the stop keeps its first time and source.
 
+A state file from a client before this section (state version 1) can hold a stop with no `source`. The upgrade step from version 1 to 2 (CORE-016) MUST keep such a stop and give it the source `legacy_stop`, so an upgrade never resumes monitoring on its own and the stop then ends like any other: by `note_user_start`, `login` or `logout`, but not by a resume limited to another source (CORE-022).
+
 ## CORE-003 Screenshots
 
 Screenshots MUST be captured randomly (i.e. every second there is the same chance as any other second) about every 5 minutes. The first screenshot after login MUST be taken on the next tick. Nothing is captured while logged out.
@@ -196,13 +198,13 @@ Every field except `is_running` MUST be derivable from persisted state plus the 
 
 `note_user_stop(source)`
 
-MUST record that the user explicitly stopped monitoring: it MUST send a `user_stop` event (risk 90%) and stop monitoring (CORE-033), keeping `source` as the stop's source. MUST return an error when the loop did not apply the request, so a platform can refuse to stop monitoring when the stop was not recorded (CLIENT-011).
+MUST record that the user explicitly stopped monitoring: it MUST send a `user_stop` event (risk 90%) and stop monitoring (CORE-033), keeping `source` as the stop's source. MUST return an error when the loop did not apply the request or could not persist it (CORE-016), so a platform can refuse to stop monitoring when the stop was not recorded (CLIENT-011). Monitoring MUST then be left as it was: a request the caller gave up waiting for MUST NOT be applied later, and a stop that could not be persisted MUST NOT stay in effect.
 
 ### CORE-022 note_user_start
 
 `note_user_start()`
 
-MUST end a stop (CORE-033), so capture and tamper detection (CORE-002) resume, and MUST send a `user_start` event. A no-op, sending nothing, when monitoring is not stopped. MUST return an error when the loop did not apply the request. The core MUST also offer `queue_note_user_start(only_source)`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it, and which ends only a stop recorded with `only_source`, leaving a stop from any other source in place. A caller that is itself about to start the loop (Android's accessibility service restarting it after an `accessibility_off` stop) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
+MUST end a stop (CORE-033), so capture and tamper detection (CORE-002) resume, and MUST send a `user_start` event. A no-op, sending nothing, when monitoring is not stopped. MUST return an error, leaving monitoring as it was, in the same cases as `note_user_stop` (CORE-011). The core MUST also offer `queue_note_user_start(only_source)`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it, and which ends only a stop recorded with `only_source`, leaving a stop from any other source in place. A caller that is itself about to start the loop (Android's accessibility service restarting it after an `accessibility_off` stop) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
 
 ### CORE-012 queue_upload
 
