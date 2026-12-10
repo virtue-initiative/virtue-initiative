@@ -522,15 +522,15 @@ final class MonitoringCoordinator: ObservableObject {
         updateMonitoringState()
     }
 
+    /// Paused when the switch is off or the core reports a stop
+    /// (CLIENT-032). Opening the app never resumes.
+    var isPaused: Bool { !monitoringEnabled || coreStatus?.monitoringStopped == true }
+
     /// Deliberately ignores `is_running` and heartbeat freshness: the app's
     /// own daemon is almost never running, and Safari is never in the
     /// foreground while this screen is, so both read as "stopped" every time
     /// someone looks. Setup facts persist, so they give the same answer
     /// whenever the app is opened.
-    /// Paused when the switch is off or the core reports a stop
-    /// (CLIENT-032). Opening the app never resumes.
-    var isPaused: Bool { !monitoringEnabled || coreStatus?.monitoringStopped == true }
-
     private func updateMonitoringState() {
         let setup = safariSetup
         if !loggedIn {
