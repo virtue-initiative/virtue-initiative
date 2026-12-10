@@ -81,8 +81,9 @@ Install the `.deb` and verify.
 2. Confirm screenshots appear in the web app within ~10 minutes.
 3. Suspend and resume the machine; confirm capture resumes automatically and no Screenshot Missed entry appears.
 4. Reboot the machine; confirm zero-risk login and logout entries, no Screenshot Missed entry, and that the systemd user service starts automatically without re-login.
-5. Run `virtue daemon stop`; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and that `virtue status` says "Monitoring paused". Reboot, and confirm it still says "Monitoring paused" and no new screenshots, Screenshot Missed or Repeated Restarts entries arrive. Run `virtue daemon start`, and confirm "Monitoring resumed.", a Monitoring Resumed by User entry and no Screenshot Missed entry.
+5. Run `virtue daemon stop`; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, that `virtue status` says "Monitoring paused" with "Run `virtue daemon start` to resume monitoring.", and that the tray tooltip says "Monitoring paused". Run `virtue daemon stop` again and confirm "Monitoring is already paused." and no second entry. Reboot, and confirm it still says "Monitoring paused" and no new screenshots, Screenshot Missed or Repeated Restarts entries arrive. Run `virtue daemon start`, and confirm "Monitoring resumed.", a Monitoring Resumed by User entry and no Screenshot Missed entry.
 6. Run `virtue logout`; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
+   Then run `virtue daemon stop` and confirm "Not signed in, so there is no monitoring to pause." and no entry.
 7. Run `systemctl --user stop virtue.service` (outside `virtue daemon stop`), wait more than 2 minutes and start it again; confirm a Screenshot Missed entry.
 8. `kill -9 <daemon-pid>` once; confirm systemd restarts it within 5 seconds and no entry is logged.
 9. Kill the daemon 20 times within 10 minutes; confirm a Repeated Restarts entry, emailed to partners straight away.
