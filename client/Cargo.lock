@@ -4074,6 +4074,7 @@ dependencies = [
  "image",
  "serde",
  "serde_json",
+ "tracing",
  "tracing-appender",
  "tracing-subscriber",
  "uuid",

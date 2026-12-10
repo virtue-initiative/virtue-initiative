@@ -183,9 +183,10 @@ final class MonitoringCoordinator: ObservableObject {
                     email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
                     server: server)
             }.value
-            if case .error(let code, let message) = reply {
+            // CLIENT-004: the core's sentence as it is, whatever went wrong.
+            if let message = reply.errorMessage {
                 isSigningIn = false
-                loginError = loginErrorMessage(code: code, message: message)
+                loginError = message
                 return
             }
             password = ""
@@ -386,7 +387,7 @@ final class MonitoringCoordinator: ObservableObject {
         switch snapshot.screenRecording {
         case .granted: needsScreenRecording = false
         case .denied: needsScreenRecording = true
-        case .failed(let cause): NSLog("Screen Recording check failed: \(cause)")
+        case .failed(let cause): NSLog("%@", "Screen Recording check failed: \(cause)")
         case nil: break
         }
         // Only suppresses the "stopped unexpectedly" false-negative during a
@@ -546,7 +547,7 @@ final class MonitoringCoordinator: ObservableObject {
         NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) {
             _, error in
             if let error {
-                NSLog("Failed to relaunch after bundle replacement: \(error)")
+                NSLog("%@", "Failed to relaunch after bundle replacement: \(error)")
                 // Let a later poll try again rather than sitting on a stale
                 // bundle forever.
                 Task { @MainActor in
@@ -577,29 +578,6 @@ final class MonitoringCoordinator: ObservableObject {
         } catch {
             print("Failed to register Virtue as a login item: \(error)")
         }
-    }
-
-    /// A failure the daemon reports reads as `login failed: <message>`, as
-    /// it did before the core's requests (CLIENT-004).
-    private func loginErrorMessage(code: String, message: String) -> String {
-        loginErrorMessage(code == "not_running" ? message : "login failed: \(message)")
-    }
-
-    private func loginErrorMessage(_ raw: String) -> String {
-        // CLIENT-034: the server was never reached, so the email and password
-        // aren't the problem. Show the core's own message (CORE-028).
-        for marker in ["No Virtue server found", "The server address must", "Server address is"] {
-            if let range = raw.range(of: marker) {
-                return "Login failed: \(raw[range.lowerBound...])"
-            }
-        }
-        let lower = raw.lowercased()
-        if lower.contains("unauthorized") || lower.contains("bad request")
-            || lower.contains("login failed")
-        {
-            return "Login failed. Check your email and password and try again."
-        }
-        return "Login failed: \(raw)"
     }
 
     /// Local time plus a relative age (CLIENT-007) — "when did this last

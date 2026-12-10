@@ -109,24 +109,46 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(outcome, "not_captured")
         XCTAssertEqual(message, "No screenshot was taken because the screen was locked.")
 
-        guard case .error(let code, let text) = CoreReply.decode(fromJson: replyJson("error"))
+        guard
+            case .error(let code, let text, let none) = CoreReply.decode(
+                fromJson: replyJson("error"))
         else { return XCTFail("error") }
         XCTAssertEqual(code, "failed")
         XCTAssertEqual(text, "Sign in failed. Server error.")
+        XCTAssertNil(none)
 
         guard
-            case .error(let notRunning, _) = CoreReply.decode(
+            case .error(let notRunning, _, _) = CoreReply.decode(
                 fromJson: replyJson("error_not_running"))
         else { return XCTFail("error_not_running") }
         XCTAssertEqual(notRunning, "not_running")
+
+        guard
+            case .error(let serverCode, let serverText, let details) = CoreReply.decode(
+                fromJson: replyJson("error_from_server"))
+        else { return XCTFail("error_from_server") }
+        XCTAssertEqual(serverCode, "invalid_credentials")
+        XCTAssertEqual(serverText, "Wrong email or password.")
+        XCTAssertEqual(details, "{\"attempts_left\":4}")
     }
 
-    // CORE-030: no reply, or one the app does not know, reads as an error.
+    // CORE-030, CLIENT-015: no reply, or one the app does not know, reads as
+    // a `failed` error with CORE-032's sentence, keeping what came back as
+    // its details.
     func testAnythingElseReadsAsAnError() {
         for json in [nil, "", "not json", "\"LoginResult\"", "{\"Mystery\":{}}"] {
-            guard case .error = CoreReply.decode(fromJson: json) else {
-                return XCTFail("\(json ?? "nil")")
-            }
+            let reply = CoreReply.decode(fromJson: json)
+            XCTAssertEqual(reply.errorCode, "failed", "\(json ?? "nil")")
+            XCTAssertEqual(reply.errorMessage, CoreReply.failedMessage, "\(json ?? "nil")")
+            XCTAssertNotNil(reply.errorDetails, "\(json ?? "nil")")
         }
+    }
+
+    // CLIENT-015: an error with an empty message shows CORE-032's `failed`
+    // sentence.
+    func testAnEmptyMessageReadsAsTheFailedSentence() {
+        let reply = CoreReply.decode(
+            fromJson: "{\"Error\":{\"code\":\"failed\",\"message\":\"\"}}")
+        XCTAssertEqual(reply.errorMessage, CoreReply.failedMessage)
     }
 }

@@ -11,7 +11,6 @@ use virtue_core::{Daemon, ErrorCode, Reply, Request, SavedState};
 use crate::capture::WindowsPlatformHooks;
 use crate::config::{ClientPaths, build_core_config};
 use crate::report::WindowsReport;
-use crate::session;
 
 type WindowsDaemon = Daemon<WindowsPlatformHooks, HttpApiClient>;
 
@@ -153,35 +152,27 @@ pub fn monitor_info() -> MonitorInfo {
 
 /// Answers one CORE-030 request: through the running monitor, or from the
 /// saved state when it is not running, where anything that needs the
-/// monitor fails with "monitoring is not running" (CLIENT-015).
+/// monitor fails with the core's `not_running` error (CLIENT-015).
 pub fn request(request: Request) -> Reply {
-    let Some(daemon) = current_daemon() else {
-        let reply = match saved_state() {
+    let name = request.name();
+    let reply = match current_daemon() {
+        Some(daemon) => daemon.handle(request),
+        None => match saved_state() {
             Ok(saved) => saved.handle(request),
             Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
-        };
-        return match reply {
-            Reply::Error(error) if error.is(ErrorCode::NotRunning) => {
-                Reply::error(ErrorCode::NotRunning, "monitoring is not running")
-            }
-            other => other,
-        };
+        },
     };
-    match request {
-        Request::Login {
-            email,
-            password,
-            device_name,
-            server,
-        } => session::login(
-            &daemon,
-            &email,
-            &password,
-            device_name.as_deref(),
-            server.as_deref(),
-        ),
-        other => daemon.handle(other),
+    // CLIENT-015: the app shows the message; the log keeps the code and
+    // details behind it.
+    if let Reply::Error(error) = &reply {
+        tracing::warn!(
+            request = name,
+            code = %error.code,
+            details = error.details.as_deref().unwrap_or(""),
+            "request failed"
+        );
     }
+    reply
 }
 
 fn saved_state() -> Result<SavedState<HttpApiClient>> {

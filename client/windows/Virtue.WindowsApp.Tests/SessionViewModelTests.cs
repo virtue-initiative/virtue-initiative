@@ -349,6 +349,32 @@ public sealed class SessionViewModelTests
         Assert.Equal("Password is required.", viewModel.ErrorText);
     }
 
+    // CLIENT-004: a failed sign-in shows the core's message as it is, with no prefix, and
+    // never its details.
+    [Theory]
+    [InlineData("invalid_credentials", "Wrong email or password.")]
+    [InlineData("invalid_credentials", "Wrong email or password. Check them and try again.")]
+    [InlineData("email_unverified", "Please verify your email before signing in.")]
+    [InlineData("cannot_reach_server", "Can't reach Virtue. Check your internet connection and try again.")]
+    [InlineData("not_running", "Virtue's background service isn't running. Restart Virtue and try again.")]
+    public async Task LoginAsync_ShowsTheCoresMessageAsItIs(string code, string message)
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            LoginError = new CoreErrorException(code, message, "HTTP 401 Unauthorized"),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+        };
+
+        await viewModel.LoginAsync();
+
+        Assert.Equal(message, viewModel.ErrorText);
+        Assert.Equal("secret", viewModel.PasswordInput);
+    }
+
     // CLIENT-034: a blank custom server box means the default server.
     [Theory]
     [InlineData("")]
@@ -859,14 +885,17 @@ public sealed class SessionViewModelTests
     {
         var fakeClient = new FakeRustInteropClient
         {
-            ForceScreenshotAndUploadError = new InvalidOperationException("monitoring is not running"),
+            ForceScreenshotAndUploadError = new CoreErrorException(
+                "not_running", "Virtue's background service isn't running. Restart Virtue and try again.", null),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var result = await viewModel.ForceCaptureAsync();
 
         Assert.Null(result);
-        Assert.Equal("Test screenshot failed: monitoring is not running", viewModel.ErrorText);
+        Assert.Equal(
+            "Test screenshot failed: Virtue's background service isn't running. Restart Virtue and try again.",
+            viewModel.ErrorText);
     }
 
     // CLIENT-027: the tray menu offers Report an Issue (design test).
@@ -1073,10 +1102,17 @@ public sealed class SessionViewModelTests
 
         public MonitorStatusPayload GetMonitorStatus() => MonitorStatus;
 
+        public Exception? LoginError { get; set; }
+
         public void Login(string email, string password, string? deviceName = null, string? server = null)
         {
             LastLogin = (email, password, deviceName);
             LastServer = server;
+            if (LoginError is not null)
+            {
+                throw LoginError;
+            }
+
             SessionStatus = SessionStatus with { LoggedIn = true, Email = email };
             MonitorStatus = MonitorStatus with { State = "running", LoggedIn = true, LastError = null };
         }

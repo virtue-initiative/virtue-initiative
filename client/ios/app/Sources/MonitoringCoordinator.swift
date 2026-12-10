@@ -201,15 +201,20 @@ final class MonitoringCoordinator: ObservableObject {
                     dataDir: dataDirPath,
                     platformDetails: details
                 ) {
-                    return initError
+                    // Developer text from the core's setup: log it and show
+                    // CORE-032's `failed` sentence instead (CLIENT-015).
+                    NSLog("%@", "Virtue could not start the core: \(initError)")
+                    return CoreReply.failedMessage
                 }
                 return NativeBridge.login(
                     email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
                     server: server)
             }.value
             isSigningIn = false
+            // CLIENT-004: the core's sentence as it is; its code and details
+            // are in the log.
             if let error {
-                statusMessage = "Login failed: \(error)"
+                statusMessage = error
                 loginError = error
                 return
             }

@@ -75,14 +75,39 @@ public enum CoreReply {
     /// `outcome` is `uploaded`, `not_captured` or `pending`; `message` is the
     /// wording to show (CLIENT-008).
     case captured(outcome: String, message: String)
-    /// `code` is for programs (`unknown_request`, `invalid_request`,
-    /// `not_running`, `failed`); `message` is for a person.
-    case error(code: String, message: String)
+    /// A failure (CORE-032). `code` is for branching on, such as
+    /// `not_running` or a server's `invalid_credentials`; `message` is a
+    /// sentence to show as it is; `details` is for the log, never the screen
+    /// (CLIENT-015).
+    case error(code: String, message: String, details: String?)
 
-    /// The message of an `Error` reply, or nil for any other.
+    /// CORE-032's message for the `failed` code, for a reply the app cannot
+    /// read or one with no message (CLIENT-015).
+    public static let failedMessage =
+        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+
+    /// The message of an `Error` reply, to show as it is, or nil for any
+    /// other.
     public var errorMessage: String? {
-        if case .error(_, let message) = self {
-            return message.isEmpty ? "request failed" : message
+        if case .error(_, let message, _) = self {
+            return message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? Self.failedMessage : message
+        }
+        return nil
+    }
+
+    /// The code of an `Error` reply, or nil for any other.
+    public var errorCode: String? {
+        if case .error(let code, _, _) = self {
+            return code
+        }
+        return nil
+    }
+
+    /// The details of an `Error` reply, for the log only, or nil.
+    public var errorDetails: String? {
+        if case .error(_, _, let details) = self {
+            return details
         }
         return nil
     }
@@ -93,7 +118,7 @@ public enum CoreReply {
         guard let data = json?.data(using: .utf8),
             let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
         else {
-            return .error(code: "failed", message: "the native layer returned no reply")
+            return failed("the native layer returned no reply")
         }
         if let kind = value as? String {
             return kind == "Ack" ? .ack : unknown(kind)
@@ -122,13 +147,18 @@ public enum CoreReply {
         case "Error":
             return .error(
                 code: fields["code"] as? String ?? "failed",
-                message: fields["message"] as? String ?? "")
+                message: fields["message"] as? String ?? "",
+                details: fields["details"] as? String)
         default:
             return unknown(kind)
         }
     }
 
     private static func unknown(_ kind: String) -> CoreReply {
-        .error(code: "failed", message: "unexpected reply from the core: \(kind)")
+        failed("unexpected reply from the core: \(kind)")
+    }
+
+    private static func failed(_ details: String) -> CoreReply {
+        .error(code: "failed", message: failedMessage, details: details)
     }
 }

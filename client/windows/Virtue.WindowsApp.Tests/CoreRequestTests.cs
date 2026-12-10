@@ -81,6 +81,27 @@ public sealed class CoreRequestTests
         Assert.Equal("failed", Reply("error").ErrorCode);
         Assert.Equal("Sign in failed. Server error.", Reply("error").ErrorMessage);
         Assert.Equal("not_running", Reply("error_not_running").ErrorCode);
+        Assert.Null(Reply("error").ErrorDetails);
+    }
+
+    // CLIENT-004, CLIENT-015: an error shows the core's message as it is, with its code and
+    // details kept apart from it.
+    [Fact]
+    public void AnErrorKeepsTheCoresMessageCodeAndDetails()
+    {
+        var reply = Reply("error_from_server");
+        var ex = Assert.Throws<CoreErrorException>(() => reply.ThrowIfError());
+        Assert.Equal("Wrong email or password.", ex.Message);
+        Assert.Equal("invalid_credentials", ex.Code);
+        Assert.Equal("{\"attempts_left\":4}", ex.Details);
+    }
+
+    // CLIENT-015: an error with no message reads as CORE-032's `failed` sentence.
+    [Fact]
+    public void AnErrorWithNoMessageGetsTheFailedSentence()
+    {
+        var reply = CoreReply.Parse("""{"Error":{"code":"failed","message":" "}}""");
+        Assert.Equal(CoreReply.FailedMessage, reply.ErrorMessage);
     }
 
     // CLIENT-015: the status page's payload comes from the core's status and the monitor's own facts.
@@ -104,12 +125,16 @@ public sealed class CoreRequestTests
         Assert.Equal("virtue.example.org", session.RememberedServer);
     }
 
-    // CLIENT-015: a reply that is not JSON surfaces as an error.
+    // CLIENT-015: a reply that is not JSON surfaces as a `failed` error, with what came back
+    // kept as its details rather than shown.
     [Fact]
     public void AReplyThatIsNotJsonIsAnError()
     {
         var reply = CoreReply.Parse("not json");
         Assert.Equal("Error", reply.Kind);
-        Assert.Throws<InvalidOperationException>(() => reply.ThrowIfError());
+        var ex = Assert.Throws<CoreErrorException>(() => reply.ThrowIfError());
+        Assert.Equal("failed", ex.Code);
+        Assert.Equal(CoreReply.FailedMessage, ex.Message);
+        Assert.Contains("not json", ex.Details);
     }
 }

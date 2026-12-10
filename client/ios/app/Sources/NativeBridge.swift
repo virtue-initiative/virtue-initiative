@@ -39,16 +39,8 @@ enum NativeBridge {
             return nil
         }
 
-        var error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
-        if let currentError = error, currentError.contains("serialization error") {
-            // Corrupted state files — wipe and retry once
-            try? FileManager.default.removeItem(atPath: dataDir)
-            try? FileManager.default.createDirectory(
-                atPath: dataDir,
-                withIntermediateDirectories: true
-            )
-            error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
-        }
+        // CLIENT-004: no wipe and retry; the core recovers unreadable state (CORE-017).
+        let error = rawInitialize(configDir: configDir, dataDir: dataDir, details: platformDetails)
 
         if error == nil {
             initialized = true
@@ -84,7 +76,13 @@ enum NativeBridge {
             virtue_ios_free_string(ptr)
             return value
         }
-        return CoreReply.decode(fromJson: reply)
+        let decoded = CoreReply.decode(fromJson: reply)
+        // A reply the app could not read arrives as `failed` with what was
+        // received as its details, which only the log gets (CLIENT-015).
+        if decoded.errorCode == "failed" {
+            NSLog("%@", "Virtue request failed: details=\(decoded.errorDetails ?? "")")
+        }
+        return decoded
     }
 
     /// `server` is a self-hosted server address, or nil for the default
