@@ -27,7 +27,7 @@ class VirtueAccessibilityService : AccessibilityService() {
         Log.i(TAG, "Accessibility service connected")
         // Back on: the notification stops saying Accessibility is off, and a
         // signed-in user who never saw it gets it now (CLIENT-030).
-        if (NativeBridge.ensureInitialized(this) == null && NativeBridge.nativeIsLoggedIn()) {
+        if (NativeBridge.ensureInitialized(this) == null && NativeBridge.isLoggedIn()) {
             ScreenshotService.start(this)
             ScreenshotService.refreshNotification()
         }
@@ -38,7 +38,7 @@ class VirtueAccessibilityService : AccessibilityService() {
             return
         }
 
-        // The daemon loop must be running before login can succeed: nativeLogin()
+        // The daemon loop must be running before login can succeed: a login request
         // sends a request over the daemon's mpsc channel and blocks for a reply
         // from the run_forever() loop thread, so it needs a loop thread already
         // running here — same as every other platform, which starts the loop
@@ -63,7 +63,7 @@ class VirtueAccessibilityService : AccessibilityService() {
         // destroys the service and must stay silent.
         if (wasRunning && !MonitoringNotice.accessibilitySettingOn(applicationContext)) {
             Log.i(TAG, "Accessibility turned off, recording a user stop")
-            val t = Thread { runCatching { NativeBridge.nativeNoteUserStop("accessibility_off") } }
+            val t = Thread { runCatching { NativeBridge.noteUserStop("accessibility_off") } }
             t.start()
             // Bounded: onDestroy runs on the main thread. The foreground
             // service keeps the process alive if the note needs longer.

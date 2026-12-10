@@ -1,10 +1,10 @@
 // CI-only helper: logs in over the daemon's IPC socket non-interactively.
 //
 // Unlike Linux's `virtue login`, macOS login normally happens through the SwiftUI
-// app's FFI bridge (`virtue_mac_native_login` in `mac/rust/src/lib.rs`), which
-// itself just does what this binary does: connect to `daemon.sock` and call
-// `ClientController::login`. There's no interactive terminal password prompt to
-// work around here, so — unlike Linux's `ci-login.ts` — no pty tricks are needed.
+// app's one native request function (`virtue_mac_native_request` in
+// `mac/rust/src/lib.rs`), which sends the same `Login` request (CORE-030) this
+// binary does. There's no interactive terminal password prompt to work around
+// here, so — unlike Linux's `ci-login.ts` — no pty tricks are needed.
 //
 // Usage:
 //   ci-login --socket <path-to-daemon.sock> --email <email> --password <password> --device-name <name>
@@ -14,6 +14,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use virtue_core::ipc::ClientController;
+use virtue_core::{Reply, Request};
 
 #[derive(Parser)]
 struct Args {
@@ -41,10 +42,24 @@ fn main() -> ExitCode {
         }
     };
 
-    match client.login(&args.email, &args.password, Some(&args.device_name), None) {
-        Ok(device_id) => {
+    let request = Request::Login {
+        email: args.email,
+        password: args.password.into(),
+        device_name: Some(args.device_name),
+        server: None,
+    };
+    match client.request(&request) {
+        Ok(Reply::LoggedIn { device_id }) => {
             println!("ci-login: logged in, device_id={device_id}");
             ExitCode::SUCCESS
+        }
+        Ok(Reply::Error(error)) => {
+            eprintln!("ci-login: login failed: {}", error.message);
+            ExitCode::FAILURE
+        }
+        Ok(other) => {
+            eprintln!("ci-login: login failed: unexpected reply {other:?}");
+            ExitCode::FAILURE
         }
         Err(err) => {
             eprintln!("ci-login: login failed: {err}");

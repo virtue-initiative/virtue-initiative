@@ -192,12 +192,14 @@ final class MonitoringCoordinator: ObservableObject {
             trimmedDeviceName.isEmpty ? UIDevice.current.name : trimmedDeviceName
         let configDirPath = configDir.path
         let dataDirPath = dataDir.path
+        let details = platformDetails()
 
         Task { @MainActor in
             let error = await Task.detached(priority: .userInitiated) { () -> String? in
                 if let initError = NativeBridge.ensureInitialized(
                     configDir: configDirPath,
-                    dataDir: dataDirPath
+                    dataDir: dataDirPath,
+                    platformDetails: details
                 ) {
                     return initError
                 }
@@ -229,9 +231,11 @@ final class MonitoringCoordinator: ObservableObject {
         isSigningOut = true
         let configDirPath = configDir.path
         let dataDirPath = dataDir.path
+        let details = platformDetails()
         Task { @MainActor in
             let error = await Task.detached(priority: .userInitiated) {
-                NativeBridge.ensureInitialized(configDir: configDirPath, dataDir: dataDirPath)
+                NativeBridge.ensureInitialized(
+                    configDir: configDirPath, dataDir: dataDirPath, platformDetails: details)
                 return NativeBridge.logout()
             }.value
             isSigningOut = false
@@ -294,21 +298,20 @@ final class MonitoringCoordinator: ObservableObject {
         includeLogs: Bool,
         completion: @escaping (String?) -> Void
     ) {
-        let details = platformDetails()
         Task { @MainActor in
             let error = await Task.detached(priority: .userInitiated) {
                 NativeBridge.reportIssue(
                     message: message,
                     contactEmail: contactEmail,
-                    includeLogs: includeLogs,
-                    platformDetails: details
+                    includeLogs: includeLogs
                 )
             }.value
             completion(error)
         }
     }
 
-    /// Best-effort "iOS <version> (<model>)" string, e.g. `"iOS 17.5.1 (iPhone)"`.
+    /// Best-effort "iOS <version> (<model>)" string, e.g. `"iOS 17.5.1 (iPhone)"`,
+    /// which Report an Issue sends (CORE-030).
     private func platformDetails() -> String {
         let device = UIDevice.current
         return "\(device.systemName) \(device.systemVersion) (\(device.model))"
@@ -326,7 +329,8 @@ final class MonitoringCoordinator: ObservableObject {
 
         let error = NativeBridge.ensureInitialized(
             configDir: configDir.path,
-            dataDir: dataDir.path
+            dataDir: dataDir.path,
+            platformDetails: platformDetails()
         )
 
         if let error {
@@ -337,8 +341,9 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     private func refreshSessionState() {
-        loggedIn = NativeBridge.isLoggedIn()
-        deviceId = NativeBridge.getDeviceId() ?? "<none>"
+        let status = NativeBridge.status()
+        loggedIn = status?.isAuthenticated ?? false
+        deviceId = status?.deviceId ?? "<none>"
         monitoringEnabled = readMonitoringEnabledPreference()
     }
 
@@ -648,7 +653,7 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     private func loadCoreStatus() -> CoreServiceStatus? {
-        NativeBridge.getStatusJson().flatMap(CoreServiceStatus.decode(fromJson:))
+        NativeBridge.status()
     }
 
     private func timestamp(forKey key: String, defaults: UserDefaults) -> TimeInterval? {

@@ -13,6 +13,7 @@ pub mod logging;
 pub mod model;
 pub mod module;
 pub mod platform;
+pub mod request;
 pub mod rng;
 pub mod state;
 
@@ -36,6 +37,7 @@ pub use model::{
 };
 pub use module::dns_filter::{DnsProbe, SystemDnsProbe};
 pub use module::upload::Upload;
-pub use platform::{LifecycleHooks, PlatformHooks, ScreenshotHooks};
+pub use platform::{LifecycleHooks, NoReportHooks, PlatformHooks, ReportHooks, ScreenshotHooks};
+pub use request::{ErrorCode, ErrorReply, Reply, Request, SavedState};
 pub use rng::{OsRandomSource, RandomSource};
-pub use state::{load_state, store_state};
+pub use state::{load_state, read_state, store_state};

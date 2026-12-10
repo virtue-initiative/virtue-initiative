@@ -1,55 +1,26 @@
-use anyhow::{Context, Result};
-use virtue_core::CoreError;
+//! Signing in on Windows (CLIENT-004).
+//!
+//! Every other request goes to the core as it is. A sign-in goes through
+//! `Daemon::login` instead of `Daemon::handle`, because the sentences
+//! CLIENT-004 requires depend on which `CoreError` it failed with, and a
+//! CORE-030 error reply does not carry that yet (#959 is to move this
+//! mapping into the core for every platform).
 
-use crate::config::ClientPaths;
-use crate::resident_monitor;
+use virtue_core::api::ApiTransport;
+use virtue_core::{CoreError, Daemon, ErrorCode, PlatformHooks, Reply};
 
-#[derive(Clone)]
-pub struct SessionManager {
-    pub paths: ClientPaths,
-}
-
-#[derive(Clone, Debug)]
-pub struct SessionStatus {
-    pub logged_in: bool,
-    pub device_id: Option<String>,
-    pub email: Option<String>,
-    /// The self-hosted server last signed in to, to prefill sign-in (CLIENT-034).
-    pub remembered_server: Option<String>,
-}
-
-impl SessionManager {
-    pub fn new() -> Result<Self> {
-        let paths = ClientPaths::discover()?;
-        paths.ensure_dirs()?;
-        Ok(Self { paths })
-    }
-
-    pub fn status(&self) -> Result<SessionStatus> {
-        let snapshot = resident_monitor::status_snapshot();
-
-        Ok(SessionStatus {
-            logged_in: snapshot.logged_in,
-            device_id: snapshot.core.as_ref().and_then(|s| s.device_id.clone()),
-            email: snapshot.core.as_ref().and_then(|s| s.account_email.clone()),
-            remembered_server: snapshot.core.and_then(|s| s.remembered_server),
-        })
-    }
-
-    pub fn login_blocking(
-        &self,
-        email: &str,
-        password: &str,
-        device_name: &str,
-        server: Option<&str>,
-    ) -> Result<String> {
-        resident_monitor::app_login(email, password, device_name, server)
-            .map_err(|err| anyhow::anyhow!(login_error_message(&err)))
-    }
-
-    pub fn logout_blocking(&self) -> Result<()> {
-        resident_monitor::app_logout().context("logout failed")?;
-        Ok(())
+/// Signs in, replying as `Daemon::handle` would, but with the CLIENT-004
+/// wording for a failure.
+pub fn login<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static>(
+    daemon: &Daemon<P, A>,
+    email: &str,
+    password: &str,
+    device_name: Option<&str>,
+    server: Option<&str>,
+) -> Reply {
+    match daemon.login(email, password, device_name, server) {
+        Ok(device_id) => Reply::LoggedIn { device_id },
+        Err(err) => Reply::error(ErrorCode::Failed, login_error_message(&err)),
     }
 }
 
@@ -57,16 +28,14 @@ const BAD_CREDENTIALS: &str = "Sign in failed. Check your email and password and
 const UNREACHABLE: &str = "Can't reach Virtue. Check your internet connection and try again.";
 
 /// CLIENT-004: the plain sign-in failure text shown instead of raw core text.
-fn login_error_message(err: &anyhow::Error) -> String {
-    match err.downcast_ref::<CoreError>() {
-        Some(CoreError::HttpStatus {
+fn login_error_message(err: &CoreError) -> String {
+    match err {
+        CoreError::HttpStatus {
             status: 400 | 401 | 403,
             ..
-        }) => BAD_CREDENTIALS.to_string(),
-        Some(CoreError::Http(_) | CoreError::Io(_)) => UNREACHABLE.to_string(),
-        // Not a core failure (for example "monitoring is not running"): CLIENT-015 wording.
-        None => format!("{err:#}"),
-        Some(other) => with_period(&format!("Sign in failed. {other}")),
+        } => BAD_CREDENTIALS.to_string(),
+        CoreError::Http(_) | CoreError::Io(_) => UNREACHABLE.to_string(),
+        other => with_period(&format!("Sign in failed. {other}")),
     }
 }
 
@@ -84,7 +53,7 @@ mod tests {
     use std::io;
 
     fn msg(err: CoreError) -> String {
-        login_error_message(&anyhow::Error::from(err))
+        login_error_message(&err)
     }
 
     // CLIENT-004: a rejected email or password reads as a plain sign-in failure.

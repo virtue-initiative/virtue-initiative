@@ -369,12 +369,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun statusJson(): JSONObject =
-        runCatching { JSONObject(NativeBridge.nativeGetStatusJson()) }.getOrElse { JSONObject() }
+        NativeBridge.status()
 
     private fun lastScreenshotMs(json: JSONObject): Long = json.optLong("last_screenshot_at_ms", 0)
 
-    // Read from the status snapshot, which is held in memory. Home polls this,
-    // and nativeIsLoggedIn parses the whole state file on each call.
+    // Read from the status snapshot the core holds in memory, which Home polls.
     private fun signedIn(json: JSONObject): Boolean = json.optBoolean("is_authenticated", false)
 
     private fun currentState(json: JSONObject = statusJson()): State {
@@ -605,7 +604,7 @@ class MainActivity : AppCompatActivity() {
         )
         passwordLayout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         val (deviceLayout, device) = outlinedField(
-            getString(R.string.device_name_hint_default, deviceName()),
+            getString(R.string.device_name_hint_default, androidDeviceName()),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
             EditorInfo.IME_ACTION_DONE,
             null,
@@ -701,7 +700,7 @@ class MainActivity : AppCompatActivity() {
         // here too, not only the button.
         if (Session.signingIn) return
 
-        // nativeLogin() blocks waiting for a reply from the daemon loop thread,
+        // A login request blocks waiting for a reply from the daemon loop thread,
         // so the loop must already be running before we call it. The loop is
         // only ever started by the accessibility service (on connect, or via
         // resume() after a prior logout paused it) — require that first rather
@@ -716,14 +715,14 @@ class MainActivity : AppCompatActivity() {
 
         val email = emailDraft.trim()
         val password = Session.passwordDraft
-        val deviceName = deviceDraft.trim().ifBlank { null } ?: deviceName()
+        val deviceName = deviceDraft.trim().ifBlank { null } ?: androidDeviceName()
 
         if (email.isBlank() || password.isBlank()) {
             showLoginError(getString(R.string.msg_sign_in_required_fields))
             return
         }
-        // CLIENT-034: empty means the default server.
-        val server = serverDraft.orEmpty().trim()
+        // CLIENT-034: blank means the default server, which the core reads so (CORE-008).
+        val server = serverDraft
 
         showLoginError(null)
         Session.signingIn = true
@@ -732,12 +731,12 @@ class MainActivity : AppCompatActivity() {
         val app = applicationContext
         Session.scope.launch {
             val error = withContext(Dispatchers.IO) {
-                var result = NativeBridge.nativeLogin(email, password, deviceName, server)
+                var result = NativeBridge.login(email, password, deviceName, server)
                 if (result != null && result.contains("serialization error")) {
                     // Corrupted state files — wipe core-data and retry
                     android.util.Log.w("MainActivity", "Login serialization error, wiping core-data and retrying")
                     app.filesDir.resolve("core-data").deleteRecursively()
-                    result = NativeBridge.nativeLogin(email, password, deviceName, server)
+                    result = NativeBridge.login(email, password, deviceName, server)
                 }
                 result
             }
@@ -790,7 +789,7 @@ class MainActivity : AppCompatActivity() {
                         // With Accessibility off no service runs the loop, so
                         // run it here just long enough to log out.
                         if (!connected) launch { NativeBridge.nativeRunDaemonLoop() }
-                        val error = NativeBridge.nativeLogout()
+                        val error = NativeBridge.logout()
                         if (!connected) NativeBridge.nativeStopDaemon()
                         if (error != null) {
                             // Native logout failed (e.g. corrupted auth file) — delete directly
@@ -833,7 +832,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(confirm) { _, _ ->
                 if (isRunning) {
                     lifecycleScope.launch(Dispatchers.IO) {
-                        NativeBridge.nativeNoteUserStop("android_pause_button")
+                        NativeBridge.noteUserStop("android_pause_button")
                         VirtueAccessibilityService.pause()
                         withContext(Dispatchers.Main) { refreshUi() }
                     }
@@ -952,12 +951,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-    }
-
-    private fun deviceName(): String {
-        val manufacturer = Build.MANUFACTURER.orEmpty()
-        val model = Build.MODEL.orEmpty()
-        return if (model.startsWith(manufacturer, ignoreCase = true)) model else "$manufacturer $model"
     }
 
     // ---- What Virtue Monitors --------------------------------------------
@@ -1261,17 +1254,16 @@ class MainActivity : AppCompatActivity() {
             showDetailsMessage(app.getString(R.string.msg_force_capture_started), clear = false)
             // The native call waits for the batch to land, so its message
             // reports what actually happened rather than assuming an upload.
-            val raw = withDeadline(FORCE_CAPTURE_DEADLINE_MS) {
-                NativeBridge.nativeForceCapture()
-            } ?: """{"error":"timed out"}"""
+            val reply = withDeadline(FORCE_CAPTURE_DEADLINE_MS) {
+                NativeBridge.forceCapture()
+            } ?: CoreReply.error("timed out")
             Session.capturing = false
             Session.activity?.testButton?.isEnabled = VirtueAccessibilityService.isConnected()
 
-            val report = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
-            val error = if (report.isNull("error")) null else report.optString("error", "").ifBlank { null }
-            val message = if (report.isNull("message")) "" else report.optString("message", "")
-            if (error != null || message.isBlank()) {
-                showDetailsMessage(app.getString(R.string.msg_force_capture_failed, error ?: raw), clear = true)
+            val message = reply.body?.takeIf { reply.kind == "Captured" }?.optString("message").orEmpty()
+            if (message.isBlank()) {
+                val error = reply.errorMessage ?: "unexpected reply ${reply.kind}"
+                showDetailsMessage(app.getString(R.string.msg_force_capture_failed, error), clear = true)
             } else {
                 showDetailsMessage(message, clear = true)
             }
@@ -1335,13 +1327,12 @@ class MainActivity : AppCompatActivity() {
             error.visibility = View.GONE
             val contactEmail = email.text?.toString()?.trim().orEmpty()
             val attachLogs = logs.isChecked
-            val details = androidPlatformDetails()
             val app = applicationContext
             Session.sendingReport = true
             send.isEnabled = false
             Session.scope.launch {
                 val failure = withContext(Dispatchers.IO) {
-                    NativeBridge.nativeReportIssue(body, contactEmail, attachLogs, details)
+                    NativeBridge.reportIssue(body, contactEmail, attachLogs)
                 }
                 Session.sendingReport = false
                 if (failure != null) Session.reportError = app.getString(R.string.report_bug_send_failed)
@@ -1374,10 +1365,6 @@ class MainActivity : AppCompatActivity() {
             .setMessage(getString(R.string.dialog_report_sent_message))
             .setPositiveButton(getString(R.string.btn_done), null)
             .show()
-    }
-
-    private fun androidPlatformDetails(): String {
-        return "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}); ${deviceName()}"
     }
 
     /**

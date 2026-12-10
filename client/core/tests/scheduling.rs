@@ -10,8 +10,8 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use virtue_core::CoreError;
 use virtue_core::testing::Scenario;
+use virtue_core::{CoreError, Reply, Request};
 
 const BATCH_INTERVAL_MS: i64 = 60_000;
 
@@ -305,17 +305,21 @@ fn a_forced_capture_while_locked_takes_no_screenshot_but_still_flushes_the_batch
     );
 }
 
-// CORE-021: tick_once with a forced capture honors the locked gate the same way.
+// CORE-021: a forced capture with no loop honors the locked gate the same way.
 #[test]
-fn a_forced_tick_once_while_locked_takes_no_screenshot_but_still_flushes_the_batch() {
+fn a_forced_capture_without_a_loop_while_locked_takes_no_screenshot_but_still_flushes_the_batch() {
     let mut scenario = scenario_with_a_batch_waiting();
     scenario.platform.set_locked_or_screensaver(true);
 
     scenario.at_t(T0 + 2_000);
-    scenario.daemon.tick_once_forced();
+    let reply = scenario.daemon.handle_once(Request::ForceCapture);
 
     assert_eq!(scenario.platform.take_call_count(), 0);
     assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+    match reply {
+        Reply::Captured { outcome, .. } => assert_eq!(outcome, "not_captured"),
+        other => panic!("expected Captured, got {other:?}"),
+    }
 }
 
 // CORE-021: nothing is captured while logged out, forced or not.

@@ -31,7 +31,7 @@ pub fn batch_upload_count() -> u64 {
     BATCH_UPLOAD_SUCCESS_COUNT.load(Ordering::Relaxed)
 }
 
-/// Payload for `Daemon::queue_upload` / `ClientController::queue_upload`.
+/// Payload for `Daemon::queue_upload` and the `QueueUpload` request (CORE-030).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Upload {
     pub risk: f32,

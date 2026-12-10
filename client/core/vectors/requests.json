@@ -1,0 +1,101 @@
+{
+  "about": "Example CORE-030 requests and replies, as JSON (CORE-031). The core and every app that builds requests or reads replies test against these, so a renamed field fails CI on both sides. An absent optional field is left out.",
+  "requests": {
+    "login": {
+      "Login": {
+        "email": "ada@example.org",
+        "password": "correct horse",
+        "device_name": "Ada's laptop",
+        "server": "virtue.example.org"
+      }
+    },
+    "login_default_server": {
+      "Login": {
+        "email": "ada@example.org",
+        "password": "correct horse",
+        "device_name": "Ada's laptop"
+      }
+    },
+    "logout": "Logout",
+    "status": "Status",
+    "note_user_stop": { "NoteUserStop": { "source": "tray_stop_monitoring" } },
+    "note_user_start": "NoteUserStart",
+    "queue_upload": {
+      "QueueUpload": {
+        "upload": {
+          "risk": 0.5,
+          "kind": { "type": "dev", "data": { "title": "Test", "details": "From the CLI" } }
+        }
+      }
+    },
+    "flush_batch_now": "FlushBatchNow",
+    "force_capture": "ForceCapture",
+    "report_issue": {
+      "ReportIssue": {
+        "message": "Monitoring stopped after an update.",
+        "contact_email": "ada@example.org",
+        "include_logs": true
+      }
+    },
+    "report_issue_anonymous": {
+      "ReportIssue": {
+        "message": "Monitoring stopped after an update.",
+        "include_logs": false
+      }
+    }
+  },
+  "replies": {
+    "logged_in": { "LoggedIn": { "device_id": "dev_0123" } },
+    "ack": "Ack",
+    "status": {
+      "Status": {
+        "status": {
+          "is_authenticated": true,
+          "is_running": true,
+          "account_email": "ada@example.org",
+          "device_id": "dev_0123",
+          "device_name": "Ada's laptop",
+          "partner_count": 2,
+          "pending_hash_count": 1,
+          "pending_batch_count": 3,
+          "pending_request_count": 4,
+          "last_loop_at_ms": 1765000000000,
+          "last_screenshot_attempt_at_ms": 1765000001000,
+          "last_screenshot_at_ms": 1765000002000,
+          "last_skip_reason": "locked_or_screensaver",
+          "last_batch_at_ms": 1765000003000,
+          "recent_errors": [
+            { "at_ms": 1765000004000, "context": "batch upload", "message": "Server error" }
+          ],
+          "api_base_url": "https://api.example.org",
+          "web_app_url": "https://app.example.org",
+          "remembered_server": "virtue.example.org",
+          "hash_base_url": "https://hash.example.org",
+          "capture_interval_seconds": 300,
+          "batch_window_seconds": 3600,
+          "announcement": {
+            "message": "Update Virtue this week.",
+            "url": "https://example.org/update",
+            "level": "urgent"
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "captured": {
+      "Captured": {
+        "outcome": "not_captured",
+        "message": "No screenshot was taken because the screen was locked."
+      }
+    },
+    "error": {
+      "Error": { "code": "failed", "message": "Sign in failed. Server error." }
+    },
+    "error_not_running": {
+      "Error": {
+        "code": "not_running",
+        "message": "failed to connect to daemon (is it running?)"
+      }
+    }
+  }
+}

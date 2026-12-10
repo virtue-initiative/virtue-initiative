@@ -22,11 +22,14 @@ use clap_complete::Shell;
 use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
 use virtue_core::{
-    AnnouncementLevel, ScreenshotHooks, ServiceStatus, StatusSkipReason, Upload, UploadKind,
+    AnnouncementLevel, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
+    StatusSkipReason, Upload, UploadKind,
 };
 
 use crate::capture::{CaptureBackend, LinuxPlatformHooks, detect_backend, probe_backend};
-use crate::config::{ClientPaths, build_core_config, default_device_name, load_service_status};
+use crate::config::{
+    ClientPaths, default_device_name, load_service_status, reply_or_error, request,
+};
 
 const BUILD_LABEL: &str = virtue_core::BUILD_LABEL;
 /// The default server's web app. Partners are managed there, not from this
@@ -307,14 +310,17 @@ fn login(
         }
     };
 
-    let sock = paths.state_dir.join("daemon.sock");
-    let mut client =
-        ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
-    let device_id = client
-        .login(&email, &password, Some(&device_name), server.as_deref())
-        .context("login failed")?;
-    let partners_url = client
-        .get_status()
+    let login = Request::Login {
+        email,
+        password: password.into(),
+        device_name: Some(device_name),
+        server,
+    };
+    let Reply::LoggedIn { device_id } = reply_or_error(request(&paths, login), "login failed")?
+    else {
+        anyhow::bail!("unexpected reply to login");
+    };
+    let partners_url = load_service_status(&paths)
         .map(|status| web_app_link(&status, "/partners"))
         .unwrap_or_else(|_| format!("{DEFAULT_WEB_APP_URL}/partners"));
 
@@ -352,10 +358,7 @@ fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    let sock = paths.state_dir.join("daemon.sock");
-    let mut client =
-        ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
-    client.logout().context("logout failed")?;
+    reply_or_error(request(&paths, Request::Logout), "logout failed")?;
 
     println!(
         "{} Monitoring is disabled on this device until you run {}.",
@@ -384,11 +387,12 @@ fn report_issue(
         return Ok(());
     }
 
-    let device_credentials = read_device_credentials(&paths);
+    // Read from the saved state when the daemon is down (CLIENT-016).
+    let signed_in = load_service_status(&paths).is_ok_and(|status| status.is_authenticated);
 
     let contact_email = match contact_email {
         Some(email) => Some(email),
-        None if device_credentials.is_some() => None,
+        None if signed_in => None,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
             let entered = rl.readline("Contact email (optional, press Enter to skip): ")?;
@@ -397,8 +401,11 @@ fn report_issue(
         }
     };
 
-    let platform_details = linux_platform_details();
-    let logs = recent_logs();
+    // What the core will attach (CORE-030), so the summary can say how big.
+    let platform_details = LinuxReport.platform_details();
+    let logs = LinuxReport
+        .recent_logs()
+        .map(|logs| virtue_core::logging::log_attachment(&logs));
 
     println!(
         "{}",
@@ -409,7 +416,7 @@ fn report_issue(
         println!("  - Your contact email: {email}");
     }
     println!("  - Platform details: {platform_details}");
-    if device_credentials.is_some() {
+    if signed_in {
         println!("  - This device's identity and your account email (you're logged in)");
     }
     match &logs {
@@ -428,20 +435,12 @@ fn report_issue(
         return Ok(());
     }
 
-    let config = build_core_config(&paths);
-    let api = virtue_core::api::HttpApiClient::new(&config)?;
-    api.report_issue(
-        device_credentials.as_ref(),
-        &virtue_core::api::BugReportRequest {
-            message: &message,
-            contact_email: contact_email.as_deref(),
-            platform: "linux",
-            app_version: BUILD_LABEL,
-            platform_details: Some(&platform_details),
-        },
-        logs.as_deref(),
-    )
-    .context("failed to submit bug report")?;
+    let report = Request::ReportIssue {
+        message,
+        contact_email,
+        include_logs: true,
+    };
+    reply_or_error(request(&paths, report), "failed to submit bug report")?;
 
     println!(
         "{}",
@@ -467,10 +466,23 @@ fn journal_args(service: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// Best-effort last two days of this device's `virtue` user-service logs, redacted
-/// (see `virtue_core::api::redact_secrets`) and trimmed to the API's
-/// attachment size cap (keeping the most recent bytes, since those are the
-/// most relevant to a just-encountered issue).
+/// What Linux adds to Report an Issue (CORE-030, CLIENT-016). The daemon
+/// and the CLI both use it, so a report sent while the daemon is down carries
+/// the same.
+pub struct LinuxReport;
+
+impl ReportHooks for LinuxReport {
+    fn platform_details(&self) -> String {
+        linux_platform_details()
+    }
+
+    fn recent_logs(&self) -> Option<Vec<u8>> {
+        recent_logs()
+    }
+}
+
+/// Best-effort last two days of this device's `virtue` user-service logs, as
+/// `journalctl` prints them. The core redacts and trims them.
 fn recent_logs() -> Option<Vec<u8>> {
     let output = Command::new("journalctl")
         .args(journal_args(&service_name()))
@@ -483,24 +495,7 @@ fn recent_logs() -> Option<Vec<u8>> {
     if !output.status.success() || output.stdout.is_empty() {
         return None;
     }
-
-    let redacted = virtue_core::api::redact_secrets(&String::from_utf8_lossy(&output.stdout));
-    let mut logs = redacted.into_bytes();
-    if logs.len() > virtue_core::api::MAX_LOG_ATTACHMENT_BYTES {
-        let start = logs.len() - virtue_core::api::MAX_LOG_ATTACHMENT_BYTES;
-        logs.drain(0..start);
-    }
-    Some(logs)
-}
-
-/// Reads this device's credentials straight off disk rather than through the
-/// daemon, so `report-issue` still works (anonymously otherwise) even when the
-/// daemon isn't running (CLIENT-016). See CORE-010's disk-fallback precedent in
-/// `load_service_status`. They also name the server to send it to (CLIENT-034).
-fn read_device_credentials(paths: &ClientPaths) -> Option<virtue_core::DeviceCredentials> {
-    let state_path = paths.state_dir.join("event_state.json");
-    let state: virtue_core::DaemonState = virtue_core::load_state(&state_path).ok()?;
-    state.auth.device_credentials
+    Some(output.stdout)
 }
 
 /// A page of the web app, on the signed-in server's own web app when it named
@@ -931,17 +926,13 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    let sock = paths.state_dir.join("daemon.sock");
-    let mut client =
-        ClientController::connect(&sock).context("failed to connect to daemon (is it running?)")?;
-    client
-        .request_user_stop("cli_daemon_stop")
-        .context("failed to record stop intent")?;
-
-    // `request_user_stop` already blocks until the daemon acks the stop
-    // request; this extra round trip is just cheap insurance against
-    // `systemctl stop`'s SIGTERM racing the daemon's persist of it.
-    let _ = client.get_status();
+    // The daemon replies only once the stop is saved (CORE-007), so
+    // `systemctl stop`'s SIGTERM cannot race it. Without that reply the
+    // service is left running (CLIENT-011).
+    let stop = Request::NoteUserStop {
+        source: "cli_daemon_stop".to_string(),
+    };
+    reply_or_error(request(&paths, stop), "failed to record stop intent")?;
 
     run_systemctl_user(["stop", &svc])?;
 
@@ -1085,8 +1076,6 @@ fn all_send_kinds() -> Vec<UploadKind> {
 
 #[cfg(debug_assertions)]
 fn dev_send(paths: ClientPaths, args: SendLogArgs) -> Result<()> {
-    let mut client = connect_to_daemon(&paths)?;
-
     let kinds = if args.log_type == "all" {
         // Screenshots are excluded here: the running daemon already produces real
         // screenshots, and capture/spooling depends on the platform environment.
@@ -1110,12 +1099,13 @@ fn dev_send(paths: ClientPaths, args: SendLogArgs) -> Result<()> {
 
     let count = kinds.len();
     for kind in kinds {
-        client
-            .queue_upload(Upload {
+        queue_upload(
+            &paths,
+            Upload {
                 risk: args.risk,
                 kind,
-            })
-            .context("failed to queue developer log")?;
+            },
+        )?;
     }
 
     println!(
@@ -1125,32 +1115,33 @@ fn dev_send(paths: ClientPaths, args: SendLogArgs) -> Result<()> {
     Ok(())
 }
 
-/// Connect to the running daemon over IPC. Dev commands queue events into the
-/// daemon's own live batch/hash pipeline rather than editing `event_state.json`
-/// directly — the daemon holds that state in memory and rewrites the file on
-/// every ping (~1s), so a direct edit would race with (or be silently
-/// clobbered by) the daemon's next write.
-fn connect_to_daemon(paths: &ClientPaths) -> Result<ClientController> {
-    let sock = paths.state_dir.join("daemon.sock");
-    ClientController::connect(&sock)
-        .context("failed to connect to daemon (is it running? try `virtue daemon start`)")
+/// Queues `upload` in the running daemon's own batch/hash pipeline rather than
+/// editing `event_state.json` directly: the daemon holds that state in memory
+/// and rewrites the file on every tick, so a direct edit would race with (or
+/// be silently clobbered by) the daemon's next write.
+fn queue_upload(paths: &ClientPaths, upload: Upload) -> Result<()> {
+    reply_or_error(
+        request(paths, Request::QueueUpload { upload }),
+        "failed to queue developer log",
+    )?;
+    Ok(())
 }
 
 fn dev_upload_log(paths: ClientPaths, args: DeveloperEventArgs) -> Result<()> {
     let title = args
         .title
         .unwrap_or_else(|| "Developer CLI log".to_string());
-    let mut client = connect_to_daemon(&paths)?;
     // risk >= 1.0 routes through the encrypted batch plus an immediate POST /d/notify.
-    client
-        .queue_upload(Upload {
+    queue_upload(
+        &paths,
+        Upload {
             risk: 1.0_f32,
             kind: UploadKind::Dev {
                 title,
                 details: args.details,
             },
-        })
-        .context("failed to queue developer log")?;
+        },
+    )?;
 
     println!(
         "Recorded immediate developer log with risk {}.",
@@ -1163,16 +1154,16 @@ fn dev_add_log(paths: ClientPaths, args: DeveloperEventArgs) -> Result<()> {
     let title = args
         .title
         .unwrap_or_else(|| "Developer CLI batched log".to_string());
-    let mut client = connect_to_daemon(&paths)?;
-    client
-        .queue_upload(Upload {
+    queue_upload(
+        &paths,
+        Upload {
             risk: args.risk,
             kind: UploadKind::Dev {
                 title,
                 details: args.details,
             },
-        })
-        .context("failed to queue developer log")?;
+        },
+    )?;
 
     println!(
         "Queued developer log in the next batch with risk {}.",
@@ -1187,39 +1178,26 @@ const TEST_SCREENSHOT_DELAY_SECS: u32 = 10;
 
 fn force_screenshot(paths: ClientPaths) -> Result<()> {
     // Fail now, not after the wait, when the daemon isn't running.
-    drop(connect_to_daemon(&paths)?);
+    drop(
+        ClientController::connect(&paths.state_dir.join("daemon.sock"))
+            .context("failed to connect to daemon (is it running? try `virtue daemon start`)")?,
+    );
     count_down_to_screenshot();
 
-    // The baseline the wait compares against: `force_capture_now` returns once
-    // the capture is committed, not once its batch has landed.
-    let before = {
-        let mut client = connect_to_daemon(&paths)?;
-        let before = client
-            .get_status()
-            .context("failed to read daemon status")?;
-        println!("Screenshot uploading...");
-        client
-            .force_capture_now()
-            .context("failed to request forced screenshot capture")?;
-        before
+    println!("Screenshot uploading...");
+    // The reply comes once the screenshot's batch has landed or the wait ran
+    // out (CORE-030), so it says what actually happened.
+    let reply = reply_or_error(
+        request(&paths, Request::ForceCapture),
+        "failed to take a test screenshot",
+    )?;
+    let Reply::Captured { outcome, message } = reply else {
+        anyhow::bail!("unexpected reply to a test screenshot");
     };
-
-    // The daemon serves one connection at a time, so poll on a fresh
-    // connection each time rather than holding the socket for the whole wait.
-    let outcome = virtue_core::force_capture::wait_for_upload(
-        &before,
-        virtue_core::force_capture::DEFAULT_UPLOAD_TIMEOUT,
-        virtue_core::force_capture::DEFAULT_POLL_INTERVAL,
-        || ClientController::connect(&paths.state_dir.join("daemon.sock"))?.get_status(),
-        std::thread::sleep,
-    )
-    .context("failed to read daemon status while waiting for the upload")?;
-
-    let message = outcome.message();
-    if outcome == virtue_core::force_capture::ForcedCaptureOutcome::Uploaded {
-        println!("{}", style::good(message));
+    if outcome == "uploaded" {
+        println!("{}", style::good(&message));
     } else {
-        println!("{}", style::warn(message));
+        println!("{}", style::warn(&message));
     }
     Ok(())
 }

@@ -11,9 +11,10 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use virtue_core::model::Redacted;
 use virtue_core::module::status;
 use virtue_core::testing::Scenario;
-use virtue_core::{ChosenServer, Config, CoreError, DaemonState};
+use virtue_core::{ChosenServer, Config, CoreError, DaemonState, Reply, Request};
 
 /// Runs the closure when dropped, including while a failed assertion unwinds.
 struct StopOnDrop<F: Fn()>(F);
@@ -559,6 +560,25 @@ fn the_typed_server_is_remembered_until_a_login_to_the_default_one() {
     assert_eq!(next.status().remembered_server, None);
     next.logout().expect("logout succeeds");
     assert_eq!(next.status().remembered_server, None);
+}
+
+// CORE-008: a blank server is the build's default one, so it is neither
+// resolved nor remembered.
+#[test]
+fn a_blank_server_signs_in_to_the_default_one() {
+    let mut scenario = Scenario::new();
+    let reply = scenario.daemon.handle_once(Request::Login {
+        email: "me@example.org".to_string(),
+        password: Redacted("secret".to_string()),
+        device_name: None,
+        server: Some("  ".to_string()),
+    });
+
+    assert!(matches!(reply, Reply::LoggedIn { .. }), "{reply:?}");
+    assert!(scenario.api.state().resolve_server_calls.is_empty());
+    let status = scenario.status();
+    assert_eq!(status.remembered_server, None);
+    assert_eq!(status.web_app_url, None);
 }
 
 // CORE-008: a failed login leaves the remembered server unchanged.

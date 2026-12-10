@@ -1,11 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use virtue_core::ipc::ClientController;
-use virtue_core::module::status;
-use virtue_core::{Config, DaemonState, ServiceStatus, load_state};
+use anyhow::{Context, Result, anyhow};
+use virtue_core::api::HttpApiClient;
+use virtue_core::{Config, CoreResult, ErrorCode, Reply, Request, SavedState, ServiceStatus};
+
+use crate::LinuxReport;
 
 const DEFAULT_BASE_API_URL: &str = virtue_core::DEFAULT_API_BASE_URL;
 
@@ -75,22 +77,43 @@ pub fn build_core_config(paths: &ClientPaths) -> Config {
     )
 }
 
-/// The current service status: live from the daemon over IPC when it's
-/// reachable, or computed from its last state persisted to disk otherwise
-/// (e.g. the systemd service is stopped) — the daemon process not running is
-/// not the same as the user being logged out. Either way this goes through
-/// `virtue_core::module::status::build`, the same pure function the daemon
-/// itself uses, so the two paths can't drift apart. See CORE-010.
-pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
-    let sock = paths.state_dir.join("daemon.sock");
-    if let Ok(mut client) = ClientController::connect(&sock)
-        && let Ok(status) = client.get_status()
-    {
-        return Ok(status);
+/// Sends `request` to the daemon, or answers it from the saved state when
+/// the daemon is not running (CORE-030).
+pub fn request(paths: &ClientPaths, request: Request) -> Reply {
+    virtue_core::ipc::request(&paths.state_dir.join("daemon.sock"), request, || {
+        saved_state(paths)
+    })
+}
+
+fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
+    let config = build_core_config(paths);
+    Ok(SavedState {
+        api: Box::new(HttpApiClient::new),
+        state_path: paths.state_dir.join("event_state.json"),
+        config,
+        report: Arc::new(LinuxReport),
+    })
+}
+
+/// `reply`, or the error it carries. `context` says what failed, except when
+/// the daemon is not running, whose message already says so (CLIENT-004).
+pub fn reply_or_error(reply: Reply, context: &'static str) -> Result<Reply> {
+    match reply {
+        Reply::Error(error) if error.code == ErrorCode::NotRunning => Err(anyhow!(error.message)),
+        Reply::Error(error) => Err(anyhow!(error.message).context(context)),
+        reply => Ok(reply),
     }
-    let state_path = paths.state_dir.join("event_state.json");
-    let state: DaemonState = load_state(&state_path)?;
-    Ok(status::build(&state, &build_core_config(paths), false))
+}
+
+/// The current service status: live from the daemon when it's running, or
+/// computed from its saved state otherwise (e.g. the systemd service is
+/// stopped), since the daemon not running is not the same as the user being
+/// logged out. See CORE-010 and CORE-030.
+pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
+    match reply_or_error(request(paths, Request::Status), "failed to read status")? {
+        Reply::Status { status } => Ok(*status),
+        other => Err(anyhow!("unexpected reply to status: {other:?}")),
+    }
 }
 
 fn xdg_base_dir(env_name: &str, fallback_suffix: &str) -> Result<PathBuf> {

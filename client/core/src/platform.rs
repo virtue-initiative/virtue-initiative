@@ -87,3 +87,29 @@ pub trait LifecycleHooks: Send + Sync + 'static {
 pub trait PlatformHooks: ScreenshotHooks + LifecycleHooks {}
 
 impl<T: ScreenshotHooks + LifecycleHooks> PlatformHooks for T {}
+
+/// What only the platform knows about itself, for Report an Issue
+/// (CORE-030). Separate from `PlatformHooks` because the daemon loop never
+/// needs it, and because a caller whose daemon is down answers the request
+/// itself (`request::SavedState`) with no `PlatformHooks` at hand.
+pub trait ReportHooks: Send + Sync {
+    /// The OS and device, e.g. "Linux 6.8.0; Ubuntu 24.04.1 LTS". Never empty.
+    fn platform_details(&self) -> String;
+
+    /// The recent logs to attach, as stored. The core redacts and trims them.
+    fn recent_logs(&self) -> Option<Vec<u8>>;
+}
+
+/// For a platform that has not supplied its own: it reports `unknown` and
+/// attaches no logs.
+pub struct NoReportHooks;
+
+impl ReportHooks for NoReportHooks {
+    fn platform_details(&self) -> String {
+        "unknown".to_string()
+    }
+
+    fn recent_logs(&self) -> Option<Vec<u8>> {
+        None
+    }
+}
