@@ -2,6 +2,7 @@
 name = "virtue-windows"
 version = "0.1.10"
 edition = "2024"
+publish = false
 description = "Virtue Windows client"
 build = "build.rs"
 

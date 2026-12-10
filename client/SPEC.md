@@ -234,6 +234,16 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
 - macOS and iOS: Apple Vision. Windows: Windows OCR.
 - Android: ML Kit, called back from the core. Each record MUST be `text|left|top|right|bottom`; empty records, records without five fields and empty text MUST be skipped. Recognition MUST fail with an initialization error if no engine was registered.
 
+## CLIENT-038 Third party notices
+
+Every app MUST ship the license notices for the third party material it distributes, so that each binary copy carries the copyright and license text those licenses require.
+
+- Each platform MUST have its own notices file, listing only what that platform's app ships. All of them MUST come from one script (`just notices`), and MUST NOT be committed.
+- A notices file MUST contain the contents of `THIRD_PARTY_NOTICES.md` and, for every Rust crate the app links, its name, version, source link and the full text of its license. Crates used only to build or test (build and dev dependencies) MUST be left out. Libraries the platform package bundles that are not Rust crates MUST be added with their own copyright and license text.
+- Where a crate offers a choice of licenses, the notices MUST name the license chosen.
+- The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense and CDLA-Permissive-2.0. MPL-2.0 is allowed only for the crates listed by name in the config (today `option-ext`, shipped unmodified). Generating the notices MUST fail when a crate's license is not allowed, cannot be determined, or has no license text. CI MUST generate every platform's file on each change to the Rust dependencies, so such a crate cannot be merged.
+- Linux: the package MUST install the file (CLIENT-022). The other platforms MUST show it in the app; until they do, the file is still generated and checked in CI.
+
 ## CLIENT-020 Linux: `virtue` command
 
 | Command                                                                      | Behavior                                                                                             |
@@ -267,6 +277,7 @@ Each platform MUST supply an OCR engine for CORE-004 that returns every detected
 
 - The user unit is `virtue.service` (`virtue-<instance>.service` for instance builds), running `/usr/bin/virtue daemon` after the graphical session and network are up. When neither `DISPLAY` nor `WAYLAND_DISPLAY` is set it MUST pick the first X11 socket, and it MUST use `~/.Xauthority` when `XAUTHORITY` is unset.
 - The officially supported install is the `.deb` on Debian/Ubuntu-family distributions with systemd. It bundles Tesseract and its English data.
+- The `.deb` MUST install the Linux notices file (CLIENT-038) at `/usr/share/doc/<package>/THIRD_PARTY_NOTICES.txt`, which is `/usr/share/doc/virtue/THIRD_PARTY_NOTICES.txt` for the default package.
 
 ## CLIENT-023 Linux: updates
 

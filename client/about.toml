@@ -1,0 +1,33 @@
+# cargo-about config for the third party notices (CLIENT-038). scripts/notices.sh
+# runs it once per app with that app's targets, so each notices file lists only
+# the crates that app links. deny.toml holds the same allowlist for
+# `cargo deny check licenses`; change both together.
+
+# Licenses any crate may use. A crate offering a choice gets the first of
+# these it allows, so MIT comes first.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+]
+
+# Only what ships in the app: no build scripts' or tests' dependencies.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Our own crates (publish = false) are covered by LICENSE, not these notices.
+private = { ignore = true }
+
+# Fixes for crates whose license files cargo-about can't read on its own.
+workarounds = ["ring"]
+
+# MPL-2.0 is allowed only for crates named here, shipped unmodified. Add a
+# crate only after checking that it is unmodified and has a source link.
+[option-ext]
+accepted = ["MPL-2.0"]
