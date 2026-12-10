@@ -443,6 +443,12 @@ pub struct StatusError {
 pub struct ServiceStatus {
     pub is_authenticated: bool,
     pub is_running: bool,
+    /// Whether the user stopped monitoring and hasn't resumed it (CORE-033).
+    #[serde(default)]
+    pub monitoring_stopped: bool,
+    /// When that stop began. `None` while not stopped (CORE-010).
+    #[serde(default)]
+    pub monitoring_stopped_at_ms: Option<i64>,
     #[serde(default)]
     pub account_email: Option<String>,
     pub device_id: Option<String>,

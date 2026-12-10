@@ -80,6 +80,8 @@ struct StatusDetailsView: View {
         case .signedOut: return "Log in to start monitoring."
         case .stopped: return stopMessage ?? "The background service is not running."
         case .needsAttention: return "Recent screenshot captures failed."
+        case .paused:
+            return "Monitoring is paused. Choose Resume Monitoring to start again."
         case .active: return "Everything is working. Screenshots are being taken and uploaded."
         case .waiting:
             return coordinator.daemonStatus == .running

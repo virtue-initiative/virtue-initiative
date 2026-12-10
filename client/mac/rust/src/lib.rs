@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
 use once_cell::sync::OnceCell;
-use virtue_core::ipc::ClientController;
 use virtue_core::{ErrorCode, Reply, Request};
 use virtue_mac_platform::capture::{
     AccessCheck, CHECK_ACCESS_TIMEOUT, check_access_in_new_process, request_screen_capture_access,
@@ -85,26 +84,42 @@ pub extern "C" fn virtue_mac_native_ensure_daemon_running(
     into_c_result(result)
 }
 
-/// Stop the background daemon. When `user_initiated` is true, first tell the
-/// daemon a user requested the stop so it records a clean user stop (which
-/// fires a stop-time alert) instead of being classified as an unexpected
-/// `Other` stop that would trigger an unexpected-start alert on next launch.
+/// Quit's stop of the daemon (CLIENT-011). With `user_initiated` (signed in
+/// and not paused), first records the user stop, and fails, changing
+/// nothing, when it could not be recorded. Then unloads the agent, so
+/// nothing runs from the app once it has quit; its daemon sends what it can
+/// on the way out (CORE-014). The stop is in the state file, so the next
+/// launch starts paused (CORE-033).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_mac_native_stop_daemon(user_initiated: bool) -> *mut c_char {
     let result = (|| -> Result<()> {
         let core = core()?;
         if user_initiated {
-            let sock = core.paths.state_dir.join("daemon.sock");
-            // A status on the same connection, so the daemon has applied
-            // the stop before the agent is stopped.
+            // Replies once the stop is saved, and fails when it was not, so
+            // monitoring is left running (CORE-011, CLIENT-011).
             let stop = Request::NoteUserStop {
                 source: "mac_app_stop".to_string(),
             };
-            if let Ok(mut client) = ClientController::connect(&sock)
-                && let Ok(Reply::Ack) = client.request(&stop)
-            {
-                let _ = client.request(&Request::Status);
+            if let Reply::Error(error) = virtue_mac_platform::config::request(&core.paths, stop) {
+                virtue_core::logging::log_warning(
+                    "could not record the stop",
+                    Some(&format!(
+                        "{}: {}",
+                        error.code,
+                        error.details.unwrap_or_default()
+                    )),
+                );
+                return Err(anyhow!(error.message));
             }
+            // Recorded: the stop is in force even if the agent stays loaded,
+            // so this is no reason to keep the app open.
+            if let Err(err) = launch_agent::stop_agent(&core.paths) {
+                virtue_core::logging::log_warning(
+                    "stopped monitoring, but the agent stayed loaded",
+                    Some(&format!("{err:#}")),
+                );
+            }
+            return Ok(());
         }
         launch_agent::stop_agent(&core.paths)
     })();

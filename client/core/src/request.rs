@@ -33,7 +33,7 @@ use crate::state::read_state;
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
 /// or changed, so an app can tell what the daemon it talks to understands.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Something an app asks of the core.
 ///
@@ -110,7 +110,7 @@ pub enum Reply {
         status: Box<ServiceStatus>,
     },
     Captured {
-        /// `uploaded`, `not_captured` or `pending`
+        /// `uploaded`, `not_captured`, `paused` or `pending`
         /// ([`force_capture::ForcedCaptureOutcome::code`]).
         outcome: String,
         /// The CLIENT-008 wording for `outcome`.
@@ -256,12 +256,18 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             Request::Status => Reply::Status {
                 status: Box::new(self.status()),
             },
-            Request::NoteUserStop { source } => Reply::from_result(
-                self.send(once, |reply| DaemonRequest::NoteUserStop { source, reply }),
-            ),
-            Request::NoteUserStart => {
-                Reply::from_result(self.send(once, |reply| DaemonRequest::NoteUserStart { reply }))
-            }
+            // CORE-011, CORE-022: fails when the stop or resume was not
+            // recorded, leaving monitoring as it was.
+            Request::NoteUserStop { source } => Reply::from_result(if once {
+                self.note_user_stop_once(&source)
+            } else {
+                self.note_user_stop(&source)
+            }),
+            Request::NoteUserStart => Reply::from_result(if once {
+                self.note_user_start_once()
+            } else {
+                self.note_user_start()
+            }),
             Request::QueueUpload { upload } => Reply::from_result(
                 self.send(once, |reply| DaemonRequest::QueueUpload { upload, reply }),
             ),

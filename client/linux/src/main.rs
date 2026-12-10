@@ -7,7 +7,7 @@ mod tray;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
@@ -279,7 +279,7 @@ fn init_command_logging() {
 async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> Result<()> {
     match command {
         None => daemon::run_daemon(&paths).await,
-        Some(DaemonCommands::Start) => daemon_start(),
+        Some(DaemonCommands::Start) => tokio::task::block_in_place(|| daemon_start(paths)),
         Some(DaemonCommands::Stop { yes }) => {
             tokio::task::block_in_place(|| daemon_stop(paths, yes))
         }
@@ -713,7 +713,11 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
                 .iter()
                 .map(|command| style::link(&format!("`{command}`")))
                 .collect();
-            println!("Run {} to fix this.", commands.join(", then "));
+            println!(
+                "Run {} to {}.",
+                commands.join(", then "),
+                headline.fix_purpose
+            );
         }
     };
 
@@ -890,6 +894,8 @@ struct Headline {
     tone: Tone,
     /// The commands that fix this state, in order; empty if there is nothing to fix.
     fix_commands: &'static [&'static str],
+    /// What running them does, ending the "Run …" line.
+    fix_purpose: &'static str,
 }
 
 /// The one-line monitoring state `virtue status` opens with (CLIENT-006).
@@ -904,30 +910,43 @@ fn status_headline(status: &ServiceStatus) -> Headline {
             } else {
                 &["virtue daemon start", "virtue login"]
             },
+            fix_purpose: "fix this",
+        }
+    } else if status.monitoring_stopped {
+        Headline {
+            text: "Monitoring paused",
+            tone: Tone::Bad,
+            fix_commands: &["virtue daemon start"],
+            // A pause is the user's choice, not a fault (CLIENT-006).
+            fix_purpose: "resume monitoring",
         }
     } else if !status.is_running {
         Headline {
             text: "Monitoring stopped",
             tone: Tone::Bad,
             fix_commands: &["virtue daemon start"],
+            fix_purpose: "fix this",
         }
     } else if status.capture_failing {
         Headline {
             text: "Monitoring needs attention",
             tone: Tone::Bad,
             fix_commands: &[],
+            fix_purpose: "fix this",
         }
     } else if status.last_screenshot_at_ms.is_some() {
         Headline {
             text: "Monitoring active",
             tone: Tone::Good,
             fix_commands: &[],
+            fix_purpose: "fix this",
         }
     } else {
         Headline {
             text: "Waiting for the first screenshot",
             tone: Tone::Warn,
             fix_commands: &[],
+            fix_purpose: "fix this",
         }
     }
 }
@@ -939,17 +958,68 @@ fn service_name() -> String {
     }
 }
 
-fn daemon_start() -> Result<()> {
+/// How long `virtue daemon start` waits for a daemon it just started to
+/// answer: its startup settings refresh can wait on the network first.
+const DAEMON_START_WAIT: Duration = Duration::from_secs(30);
+
+/// Starts the service if needed, then resumes monitoring the user paused
+/// (CLIENT-011): starting the service no longer resumes anything on its own
+/// (CORE-033).
+fn daemon_start(paths: ClientPaths) -> Result<()> {
     let svc = service_name();
-    run_systemctl_user(["start", &svc])?;
-    println!("{}", style::good(&format!("Started {svc}.")));
+    if !is_user_service_active()? {
+        run_systemctl_user(["start", &svc])?;
+        println!("{}", style::good(&format!("Started {svc}.")));
+    }
+
+    let sock = paths.state_dir.join("daemon.sock");
+    let mut client = connect_within(&sock, DAEMON_START_WAIT)
+        .map_err(|err| reply_or_error(Reply::failed(&err), "connect to the daemon").unwrap_err())?;
+    let mut ask = |request: Request, what| {
+        let reply = client
+            .request(&request)
+            .unwrap_or_else(|err| Reply::failed(&err));
+        reply_or_error(reply, what)
+    };
+    let status = match ask(Request::Status, "read status")? {
+        Reply::Status { status } => status,
+        other => anyhow::bail!("unexpected reply to status: {other:?}"),
+    };
+    if status.monitoring_stopped {
+        ask(Request::NoteUserStart, "resume monitoring")?;
+        println!("{}", style::good("Monitoring resumed."));
+    } else if status.is_authenticated {
+        println!("Monitoring is already running.");
+    }
     Ok(())
 }
 
+/// Connects to the daemon, retrying until `wait` has passed, for a daemon
+/// that is still starting up.
+fn connect_within(sock: &Path, wait: Duration) -> virtue_core::CoreResult<ClientController> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match ClientController::connect(sock) {
+            Ok(client) => return Ok(client),
+            Err(err) if Instant::now() >= deadline => return Err(err),
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
+/// Records a user stop (CLIENT-011). The daemon keeps running, paused, and
+/// does nothing until `virtue daemon start` resumes it (CORE-033), so a
+/// service manager never sees it exit.
 fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     let svc = service_name();
     if !is_user_service_active()? {
         println!("{svc} is already stopped.");
+        return Ok(());
+    }
+
+    let status = load_service_status(&paths)?;
+    if let Some(refusal) = stop_refusal(&status) {
+        println!("{refusal}");
         return Ok(());
     }
 
@@ -960,18 +1030,31 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    // The daemon replies only once the stop is saved (CORE-007), so
-    // `systemctl stop`'s SIGTERM cannot race it. Without that reply the
-    // service is left running (CLIENT-011).
+    // The daemon replies only once the stop is saved (CORE-011), and fails
+    // when it was not, leaving monitoring running (CLIENT-011). The daemon
+    // keeps running, paused, so the service is left as it is.
     let stop = Request::NoteUserStop {
         source: "cli_daemon_stop".to_string(),
     };
     reply_or_error(request(&paths, stop), STOP_REQUEST)?;
 
-    run_systemctl_user(["stop", &svc])?;
-
-    println!("{}", style::good(&format!("Stopped {svc}.")));
+    println!(
+        "{}",
+        style::good("Monitoring paused. Run `virtue daemon start` to resume.")
+    );
     Ok(())
+}
+
+/// Why `virtue daemon stop` has nothing to stop, if it hasn't: signed out
+/// there is no monitoring, and a pause is already a stop (CLIENT-011).
+fn stop_refusal(status: &ServiceStatus) -> Option<&'static str> {
+    if !status.is_authenticated {
+        Some("Not signed in, so there is no monitoring to pause.")
+    } else if status.monitoring_stopped {
+        Some("Monitoring is already paused.")
+    } else {
+        None
+    }
 }
 
 fn is_user_service_active() -> Result<bool> {
@@ -1370,7 +1453,7 @@ fn format_risk(risk: f32) -> String {
 mod tests {
     use super::{
         Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, screenshot_reply,
-        status_headline, web_app_link,
+        status_headline, stop_refusal, web_app_link,
     };
     use clap::Parser;
     use virtue_core::{ErrorCode, Reply, ServiceStatus};
@@ -1382,6 +1465,33 @@ mod tests {
         let reply = Reply::error(ErrorCode::CannotReachServer, "Can't reach Virtue.");
         let text = format!("{:#}", screenshot_reply(reply).unwrap_err());
         assert_eq!(text, "Test screenshot failed: Can't reach Virtue.");
+    }
+
+    // CLIENT-011: `virtue daemon stop` records no stop while signed out or
+    // already paused, and says why.
+    #[test]
+    fn daemon_stop_refuses_when_signed_out_or_paused() {
+        let signed_out = ServiceStatus {
+            is_running: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            stop_refusal(&signed_out),
+            Some("Not signed in, so there is no monitoring to pause.")
+        );
+
+        let paused = ServiceStatus {
+            is_authenticated: true,
+            monitoring_stopped: true,
+            ..signed_out.clone()
+        };
+        assert_eq!(stop_refusal(&paused), Some("Monitoring is already paused."));
+
+        let active = ServiceStatus {
+            monitoring_stopped: false,
+            ..paused
+        };
+        assert_eq!(stop_refusal(&active), None);
     }
 
     // CLIENT-006: the status headline, first match wins, with the fixing command for the
@@ -1414,6 +1524,22 @@ mod tests {
         let headline = status_headline(&stopped);
         assert_eq!(headline.text, "Monitoring stopped");
         assert_eq!(headline.fix_commands, ["virtue daemon start"]);
+
+        // A pause the user chose reads as paused, running or not, and is
+        // fixed the same way.
+        for is_running in [true, false] {
+            let paused = ServiceStatus {
+                is_authenticated: true,
+                is_running,
+                monitoring_stopped: true,
+                last_screenshot_at_ms: Some(1),
+                ..Default::default()
+            };
+            let headline = status_headline(&paused);
+            assert_eq!(headline.text, "Monitoring paused");
+            assert_eq!(headline.fix_commands, ["virtue daemon start"]);
+            assert_eq!(headline.fix_purpose, "resume monitoring");
+        }
 
         let waiting = ServiceStatus {
             is_authenticated: true,

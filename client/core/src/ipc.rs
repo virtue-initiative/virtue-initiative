@@ -235,6 +235,9 @@ mod tests {
 
     fn test_daemon() -> Arc<TestDaemon> {
         let state_dir = scratch_path("state", "");
+        // The loop re-reads its state from disk on every tick, so it needs
+        // somewhere to write it.
+        std::fs::create_dir_all(&state_dir).expect("create the state dir");
         let config = Config::new(
             "https://ipc-test.invalid",
             "test-device",
@@ -371,6 +374,72 @@ mod tests {
             "status waited {:?} behind the sign-in",
             started.elapsed()
         );
+
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    fn ack(controller: &mut ClientController, request: Request) {
+        match controller.request(&request).expect("reply") {
+            Reply::Ack => {}
+            other => panic!("expected Ack, got {other:?}"),
+        }
+    }
+
+    fn status(controller: &mut ClientController) -> crate::model::ServiceStatus {
+        match controller.request(&Request::Status).expect("status") {
+            Reply::Status { status } => *status,
+            other => panic!("expected Status, got {other:?}"),
+        }
+    }
+
+    // CORE-025, CORE-011, CORE-022, CORE-033: a stop and a resume over IPC
+    // reach the daemon, and its status reports the stop.
+    #[test]
+    fn user_stop_and_start_round_trip_over_the_socket() {
+        let sock = test_sock_path("user-stop");
+        let daemon = spawn_test_daemon(&sock);
+        let loop_daemon = Arc::clone(&daemon);
+        let loop_thread = thread::spawn(move || loop_daemon.run_forever());
+
+        let mut controller = ClientController::connect(&sock).expect("connect");
+        ack(
+            &mut controller,
+            Request::NoteUserStop {
+                source: "test".to_string(),
+            },
+        );
+        let stopped = status(&mut controller);
+        assert!(stopped.monitoring_stopped);
+        assert!(stopped.monitoring_stopped_at_ms.is_some());
+
+        ack(&mut controller, Request::NoteUserStart);
+        let resumed = status(&mut controller);
+        assert!(!resumed.monitoring_stopped);
+        assert_eq!(resumed.monitoring_stopped_at_ms, None);
+
+        daemon.request_stop();
+        loop_thread.join().expect("loop must not panic");
+        let _ = std::fs::remove_file(&sock);
+    }
+
+    // CORE-025, CORE-011: a stop the daemon could not record reaches the
+    // caller as an error, so it can refuse to stop (CLIENT-011).
+    #[test]
+    fn a_user_stop_the_loop_did_not_record_fails_over_the_socket() {
+        let sock = test_sock_path("user-stop-fails");
+        let daemon = spawn_test_daemon(&sock);
+        // No loop runs, and a dropped receiver fails the request at once
+        // rather than after the request timeout.
+        daemon.close_requests_for_test();
+
+        let mut controller = ClientController::connect(&sock).expect("connect");
+        let reply = controller
+            .request(&Request::NoteUserStop {
+                source: "test".to_string(),
+            })
+            .expect("reply");
+        assert!(matches!(reply, Reply::Error(_)), "got {reply:?}");
+        assert!(!status(&mut controller).monitoring_stopped);
 
         let _ = std::fs::remove_file(&sock);
     }

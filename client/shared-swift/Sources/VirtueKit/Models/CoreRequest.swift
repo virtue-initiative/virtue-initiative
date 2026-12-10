@@ -72,8 +72,8 @@ public enum CoreReply {
     case loggedIn(deviceId: String)
     case ack
     case status(CoreServiceStatus)
-    /// `outcome` is `uploaded`, `not_captured` or `pending`; `message` is the
-    /// wording to show (CLIENT-008).
+    /// `outcome` is `uploaded`, `not_captured`, `paused` or `pending`;
+    /// `message` is the wording to show (CLIENT-008).
     case captured(outcome: String, message: String)
     /// A failure (CORE-032). `code` is for branching on, such as
     /// `not_running` or a server's `invalid_credentials`; `message` is a

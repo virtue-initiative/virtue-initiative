@@ -236,7 +236,7 @@ struct ContentView: View {
             }
             .keyboardShortcut("w", modifiers: .command)
             Button("Quit") {
-                if coordinator.loggedIn {
+                if coordinator.loggedIn && !coordinator.isPaused {
                     showStopConfirmation = true
                 } else {
                     coordinator.stopMonitoringAndQuit()
@@ -286,13 +286,14 @@ private struct WebsiteLink: View {
 /// The window's state, first match wins (CLIENT-006). Screen Recording comes
 /// first because CLIENT-025 asks for it before sign-in.
 enum HomeState {
-    case needsScreenRecording, signedOut, stopped, needsAttention, active, waiting
+    case needsScreenRecording, signedOut, paused, stopped, needsAttention, active, waiting
 
     var headline: String {
         switch self {
         case .needsScreenRecording: return "Screen Recording off"
         case .signedOut: return "Signed out"
         case .stopped: return "Monitoring stopped"
+        case .paused: return "Monitoring paused"
         case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
         case .waiting: return "Waiting for the first screenshot"
@@ -303,7 +304,7 @@ enum HomeState {
         switch self {
         case .needsScreenRecording, .stopped, .needsAttention: return .bad
         case .signedOut: return .neutral
-        case .waiting: return .warn
+        case .paused, .waiting: return .warn
         case .active: return .good
         }
     }
@@ -313,6 +314,7 @@ extension MonitoringCoordinator {
     var homeState: HomeState {
         if needsScreenRecording { return .needsScreenRecording }
         if !loggedIn { return .signedOut }
+        if isPaused { return .paused }
         if unexpectedStopMessage != nil { return .stopped }
         if daemonStatus == .running, coreStatus?.captureFailing == true { return .needsAttention }
         if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
@@ -333,7 +335,7 @@ private struct HomeView: View {
                     ScreenRecordingSteps(coordinator: coordinator)
                 case .signedOut:
                     SignInForm(coordinator: coordinator)
-                case .stopped, .needsAttention, .active, .waiting:
+                case .paused, .stopped, .needsAttention, .active, .waiting:
                     StatusFocus(coordinator: coordinator, onReport: onReport, onStop: onStop)
                 }
             }
@@ -566,6 +568,20 @@ private struct StatusFocus: View {
                         coordinator.restartApp()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                } else if state == .paused {
+                    // CLIENT-011: resumes without asking.
+                    Button("Resume Monitoring") {
+                        coordinator.resumeMonitoring()
+                    }
+                    .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    .disabled(coordinator.isResuming)
+                    if let error = coordinator.resumeError {
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(VirtueBrand.bad)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if state == .needsAttention {
                     Button("Report an Issue", action: onReport)
                         .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
@@ -597,6 +613,7 @@ private struct StatusFocus: View {
         switch state {
         case .active: return "checkmark"
         case .stopped, .needsAttention: return "exclamationmark"
+        case .paused: return "pause"
         default: return "ellipsis"
         }
     }
@@ -606,6 +623,11 @@ private struct StatusFocus: View {
         case .stopped:
             return (coordinator.unexpectedStopMessage ?? "")
                 .replacingOccurrences(of: "\n\n", with: " ")
+        case .paused:
+            guard let since = coordinator.coreStatus?.monitoringStoppedAtMs else {
+                return "Monitoring is paused on this device."
+            }
+            return "Monitoring has been paused on this device since \(shortTime(since))."
         case .needsAttention:
             return "Recent screenshot captures failed."
         case .active:

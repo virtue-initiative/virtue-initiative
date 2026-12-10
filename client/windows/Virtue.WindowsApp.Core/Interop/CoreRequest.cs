@@ -13,6 +13,7 @@ public static class CoreRequest
     public const string Status = "\"Status\"";
     public const string Logout = "\"Logout\"";
     public const string ForceCapture = "\"ForceCapture\"";
+    public const string NoteUserStart = "\"NoteUserStart\"";
 
     /// <param name="deviceName">Blank or null for the machine name (CORE-008).</param>
     /// <param name="server">A self-hosted server address, or null for the default server (CLIENT-034).</param>
@@ -172,6 +173,9 @@ public sealed class CoreServiceStatus
 {
     public bool IsAuthenticated { get; init; }
     public bool IsRunning { get; init; }
+    /// <summary>Whether the user paused monitoring (CORE-033), and since when.</summary>
+    public bool MonitoringStopped { get; init; }
+    public long? MonitoringStoppedAtMs { get; init; }
     public string? AccountEmail { get; init; }
     public string? DeviceId { get; init; }
     public string? DeviceName { get; init; }

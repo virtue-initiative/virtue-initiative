@@ -80,6 +80,8 @@ final class CoreRequestTests: XCTestCase {
         }
         XCTAssertTrue(status.isAuthenticated)
         XCTAssertTrue(status.isRunning)
+        XCTAssertEqual(status.monitoringStopped, true)
+        XCTAssertEqual(status.monitoringStoppedAtMs, 1_765_000_005_000)
         XCTAssertEqual(status.accountEmail, "ada@example.org")
         XCTAssertEqual(status.deviceId, "dev_0123")
         XCTAssertEqual(status.deviceName, "Ada's laptop")
@@ -100,7 +102,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.captureIntervalSeconds, 300)
         XCTAssertEqual(status.batchWindowSeconds, 3600)
         XCTAssertEqual(status.announcement?.level, .urgent)
-        XCTAssertEqual(status.protocolVersion, 2)
+        XCTAssertEqual(status.protocolVersion, 3)
 
         guard
             case .captured(let outcome, let message) = CoreReply.decode(
@@ -108,6 +110,13 @@ final class CoreRequestTests: XCTestCase {
         else { return XCTFail("captured") }
         XCTAssertEqual(outcome, "not_captured")
         XCTAssertEqual(message, "No screenshot was taken because the screen was locked.")
+
+        guard
+            case .captured(let paused, let pausedMessage) = CoreReply.decode(
+                fromJson: replyJson("captured_paused"))
+        else { return XCTFail("captured_paused") }
+        XCTAssertEqual(paused, "paused")
+        XCTAssertEqual(pausedMessage, "No screenshot was taken: monitoring is paused.")
 
         guard
             case .error(let code, let text, let none) = CoreReply.decode(

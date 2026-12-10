@@ -52,6 +52,8 @@
         "status": {
           "is_authenticated": true,
           "is_running": true,
+          "monitoring_stopped": true,
+          "monitoring_stopped_at_ms": 1765000005000,
           "account_email": "ada@example.org",
           "device_id": "dev_0123",
           "device_name": "Ada's laptop",
@@ -79,7 +81,7 @@
             "url": "https://example.org/update",
             "level": "urgent"
           },
-          "protocol_version": 2
+          "protocol_version": 3
         }
       }
     },
@@ -87,6 +89,12 @@
       "Captured": {
         "outcome": "not_captured",
         "message": "No screenshot was taken because the screen was locked."
+      }
+    },
+    "captured_paused": {
+      "Captured": {
+        "outcome": "paused",
+        "message": "No screenshot was taken: monitoring is paused."
       }
     },
     "error": {

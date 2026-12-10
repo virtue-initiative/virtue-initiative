@@ -14,8 +14,11 @@ The app is two processes from one bundle:
   LaunchAgent, `org.virtueinitiative.virtue.daemon`, keeps it running across sign-ins and
   reboots. The app installs and starts the agent at every launch (`src/launch_agent.rs`).
 
-Stop Monitoring and Sign Out both unregister the agent, so monitoring stays off until the user
-opens Virtue again, which re-registers it.
+Stop Monitoring records a user stop (CORE-033), then unregisters the agent like every Quit, so
+nothing runs from the bundle once the app has quit and it can be dragged to the Trash. Opening
+Virtue again re-registers the agent, and the daemon starts paused, because the stop is in its
+state file: neither a relaunch nor a reboot resumes monitoring, only Resume Monitoring, sign-in or
+sign-out does.
 
 The daemon also listens for wake-from-sleep (`src/power.rs`, `IORegisterForSystemPower`) and
 flushes the batch right after waking. That is only so uploads don't wait for the next tick. It

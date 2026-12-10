@@ -39,6 +39,11 @@ public sealed class RustInteropClient : IRustInteropClient
         ThrowIfError(error);
     }
 
+    public void ResumeMonitoring() => Request(CoreRequest.NoteUserStart).ThrowIfError();
+
+    /// <summary>The monitor's own state says whether its loop runs (CLIENT-015).</summary>
+    public bool IsMonitoringLoopRunning() => GetMonitorInfo().State is not ("stopped" or "error");
+
     public void StopMonitoringForOsSessionEnd()
     {
         var error = NativeMethods.virtue_windows_stop_monitoring_for_os_session_end();

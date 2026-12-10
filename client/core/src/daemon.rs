@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,9 +33,12 @@ use virtue_text_detection::ScreenshotOCR;
 
 /// Bump whenever `DaemonState`'s shape needs a breaking change that
 /// `#[serde(default)]` alone can't absorb, and add the step from the old
-/// version to [`DaemonState::upgrade`] (CORE-016). No step changes any data
-/// yet — every change so far has been additive/subtractive.
-pub const DAEMON_STATE_VERSION: u32 = 1;
+/// version to [`DaemonState::upgrade`] (CORE-016).
+pub const DAEMON_STATE_VERSION: u32 = 2;
+
+/// The source the 1 → 2 upgrade step gives a stop saved without one
+/// (CORE-033).
+const LEGACY_STOP_SOURCE: &str = "legacy_stop";
 
 /// Loads the state at `path` and runs its upgrade steps (CORE-016). Every
 /// read that may be written back goes through this, so each step's changes
@@ -82,10 +86,14 @@ pub(crate) enum DaemonRequest {
     },
     NoteUserStop {
         source: String,
-        reply: mpsc::Sender<()>,
+        ticket: Ticket,
+        reply: mpsc::Sender<CoreResult<()>>,
     },
+    /// With `only_source`, ends only a stop recorded with it (CORE-022).
     NoteUserStart {
-        reply: mpsc::Sender<()>,
+        only_source: Option<String>,
+        ticket: Ticket,
+        reply: mpsc::Sender<CoreResult<()>>,
     },
     QueueUpload {
         upload: Upload,
@@ -101,6 +109,47 @@ pub(crate) enum DaemonRequest {
     /// it only wakes the loop, whose next tick records the outcome.
     DnsCheckDone,
     Stop,
+}
+
+/// Shared between a stop or start request and its caller, so a request the
+/// caller gave up waiting for is never applied later (CORE-011). Whichever
+/// side moves it out of `PENDING` first wins: the loop by taking it, the
+/// caller by cancelling it.
+#[derive(Clone, Default)]
+pub(crate) struct Ticket(Arc<AtomicU8>);
+
+impl Ticket {
+    const PENDING: u8 = 0;
+    const TAKEN: u8 = 1;
+    const CANCELLED: u8 = 2;
+
+    /// The loop's side: true if the request is still wanted.
+    fn take(&self) -> bool {
+        self.swap_from_pending(Self::TAKEN)
+    }
+
+    /// The caller's side: true if the loop had not taken it yet.
+    fn cancel(&self) -> bool {
+        self.swap_from_pending(Self::CANCELLED)
+    }
+
+    fn swap_from_pending(&self, to: u8) -> bool {
+        self.0
+            .compare_exchange(Self::PENDING, to, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+}
+
+/// A persist's outcome as a request's reply (CORE-011): `CoreError` isn't
+/// `Clone`, and every request in a batch shares the one persist.
+fn saved(persisted: &CoreResult<()>) -> CoreResult<()> {
+    match persisted {
+        Ok(()) => Ok(()),
+        Err(err) => Err(CoreError::coded(
+            ErrorCode::Failed,
+            format!("monitoring state could not be saved: {err}"),
+        )),
+    }
 }
 
 /// What the loop knows about the DNS filter check running off it (CORE-029).
@@ -163,6 +212,15 @@ impl DaemonState {
                 // version 0 means no file, or one saved before versions were
                 // recorded, whose data is already in the version 1 format.
                 0 => {}
+                // 1 → 2: a stop saved before stops recorded their source
+                // stays a stop, tagged so it ends like any other user stop
+                // and not by a resume limited to another source (CORE-033).
+                1 => {
+                    let lifecycle = &mut self.lifecycle;
+                    if lifecycle.monitoring_stopped && lifecycle.stopped_source.is_none() {
+                        lifecycle.stopped_source = Some(LEGACY_STOP_SOURCE.to_string());
+                    }
+                }
                 version => unreachable!("no upgrade step from daemon state version {version}"),
             }
             self.version += 1;
@@ -202,6 +260,9 @@ pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
     /// Every time the daemon records, schedules or compares comes from here,
     /// not the system clock. See CORE-027.
     clock: Mutex<DaemonClock>,
+    /// How long a blocking request waits for the loop, in milliseconds:
+    /// [`REQUEST_TIMEOUT`], shortened only by tests.
+    request_timeout_ms: AtomicU64,
 }
 
 impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
@@ -240,23 +301,20 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             dns_outcome_rx: Mutex::new(dns_outcome_rx),
             report: Arc::new(NoReportHooks),
             clock: Mutex::new(clock),
+            request_timeout_ms: AtomicU64::new(REQUEST_TIMEOUT.as_millis() as u64),
         };
 
         // First, so the clock is set from the server before anything is
         // recorded, when the server can be reached (CORE-027).
         daemon.refresh_settings_on_startup();
 
-        // Every fresh `Daemon` instance is a new monitoring session: if the
-        // previous session ended via `note_user_stop`, resume normally
-        // rather than comparing this tick's wakeup against a schedule from
-        // before the (now-excused) stop. A no-op when the previous session
-        // wasn't stopped (including a plain kill, which must NOT be excused
-        // — see CORE-002 and `lifecycle::note_user_start`).
+        // A restart never ends a user stop: monitoring stays stopped until
+        // the user resumes it (CORE-033). Nor is a stopped daemon's restart
+        // counted, since partners already know it is off (CORE-019).
         {
             let now_ms = daemon.now_ms();
             daemon.with_locked_state(|working| {
-                daemon.apply_note_user_start(working, now_ms);
-                if daemon.platform.lifecycle_enabled() {
+                if daemon.platform.lifecycle_enabled() && !working.lifecycle.monitoring_stopped {
                     daemon.apply_note_restart(working, now_ms);
                 }
             });
@@ -434,7 +492,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         if let Some(since) = self.lock_dns_check().running_since_ms.as_mut() {
             *since += correction_ms;
         }
-        if correction_ms.abs() > clock::CORRECTION_ALERT_MS && self.platform.lifecycle_enabled() {
+        if correction_ms.abs() > clock::CORRECTION_ALERT_MS
+            && self.platform.lifecycle_enabled()
+            && !state.lifecycle.monitoring_stopped
+        {
             upload::enqueue(
                 &mut state.upload,
                 self.now_ms(),
@@ -447,15 +508,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     }
 
     /// Writes `state` with the version its upgrade steps reached (CORE-016).
-    fn persist(&self, state: &DaemonState) {
+    fn persist(&self, state: &DaemonState) -> CoreResult<()> {
         debug_assert!(
             state.version >= DAEMON_STATE_VERSION,
             "persisting daemon state version {} that skipped its upgrade steps",
             state.version
         );
-        if let Err(err) = store_state(&self.state_path, state) {
-            tracing::error!(error = %err, "daemon: failed to persist state");
-        }
+        store_state(&self.state_path, state)
+            .inspect_err(|err| tracing::error!(error = %err, "daemon: failed to persist state"))
     }
 
     /// Runs one cross-process-safe read-modify-write cycle: acquires the
@@ -468,6 +528,18 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// `persist` directly) so two `Daemon`s against the same `state_path`
     /// (iOS only — see CORE-016) can't race a lost update.
     fn with_locked_state<R>(&self, f: impl FnOnce(&mut DaemonState) -> R) -> R {
+        self.with_locked_state_checked(false, f).0
+    }
+
+    /// `with_locked_state`, also returning whether the persist succeeded.
+    /// With `undo_unsaved`, a failed persist leaves the in-memory copy as it
+    /// was read, so nothing that could not be saved takes effect (CORE-011);
+    /// a tick doesn't use it, since its next wakeup must still move on.
+    fn with_locked_state_checked<R>(
+        &self,
+        undo_unsaved: bool,
+        f: impl FnOnce(&mut DaemonState) -> R,
+    ) -> (R, CoreResult<()>) {
         let _lock = match lock_state(&self.state_path) {
             Ok(lock) => Some(lock),
             Err(err) => {
@@ -490,12 +562,17 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 .clone()
         });
 
+        let before = undo_unsaved.then(|| working.clone());
         let result = f(&mut working);
 
-        self.persist(&working);
-        *self.state.lock().expect("daemon state lock poisoned") = working;
+        let persisted = self.persist(&working);
+        let keep = match before {
+            Some(before) if persisted.is_err() => before,
+            _ => working,
+        };
+        *self.state.lock().expect("daemon state lock poisoned") = keep;
 
-        result
+        (result, persisted)
     }
 
     // ── Apply logic: the only code allowed to mutate a `DaemonState` ───────
@@ -548,12 +625,18 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         lifecycle::note_user_stop(&mut state.lifecycle, &mut state.upload, now_ms, source);
     }
 
-    /// Re-enables lifecycle tamper detection after a prior `note_user_stop`.
-    /// Resets the wakeup schedule baseline too, but only when a stop was
-    /// actually active — see `lifecycle::note_user_start`'s doc comment for
-    /// why an unconditional reset would defeat detection of a plain kill.
-    fn apply_note_user_start(&self, state: &mut DaemonState, now_ms: i64) {
-        if lifecycle::note_user_start(&mut state.lifecycle, &mut state.upload, now_ms) {
+    /// Ends a prior `note_user_stop` (CORE-033), or only one recorded with
+    /// `only_source`. Resets the wakeup schedule baseline too, but only when
+    /// a stop actually ended — see `lifecycle::note_user_start`'s doc comment
+    /// for why an unconditional reset would defeat detection of a plain kill.
+    fn apply_note_user_start(
+        &self,
+        state: &mut DaemonState,
+        now_ms: i64,
+        only_source: Option<&str>,
+    ) {
+        if lifecycle::note_user_start(&mut state.lifecycle, &mut state.upload, now_ms, only_source)
+        {
             state.next_wakeup_at_ms = 0;
         }
     }
@@ -575,6 +658,12 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// requests an immediate batch flush so the result doesn't wait out the
     /// normal batch interval.
     fn apply_force_capture(&self, state: &mut DaemonState, now_ms: i64) {
+        // A stopped daemon captures nothing, but still sends what is queued
+        // (CORE-021, CORE-033).
+        if state.lifecycle.monitoring_stopped {
+            upload::request_immediate_flush(&mut state.upload, now_ms);
+            return;
+        }
         let plan = match screenshot::plan_forced(&state.screenshot, &self.platform) {
             Ok(plan) => plan,
             Err(err) => {
@@ -627,7 +716,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             .send(build(reply_tx))
             .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
         reply_rx
-            .recv_timeout(REQUEST_TIMEOUT)
+            .recv_timeout(self.request_timeout())
             .map_err(|_| CoreError::coded(ErrorCode::TimedOut, "daemon loop unresponsive"))
     }
 
@@ -646,6 +735,45 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         reply_rx
             .try_recv()
             .map_err(|_| CoreError::InvalidState("daemon tick did not apply the request"))
+    }
+
+    /// `call` for a request that must not be applied once its caller has
+    /// given up (CORE-011): a timeout cancels it, unless the loop already
+    /// took it, in which case its real result is only moments away.
+    fn call_cancellable(
+        &self,
+        build: impl FnOnce(Ticket, mpsc::Sender<CoreResult<()>>) -> DaemonRequest,
+    ) -> CoreResult<()> {
+        let ticket = Ticket::default();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.request_tx
+            .send(build(ticket.clone(), reply_tx))
+            .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
+        match reply_rx.recv_timeout(self.request_timeout()) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) if !ticket.cancel() => reply_rx.recv().unwrap_or(Err(
+                CoreError::coded(ErrorCode::TimedOut, "daemon loop unresponsive"),
+            )),
+            Err(RecvTimeoutError::Timeout) => Err(CoreError::coded(
+                ErrorCode::TimedOut,
+                "daemon loop unresponsive",
+            )),
+            Err(RecvTimeoutError::Disconnected) => Err(CoreError::coded(
+                ErrorCode::NotRunning,
+                "daemon loop is not running",
+            )),
+        }
+    }
+
+    fn request_timeout(&self) -> Duration {
+        Duration::from_millis(self.request_timeout_ms.load(Ordering::Relaxed))
+    }
+
+    /// Test-only: how long a blocking request waits for the loop.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_request_timeout_for_test(&self, timeout: Duration) {
+        self.request_timeout_ms
+            .store(timeout.as_millis() as u64, Ordering::Relaxed);
     }
 
     /// `server` is a server address the user chose (CORE-028), or `None` for
@@ -679,41 +807,68 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         status::build(&guard, &self.config, true)
     }
 
-    pub fn note_user_stop(&self, source: &str) {
-        if let Err(err) = self.call(|reply| DaemonRequest::NoteUserStop {
+    /// Records a user stop and stops monitoring (CORE-011, CORE-033). Fails
+    /// when the loop did not apply it, so a platform can refuse to stop
+    /// monitoring it could not record (CLIENT-011).
+    pub fn note_user_stop(&self, source: &str) -> CoreResult<()> {
+        self.call_cancellable(|ticket, reply| DaemonRequest::NoteUserStop {
             source: source.to_string(),
+            ticket,
             reply,
-        }) {
-            log_warning("note_user_stop: daemon loop unreachable", Some(&err));
-        }
+        })
+        .inspect_err(|err| log_warning("note_user_stop: daemon loop unreachable", Some(err)))
     }
 
-    /// Explicitly marks monitoring as resumed after a prior `note_user_stop`
-    /// — see `lifecycle::note_user_start`. `Daemon::new` already calls the
-    /// state-only equivalent once at construction, so most platforms never
-    /// need this; it exists for platforms like Android where the same
-    /// `Daemon` instance's loop can be stopped and resumed without a fresh
-    /// `Daemon::new` in between.
+    /// Ends a user stop (CORE-022, CORE-033) — see
+    /// `lifecycle::note_user_start`. Only an explicit resume calls this; a
+    /// restart never does.
     ///
     /// Blocks on the loop's reply, so it must only be called while the loop
     /// is running. A caller that is about to start the loop itself must use
     /// `queue_note_user_start` instead (CORE-022).
-    pub fn note_user_start(&self) {
-        if let Err(err) = self.call(|reply| DaemonRequest::NoteUserStart { reply }) {
-            log_warning("note_user_start: daemon loop unreachable", Some(&err));
-        }
+    pub fn note_user_start(&self) -> CoreResult<()> {
+        self.call_cancellable(|ticket, reply| DaemonRequest::NoteUserStart {
+            only_source: None,
+            ticket,
+            reply,
+        })
+        .inspect_err(|err| log_warning("note_user_start: daemon loop unreachable", Some(err)))
     }
 
-    /// `note_user_start` without the wait: enqueues the request and returns
-    /// immediately. The loop applies it ahead of anything queued afterward,
-    /// including a `login`, as soon as it next runs. For a caller that is
-    /// about to run `run_forever` itself, where the blocking form would sit
-    /// out its whole timeout waiting on a loop that has not started
-    /// (CORE-022).
-    pub fn queue_note_user_start(&self) {
+    /// `note_user_stop` for a platform with no loop (CORE-015, CORE-030):
+    /// one `tick_once` on this thread applies it.
+    pub(crate) fn note_user_stop_once(&self, source: &str) -> CoreResult<()> {
+        self.call_once(|reply| DaemonRequest::NoteUserStop {
+            source: source.to_string(),
+            ticket: Ticket::default(),
+            reply,
+        })?
+    }
+
+    /// `note_user_start` for a platform with no loop, as
+    /// `note_user_stop_once`.
+    pub(crate) fn note_user_start_once(&self) -> CoreResult<()> {
+        self.call_once(|reply| DaemonRequest::NoteUserStart {
+            only_source: None,
+            ticket: Ticket::default(),
+            reply,
+        })?
+    }
+
+    /// `note_user_start` without the wait, and only for a stop recorded with
+    /// `only_source`: enqueues the request and returns immediately. The loop
+    /// applies it ahead of anything queued afterward, including a `login`,
+    /// as soon as it next runs. For a caller that is about to run
+    /// `run_forever` itself, where the blocking form would sit out its whole
+    /// timeout waiting on a loop that has not started (CORE-022).
+    pub fn queue_note_user_start(&self, only_source: &str) {
         // Nobody waits on this reply; the fire's send just fails quietly.
         let (reply, _) = mpsc::channel();
-        let _ = self.request_tx.send(DaemonRequest::NoteUserStart { reply });
+        let _ = self.request_tx.send(DaemonRequest::NoteUserStart {
+            only_source: Some(only_source.to_string()),
+            ticket: Ticket::default(),
+            reply,
+        });
     }
 
     pub fn queue_upload(&self, upload: Upload) {
@@ -762,7 +917,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         let result = self.apply_login(&mut guard, email, password, device_name, server, now_ms);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
         result
     }
 
@@ -770,7 +925,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     pub fn test_logout(&self) -> CoreResult<()> {
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         self.apply_logout(&mut guard);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
         Ok(())
     }
 
@@ -779,15 +934,16 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         self.apply_note_user_stop(&mut guard, now_ms, source);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
     }
 
+    /// With `only_source`, as `queue_note_user_start` (CORE-022).
     #[cfg(any(test, feature = "testing"))]
-    pub fn test_note_user_start(&self) {
+    pub fn test_note_user_start(&self, only_source: Option<&str>) {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
-        self.apply_note_user_start(&mut guard, now_ms);
-        self.persist(&guard);
+        self.apply_note_user_start(&mut guard, now_ms, only_source);
+        let _ = self.persist(&guard);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -795,7 +951,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         self.apply_queue_upload(&mut guard, now_ms, upload);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -803,7 +959,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         self.apply_flush_batch_now(&mut guard, now_ms);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -811,7 +967,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         self.apply_force_capture(&mut guard, now_ms);
-        self.persist(&guard);
+        let _ = self.persist(&guard);
     }
 
     /// Test-only: run one tick directly against the live state, mirroring
@@ -834,7 +990,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         working.next_wakeup_at_ms = self.compute_next_wakeup(&working, now_ms, screen_active);
         working.last_tick_at_ms = Some(now_ms);
         *self.state.lock().expect("daemon state lock poisoned") = working.clone();
-        self.persist(&working);
+        let _ = self.persist(&working);
+    }
+
+    /// Test-only: drops the request receiver, as if the loop were gone for
+    /// good, so every blocking request fails at once.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn close_requests_for_test(&self) {
+        drop(self.take_request_receiver());
     }
 
     // ── The loop itself ──────────────────────────────────────────────────
@@ -865,8 +1028,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             return;
         }
 
-        let fires: Vec<Box<dyn FnOnce() + Send>> = self.with_locked_state(|working| {
-            let mut fires: Vec<Box<dyn FnOnce() + Send>> = Vec::with_capacity(requests.len());
+        // Each fire is told whether the batch was persisted.
+        type Fire = Box<dyn FnOnce(&CoreResult<()>) + Send>;
+        let (fires, persisted) = self.with_locked_state_checked(true, |working| {
+            let mut fires: Vec<Fire> = Vec::with_capacity(requests.len());
             for req in requests {
                 match req {
                     DaemonRequest::Login {
@@ -884,43 +1049,62 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                             server.as_deref(),
                             now_ms,
                         );
-                        fires.push(Box::new(move || {
+                        fires.push(Box::new(move |_| {
                             let _ = reply.send(result);
                         }));
                     }
                     DaemonRequest::Logout { reply } => {
                         self.apply_logout(working);
-                        fires.push(Box::new(move || {
+                        fires.push(Box::new(move |_| {
                             let _ = reply.send(Ok(()));
                         }));
                     }
-                    DaemonRequest::NoteUserStop { source, reply } => {
+                    // Skipped once its caller gave up, so a stop or start
+                    // never takes effect after the caller reported it failed;
+                    // reports a failed persist (CORE-011, CORE-022).
+                    DaemonRequest::NoteUserStop {
+                        source,
+                        ticket,
+                        reply,
+                    } => {
+                        if !ticket.take() {
+                            tracing::warn!("note_user_stop: skipped, its caller gave up");
+                            continue;
+                        }
                         self.apply_note_user_stop(working, now_ms, &source);
-                        fires.push(Box::new(move || {
-                            let _ = reply.send(());
+                        fires.push(Box::new(move |persisted| {
+                            let _ = reply.send(saved(persisted));
                         }));
                     }
-                    DaemonRequest::NoteUserStart { reply } => {
-                        self.apply_note_user_start(working, now_ms);
-                        fires.push(Box::new(move || {
-                            let _ = reply.send(());
+                    DaemonRequest::NoteUserStart {
+                        only_source,
+                        ticket,
+                        reply,
+                    } => {
+                        if !ticket.take() {
+                            tracing::warn!("note_user_start: skipped, its caller gave up");
+                            continue;
+                        }
+                        self.apply_note_user_start(working, now_ms, only_source.as_deref());
+                        fires.push(Box::new(move |persisted| {
+                            let _ = reply.send(saved(persisted));
                         }));
                     }
                     DaemonRequest::QueueUpload { upload, reply } => {
                         self.apply_queue_upload(working, now_ms, upload);
-                        fires.push(Box::new(move || {
+                        fires.push(Box::new(move |_| {
                             let _ = reply.send(());
                         }));
                     }
                     DaemonRequest::FlushBatchNow { reply } => {
                         self.apply_flush_batch_now(working, now_ms);
-                        fires.push(Box::new(move || {
+                        fires.push(Box::new(move |_| {
                             let _ = reply.send(());
                         }));
                     }
                     DaemonRequest::ForceCapture { reply } => {
                         self.apply_force_capture(working, now_ms);
-                        fires.push(Box::new(move || {
+                        fires.push(Box::new(move |_| {
                             let _ = reply.send(());
                         }));
                     }
@@ -933,7 +1117,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         });
 
         for fire in fires {
-            fire();
+            fire(&persisted);
         }
     }
 
@@ -1082,9 +1266,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// DNS filter check (CORE-029). A check runs off the loop: this starts
     /// one when due and records the outcomes of those that have finished.
     fn run_phases(&self, working: &mut DaemonState, now_ms: i64, stopping: bool) -> (bool, bool) {
+        // While monitoring is stopped, nothing below records anything of its
+        // own; only what is already queued goes out (CORE-033).
+        let stopped = working.lifecycle.monitoring_stopped;
         let expected_wakeup = working.next_wakeup_at_ms;
         if self.platform.lifecycle_enabled() {
             let session = lifecycle::SessionTimes::read(&self.platform);
+            // Records nothing while stopped, but keeps the clock baselines
+            // suspend evidence is measured from.
             lifecycle::tick(
                 &mut working.lifecycle,
                 &mut working.upload,
@@ -1093,15 +1282,47 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 now_ms,
                 expected_wakeup,
             );
-            lifecycle::note_session_events(
-                &mut working.lifecycle,
-                &mut working.upload,
-                session,
-                now_ms,
-            );
+            if !stopped {
+                lifecycle::note_session_events(
+                    &mut working.lifecycle,
+                    &mut working.upload,
+                    session,
+                    now_ms,
+                );
+            }
         }
 
         let screen_active = !self.platform.is_locked_or_screensaver().unwrap_or(false);
+        if !stopped {
+            self.run_capture_phases(working, now_ms);
+        }
+
+        if !stopped
+            && !stopping
+            && let Some(plan) =
+                dns_filter::plan(&mut working.dns_filter, &mut working.upload, now_ms)
+        {
+            self.start_dns_check(plan, now_ms);
+        }
+        for outcome in self.take_dns_outcomes() {
+            if stopped {
+                continue;
+            }
+            dns_filter::commit(
+                &mut working.dns_filter,
+                &mut working.upload,
+                outcome,
+                now_ms,
+                self.rng.as_ref(),
+            );
+        }
+
+        self.run_upload_phases(working, now_ms, screen_active)
+    }
+
+    /// The scheduled screenshot, capture-failure count and heartbeat: what a
+    /// stopped daemon skips (CORE-033).
+    fn run_capture_phases(&self, working: &mut DaemonState, now_ms: i64) {
         let mean_interval_ms = self.config.screenshot_interval.as_millis() as i64;
         let capture_plan = match screenshot::plan(
             &mut working.screenshot,
@@ -1150,23 +1371,17 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             now_ms,
         );
         heartbeat::tick(&mut working.heartbeat, &mut working.upload, now_ms);
+    }
 
-        if !stopping
-            && let Some(plan) =
-                dns_filter::plan(&mut working.dns_filter, &mut working.upload, now_ms)
-        {
-            self.start_dns_check(plan, now_ms);
-        }
-        for outcome in self.take_dns_outcomes() {
-            dns_filter::commit(
-                &mut working.dns_filter,
-                &mut working.upload,
-                outcome,
-                now_ms,
-                self.rng.as_ref(),
-            );
-        }
-
+    /// Hash retries, the batch upload and the clock sync, which run whether
+    /// or not monitoring is stopped (CORE-033). Returns
+    /// `(screen_active, should_logout)`.
+    fn run_upload_phases(
+        &self,
+        working: &mut DaemonState,
+        now_ms: i64,
+        screen_active: bool,
+    ) -> (bool, bool) {
         // Hash results are committed before the batch is planned so an event
         // hashed this tick is eligible for the same tick's batch upload.
         let hash_plan = upload::plan_hash_retries(&mut working.upload, now_ms, screen_active);
@@ -1205,18 +1420,27 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     fn compute_next_wakeup(&self, state: &DaemonState, now_ms: i64, screen_active: bool) -> i64 {
         let mean_interval_ms = self.config.screenshot_interval.as_millis() as i64;
         let batch_interval_ms = self.config.batch_interval.as_millis() as i64;
-        let screenshot = state
-            .screenshot
-            .next_screenshot_at_ms
-            .unwrap_or(now_ms + mean_interval_ms);
+        // While stopped, only queued uploads schedule anything (CORE-033);
+        // with none, the loop just waits for a request.
+        let stopped = state.lifecycle.monitoring_stopped;
+        let screenshot = match state.screenshot.next_screenshot_at_ms {
+            Some(next) if !stopped => next,
+            _ => now_ms + mean_interval_ms,
+        };
 
         [
-            heartbeat::next_heartbeat_at_ms(&state.heartbeat, &state.upload),
+            (!stopped)
+                .then(|| heartbeat::next_heartbeat_at_ms(&state.heartbeat, &state.upload))
+                .flatten(),
             // While a check runs, the next one can only start at its
             // deadline (CORE-029).
-            match self.lock_dns_check().running_since_ms {
-                Some(since) => Some(since + dns_filter::CHECK_DEADLINE_MS),
-                None => dns_filter::next_check_at_ms(&state.dns_filter, &state.upload),
+            if stopped {
+                None
+            } else {
+                match self.lock_dns_check().running_since_ms {
+                    Some(since) => Some(since + dns_filter::CHECK_DEADLINE_MS),
+                    None => dns_filter::next_check_at_ms(&state.dns_filter, &state.upload),
+                }
             },
             upload::next_hash_attempt_at_ms(&state.upload, screen_active),
             upload::next_batch_attempt_at_ms(&state.upload, batch_interval_ms, screen_active),
@@ -1335,14 +1559,14 @@ mod tests {
 
         std::thread::scope(|scope| {
             for round in 0..2 {
-                daemon.test_note_user_stop("test");
+                daemon.test_note_user_stop("accessibility_off");
                 assert!(
                     daemon.state_snapshot().lifecycle.monitoring_stopped,
                     "round {round}: stop must be recorded before the restart"
                 );
 
                 let started = Instant::now();
-                daemon.queue_note_user_start();
+                daemon.queue_note_user_start("accessibility_off");
                 assert!(
                     started.elapsed() < Duration::from_secs(5),
                     "round {round}: queue_note_user_start must not wait for the loop"

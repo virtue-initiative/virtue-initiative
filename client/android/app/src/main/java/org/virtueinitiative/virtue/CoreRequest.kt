@@ -11,6 +11,7 @@ object CoreRequest {
     val STATUS: String = JSONObject.quote("Status")
     val LOGOUT: String = JSONObject.quote("Logout")
     val FORCE_CAPTURE: String = JSONObject.quote("ForceCapture")
+    val NOTE_USER_START: String = JSONObject.quote("NoteUserStart")
 
     /** A null or blank [server] means the default server; the core reads a blank one so (CORE-008). */
     fun login(email: String, password: String, deviceName: String, server: String?): String =

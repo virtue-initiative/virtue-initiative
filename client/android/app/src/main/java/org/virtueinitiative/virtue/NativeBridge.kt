@@ -64,7 +64,14 @@ object NativeBridge {
 
     fun logout(): String? = request(CoreRequest.LOGOUT).errorMessage
 
+    /** Records a user stop (CORE-011). Returns the error when it was not recorded. */
     fun noteUserStop(source: String): String? = request(CoreRequest.noteUserStop(source)).errorMessage
+
+    /** Resumes paused monitoring (CORE-022). Returns the error when it failed. */
+    fun noteUserStart(): String? = request(CoreRequest.NOTE_USER_START).errorMessage
+
+    /** Whether the user paused monitoring (CORE-010 `monitoring_stopped`). */
+    fun monitoringPaused(): Boolean = status().optBoolean("monitoring_stopped", false)
 
     /** Waits for the screenshot's batch; the reply is `Captured` with its message. */
     fun forceCapture(): CoreReply = request(CoreRequest.FORCE_CAPTURE)
