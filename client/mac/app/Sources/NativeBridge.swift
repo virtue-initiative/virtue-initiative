@@ -129,6 +129,14 @@ enum NativeBridge {
         request(CoreRequest.status)
     }
 
+    /// Whether this Mac is signed in, from the core's status reply (CORE-030).
+    static func isLoggedIn() -> Bool {
+        if case .status(let status) = status() {
+            return status.isAuthenticated
+        }
+        return false
+    }
+
     /// `server` is a self-hosted server address, or nil for the default
     /// server (CLIENT-034).
     static func login(email: String, password: String, deviceName: String, server: String?)
