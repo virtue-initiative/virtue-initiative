@@ -835,8 +835,12 @@ class MainActivity : AppCompatActivity() {
             .setMessage(message)
             .setPositiveButton(confirm) { _, _ ->
                 // The loop keeps running either way; the core pauses and
-                // resumes (CORE-033). A failure leaves monitoring as it was
-                // and says why (CLIENT-011).
+                // resumes (CORE-033). Both wait for the loop, so start it
+                // first if it is not running, as sign-in does. A failure
+                // leaves monitoring as it was and says why (CLIENT-011).
+                if (!VirtueAccessibilityService.isLoopRunning()) {
+                    VirtueAccessibilityService.startLoop()
+                }
                 lifecycleScope.launch(Dispatchers.IO) {
                     val error = if (isRunning) {
                         NativeBridge.nativeNoteUserStop("android_pause_button")
