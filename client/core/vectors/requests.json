@@ -75,12 +75,14 @@
           "hash_base_url": "https://hash.example.org",
           "capture_interval_seconds": 300,
           "batch_window_seconds": 3600,
+          "capture_failing": true,
+          "headline": "paused",
           "announcement": {
             "message": "Update Virtue this week.",
             "url": "https://example.org/update",
             "level": "urgent"
           },
-          "protocol_version": 3
+          "protocol_version": 4
         }
       }
     },

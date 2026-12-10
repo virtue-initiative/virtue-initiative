@@ -29,7 +29,7 @@ pub use error::{CoreError, CoreResult, ErrorCode};
 pub use force_capture::{ForcedCaptureOutcome, wait_for_upload as wait_for_forced_capture_upload};
 pub use model::{
     AnnouncementLevel, DeviceAnnouncement, DeviceCredentials, DeviceSettings, Redacted,
-    ScreenshotSkipReason, StatusError, StatusSkipReason, UploadKind,
+    ScreenshotSkipReason, StatusError, StatusHeadline, StatusSkipReason, UploadKind,
 };
 pub use model::{
     AuthState, BatchUpload, ChosenServer, EventData, LogEntry, LoopOutcome, Screenshot,

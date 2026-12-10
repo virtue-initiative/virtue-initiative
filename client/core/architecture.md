@@ -17,7 +17,7 @@ show the results, the rule is:
 **Core decides what is true and what it means. The platform decides how to
 get OS facts and how to show things.**
 
-Core owns state, the status headline, error codes and default wording. A
+Core owns state, which status headline applies, error codes and default wording. A
 platform owns OS permissions, process lifetime, layout, updates and any
 wording that names its own controls (such as "run `virtue daemon start`").
 
@@ -31,7 +31,7 @@ wording that names its own controls (such as "run `virtue daemon start`").
 | Sign-in state, account email, last server                      | core, as status fields                           |
 | Reporting an issue                                             | core, with `ReportHooks` for logs and OS details |
 | Waiting for a test screenshot                                  | core                                             |
-| Skip reason, sign-in error and headline wording                | core                                             |
+| Skip reason and sign-in error wording, the headline's row      | core (the apps word the headline)                |
 | Log setup                                                      | platform for the destination, core for policy    |
 
 Every app reaches core the same way: it sends a `Request` and gets a `Reply`

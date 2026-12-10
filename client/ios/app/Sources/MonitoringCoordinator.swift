@@ -52,7 +52,7 @@ enum ExtensionCheck: Equatable {
     case failed
 }
 
-/// The one status the main screen shows.
+/// The one status the main screen shows, first match wins (CLIENT-006).
 enum MonitoringState: Equatable {
     case signedOut
     case paused
@@ -61,7 +61,11 @@ enum MonitoringState: Equatable {
     /// Safari reports that All Websites or Private Browsing is not allowed.
     /// This can happen before anything has ever been captured.
     case needsPermission
+    /// Capture failures reached the Capture Failed threshold (CORE-006).
+    case needsAttention
     case active
+    /// Set up, but no screenshot has been taken yet.
+    case waiting
 }
 
 final class MonitoringCoordinator: ObservableObject {
@@ -534,16 +538,20 @@ final class MonitoringCoordinator: ObservableObject {
 
     /// Paused when the switch is off or the core reports a stop
     /// (CLIENT-032). Opening the app never resumes.
-    var isPaused: Bool { !monitoringEnabled || coreStatus?.monitoringStopped == true }
+    var isPaused: Bool { !monitoringEnabled || coreStatus?.headline == .paused }
 
     /// Deliberately ignores `is_running` and heartbeat freshness: the app's
     /// own daemon is almost never running, and Safari is never in the
     /// foreground while this screen is, so both read as "stopped" every time
     /// someone looks. Setup facts persist, so they give the same answer
     /// whenever the app is opened.
+    ///
+    /// The core picks every row but the setup ones (CORE-010), which come
+    /// after signed out and paused (CLIENT-006).
     private func updateMonitoringState() {
         let setup = safariSetup
-        if !loggedIn {
+        let headline = coreStatus?.headline ?? .signedOut
+        if headline == .signedOut {
             monitoringState = .signedOut
         } else if isPaused {
             monitoringState = .paused
@@ -552,7 +560,11 @@ final class MonitoringCoordinator: ObservableObject {
         } else if setup.allSitesGranted == false || setup.privateAllowed == false {
             monitoringState = .needsPermission
         } else {
-            monitoringState = .active
+            switch headline {
+            case .needsAttention: monitoringState = .needsAttention
+            case .active: monitoringState = .active
+            case .signedOut, .paused, .waiting: monitoringState = .waiting
+            }
         }
     }
 

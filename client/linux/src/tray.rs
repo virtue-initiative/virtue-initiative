@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ksni::blocking::TrayMethods;
 
-use virtue_core::ServiceStatus;
+use virtue_core::{ServiceStatus, StatusHeadline};
 
 use crate::config::{self, ClientPaths};
 
@@ -150,14 +150,15 @@ fn build_tooltip(paths: &ClientPaths) -> String {
     tooltip_text(status.as_ref(), &bin)
 }
 
-/// The tray tooltip for `status` (CLIENT-021). A pause says how to resume,
-/// since it lasts until the user resumes (CORE-033).
+/// The tray tooltip for `status` (CLIENT-021), following the core's headline
+/// (CORE-010). A pause says how to resume, since it lasts until the user
+/// resumes (CORE-033).
 fn tooltip_text(status: Option<&ServiceStatus>, bin: &str) -> String {
-    match status {
-        Some(status) if status.is_authenticated && status.monitoring_stopped => {
+    match status.filter(|status| status.headline != StatusHeadline::SignedOut) {
+        Some(status) if status.headline == StatusHeadline::Paused => {
             format!("Monitoring paused. Run '{bin} daemon start' from a terminal to resume.")
         }
-        Some(status) if status.is_authenticated => {
+        Some(status) => {
             let pending = status.pending_hash_count + status.pending_batch_count;
             let queue = if pending == 0 {
                 "nothing queued".to_string()
@@ -308,7 +309,7 @@ fn build_icon() -> ksni::Icon {
 mod tests {
     use std::time::Duration;
 
-    use virtue_core::ServiceStatus;
+    use virtue_core::{ServiceStatus, StatusHeadline};
 
     use super::{
         TrayErrorKind, classify_spawn_error, next_missing_watcher_retry_delay, tooltip_text,
@@ -318,8 +319,7 @@ mod tests {
     #[test]
     fn the_tooltip_says_monitoring_is_paused_and_how_to_resume() {
         let paused = ServiceStatus {
-            is_authenticated: true,
-            monitoring_stopped: true,
+            headline: StatusHeadline::Paused,
             account_email: Some("me@example.org".into()),
             ..Default::default()
         };
@@ -329,17 +329,23 @@ mod tests {
         );
 
         let active = ServiceStatus {
-            monitoring_stopped: false,
+            headline: StatusHeadline::Active,
             ..paused
         };
         assert_eq!(
             tooltip_text(Some(&active), "virtue"),
             "me@example.org — nothing queued. Run 'virtue status' from a terminal for details."
         );
-        assert_eq!(
-            tooltip_text(None, "virtue"),
-            "Not signed in. Run 'virtue login' from a terminal."
-        );
+        let signed_out = ServiceStatus {
+            headline: StatusHeadline::SignedOut,
+            ..active
+        };
+        for status in [None, Some(&signed_out)] {
+            assert_eq!(
+                tooltip_text(status, "virtue"),
+                "Not signed in. Run 'virtue login' from a terminal."
+            );
+        }
     }
 
     // CLIENT-021: a missing StatusNotifier host is told apart from other tray failures (design test).

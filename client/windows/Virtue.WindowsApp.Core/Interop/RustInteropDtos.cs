@@ -53,7 +53,8 @@ public sealed record MonitorStatusPayload(
     string? WebAppUrl = null,
     AnnouncementPayload? Announcement = null,
     bool MonitoringStopped = false,
-    long? MonitoringStoppedAtMs = null);
+    long? MonitoringStoppedAtMs = null,
+    string Headline = "waiting");
 
 /// <summary>
 /// What a "Test Screenshot" run actually did, once its batch has had a chance
@@ -102,5 +103,6 @@ public static class StatusPayloads
             WebAppUrl: status.WebAppUrl,
             Announcement: status.Announcement,
             MonitoringStopped: status.MonitoringStopped,
-            MonitoringStoppedAtMs: status.MonitoringStopped ? status.MonitoringStoppedAtMs : null);
+            MonitoringStoppedAtMs: status.MonitoringStopped ? status.MonitoringStoppedAtMs : null,
+            Headline: status.Headline);
 }

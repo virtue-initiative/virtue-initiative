@@ -72,9 +72,6 @@ class MainActivity : AppCompatActivity() {
 
     private enum class Screen { HOME, SETUP_STEPS, STATUS_DETAILS, MONITORS, REPORT }
 
-    /** The one thing Home shows, chosen by the headline state (CLIENT-030). */
-    private enum class State { A11Y_OFF, SIGNED_OUT, PAUSED, ACTIVE, WAITING, NOT_RUNNING }
-
     private var screen = Screen.HOME
     private var lastHomeKey: String? = null
     private var advancedOpen = false
@@ -380,32 +377,29 @@ class MainActivity : AppCompatActivity() {
     // The pause lives in the core and outlasts the app (CORE-033).
     private fun paused(json: JSONObject): Boolean = json.optBoolean("monitoring_stopped", false)
 
-    private fun currentState(json: JSONObject = statusJson()): State {
-        val connected = VirtueAccessibilityService.isConnected()
-        return when {
-            !connected -> State.A11Y_OFF
-            !signedIn(json) -> State.SIGNED_OUT
-            paused(json) -> State.PAUSED
-            VirtueAccessibilityService.isLoopRunning() ->
-                if (lastScreenshotMs(json) > 0) State.ACTIVE else State.WAITING
-            else -> State.NOT_RUNNING
-        }
-    }
+    // The core picks the headline's row (CORE-010); only Accessibility and the loop are ours.
+    // No status at all reads as signed out, as it did before the core reported a headline.
+    private fun currentState(json: JSONObject = statusJson()): HomeHeadline = HomeHeadline.of(
+        accessibilityConnected = VirtueAccessibilityService.isConnected(),
+        coreHeadline = json.optString("headline", "signed_out"),
+        loopRunning = VirtueAccessibilityService.isLoopRunning(),
+    )
 
-    private fun headline(state: State): String = getString(
+    private fun headline(state: HomeHeadline): String = getString(
         when (state) {
-            State.A11Y_OFF -> R.string.status_a11y_off
-            State.SIGNED_OUT -> R.string.status_signed_out
-            State.PAUSED -> R.string.status_paused
-            State.ACTIVE -> R.string.status_monitoring
-            State.WAITING, State.NOT_RUNNING -> R.string.status_waiting
+            HomeHeadline.A11Y_OFF -> R.string.status_a11y_off
+            HomeHeadline.SIGNED_OUT -> R.string.status_signed_out
+            HomeHeadline.PAUSED -> R.string.status_paused
+            HomeHeadline.NEEDS_ATTENTION -> R.string.status_needs_attention
+            HomeHeadline.ACTIVE -> R.string.status_monitoring
+            HomeHeadline.WAITING, HomeHeadline.NOT_RUNNING -> R.string.status_waiting
         }
     )
 
-    private fun tone(state: State): Tone = when (state) {
-        State.A11Y_OFF -> Tone.BAD
-        State.SIGNED_OUT -> Tone.NEUTRAL
-        State.ACTIVE -> Tone.GOOD
+    private fun tone(state: HomeHeadline): Tone = when (state) {
+        HomeHeadline.A11Y_OFF, HomeHeadline.NEEDS_ATTENTION -> Tone.BAD
+        HomeHeadline.SIGNED_OUT -> Tone.NEUTRAL
+        HomeHeadline.ACTIVE -> Tone.GOOD
         else -> Tone.WARN
     }
 
@@ -424,9 +418,9 @@ class MainActivity : AppCompatActivity() {
         // The sign-in form keeps focus and the keyboard while the user types, so
         // a refresh that changes nothing must not rebuild it. Only the guide
         // shows the permissions, so nothing else pays for asking Android.
-        val permissions = state == State.A11Y_OFF && AccessibilitySetupGuide.permissionsGranted(this)
+        val permissions = state == HomeHeadline.A11Y_OFF && AccessibilitySetupGuide.permissionsGranted(this)
         val focus = HomeFocus.of(
-            accessibilityConnected = state != State.A11Y_OFF,
+            accessibilityConnected = state != HomeHeadline.A11Y_OFF,
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
@@ -472,12 +466,13 @@ class MainActivity : AppCompatActivity() {
         content.addView(filledButton(getString(R.string.btn_allow_notifications)) { requestNotifications() }.topMargin(28))
     }
 
-    private fun renderStatusFocus(content: LinearLayout, state: State, json: JSONObject) {
+    private fun renderStatusFocus(content: LinearLayout, state: HomeHeadline, json: JSONObject) {
         val (icon, sentence) = when (state) {
-            State.ACTIVE -> R.drawable.ic_ring_check to
+            HomeHeadline.ACTIVE -> R.drawable.ic_ring_check to
                 getString(R.string.sentence_active, formatClock(lastScreenshotMs(json)))
-            State.WAITING -> R.drawable.ic_ring_dots to getString(R.string.sentence_waiting)
-            State.NOT_RUNNING -> R.drawable.ic_ring_dots to getString(R.string.sentence_not_running)
+            HomeHeadline.WAITING -> R.drawable.ic_ring_dots to getString(R.string.sentence_waiting)
+            HomeHeadline.NEEDS_ATTENTION -> R.drawable.ic_ring_alert to getString(R.string.sentence_needs_attention)
+            HomeHeadline.NOT_RUNNING -> R.drawable.ic_ring_dots to getString(R.string.sentence_not_running)
             else -> R.drawable.ic_ring_pause to getString(R.string.sentence_paused)
         }
         content.addView(statusRing(tone(state), icon).topMargin(24))
@@ -487,7 +482,8 @@ class MainActivity : AppCompatActivity() {
         }.topMargin(20))
         content.addView(text(sentence, 16f, R.color.ink_3).apply { gravity = Gravity.CENTER }.topMargin(8))
 
-        val running = state == State.ACTIVE || state == State.WAITING
+        val running = state == HomeHeadline.ACTIVE || state == HomeHeadline.WAITING ||
+            state == HomeHeadline.NEEDS_ATTENTION
         if (running) {
             val partners = if (json.isNull("partner_count")) 0 else json.optInt("partner_count", 0)
             content.addView(
@@ -498,6 +494,9 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webAppUrl(json, "/partners"))))
                 }.topMargin(28)
             )
+            if (state == HomeHeadline.NEEDS_ATTENTION) {
+                content.addView(tonalButton(getString(R.string.btn_report_bug)) { showScreen(Screen.REPORT) }.topMargin(12))
+            }
             content.addView(tonalButton(getString(R.string.btn_pause_monitoring)) { toggleMonitoring() }.topMargin(12))
         } else {
             content.addView(
@@ -1042,11 +1041,12 @@ class MainActivity : AppCompatActivity() {
         })
         content.addView(text(getString(
             when (state) {
-                State.ACTIVE -> R.string.summary_active
-                State.SIGNED_OUT -> R.string.summary_signed_out
-                State.A11Y_OFF -> R.string.summary_a11y_off
-                State.PAUSED, State.NOT_RUNNING -> R.string.summary_paused
-                State.WAITING -> R.string.sentence_waiting
+                HomeHeadline.ACTIVE -> R.string.summary_active
+                HomeHeadline.SIGNED_OUT -> R.string.summary_signed_out
+                HomeHeadline.A11Y_OFF -> R.string.summary_a11y_off
+                HomeHeadline.PAUSED, HomeHeadline.NOT_RUNNING -> R.string.summary_paused
+                HomeHeadline.WAITING -> R.string.sentence_waiting
+                HomeHeadline.NEEDS_ATTENTION -> R.string.sentence_needs_attention
             }
         ), 16f, R.color.ink_3).topMargin(4))
 

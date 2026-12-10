@@ -343,6 +343,7 @@ pub fn commit(
         }
         Some(CaptureOutcome::StaticFrame) => {
             state.last_skip_reason = Some(StatusSkipReason::StaticScreen);
+            capture_availability::note_success(availability);
             upload::enqueue(
                 upload,
                 now_ms,
@@ -359,6 +360,7 @@ pub fn commit(
         }) => {
             state.last_capture_at_ms = Some(now_ms);
             state.last_skip_reason = None;
+            capture_availability::note_success(availability);
             upload::enqueue(upload, now_ms, risk, kind);
             if let Some(fp) = fingerprint {
                 state.last_uploaded_fingerprint = Some(fp);
@@ -670,5 +672,62 @@ mod tests {
         let expected = (-(300_000f64) * (0.5f64).ln()).round() as i64;
         assert_eq!(next, expected);
         assert!(next > 0);
+    }
+
+    fn fail_until_threshold(
+        state: &mut ScreenshotState,
+        upload: &mut UploadState,
+        availability: &mut CaptureAvailabilityState,
+    ) {
+        for _ in 0..5 {
+            commit(
+                state,
+                upload,
+                availability,
+                Some(CaptureOutcome::Failed {
+                    reason: "boom".into(),
+                }),
+                1_000,
+            );
+        }
+        capture_availability::tick(availability, upload, 1_000);
+    }
+
+    // CORE-006: capture_failing is set at the Capture Failed threshold and
+    // stays set until a capture succeeds; an unchanged screen is a success.
+    #[test]
+    fn capture_failing_lasts_until_a_capture_succeeds() {
+        let mut state = ScreenshotState::default();
+        let mut upload = authenticated_upload();
+        let mut availability = CaptureAvailabilityState::default();
+
+        commit(
+            &mut state,
+            &mut upload,
+            &mut availability,
+            Some(CaptureOutcome::Failed {
+                reason: "boom".into(),
+            }),
+            1_000,
+        );
+        capture_availability::tick(&mut availability, &mut upload, 1_000);
+        assert!(!availability.failing, "one failure is below the threshold");
+
+        fail_until_threshold(&mut state, &mut upload, &mut availability);
+        assert!(availability.failing);
+
+        // No capture attempted (a locked screen, say) changes nothing.
+        commit(&mut state, &mut upload, &mut availability, None, 2_000);
+        capture_availability::tick(&mut availability, &mut upload, 2_000);
+        assert!(availability.failing, "the alert reset must not clear it");
+
+        commit(
+            &mut state,
+            &mut upload,
+            &mut availability,
+            Some(CaptureOutcome::StaticFrame),
+            3_000,
+        );
+        assert!(!availability.failing, "an unchanged screen is a success");
     }
 }

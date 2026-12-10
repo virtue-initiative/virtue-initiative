@@ -6,16 +6,16 @@ using Virtue.WindowsApp.Core.Interop;
 
 namespace Virtue.WindowsApp.Core.ViewModels;
 
-/// <summary>What the window and tray show, first match wins (CLIENT-027).</summary>
+/// <summary>What the window and tray show, first match wins (CLIENT-006, CLIENT-027).</summary>
 public enum MonitorPhase
 {
     Loading,
     SignedOut,
-    Error,
     Paused,
     Stopped,
-    Starting,
+    NeedsAttention,
     Active,
+    Waiting,
 }
 
 public sealed class SessionViewModel : INotifyPropertyChanged
@@ -220,18 +220,25 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The one state the headline, ring, tray and Status Details all follow
-    /// (CLIENT-027). Active needs a screenshot, so a fresh sign-in reads as
-    /// starting until the first one.
+    /// (CLIENT-006, CLIENT-027). The core picks the row (CORE-010); only
+    /// loading and a stopped monitor are the app's own, and a monitor that
+    /// failed to start reads as stopped. Signed out follows the session,
+    /// which a background refresh leaves alone, so a core that reads signed
+    /// out before the session does shows as waiting.
     /// </summary>
     public MonitorPhase Phase =>
         MonitorState switch
         {
             "loading" => MonitorPhase.Loading,
             "signed_out" => MonitorPhase.SignedOut,
-            "error" => MonitorPhase.Error,
-            "paused" => MonitorPhase.Paused,
-            "stopped" => MonitorPhase.Stopped,
-            _ => LastScreenshotAtMs is null ? MonitorPhase.Starting : MonitorPhase.Active,
+            _ => CoreHeadline switch
+            {
+                "paused" => MonitorPhase.Paused,
+                _ when MonitorState is "error" or "stopped" => MonitorPhase.Stopped,
+                "needs_attention" => MonitorPhase.NeedsAttention,
+                "active" => MonitorPhase.Active,
+                _ => MonitorPhase.Waiting,
+            },
         };
 
     /// <summary>The window's headline (CLIENT-027).</summary>
@@ -240,11 +247,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Loading...",
             MonitorPhase.SignedOut => "Signed out",
-            MonitorPhase.Error => "Monitoring needs attention",
             MonitorPhase.Paused => "Monitoring paused",
             MonitorPhase.Stopped => "Monitoring stopped",
+            MonitorPhase.NeedsAttention => "Monitoring needs attention",
             MonitorPhase.Active => "Monitoring active",
-            _ => "Starting...",
+            _ => "Waiting for the first screenshot",
         };
 
     /// <summary>The one sentence under <see cref="Headline"/> (CLIENT-027).</summary>
@@ -253,13 +260,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Checking your sign-in status...",
             MonitorPhase.SignedOut => "Sign in to start monitoring on this device.",
-            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Virtue could not start monitoring."
+            MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
+                ? "Monitoring is stopped on this device."
                 : WithTerminalPunctuation(MonitorError!.Trim()),
             MonitorPhase.Paused => MonitorStatus?.MonitoringStoppedAtMs is long since
                 ? $"Monitoring has been paused on this device since {FormatShortTime(since)}."
                 : "Monitoring is paused on this device.",
-            MonitorPhase.Stopped => "Monitoring is stopped on this device.",
+            MonitorPhase.NeedsAttention => "Recent screenshot captures failed.",
             MonitorPhase.Active => $"Virtue is capturing every screen. Last screenshot at {FormatShortTime(LastScreenshotAtMs!.Value)}.",
             _ => "Virtue is getting ready. The first screenshot is taken within a few minutes.",
         };
@@ -341,11 +348,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             if (SetProperty(ref _monitorStatus, value))
             {
-                // The paused sentence names when the pause began.
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusSentence)));
+                // The core's headline picks the phase, and the paused
+                // sentence names when the pause began.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
             }
         }
     }
+
+    /// <summary>The core's headline row (CORE-010), empty before the first status load.</summary>
+    private string CoreHeadline => MonitorStatus?.Headline ?? string.Empty;
 
     /// <summary>Whether the user paused monitoring (CORE-033), so Exit has nothing to record.</summary>
     public bool IsPaused => Phase == MonitorPhase.Paused;
@@ -362,13 +374,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             MonitorPhase.Loading => "Virtue: loading status",
             MonitorPhase.SignedOut => "Virtue: sign in required",
-            MonitorPhase.Error => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Virtue: monitoring error"
+            MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
+                ? "Virtue: monitoring stopped"
                 : $"Virtue: {MonitorError}",
             MonitorPhase.Paused => "Virtue: monitoring paused",
-            MonitorPhase.Stopped => "Virtue: monitoring stopped",
+            MonitorPhase.NeedsAttention => "Virtue: monitoring needs attention",
             MonitorPhase.Active => "Virtue: monitoring active",
-            _ => "Virtue: starting monitoring",
+            _ => "Virtue: waiting for the first screenshot",
         };
 
     /// <summary>

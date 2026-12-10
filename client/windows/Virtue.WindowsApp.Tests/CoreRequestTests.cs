@@ -55,6 +55,7 @@ public sealed class CoreRequestTests
         Assert.Equal(1765000005000, status.MonitoringStoppedAtMs);
         Assert.Equal("ada@example.org", status.AccountEmail);
         Assert.Equal("dev_0123", status.DeviceId);
+        Assert.Equal("paused", status.Headline);
         Assert.Equal("Ada's laptop", status.DeviceName);
         Assert.Equal(2, status.PartnerCount);
         Assert.Equal(1, status.PendingHashCount);
@@ -75,7 +76,7 @@ public sealed class CoreRequestTests
         Assert.Equal(
             new AnnouncementPayload("Update Virtue this week.", "https://example.org/update", "urgent"),
             status.Announcement);
-        Assert.Equal(3, status.ProtocolVersion);
+        Assert.Equal(4, status.ProtocolVersion);
 
         var captured = Reply("captured");
         Assert.Equal("not_captured", captured.Field("outcome"));
@@ -130,6 +131,8 @@ public sealed class CoreRequestTests
 
         // CORE-033: the pause and when it began reach the window.
         Assert.True(monitor.MonitoringStopped);
+        // CORE-010: so does the headline the core picked.
+        Assert.Equal("paused", monitor.Headline);
         Assert.Equal(1765000005000, monitor.MonitoringStoppedAtMs);
     }
 

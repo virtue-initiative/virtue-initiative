@@ -68,7 +68,11 @@ struct ContentView: View {
     private var content: some View {
         switch screen {
         case .home:
-            HomeView(coordinator: coordinator) { showStopConfirmation = true }
+            HomeView(
+                coordinator: coordinator,
+                onReport: { screen = .report },
+                onStop: { showStopConfirmation = true }
+            )
         case .details:
             StatusDetailsView(coordinator: coordinator)
         case .monitors:
@@ -282,7 +286,7 @@ private struct WebsiteLink: View {
 /// The window's state, first match wins (CLIENT-006). Screen Recording comes
 /// first because CLIENT-025 asks for it before sign-in.
 enum HomeState {
-    case needsScreenRecording, signedOut, stopped, paused, starting, active
+    case needsScreenRecording, signedOut, paused, stopped, needsAttention, active, waiting
 
     var headline: String {
         switch self {
@@ -290,34 +294,43 @@ enum HomeState {
         case .signedOut: return "Signed out"
         case .stopped: return "Monitoring stopped"
         case .paused: return "Monitoring paused"
-        case .starting: return "Starting…"
+        case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
+        case .waiting: return "Waiting for the first screenshot"
         }
     }
 
     var kind: StatusKind {
         switch self {
-        case .needsScreenRecording, .stopped: return .bad
+        case .needsScreenRecording, .stopped, .needsAttention: return .bad
         case .signedOut: return .neutral
-        case .paused, .starting: return .warn
+        case .paused, .waiting: return .warn
         case .active: return .good
         }
     }
 }
 
 extension MonitoringCoordinator {
+    /// The core picks every row but Screen Recording and stopped (CORE-010).
+    /// Until the daemon runs, its saved status can't say capture is working.
     var homeState: HomeState {
         if needsScreenRecording { return .needsScreenRecording }
-        if !loggedIn { return .signedOut }
+        let headline = coreStatus?.headline ?? .signedOut
+        if headline == .signedOut { return .signedOut }
+        if headline == .paused { return .paused }
         if unexpectedStopMessage != nil { return .stopped }
-        if isPaused { return .paused }
-        if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
-        return .starting
+        guard daemonStatus == .running else { return .waiting }
+        switch headline {
+        case .needsAttention: return .needsAttention
+        case .active: return .active
+        case .signedOut, .paused, .waiting: return .waiting
+        }
     }
 }
 
 private struct HomeView: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
 
     var body: some View {
@@ -328,8 +341,8 @@ private struct HomeView: View {
                     ScreenRecordingSteps(coordinator: coordinator)
                 case .signedOut:
                     SignInForm(coordinator: coordinator)
-                case .stopped, .paused, .starting, .active:
-                    StatusFocus(coordinator: coordinator, onStop: onStop)
+                case .paused, .stopped, .needsAttention, .active, .waiting:
+                    StatusFocus(coordinator: coordinator, onReport: onReport, onStop: onStop)
                 }
             }
             .frame(maxWidth: 400)
@@ -524,6 +537,7 @@ private struct InputStyle: ViewModifier {
 
 private struct StatusFocus: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -574,6 +588,11 @@ private struct StatusFocus: View {
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if state == .needsAttention {
+                    Button("Report an Issue", action: onReport)
+                        .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    Button("Stop Monitoring & Quit", action: onStop)
+                        .buttonStyle(VirtueButtonStyle(large: true))
                 } else {
                     Button(partnersTitle) {
                         openURL(partnersURL)
@@ -599,7 +618,7 @@ private struct StatusFocus: View {
     private var ringSymbol: String {
         switch state {
         case .active: return "checkmark"
-        case .stopped: return "exclamationmark"
+        case .stopped, .needsAttention: return "exclamationmark"
         case .paused: return "pause"
         default: return "ellipsis"
         }
@@ -615,6 +634,8 @@ private struct StatusFocus: View {
                 return "Monitoring is paused on this device."
             }
             return "Monitoring has been paused on this device since \(shortTime(since))."
+        case .needsAttention:
+            return "Recent screenshot captures failed."
         case .active:
             let last =
                 coordinator.coreStatus?.lastScreenshotAtMs.map {

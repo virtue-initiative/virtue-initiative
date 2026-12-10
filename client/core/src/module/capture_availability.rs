@@ -11,6 +11,14 @@ const FAILURE_THRESHOLD: usize = 5;
 #[serde(default)]
 pub struct CaptureAvailabilityState {
     pub recent_failures_ms: Vec<i64>,
+    /// Set when the failures reach the threshold, cleared by the next
+    /// successful capture (CORE-006, `capture_failing` in CORE-010).
+    pub failing: bool,
+}
+
+/// Records a successful capture, including one of an unchanged screen.
+pub fn note_success(state: &mut CaptureAvailabilityState) {
+    state.failing = false;
 }
 
 /// Records a screenshot capture failure. Called by `screenshot::commit`.
@@ -32,6 +40,7 @@ pub fn tick(state: &mut CaptureAvailabilityState, upload: &mut UploadState, now_
             UploadKind::CaptureFailed,
         );
         state.recent_failures_ms.clear();
+        state.failing = true;
     }
 }
 

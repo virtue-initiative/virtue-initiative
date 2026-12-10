@@ -196,6 +196,11 @@ public sealed class CoreServiceStatus
     public long CaptureIntervalSeconds { get; init; }
     public long BatchWindowSeconds { get; init; }
     public AnnouncementPayload? Announcement { get; init; }
+    /// <summary>
+    /// The headline row the core picked (CORE-010): <c>signed_out</c>, <c>paused</c>,
+    /// <c>needs_attention</c>, <c>active</c> or <c>waiting</c> (CLIENT-006).
+    /// </summary>
+    public string Headline { get; init; } = "signed_out";
     /// <summary>0 from a core older than CORE-030.</summary>
     public int ProtocolVersion { get; init; }
 
