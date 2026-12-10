@@ -318,6 +318,19 @@ mod tests {
         );
     }
 
+    // CLIENT-015, CLIENT-011: resuming fails with the core's `not_running`
+    // code when monitoring is not running.
+    #[test]
+    fn resume_fails_when_monitoring_is_not_running() {
+        let _guard = test_lock().lock().expect("test lock");
+        let paths = temporary_paths("resume");
+        let _program_data = ProgramDataGuard::set(&paths.base_dir);
+        paths.ensure_dirs().expect("ensure dirs");
+
+        let reply = request(r#""NoteUserStart""#);
+        assert_eq!(reply["Error"]["code"], "not_running");
+    }
+
     // CLIENT-015, CORE-030, CORE-032: report issue with a blank message fails
     // with the core's sentence.
     #[test]

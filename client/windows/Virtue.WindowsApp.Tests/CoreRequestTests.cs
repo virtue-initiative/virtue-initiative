@@ -25,6 +25,7 @@ public sealed class CoreRequestTests
         AssertSameJson(Example("requests", "status"), CoreRequest.Status);
         AssertSameJson(Example("requests", "logout"), CoreRequest.Logout);
         AssertSameJson(Example("requests", "force_capture"), CoreRequest.ForceCapture);
+        AssertSameJson(Example("requests", "note_user_start"), CoreRequest.NoteUserStart);
         AssertSameJson(
             Example("requests", "login"),
             CoreRequest.Login("ada@example.org", "correct horse", "Ada's laptop", "virtue.example.org"));
@@ -50,6 +51,8 @@ public sealed class CoreRequestTests
         var status = Reply("status").Status!;
         Assert.True(status.IsAuthenticated);
         Assert.True(status.IsRunning);
+        Assert.True(status.MonitoringStopped);
+        Assert.Equal(1765000005000, status.MonitoringStoppedAtMs);
         Assert.Equal("ada@example.org", status.AccountEmail);
         Assert.Equal("dev_0123", status.DeviceId);
         Assert.Equal("Ada's laptop", status.DeviceName);
@@ -72,11 +75,12 @@ public sealed class CoreRequestTests
         Assert.Equal(
             new AnnouncementPayload("Update Virtue this week.", "https://example.org/update", "urgent"),
             status.Announcement);
-        Assert.Equal(2, status.ProtocolVersion);
+        Assert.Equal(3, status.ProtocolVersion);
 
         var captured = Reply("captured");
         Assert.Equal("not_captured", captured.Field("outcome"));
         Assert.Equal("No screenshot was taken because the screen was locked.", captured.Field("message"));
+        Assert.Equal("paused", Reply("captured_paused").Field("outcome"));
 
         Assert.Equal("failed", Reply("error").ErrorCode);
         Assert.Equal("Sign in failed. Server error.", Reply("error").ErrorMessage);
@@ -123,6 +127,10 @@ public sealed class CoreRequestTests
         Assert.Equal("ada@example.org", session.Email);
         Assert.Equal("0.1.10", session.BuildLabel);
         Assert.Equal("virtue.example.org", session.RememberedServer);
+
+        // CORE-033: the pause and when it began reach the window.
+        Assert.True(monitor.MonitoringStopped);
+        Assert.Equal(1765000005000, monitor.MonitoringStoppedAtMs);
     }
 
     // CLIENT-015: a reply that is not JSON surfaces as a `failed` error, with what came back

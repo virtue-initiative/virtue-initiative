@@ -37,4 +37,15 @@ final class CoreServiceStatusTests: XCTestCase {
             decode(",\"remembered_server\":\"virtue.example.org\"")?.rememberedServer,
             "virtue.example.org")
     }
+
+    // CORE-010, CORE-033: the pause and when it began decode from status, and
+    // an older core that sends neither reads as not paused.
+    func testDecodesThePause() {
+        XCTAssertNil(decode("")?.monitoringStopped)
+        XCTAssertNil(decode("")?.monitoringStoppedAtMs)
+        let paused = decode(
+            ",\"monitoring_stopped\":true,\"monitoring_stopped_at_ms\":1700000000000")
+        XCTAssertEqual(paused?.monitoringStopped, true)
+        XCTAssertEqual(paused?.monitoringStoppedAtMs, 1_700_000_000_000)
+    }
 }

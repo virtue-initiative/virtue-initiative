@@ -38,13 +38,13 @@ fn blocking_requests_are_persisted_before_they_return() {
         // A failed assertion must still stop the loop, or the scope never ends.
         let _stop = StopOnDrop(|| daemon.request_stop());
 
-        daemon.note_user_stop("test");
+        daemon.note_user_stop("test").expect("note_user_stop");
         assert!(
             persisted(&scenario).lifecycle.monitoring_stopped,
             "note_user_stop"
         );
 
-        daemon.note_user_start();
+        daemon.note_user_start().expect("note_user_start");
         assert!(
             !persisted(&scenario).lifecycle.monitoring_stopped,
             "note_user_start"
@@ -851,17 +851,116 @@ fn note_user_start_without_a_stop_sends_nothing_and_keeps_the_schedule() {
     assert_eq!(missed_alerts(&scenario), 1);
 }
 
-// CORE-022: a restart after a user stop sends user_start.
+// CORE-033, CORE-022: a restart leaves a user stop in place and sends no user_start.
 #[test]
-fn restarting_after_a_user_stop_sends_user_start() {
+fn restarting_after_a_user_stop_stays_stopped() {
     let mut first = held_scenario();
     first.at_t(T0 + 1_000).note_user_stop("test").tick();
 
-    let second =
+    let mut second =
         Scenario::authenticated_with_state_dir_at(first.state_dir_path().to_path_buf(), T0 + 5_000);
+    hold_batches(&mut second);
+    second.tick();
 
-    assert!(!second.state().lifecycle.monitoring_stopped);
-    assert_eq!(queued_count(&second, "user_start"), 1);
+    assert!(second.state().lifecycle.monitoring_stopped);
+    assert!(second.status().monitoring_stopped);
+    assert_eq!(second.status().monitoring_stopped_at_ms, Some(T0 + 1_000));
+    assert_eq!(queued_count(&second, "user_start"), 0);
+}
+
+// CORE-011, CORE-022: a stop or start whose caller timed out is never applied
+// later, so monitoring stays as the failed call left it.
+#[test]
+fn a_stop_or_start_that_timed_out_is_not_applied_later() {
+    let mut scenario = held_scenario();
+    scenario
+        .daemon
+        .set_request_timeout_for_test(Duration::from_millis(50));
+
+    // No loop runs, so the stop times out while still queued.
+    assert!(scenario.daemon.note_user_stop("test").is_err());
+    scenario.daemon.tick_once();
+    assert!(
+        !scenario.status().monitoring_stopped,
+        "the stop was skipped"
+    );
+    assert!(!persisted(&scenario).lifecycle.monitoring_stopped);
+    assert_eq!(queued_count(&scenario, "user_stop"), 0);
+
+    let mut scenario = held_scenario();
+    scenario.at_t(T0 + 1_000).note_user_stop("test").tick();
+    hold_batches(&mut scenario);
+    scenario.tick();
+    scenario
+        .daemon
+        .set_request_timeout_for_test(Duration::from_millis(50));
+    assert!(scenario.daemon.note_user_start().is_err());
+    scenario.daemon.tick_once();
+    assert!(
+        scenario.status().monitoring_stopped,
+        "the start was skipped"
+    );
+    assert_eq!(queued_count(&scenario, "user_start"), 0);
+}
+
+// CORE-011, CORE-022: a stop or start that could not be saved fails and does
+// not take effect.
+#[cfg(unix)]
+#[test]
+fn a_stop_or_start_that_cannot_be_saved_fails_and_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scenario = held_scenario();
+    let dir = scenario.state_dir_path().to_path_buf();
+    let set_mode =
+        |mode| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    set_mode(0o555);
+    let _restore = StopOnDrop(|| set_mode(0o755));
+    if std::fs::write(dir.join("probe"), b"").is_ok() {
+        eprintln!("skipped: a read-only folder is still writable here (running as root?)");
+        return;
+    }
+
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let daemon = &scenario.daemon;
+        let _stop = StopOnDrop(|| daemon.request_stop());
+
+        let err = daemon
+            .note_user_stop("test")
+            .expect_err("the stop was not saved");
+        assert_eq!(err.code(), "failed");
+        let details = err.details().unwrap_or_default();
+        assert!(details.contains("could not be saved"), "{details}");
+        assert!(
+            !daemon.status().monitoring_stopped,
+            "the stop is not in effect"
+        );
+
+        daemon.request_stop();
+        handle.join().expect("loop must stop cleanly");
+    });
+    set_mode(0o755);
+    assert!(!persisted(&scenario).lifecycle.monitoring_stopped);
+
+    // The same for a start: stop for real, then fail to resume.
+    let mut scenario = held_scenario();
+    scenario.at_t(T0 + 1_000).note_user_stop("test").tick();
+    let dir = scenario.state_dir_path().to_path_buf();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    std::thread::scope(|scope| {
+        let handle = scope.spawn(|| scenario.daemon.run_forever());
+        let daemon = &scenario.daemon;
+        let _stop = StopOnDrop(|| daemon.request_stop());
+
+        assert!(daemon.note_user_start().is_err());
+        assert!(daemon.status().monitoring_stopped, "still stopped");
+
+        daemon.request_stop();
+        handle.join().expect("loop must stop cleanly");
+    });
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(persisted(&scenario).lifecycle.monitoring_stopped);
 }
 
 // CORE-022: queue_note_user_start does not wait for a loop and is applied before anything queued after it.
@@ -874,7 +973,7 @@ fn queue_note_user_start_is_applied_before_requests_queued_after_it() {
     assert!(scenario.state().lifecycle.monitoring_stopped);
 
     let started = Instant::now();
-    scenario.daemon.queue_note_user_start();
+    scenario.daemon.queue_note_user_start("test");
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "the queued form must not wait for a loop"

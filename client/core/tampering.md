@@ -17,7 +17,7 @@ when:
 - a suspend accounts for essentially the whole gap. The core detects a suspend by comparing the
   boot clock, which counts time suspended, with a clock that doesn't. Suspend evidence can
   excuse a gap by itself, and it never blocks a login or logout excuse;
-- monitoring was stopped from the app (see below).
+- monitoring was stopped from the app and has not been resumed (see below).
 
 An alert (`UploadKind::ScreenshotMissed`, `HIGH_RISK_LIFECYCLE_ALERT`) fires when a single entry
 exceeds 2 minutes, or when the non-negative entries add up to more than 5 minutes. The array is
@@ -27,11 +27,17 @@ cleared after each alert.
 
 - **Stopping monitoring from the app** (`Daemon::note_user_stop`, reached over IPC as
   `NoteUserStop` on Linux and macOS) sends a `UserStop` event at `EXTRA_HIGH_RISK` straight away
-  (CORE-011). It also excuses the next session's first late-wakeup check, so restarting isn't
-  reported a second time. A plain kill or termination signal gets no such excuse.
+  (CORE-011) and stops monitoring (CORE-033). The stop is saved in the state file
+  (`LifecycleState.monitoring_stopped`, with its time and source), so it lasts through restarts,
+  updates and reboots until the user resumes (`note_user_start`, which sends `UserStart`), signs
+  in or signs out. A stopped daemon keeps running but captures nothing, sends no heartbeat and
+  runs none of the checks on this page, so nothing it does while stopped is reported a second
+  time. It still uploads what is queued, above all the `UserStop` itself. A plain kill or
+  termination signal ends nothing and excuses nothing.
 - **Repeated restarts** (CORE-019): 20 daemon restarts within 10 minutes send a
   `repeated_restarts` event, at most once every 30 minutes. This catches a daemon that is killed
-  and restarted faster than the late-wakeup check can see.
+  and restarted faster than the late-wakeup check can see. Restarts while monitoring is stopped
+  are not counted.
 - **Capture failures** (CORE-006): five failed screenshots within 30 minutes send a
   `capture_failed` event at 80% risk, which is what a revoked screen-recording permission
   looks like.
@@ -69,6 +75,9 @@ These are accepted under the current threat model (see the non-goals in `docs/ov
 
 - **Quitting and never restarting** produces no next tick, so the core can't report it. Partners
   see it as a device that stops sending logs: it shows as offline, and their digest names it.
+- **A long stop** is reported once, by the `user_stop` email. After that a stopped device sends
+  nothing, not even a heartbeat, so partners see it the same way: offline, with its missing days
+  named in the digest.
 - **Uninstalling** sends nothing, for the same reason.
 - **Client-stored state is trusted.** Someone who edits `event_state.json` can hide a gap. The
   core makes no attempt to detect that.

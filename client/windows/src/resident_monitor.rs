@@ -6,7 +6,7 @@ use std::thread;
 use anyhow::Result;
 use serde::Serialize;
 use virtue_core::api::HttpApiClient;
-use virtue_core::{Daemon, ErrorCode, Reply, Request, SavedState};
+use virtue_core::{Daemon, ErrorCode, Reply, Request, SavedState, ServiceStatus};
 
 use crate::capture::WindowsPlatformHooks;
 use crate::config::{ClientPaths, build_core_config};
@@ -20,7 +20,7 @@ type WindowsDaemon = Daemon<WindowsPlatformHooks, HttpApiClient>;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorInfo {
-    /// `stopped`, `running`, `signed_out` or `error`.
+    /// `stopped`, `running`, `paused` (CORE-033), `signed_out` or `error`.
     pub state: String,
     pub last_error: Option<String>,
 }
@@ -116,11 +116,39 @@ pub fn stop_monitoring() -> Result<()> {
     Ok(())
 }
 
+/// Records the user stop, then stops the loop. A stop that could not be
+/// recorded fails with the core's message before anything stops, so
+/// monitoring keeps running (CLIENT-011). Already paused or signed out, there
+/// is nothing to record.
 pub fn stop_monitoring_from_tray_exit() -> Result<()> {
     if let Some(daemon) = current_daemon() {
-        daemon.note_user_stop("tray_stop_monitoring");
+        let status = daemon.status();
+        if status.is_authenticated && !status.monitoring_stopped {
+            let stop = Request::NoteUserStop {
+                source: "tray_stop_monitoring".to_string(),
+            };
+            if let Reply::Error(error) = daemon.handle(stop) {
+                tracing::warn!(
+                    code = %error.code,
+                    details = error.details.as_deref().unwrap_or(""),
+                    "could not record the stop"
+                );
+                return Err(anyhow::anyhow!(error.message));
+            }
+        }
     }
     stop_monitoring()
+}
+
+/// The app's monitor state for a running daemon's status (CLIENT-027).
+fn monitor_state(status: &ServiceStatus) -> &'static str {
+    if !status.is_authenticated {
+        "signed_out"
+    } else if status.monitoring_stopped {
+        "paused"
+    } else {
+        "running"
+    }
 }
 
 pub fn stop_monitoring_for_os_session_end() -> Result<()> {
@@ -134,13 +162,17 @@ pub fn monitor_info() -> MonitorInfo {
     let (daemon, start_error) = {
         let state = controller().state.lock().expect("monitor controller lock");
         (
-            state.worker.as_ref().map(|w| Arc::clone(&w.daemon)),
+            // A loop that ended, by dying, monitors nothing (CLIENT-011).
+            state
+                .worker
+                .as_ref()
+                .map(|w| (Arc::clone(&w.daemon), w.handle.is_finished())),
             state.start_error.clone(),
         )
     };
     let state = match (&daemon, &start_error) {
-        (Some(daemon), _) if daemon.status().is_authenticated => "running",
-        (Some(_), _) => "signed_out",
+        (Some((_, finished)), _) if *finished => "stopped",
+        (Some((daemon, _)), _) => monitor_state(&daemon.status()),
         (None, Some(_)) => "error",
         (None, None) => "stopped",
     };

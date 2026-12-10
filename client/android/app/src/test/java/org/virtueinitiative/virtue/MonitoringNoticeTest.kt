@@ -21,6 +21,16 @@ class MonitoringNoticeTest {
         assertTrue(off.opensAccessibilitySettings)
     }
 
+    // CLIENT-030, CORE-033: the notification says monitoring is paused while the user has paused it.
+    @Test
+    fun noticeSaysPausedWhilePaused() {
+        val paused = MonitoringNotice.text(accessibilityConnected = true, paused = true)
+        assertEquals("Monitoring paused", paused.text)
+        assertFalse(paused.opensAccessibilitySettings)
+        // With Accessibility off, fixing that comes first.
+        assertEquals("Monitoring stopped", MonitoringNotice.text(accessibilityConnected = false, paused = true).title)
+    }
+
     // CLIENT-030: a notification posted while Android would not show it comes back once it
     // would, and one the user dismissed while it could be seen stays dismissed.
     @Test

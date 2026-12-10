@@ -129,6 +129,15 @@ enum NativeBridge {
         request(CoreRequest.status)
     }
 
+    /// Whether this Mac is signed in, from the daemon or, while it is
+    /// stopped, the saved state (CORE-030).
+    static func isLoggedIn() -> Bool {
+        if case .status(let status) = status() {
+            return status.isAuthenticated
+        }
+        return false
+    }
+
     /// `server` is a self-hosted server address, or nil for the default
     /// server (CLIENT-034).
     static func login(email: String, password: String, deviceName: String, server: String?)
@@ -148,6 +157,12 @@ enum NativeBridge {
             CoreRequest.reportIssue(
                 message: message, contactEmail: contactEmail, includeLogs: includeLogs)
         ).errorMessage
+    }
+
+    /// Resumes paused monitoring (CORE-022). Returns the core's message when
+    /// it failed, or nil.
+    static func requestUserStart() -> String? {
+        request(CoreRequest.noteUserStart).errorMessage
     }
 
     /// Runs a forced capture and waits for its batch to land. The core

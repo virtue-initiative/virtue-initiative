@@ -192,9 +192,26 @@ request stays queued until a loop consumes it, it must not be sent while no
 loop is running (CORE-014).
 
 Blocking on the reply means a request can only be served once the loop is
-running. A caller that is about to start the loop itself (Android's restart)
-therefore uses `queue_note_user_start()`, which only enqueues the resume; the
-loop applies it ahead of anything queued after it (CORE-022).
+running. A caller that is about to start the loop itself (Android's restart
+after Accessibility comes back on) therefore uses
+`queue_note_user_start(only_source)`, which only enqueues the resume, and
+resumes only a stop recorded with that source; the loop applies it ahead of
+anything queued after it (CORE-022).
+
+`note_user_stop` and `note_user_start` must not take effect when they
+report failure (CORE-011). Each carries a `Ticket` that the loop takes
+before applying it and the caller cancels when it times out, so a request
+given up on is skipped rather than applied late. Their request batch runs
+through `with_locked_state_checked(true, …)`, which reports a failed persist
+to them and leaves the in-memory state as it was read, so nothing unsaved
+shows in `status` either.
+
+A user stop is a state, not an event: `LifecycleState.monitoring_stopped`
+(with `stopped_at_ms` and `stopped_source`) lives in the state file, and
+nothing but `note_user_start`, `login` or `logout` clears it. Constructing a
+`Daemon` never does. While it is set, `run_phases` skips everything that
+records something of its own (lifecycle, capture, heartbeat, capture
+failures, DNS filter checks) and only uploads what is queued (CORE-033).
 
 A platform with no thread that can stay alive between calls uses
 `tick_once()` instead of `run_forever()`: it applies whatever requests are
@@ -253,7 +270,9 @@ version, in order, from the saved version up to `DAEMON_STATE_VERSION`.
 Version 0 means nothing saved yet (a missing or unparseable file, or a
 logout's reset via `DaemonState::initial`), and 0 → 1 changes no data,
 because clients before CORE-016's versioning rule saved 0 with data already
-in the version 1 format. A file from a newer client keeps its version and
+in the version 1 format. 1 → 2 gives a stop saved without a source (by a
+client before CORE-033) the source `legacy_stop`, so it stays stopped and
+ends like any other user stop. A file from a newer client keeps its version and
 runs no steps. A breaking change to the shape bumps `DAEMON_STATE_VERSION`
 and adds its step to `upgrade`.
 

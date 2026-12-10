@@ -232,7 +232,7 @@ struct ContentView: View {
             }
             .keyboardShortcut("w", modifiers: .command)
             Button("Quit") {
-                if coordinator.loggedIn {
+                if coordinator.loggedIn && !coordinator.isPaused {
                     showStopConfirmation = true
                 } else {
                     coordinator.stopMonitoringAndQuit()
@@ -282,13 +282,14 @@ private struct WebsiteLink: View {
 /// The window's state, first match wins (CLIENT-006). Screen Recording comes
 /// first because CLIENT-025 asks for it before sign-in.
 enum HomeState {
-    case needsScreenRecording, signedOut, stopped, starting, active
+    case needsScreenRecording, signedOut, stopped, paused, starting, active
 
     var headline: String {
         switch self {
         case .needsScreenRecording: return "Screen Recording off"
         case .signedOut: return "Signed out"
         case .stopped: return "Monitoring stopped"
+        case .paused: return "Monitoring paused"
         case .starting: return "Starting…"
         case .active: return "Monitoring active"
         }
@@ -298,7 +299,7 @@ enum HomeState {
         switch self {
         case .needsScreenRecording, .stopped: return .bad
         case .signedOut: return .neutral
-        case .starting: return .warn
+        case .paused, .starting: return .warn
         case .active: return .good
         }
     }
@@ -309,6 +310,7 @@ extension MonitoringCoordinator {
         if needsScreenRecording { return .needsScreenRecording }
         if !loggedIn { return .signedOut }
         if unexpectedStopMessage != nil { return .stopped }
+        if isPaused { return .paused }
         if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
         return .starting
     }
@@ -326,7 +328,7 @@ private struct HomeView: View {
                     ScreenRecordingSteps(coordinator: coordinator)
                 case .signedOut:
                     SignInForm(coordinator: coordinator)
-                case .stopped, .starting, .active:
+                case .stopped, .paused, .starting, .active:
                     StatusFocus(coordinator: coordinator, onStop: onStop)
                 }
             }
@@ -558,6 +560,20 @@ private struct StatusFocus: View {
                         coordinator.restartApp()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                } else if state == .paused {
+                    // CLIENT-011: resumes without asking.
+                    Button("Resume Monitoring") {
+                        coordinator.resumeMonitoring()
+                    }
+                    .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    .disabled(coordinator.isResuming)
+                    if let error = coordinator.resumeError {
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(VirtueBrand.bad)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else {
                     Button(partnersTitle) {
                         openURL(partnersURL)
@@ -584,6 +600,7 @@ private struct StatusFocus: View {
         switch state {
         case .active: return "checkmark"
         case .stopped: return "exclamationmark"
+        case .paused: return "pause"
         default: return "ellipsis"
         }
     }
@@ -593,6 +610,11 @@ private struct StatusFocus: View {
         case .stopped:
             return (coordinator.unexpectedStopMessage ?? "")
                 .replacingOccurrences(of: "\n\n", with: " ")
+        case .paused:
+            guard let since = coordinator.coreStatus?.monitoringStoppedAtMs else {
+                return "Monitoring is paused on this device."
+            }
+            return "Monitoring has been paused on this device since \(shortTime(since))."
         case .active:
             let last =
                 coordinator.coreStatus?.lastScreenshotAtMs.map {

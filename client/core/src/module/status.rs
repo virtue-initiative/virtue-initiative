@@ -19,6 +19,11 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
     ServiceStatus {
         is_authenticated: state.auth.device_credentials.is_some(),
         is_running,
+        monitoring_stopped: state.lifecycle.monitoring_stopped,
+        monitoring_stopped_at_ms: state
+            .lifecycle
+            .stopped_at_ms
+            .filter(|_| state.lifecycle.monitoring_stopped),
         account_email: state.auth.account_email.clone(),
         device_id: state
             .auth

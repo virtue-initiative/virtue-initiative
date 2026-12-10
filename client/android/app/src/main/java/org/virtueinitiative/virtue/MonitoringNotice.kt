@@ -9,8 +9,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class NoticeText(val title: String, val text: String, val opensAccessibilitySettings: Boolean)
 
 object MonitoringNotice {
-    fun text(accessibilityConnected: Boolean): NoticeText =
-        if (accessibilityConnected) {
+    fun text(accessibilityConnected: Boolean, paused: Boolean = false): NoticeText =
+        if (accessibilityConnected && paused) {
+            NoticeText("Virtue", "Monitoring paused", false)
+        } else if (accessibilityConnected) {
             NoticeText("Virtue", "Monitoring active", false)
         } else {
             NoticeText("Monitoring stopped", "Accessibility is off. Tap to turn it on.", true)

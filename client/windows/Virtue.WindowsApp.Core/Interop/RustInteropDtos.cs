@@ -51,12 +51,14 @@ public sealed record MonitorStatusPayload(
     long? BatchWindowSeconds = null,
     string? LogDirectory = null,
     string? WebAppUrl = null,
-    AnnouncementPayload? Announcement = null);
+    AnnouncementPayload? Announcement = null,
+    bool MonitoringStopped = false,
+    long? MonitoringStoppedAtMs = null);
 
 /// <summary>
 /// What a "Test Screenshot" run actually did, once its batch has had a chance
 /// to reach the server. <c>Outcome</c> is the stable code
-/// (<c>uploaded</c>/<c>not_captured</c>/<c>pending</c>); <c>Message</c> is the
+/// (<c>uploaded</c>/<c>not_captured</c>/<c>paused</c>/<c>pending</c>); <c>Message</c> is the
 /// wording every platform shows, from <c>virtue_core::force_capture</c>.
 /// </summary>
 public sealed record ForceCapturePayload(
@@ -98,5 +100,7 @@ public static class StatusPayloads
             BatchWindowSeconds: status.BatchWindowSeconds,
             LogDirectory: info.LogDirectory,
             WebAppUrl: status.WebAppUrl,
-            Announcement: status.Announcement);
+            Announcement: status.Announcement,
+            MonitoringStopped: status.MonitoringStopped,
+            MonitoringStoppedAtMs: status.MonitoringStopped ? status.MonitoringStoppedAtMs : null);
 }

@@ -91,6 +91,9 @@ public struct CoreServiceStatus: Decodable {
     public let captureIntervalSeconds: Int64?
     public let batchWindowSeconds: Int64?
     public let announcement: CoreAnnouncement?
+    /// The user paused monitoring (CORE-033), and since when.
+    public let monitoringStopped: Bool?
+    public let monitoringStoppedAtMs: Int64?
     /// The version of the requests and replies the core speaks (CORE-030),
     /// nil from a core older than that.
     public let protocolVersion: Int?
@@ -118,6 +121,8 @@ public struct CoreServiceStatus: Decodable {
         case captureIntervalSeconds = "capture_interval_seconds"
         case batchWindowSeconds = "batch_window_seconds"
         case announcement
+        case monitoringStopped = "monitoring_stopped"
+        case monitoringStoppedAtMs = "monitoring_stopped_at_ms"
         case protocolVersion = "protocol_version"
     }
 

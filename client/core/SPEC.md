@@ -37,7 +37,7 @@ Its clock MUST be the server's time, read from the `Date` header of each API res
 
 When a response's time is more than 2 seconds from the daemon's clock, the daemon MUST move its clock to the response's time. It MUST move the next wakeup time, and every persisted time that later work is scheduled or measured from, by the same amount, so the correction neither holds off nor brings forward scheduled work. Events already recorded MUST keep their times. A correction made while the daemon starts, before it has recorded anything, MUST NOT move anything.
 
-Any other correction of more than 5 minutes MUST send an `alert` event (risk 80%) saying how far the clock was off. It MUST NOT be sent where `lifecycle_enabled` is false (CORE-002).
+Any other correction of more than 5 minutes MUST send an `alert` event (risk 80%) saying how far the clock was off. It MUST NOT be sent where `lifecycle_enabled` is false (CORE-002) or while monitoring is stopped (CORE-033).
 
 ## CORE-002 Tamper detection
 
@@ -60,7 +60,17 @@ Login and logout times MUST be compared with the daemon's clock as the platform 
 
 Tamper detection MUST be skipped, recording nothing, on a platform whose hooks report `lifecycle_enabled` as false (iOS, which has no boot or session signal to compare against).
 
-A user-initiated stop MUST excuse the gap that follows it — the lateness check MUST be skipped once, rather than recorded, so restarting after it isn't also reported as tampering on top of the user-stop alert. This skip MUST apply to the first tick of the monitoring session that follows the daemon actually stopping and restarting, not to any tick that runs beforehand in the same still-running session (e.g. while an already-requested stop is still being processed) — a tick that happens before the daemon has actually stopped isn't the gap being excused, and consuming the excuse there would leave the real gap unprotected. A stop MUST NOT be excused this way merely because the process exited cleanly (e.g. a caught termination signal) — only an actual user-initiated stop, since anything broader would let simply killing the process defeat tamper detection.
+A user stop MUST excuse the gap it causes, so the stopped time isn't also reported as tampering on top of the user-stop alert: while monitoring is stopped (CORE-033) the lateness check MUST be skipped, recording nothing, and resuming MUST start the schedule afresh, so the first tick after it has no wakeup to be late for. A gap MUST NOT be excused this way merely because the process exited cleanly (e.g. a caught termination signal), and a restart MUST NOT end a stop: only an actual user stop excuses a gap, since anything broader would let simply killing the process defeat tamper detection.
+
+## CORE-033 Stopped monitoring
+
+A user stop (CORE-011) stops monitoring until the user resumes it. The daemon MUST persist that monitoring is stopped, when the stop began and the stop's `source` with the rest of its state (CORE-016), so that restarting the process, an update or a reboot leaves monitoring stopped.
+
+While monitoring is stopped the daemon MUST NOT capture screenshots, a forced capture (CORE-021) included, and MUST NOT send heartbeats (CORE-006), report system login or logout times (CORE-006), count capture failures (CORE-006), run DNS filter checks (CORE-029), run tamper detection (CORE-002), record restarts (CORE-019) or send the clock-correction alert (CORE-027). The next screenshot draw, heartbeat and DNS filter check MUST NOT pull the wakeup time earlier then (CORE-020). It MUST still upload what is queued, the `user_stop` itself above all, refresh device settings, keep its clock (CORE-027) and serve every client request (CORE-007). A stopped daemon MUST keep running and wait for requests rather than exit on its own, so a service manager doesn't restart it over and over. A platform MAY still stop it, as macOS Quit and Windows Exit do (CLIENT-011); what is still queued then goes out at the next start.
+
+Only `note_user_start` (CORE-022), `login` (CORE-008) and `logout` (CORE-009) MAY end a stop. Constructing the daemon, starting the process or starting its loop again MUST NOT end one, and the core MUST NOT call `note_user_start` itself. A `note_user_stop` while monitoring is already stopped MUST change nothing and send nothing, so the stop keeps its first time and source.
+
+A state file from a client before this section (state version 1) can hold a stop with no `source`. The upgrade step from version 1 to 2 (CORE-016) MUST keep such a stop and give it the source `legacy_stop`, so an upgrade never resumes monitoring on its own and the stop then ends like any other: by `note_user_start`, `login` or `logout`, but not by a resume limited to another source (CORE-022).
 
 ## CORE-003 Screenshots
 
@@ -127,7 +137,7 @@ When the daemon detects that the System Login time changed, it MUST send a "syst
 
 When the daemon detects thtat hte System Logout time changed, it MUST send a "system logout at" event (risk 0%).
 
-While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours.
+While authenticated, and while monitoring is not stopped (CORE-033), the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours. A stopped device sends nothing, so partners see the days it was stopped as days without logs.
 
 When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
 
@@ -158,7 +168,7 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 - A request that fails MUST get `Error { code, message, details? }` in its place, carrying the error as CORE-032 describes. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
 - The names and fields of the requests the socket carried before this section MUST stay as they were, so an app and a daemon from either side of an upgrade still understand each other's older requests. A field added to a request MUST be optional.
 - Logs MUST NOT contain the `Login` password, including when the request cannot be decoded.
-- `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured` or `pending`, and `message` the matching CLIENT-008 wording.
+- `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured`, `paused` (CORE-033) or `pending`, and `message` the matching CLIENT-008 wording.
 - `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "Describe the issue before sending the report." before anything is sent.
 - When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`. Over the socket, any failure to connect MUST count as the daemon not running; only a daemon that accepts the connection and then fails to answer is reported as a failure.
 - A platform that drives the daemon with `tick_once` (CORE-015) MUST answer through `handle_once(request) -> reply`, which applies a request the loop would apply with one `tick_once` on the caller's thread, then replies. Its `ForceCapture` reply MUST NOT wait beyond that tick.
@@ -185,6 +195,7 @@ MUST best-effort revoke the device session with the API, and MUST reset all pers
 ```
 status() -> {
   is_authenticated, is_running,
+  monitoring_stopped, monitoring_stopped_at_ms,
   account_email, device_id, device_name, partner_count,
   pending_hash_count, pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
@@ -198,6 +209,7 @@ status() -> {
 MUST return, without blocking on the loop:
 
 - `is_authenticated` / `is_running` — whether device credentials are stored, and whether the loop is running.
+- `monitoring_stopped` / `monitoring_stopped_at_ms` — whether monitoring is stopped (CORE-033), and when the stop began. The time MUST be absent while monitoring is not stopped, and MAY be absent for a stop recorded by a client from before this rule.
 - `account_email`, `device_id`, `device_name` — the account and device this install is registered as, where known.
 - `partner_count` — the number of partners this device wraps batch keys for: the number of wrapping keys minus the owner's own key. MUST be absent when device settings have never been fetched, which is distinct from a count of zero.
 - `pending_hash_count` / `pending_batch_count` — the number of events waiting to be uploaded to the hash server, and the number waiting to go out in a batch. `pending_request_count` is retained as the coarser combined figure.
@@ -218,13 +230,13 @@ Every field except `is_running` MUST be derivable from persisted state plus the 
 
 `note_user_stop(source)`
 
-MUST record that the user explicitly stopped monitoring while it was expected to be running (see §2's `user_stop` alert).
+MUST record that the user explicitly stopped monitoring: it MUST send a `user_stop` event (risk 90%) and stop monitoring (CORE-033), keeping `source` as the stop's source. MUST return an error when the loop did not apply the request or could not persist it (CORE-016), so a platform can refuse to stop monitoring when the stop was not recorded (CLIENT-011). Monitoring MUST then be left as it was: a request the caller gave up waiting for MUST NOT be applied later, and a stop that could not be persisted MUST NOT stay in effect.
 
 ### CORE-022 note_user_start
 
 `note_user_start()`
 
-MUST record that monitoring has resumed after a prior `note_user_stop`, so tamper detection (CORE-002) resumes, and MUST send a `user_start` event. A no-op, sending nothing, when no stop is active. The core MUST also offer `queue_note_user_start()`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it. A caller that is itself about to start the loop (Android's accessibility service restarting it) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
+MUST end a stop (CORE-033), so capture and tamper detection (CORE-002) resume, and MUST send a `user_start` event. A no-op, sending nothing, when monitoring is not stopped. MUST return an error, leaving monitoring as it was, in the same cases as `note_user_stop` (CORE-011). The core MUST also offer `queue_note_user_start(only_source)`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it, and which ends only a stop recorded with `only_source`, leaving a stop from any other source in place. A caller that is itself about to start the loop (Android's accessibility service restarting it after an `accessibility_off` stop) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
 
 ### CORE-012 queue_upload
 
@@ -254,7 +266,7 @@ MUST apply and persist any currently-queued requests, then MUST run exactly one 
 
 `force_capture_now()`
 
-MUST take a screenshot on the next tick even if one is not yet due, still honoring the locked/screensaver gate, and MUST then force the batch holding it to upload as `flush_batch_now` does.
+MUST take a screenshot on the next tick even if one is not yet due, still honoring the locked/screensaver gate, and MUST then force the batch holding it to upload as `flush_batch_now` does. While monitoring is stopped (CORE-033) it MUST NOT take one, and MUST still force the upload.
 
 A platform that drives the daemon with `tick_once` has no loop to service this request while the caller waits for it. It MUST instead send the `ForceCapture` request with `handle_once` (CORE-030), whose one tick takes the screenshot and uploads its batch.
 
@@ -287,7 +299,8 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 The daemon SHOULD track the timestamps of its own restarts, pruned to a
 rolling 10-minute window, and SHOULD alert once 20 restarts fall within that
-window, regardless of user-stop status. A restart exactly 10 minutes old is
+window. A restart while monitoring is stopped (CORE-033) MUST NOT be recorded
+or alerted on, since partners already know monitoring is off. A restart exactly 10 minutes old is
 still within it. Alerts MUST be rate-limited to at most one per 30 minutes,
 and one is allowed again exactly 30 minutes after the last. The restart-timestamps array MUST be cleared once
 the threshold is reached, alert sent or not. The event SHOULD be called

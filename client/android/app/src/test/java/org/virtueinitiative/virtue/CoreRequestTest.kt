@@ -39,6 +39,7 @@ class CoreRequestTest {
         assertSameJson(example("requests", "status"), CoreRequest.STATUS)
         assertSameJson(example("requests", "logout"), CoreRequest.LOGOUT)
         assertSameJson(example("requests", "force_capture"), CoreRequest.FORCE_CAPTURE)
+        assertSameJson(example("requests", "note_user_start"), CoreRequest.NOTE_USER_START)
         assertSameJson(
             example("requests", "login"),
             CoreRequest.login("ada@example.org", "correct horse", "Ada's laptop", "virtue.example.org"),
@@ -71,16 +72,18 @@ class CoreRequestTest {
         assertEquals(true, status.getBoolean("is_authenticated"))
         assertEquals("ada@example.org", status.getString("account_email"))
         assertEquals("dev_0123", status.getString("device_id"))
+        assertEquals(true, status.getBoolean("monitoring_stopped"))
         assertEquals(1765000002000L, status.getLong("last_screenshot_at_ms"))
         assertEquals("virtue.example.org", status.getString("remembered_server"))
         assertEquals("https://app.example.org", status.getString("web_app_url"))
         assertEquals("urgent", status.getJSONObject("announcement").getString("level"))
-        assertEquals(2, status.getInt("protocol_version"))
+        assertEquals(3, status.getInt("protocol_version"))
 
         val captured = reply("captured")
         assertEquals("Captured", captured.kind)
         assertEquals("not_captured", captured.body?.getString("outcome"))
         assertEquals("No screenshot was taken because the screen was locked.", captured.body?.getString("message"))
+        assertEquals("paused", reply("captured_paused").body?.getString("outcome"))
 
         assertEquals("Sign in failed. Server error.", reply("error").errorMessage)
         assertEquals("not_running", reply("error_not_running").body?.getString("code"))
