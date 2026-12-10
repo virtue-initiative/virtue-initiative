@@ -9,7 +9,7 @@
 
 use virtue_core::module::upload::Upload;
 use virtue_core::testing::Scenario;
-use virtue_core::{CoreError, StatusSkipReason, UploadKind};
+use virtue_core::{CoreError, Reply, Request, StatusSkipReason, UploadKind};
 
 // ── Basic unauthenticated loop ────────────────────────────────────────────────
 
@@ -103,63 +103,32 @@ fn user_stop_emits_high_risk_upload() {
     );
 }
 
-// CORE-002, CORE-022: the user stop excuse covers the first tick after a real restart.
+// CORE-002, CORE-033: a restart while stopped is not reported, and resuming
+// an hour later excuses the stopped time.
 #[test]
-fn user_stop_excuse_survives_across_a_real_restart_not_just_the_next_tick() {
-    // Regression test: `note_user_stop`'s excuse was previously consumed by
-    // whatever tick ran next -- even one firing while the daemon is still
-    // shutting down, well before the process actually exits -- leaving the
-    // real stopped-time gap unprotected and reported as tampering on the
-    // next launch. See CORE-002 and `lifecycle::note_user_start`.
+fn a_stop_excuses_a_restart_and_the_time_until_the_resume() {
     let mut scenario1 = Scenario::authenticated();
     scenario1.at_t(0).tick(); // establishes a schedule
     scenario1.note_user_stop("test");
-
-    // A couple of ticks happen before the process actually exits (e.g.
-    // while `request_stop` is being serviced) -- these must not consume the
-    // excuse.
     scenario1.at_t(100).tick();
-    scenario1.at_t(200).tick();
     assert!(scenario1.state().lifecycle.monitoring_stopped);
 
     let state_dir = scenario1.state_dir_path().to_path_buf();
 
-    // Time passes while the process is down, then it restarts -- a fresh
-    // `Daemon::new` via a fresh `Scenario`, exactly like a real relaunch.
+    // The process restarts: a fresh `Daemon::new` via a fresh `Scenario`,
+    // exactly like a real relaunch. The stop is still in force.
     let mut scenario2 = Scenario::authenticated_with_state_dir(state_dir);
+    assert!(scenario2.state().lifecycle.monitoring_stopped);
+    scenario2.at_t(1_800_000).tick();
+
+    // The user resumes an hour after the old schedule.
+    scenario2.at_t(3_600_000).note_user_start().tick();
+
     assert!(!scenario2.state().lifecycle.monitoring_stopped);
-
-    // Push the next screenshot draw well past this test's tick, and drop the
-    // `UserStart` event `Daemon::new` just queued (covered precisely by
-    // `lifecycle::tests::ticks_before_the_daemon_actually_stops_do_not_consume_the_excuse`),
-    // so the only possible source of an upload below is the lifecycle
-    // late-wakeup alert this test is checking for.
-    scenario2.with_state_mut(|s| {
-        s.screenshot.next_screenshot_at_ms = Some(1_000_000_000);
-        s.upload.pending_hash_events.clear();
-        s.upload.pending_batch_events.clear();
-        s.upload.force_flush = false;
-        s.upload.bypass_lock = false;
-    });
-
-    let uploads_before = {
-        let s = scenario2.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
-
-    // First tick of the new session, an hour after the old schedule -- must
-    // still be excused rather than reported as a missed wakeup.
-    scenario2.at_t(3_600_000).tick();
-
-    let uploads_after = {
-        let s = scenario2.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
-    assert_eq!(
-        uploads_before, uploads_after,
-        "the gap caused by a legitimate user stop must not be reported as a missed wakeup on restart"
+    assert!(
+        scenario2.state().lifecycle.late_wakeups.is_empty(),
+        "the gap caused by a legitimate user stop must not be reported as a missed wakeup"
     );
-    assert!(scenario2.state().lifecycle.late_wakeups.is_empty());
 }
 
 // ── Late-wakeup model (CORE-002) ─────────────────────────────────
@@ -473,9 +442,10 @@ fn forced_capture_flushes_the_batch_without_waiting_for_the_interval() {
     );
 }
 
-// CORE-015, CORE-021: tick_once with a forced capture.
+// CORE-015, CORE-021, CORE-030: with no loop, a ForceCapture request
+// captures and uploads in the one tick that applies it, and says so.
 #[test]
-fn tick_once_forced_captures_and_uploads_without_a_loop_thread() {
+fn a_force_capture_without_a_loop_captures_uploads_and_replies() {
     let mut scenario = Scenario::authenticated();
     scenario.at_t(0).tick();
     scenario.with_state_mut(|s| {
@@ -485,12 +455,16 @@ fn tick_once_forced_captures_and_uploads_without_a_loop_thread() {
     let batches_before = scenario.api.state().batch_uploads.len();
 
     scenario.at_t(1_000);
-    scenario.daemon.tick_once_forced();
+    let reply = scenario.daemon.handle_once(Request::ForceCapture);
 
     assert!(
         scenario.api.state().batch_uploads.len() > batches_before,
-        "tick_once_forced should capture and flush a batch even though neither is due"
+        "the forced capture should capture and flush a batch even though neither is due"
     );
+    match reply {
+        Reply::Captured { outcome, .. } => assert_eq!(outcome, "uploaded"),
+        other => panic!("expected Captured, got {other:?}"),
+    }
 }
 
 // ── Upload: batching ──────────────────────────────────────────────────────────

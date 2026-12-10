@@ -297,6 +297,12 @@ object AccessibilitySetupGuide {
             if (sdk >= Build.VERSION_CODES.S) R.string.a11y_section_downloaded_apps
             else R.string.a11y_section_downloaded_services
         )
+        // Some phones name the section differently from Android 12 on.
+        val sectionAside = if (sdk >= Build.VERSION_CODES.S) {
+            context.getString(R.string.a11y_section_installed_apps_aside)
+        } else {
+            ""
+        }
         val toggleLabel = if (sdk >= Build.VERSION_CODES.S) {
             context.getString(R.string.a11y_toggle_use_service_named, serviceLabel)
         } else {
@@ -313,7 +319,7 @@ object AccessibilitySetupGuide {
                 Step(
                     title = context.getString(R.string.a11y_step_toggle_title),
                     body = join(
-                        html(context.getString(R.string.a11y_step_open_body, section, serviceLabel)),
+                        html(context.getString(R.string.a11y_step_open_body, section, serviceLabel, sectionAside)),
                         html(context.getString(R.string.a11y_step_toggle_body, toggleLabel)),
                         allowBody,
                         backBody,
@@ -340,7 +346,7 @@ object AccessibilitySetupGuide {
         return listOf(
             Step(
                 title = context.getString(R.string.a11y_step_open_title),
-                body = html(context.getString(R.string.a11y_step_open_body_restricted, section, serviceLabel)),
+                body = html(context.getString(R.string.a11y_step_open_body_restricted, section, serviceLabel, sectionAside)),
                 images = listOf(listImage()),
                 action = Action.ACCESSIBILITY_SETTINGS,
             ),

@@ -72,7 +72,8 @@ private enum ProcessDiagnostics {
 @_silgen_name("virtue_ios_native_init")
 private func virtue_ios_native_init(
     _ configDir: UnsafePointer<CChar>?,
-    _ dataDir: UnsafePointer<CChar>?
+    _ dataDir: UnsafePointer<CChar>?,
+    _ platformDetails: UnsafePointer<CChar>?
 ) -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -80,8 +81,9 @@ private func virtue_ios_native_init(
 private func virtue_ios_native_tick_once() -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
-@_silgen_name("virtue_ios_native_force_tick_once")
-private func virtue_ios_native_force_tick_once() -> UnsafeMutablePointer<CChar>?
+@_silgen_name("virtue_ios_native_request")
+private func virtue_ios_native_request(_ request: UnsafePointer<CChar>?)
+    -> UnsafeMutablePointer<CChar>?
 
 // swift-format-ignore: AlwaysUseLowerCamelCase
 @_silgen_name("virtue_ios_native_nsfw_run_count")
@@ -347,7 +349,8 @@ private final class SafariNativeRuntime {
     /// so nothing is lost — the next tick to actually run picks up whatever
     /// the latest stored frame is.
     ///
-    /// `forceCapture` runs the forced variant of the tick (CORE-021).
+    /// `forceCapture` sends a `ForceCapture` request instead of the plain
+    /// tick; the core applies it in one tick of its own (CORE-021, CORE-030).
     /// Returns whether a tick was actually scheduled, so a caller can hold
     /// on to a force request that a busy tick skipped.
     @discardableResult
@@ -385,12 +388,10 @@ private final class SafariNativeRuntime {
             // `tickInFlight` out from under a call that's still in progress.
             guard !expired else { return }
 
-            let tickError =
-                forceCapture
-                ? virtue_ios_native_force_tick_once()
-                : virtue_ios_native_tick_once()
             var tickMessage: String?
-            if let tickError {
+            if forceCapture {
+                tickMessage = Self.forceCapture()
+            } else if let tickError = virtue_ios_native_tick_once() {
                 tickMessage = String(cString: tickError)
                 virtue_ios_free_string(tickError)
             }
@@ -401,6 +402,24 @@ private final class SafariNativeRuntime {
             self.lock.unlock()
         }
         return true
+    }
+
+    /// Sends the core a `ForceCapture` request (CORE-030) and returns the
+    /// message of an `Error` reply, or nil for any other reply.
+    private static func forceCapture() -> String? {
+        guard let replyPtr = virtue_ios_native_request("\"ForceCapture\"") else {
+            return "the native layer returned no reply"
+        }
+        let reply = String(cString: replyPtr)
+        virtue_ios_free_string(replyPtr)
+        guard
+            let object = try? JSONSerialization.jsonObject(with: Data(reply.utf8))
+                as? [String: Any],
+            let error = object["Error"] as? [String: Any]
+        else {
+            return nil
+        }
+        return error["message"] as? String ?? "request failed"
     }
 
     private func initializeIfNeeded() -> String? {
@@ -430,9 +449,11 @@ private final class SafariNativeRuntime {
             return "failed to prepare runtime storage: \(error.localizedDescription)"
         }
 
+        // The extension sends no issue reports, so it has no platform
+        // details to give.
         let initError = configDir.path.withCString { configCString in
             dataDir.path.withCString { dataCString in
-                virtue_ios_native_init(configCString, dataCString)
+                virtue_ios_native_init(configCString, dataCString, "")
             }
         }
 

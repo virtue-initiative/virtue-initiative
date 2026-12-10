@@ -14,6 +14,8 @@ struct ReportBugSheet: View {
     @State private var includeLogs = true
     @State private var isSending = false
     @State private var errorText: String?
+    @State private var showNoEmailWarning = false
+    @FocusState private var emailFocused: Bool
 
     var body: some View {
         Form {
@@ -39,6 +41,7 @@ struct ReportBugSheet: View {
                     .autocorrectionDisabled()
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
+                    .focused($emailFocused)
             } header: {
                 Text("Contact email (optional)")
             }
@@ -63,7 +66,7 @@ struct ReportBugSheet: View {
                 Button(isSending ? "Sending…" : "Send Report") {
                     send()
                 }
-                .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true, capsule: true))
                 .disabled(
                     isSending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
@@ -76,6 +79,16 @@ struct ReportBugSheet: View {
         .navigationTitle("Report an Issue")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSending)
+        .alert(
+            "We can't reply to you without your email address.",
+            isPresented: $showNoEmailWarning
+        ) {
+            Button("Add Email", role: .cancel) {
+                // Focus does not take while the alert is still up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { emailFocused = true }
+            }
+            Button("Send Anyway") { submit() }
+        }
         .onAppear {
             if contactEmail.isEmpty {
                 contactEmail = coordinator.coreStatus?.accountEmail ?? ""
@@ -84,12 +97,22 @@ struct ReportBugSheet: View {
     }
 
     private func send() {
-        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedMessage.isEmpty else {
+        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorText = "Please describe the issue."
             return
         }
+        // Signed out with no email, there is no one to reply to (CLIENT-016).
+        if contactEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !coordinator.loggedIn
+        {
+            showNoEmailWarning = true
+            return
+        }
+        submit()
+    }
 
+    private func submit() {
+        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedEmail = contactEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         errorText = nil
         isSending = true

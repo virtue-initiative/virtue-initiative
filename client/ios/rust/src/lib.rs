@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use once_cell::sync::OnceCell;
 use serde::de::DeserializeOwned;
-use virtue_core::api::{BugReportRequest, HttpApiClient};
+use virtue_core::api::HttpApiClient;
 use virtue_core::module::status;
 use virtue_core::{
-    AuthState, Config, CoreError, CoreResult, Daemon, DaemonState, DeviceSettings, LifecycleHooks,
-    Screenshot, ScreenshotHooks, ServiceStatus,
+    Config, CoreError, CoreResult, Daemon, DaemonState, DeviceSettings, ErrorCode, LifecycleHooks,
+    Reply, ReportHooks, Request, SavedState, Screenshot, ScreenshotHooks, ServiceStatus,
 };
 
 static CORE: OnceCell<IosCore> = OnceCell::new();
@@ -41,10 +41,27 @@ type IosDaemon = Daemon<IosPlatformHooks, HttpApiClient>;
 struct IosCore {
     state_dir: PathBuf,
     daemon: Arc<IosDaemon>,
-    daemon_running: Mutex<bool>,
+    report: Arc<IosReport>,
     /// The last status built from the state file, with the file's modified
     /// time and length when it was read. See `status_from_state_file`.
     status_cache: Mutex<Option<((SystemTime, u64), ServiceStatus)>>,
+}
+
+/// What iOS adds to Report an Issue (CORE-030). The app passes its details
+/// in from `UIDevice`, which this crate cannot reach.
+struct IosReport {
+    platform_details: String,
+    log_dir: PathBuf,
+}
+
+impl ReportHooks for IosReport {
+    fn platform_details(&self) -> String {
+        self.platform_details.clone()
+    }
+
+    fn recent_logs(&self) -> Option<Vec<u8>> {
+        virtue_core::logging::recent_logs(&self.log_dir)
+    }
 }
 
 #[derive(Clone)]
@@ -212,13 +229,18 @@ pub extern "C" fn virtue_ios_default_batch_window_seconds() -> u64 {
 }
 
 #[no_mangle]
+/// `platform_details` is what Report an Issue sends (CORE-030), such as
+/// "iOS 17.5.1 (iPhone)". The Safari extension, which sends no reports,
+/// passes an empty string.
 pub extern "C" fn virtue_ios_native_init(
     config_dir: *const c_char,
     data_dir: *const c_char,
+    platform_details: *const c_char,
 ) -> *mut c_char {
     let result = (|| -> Result<()> {
         let config_dir = c_string_or_empty(config_dir);
         let data_dir = c_string_or_empty(data_dir);
+        let platform_details = c_string_or_empty(platform_details);
 
         fs::create_dir_all(&config_dir)
             .with_context(|| format!("failed to create config dir {config_dir}"))?;
@@ -236,10 +258,14 @@ pub extern "C" fn virtue_ios_native_init(
             let daemon = Daemon::new(config, IosPlatformHooks, api, state_path)
                 .map_err(|err| anyhow!("failed to construct daemon: {err}"))?;
 
+            let report = Arc::new(IosReport {
+                platform_details,
+                log_dir: state_dir.join("logs"),
+            });
             CORE.set(IosCore {
                 state_dir,
                 daemon: Arc::new(daemon),
-                daemon_running: Mutex::new(false),
+                report,
                 status_cache: Mutex::new(None),
             })
             .map_err(|_| anyhow!("core already initialized"))?;
@@ -251,229 +277,108 @@ pub extern "C" fn virtue_ios_native_init(
     into_c_result(result)
 }
 
-/// `server` is a self-hosted server address, or null for the default server
-/// (CLIENT-034).
+/// The one way the app and the Safari extension reach the core (CORE-030,
+/// CLIENT-015): takes a JSON request and returns its JSON reply, which the
+/// caller frees with `virtue_ios_free_string`.
+///
+/// Neither process keeps a loop running (CORE-015), so a request the loop
+/// would apply goes through `handle_once`, which applies it in one tick on
+/// the caller's thread. `Status` and `ReportIssue` are answered from the
+/// state file instead of this process's daemon: the other process may have
+/// changed it, such as the extension saving new settings or signing the
+/// device out (CLIENT-032, CLIENT-033).
 #[no_mangle]
-pub extern "C" fn virtue_ios_native_login(
-    email: *const c_char,
-    password: *const c_char,
-    device_name: *const c_char,
-    server: *const c_char,
-) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let email = c_string_or_empty(email);
-        let password = c_string_or_empty(password);
-        let device_name = c_string_or_empty(device_name);
-        let server = Some(c_string_or_empty(server)).filter(|s| !s.trim().is_empty());
-        let core = core()?;
-        core.daemon
-            .login(&email, &password, Some(&device_name), server.as_deref())
-            .map_err(|err| anyhow!(err.to_string()))?;
-        Ok(())
-    })();
-
-    into_c_result(result)
+pub extern "C" fn virtue_ios_native_request(request_json: *const c_char) -> *mut c_char {
+    let json = c_string_or_empty(request_json);
+    let reply = match core() {
+        Ok(core) => virtue_core::request::handle_json(&json, |request| {
+            let name = request.name();
+            let reply = match request {
+                Request::Status => match status_from_state_file(core) {
+                    Ok(status) => Reply::Status {
+                        status: Box::new(status),
+                    },
+                    Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
+                },
+                Request::ReportIssue { .. } => match saved_state(core) {
+                    Ok(saved) => saved.handle(request),
+                    Err(err) => Reply::error_details(ErrorCode::Failed, format!("{err:#}")),
+                },
+                other => core.daemon.handle_once(other),
+            };
+            log_failure(name, &reply);
+            reply
+        }),
+        Err(err) => Reply::error_details(ErrorCode::NotRunning, format!("{err:#}")).to_json(),
+    };
+    CString::new(reply)
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
 }
 
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_logout() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        core()?
-            .daemon
-            .logout()
-            .map_err(|err| anyhow!(err.to_string()))?;
-        Ok(())
-    })();
-
-    into_c_result(result)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_is_logged_in() -> bool {
-    core()
-        .map(|core| {
-            read_auth_state(&core.state_dir)
-                .device_credentials
-                .is_some()
-        })
-        .unwrap_or(false)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_get_device_id() -> *mut c_char {
-    let device_id = core().ok().and_then(|core| {
-        read_auth_state(&core.state_dir)
-            .device_credentials
-            .map(|d| d.device_id)
-    });
-
-    match device_id {
-        Some(value) => CString::new(value)
-            .map(CString::into_raw)
-            .unwrap_or(std::ptr::null_mut()),
-        None => std::ptr::null_mut(),
+/// CLIENT-015: the app shows a failed request's message; the log keeps the
+/// code and details behind it.
+fn log_failure(request: &str, reply: &Reply) {
+    if let Reply::Error(error) = reply {
+        tracing::warn!(
+            request,
+            code = %error.code,
+            details = error.details.as_deref().unwrap_or(""),
+            "request failed"
+        );
     }
 }
 
-/// Submits `POST /bug-report` (API-042). `contact_email` is treated as unset
-/// when blank. `platform_details` is gathered by the Swift side (via
-/// `UIDevice`) and passed straight through, mirroring the Android client's
-/// Kotlin-side `platformDetails` parameter — unlike Mac/Windows, there's no
-/// natural place to shell out for OS version info from this crate. Reads the
-/// device's refresh token straight off disk, same disk-fallback approach
-/// every other platform's `report-issue` flow uses, so a report can be
-/// attributed to this device even if it isn't currently signed in to a fresh
-/// `Daemon`; when `include_logs` is true, reads/redacts/trims the last two
-/// days of this device's own rotated log files (`<state_dir>/logs`) for the
-/// optional attachment.
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_report_issue(
-    message: *const c_char,
-    contact_email: *const c_char,
-    include_logs: bool,
-    platform_details: *const c_char,
-) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let message = c_string_or_empty(message).trim().to_string();
-        if message.is_empty() {
-            return Err(anyhow!("message is required"));
-        }
-        let contact_email = c_string_or_empty(contact_email);
-        let contact_email =
-            (!contact_email.trim().is_empty()).then(|| contact_email.trim().to_string());
-        let platform_details = c_string_or_empty(platform_details);
-
-        let credentials = read_auth_state(&core.state_dir).device_credentials;
-
-        let logs = include_logs
-            .then(|| virtue_core::logging::recent_logs(&core.state_dir.join("logs")))
-            .flatten();
-
-        let config = build_core_config(&core.state_dir);
-        let api = HttpApiClient::new(&config)?;
-        api.report_issue(
-            credentials.as_ref(),
-            &BugReportRequest {
-                message: &message,
-                contact_email: contact_email.as_deref(),
-                platform: "ios",
-                app_version: virtue_core::BUILD_LABEL,
-                platform_details: Some(&platform_details),
-            },
-            logs.as_deref(),
-        )
-        .context("failed to submit bug report")?;
-        Ok(())
-    })();
-    into_c_result(result)
-}
-
-/// Returns a JSON-serialized `ServiceStatus` (caller frees with
-/// `virtue_ios_free_string`), or null on failure. Built from the state file,
-/// not this process's daemon: the Safari extension's daemon runs in another
-/// process, and only the file carries what it saves, such as the settings
-/// and announcement from its last upload (CLIENT-032, CLIENT-033).
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_get_status_json() -> *mut c_char {
-    let json = (|| -> Result<String> {
-        let core = core()?;
-        Ok(serde_json::to_string(&status_from_state_file(core)?)?)
-    })();
-
-    match json {
-        Ok(value) => CString::new(value)
-            .map(CString::into_raw)
-            .unwrap_or(std::ptr::null_mut()),
-        Err(_) => std::ptr::null_mut(),
-    }
+fn saved_state(core: &IosCore) -> Result<SavedState<HttpApiClient>> {
+    let config = build_core_config(&core.state_dir);
+    Ok(SavedState {
+        config,
+        state_path: core.state_dir.join("event_state.json"),
+        api: Box::new(HttpApiClient::new),
+        report: core.report.clone(),
+    })
 }
 
 /// The status built from the state file, which is parsed again only when the
 /// file changes. The app polls status every 2 s on the main thread, and the
 /// file holds every pending screenshot, so parsing it on each poll is slow.
-/// It's read with serde rather than `load_state`, since CORE-017's backup of
-/// an unparseable file is for the daemon about to overwrite it: a poller would
-/// write a fresh copy every 2 s for as long as the file stayed broken.
+/// It's read with `read_state` rather than `load_state`, since CORE-017's
+/// backup of an unparseable file is for the daemon about to overwrite it: a
+/// poller would write a fresh copy every 2 s for as long as the file stayed
+/// broken.
 fn status_from_state_file(core: &IosCore) -> Result<ServiceStatus> {
     let path = core.state_dir.join("event_state.json");
     let stamp = fs::metadata(&path)
         .and_then(|meta| Ok((meta.modified()?, meta.len())))
         .ok();
-    let running = core.daemon_running.lock().map(|r| *r).unwrap_or(false);
     let mut cache = core
         .status_cache
         .lock()
         .map_err(|_| anyhow!("status cache lock poisoned"))?;
 
-    let mut status = match (stamp, cache.as_ref()) {
+    let status = match (stamp, cache.as_ref()) {
         (Some(stamp), Some((cached_stamp, cached))) if stamp == *cached_stamp => cached.clone(),
         _ => {
-            let state: DaemonState = match fs::read(&path) {
-                Ok(bytes) if !bytes.is_empty() => {
-                    serde_json::from_slice(&bytes).unwrap_or_default()
-                }
-                _ => DaemonState::default(),
-            };
-            let status = status::build(&state, &build_core_config(&core.state_dir), running);
+            let state: DaemonState = virtue_core::read_state(&path);
+            // No loop keeps running in either process (CORE-015).
+            let status = status::build(&state, &build_core_config(&core.state_dir), false);
             *cache = stamp.map(|stamp| (stamp, status.clone()));
             status
         }
     };
-    status.is_running = running;
     Ok(status)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_run_daemon_loop() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        {
-            let mut guard = core
-                .daemon_running
-                .lock()
-                .map_err(|_| anyhow!("daemon state lock poisoned"))?;
-            if *guard {
-                return Err(anyhow!("daemon already running"));
-            }
-            *guard = true;
-        }
-
-        core.daemon.run_forever();
-
-        if let Ok(mut guard) = core.daemon_running.lock() {
-            *guard = false;
-        }
-        Ok(())
-    })();
-
-    into_c_result(result)
 }
 
 /// Applies any pending requests and runs exactly one tick, then returns —
 /// see `Daemon::tick_once` / CORE-015. This is what the Safari
 /// extension's native message handler calls (synchronously, once per
-/// `beginRequest`) instead of `virtue_ios_native_run_daemon_loop`: the OS
-/// only guarantees that process runs for the duration of one message's
-/// round trip, not long enough for a background loop thread to do anything
-/// useful.
+/// `beginRequest`) instead of running a loop: the OS only guarantees that
+/// process runs for the duration of one message's round trip, not long
+/// enough for a background loop thread to do anything useful.
 #[no_mangle]
 pub extern "C" fn virtue_ios_native_tick_once() -> *mut c_char {
     let result = (|| -> Result<()> {
         core()?.daemon.tick_once();
-        Ok(())
-    })();
-
-    into_c_result(result)
-}
-
-/// `virtue_ios_native_tick_once`, but forcing a screenshot and an immediate
-/// batch upload on this tick (CORE-021). The Safari extension calls this in
-/// place of the plain tick when the app has asked for a forced capture.
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_force_tick_once() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        core()?.daemon.tick_once_forced();
         Ok(())
     })();
 
@@ -494,51 +399,6 @@ pub extern "C" fn virtue_ios_native_nsfw_run_count() -> u64 {
 #[no_mangle]
 pub extern "C" fn virtue_ios_native_batch_upload_count() -> u64 {
     virtue_core::module::upload::batch_upload_count()
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_stop_daemon() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        core()?.daemon.request_stop();
-        Ok(())
-    })();
-
-    into_c_result(result)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_pause_monitoring(_source: *const c_char) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        core()?.daemon.request_stop();
-        Ok(())
-    })();
-
-    into_c_result(result)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_request_pause_monitoring(source: *const c_char) -> *mut c_char {
-    let result = (|| -> Result<()> {
-        let core = core()?;
-        let source = match c_string_or_empty(source).trim() {
-            "" => "ios_pause_button".to_string(),
-            value => value.to_string(),
-        };
-        core.daemon.note_user_stop(&source);
-        Ok(())
-    })();
-
-    into_c_result(result)
-}
-
-#[no_mangle]
-pub extern "C" fn virtue_ios_native_request_resume_monitoring() -> *mut c_char {
-    let result = (|| -> Result<()> {
-        core()?.daemon.note_user_start();
-        Ok(())
-    })();
-
-    into_c_result(result)
 }
 
 #[no_mangle]
@@ -588,20 +448,6 @@ fn sanitize_json_file<T: DeserializeOwned>(root: &Path, name: &str) -> Result<()
 
     fs::remove_file(&path).with_context(|| format!("failed removing {}", path.display()))?;
     Ok(())
-}
-
-fn read_auth_state(state_dir: &Path) -> AuthState {
-    let path = state_dir.join("event_state.json");
-    let Ok(bytes) = std::fs::read(&path) else {
-        return AuthState::default();
-    };
-    let Ok(state) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return AuthState::default();
-    };
-    state
-        .get("auth")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default()
 }
 
 fn core() -> Result<&'static IosCore> {
@@ -658,7 +504,7 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("virtue-ios-status-test-{}", std::process::id()));
         let dir_c = CString::new(dir.to_string_lossy().into_owned()).unwrap();
-        assert!(virtue_ios_native_init(dir_c.as_ptr(), dir_c.as_ptr()).is_null());
+        assert!(virtue_ios_native_init(dir_c.as_ptr(), dir_c.as_ptr(), dir_c.as_ptr()).is_null());
 
         // As the extension does: a settings refresh saved to the shared file.
         let state_path = dir.join("event_state.json");
@@ -675,16 +521,19 @@ mod tests {
                 url: None,
                 level: virtue_core::AnnouncementLevel::Urgent,
             }),
+            dns_filter_domain: None,
         });
         virtue_core::store_state(&state_path, &state).unwrap();
 
+        let status_request = CString::new("\"Status\"").unwrap();
         let read_status = || {
-            let json = virtue_ios_native_get_status_json();
+            let json = virtue_ios_native_request(status_request.as_ptr());
             assert!(!json.is_null());
-            serde_json::from_str::<serde_json::Value>(
+            let reply = serde_json::from_str::<serde_json::Value>(
                 &unsafe { CString::from_raw(json) }.into_string().unwrap(),
             )
-            .unwrap()
+            .unwrap();
+            reply["Status"]["status"].clone()
         };
         assert_eq!(read_status()["announcement"]["message"], "Update by hand");
 

@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap and the Android update feed are specified so far. Other pages of the site have no sections here yet.
+Only the roadmap, the issue report form and the Android update feed are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -64,6 +64,10 @@ The page MUST be linked from the site footer, with the text "Plans and progress"
 ## LAND-010 Copy
 
 All text on the roadmap page and in roadmap items MUST follow the copy style checklist in the repository's `AGENTS.md`, and MUST use the names the apps use in their UI.
+
+## LAND-011 Report an issue
+
+The "Report an issue" buttons on the site MUST open a dialog with a required description and an optional contact email, which sends a report to the Virtue Initiative team (API-042). When the contact email is blank, "Send report" MUST NOT send yet. The same dialog MUST show "We can't reply to you without your email address." with "Add email" and "Send anyway". "Add email" MUST return to the form with the description kept and the email field focused. "Send anyway" MUST send the report. With a contact email, "Send report" MUST send without the warning.
 
 ## LAND-012 Android update feed
 

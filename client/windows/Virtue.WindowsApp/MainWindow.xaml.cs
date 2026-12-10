@@ -130,6 +130,7 @@ public sealed partial class MainWindow : Window
     private readonly Button _partnersButton = CreatePrimaryButton(string.Empty);
     private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an issue");
     private readonly Button _stopButton = CreateSecondaryButton("Stop monitoring");
+    private readonly Button _resumeButton = CreatePrimaryButton("Resume monitoring");
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
@@ -571,6 +572,8 @@ public sealed partial class MainWindow : Window
         // Partners are managed in the web app, not from this client.
         _partnersButton.Click += (_, _) => OpenInBrowser(ViewModel.WebAppUrl("/partners"));
         _reportFromHomeButton.Click += (_, _) => Navigate(Screen.Report);
+        // CLIENT-011: resumes without asking; an error shows in the home error bar.
+        _resumeButton.Click += async (_, _) => await ViewModel.ResumeMonitoringAsync();
         _stopButton.Click += async (_, _) =>
         {
             if (Application.Current is App app)
@@ -580,7 +583,7 @@ public sealed partial class MainWindow : Window
         };
 
         var actions = new StackPanel { Spacing = 10, Width = 280, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var button in new[] { _partnersButton, _reportFromHomeButton, _stopButton })
+        foreach (var button in new[] { _resumeButton, _partnersButton, _reportFromHomeButton, _stopButton })
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             actions.Children.Add(button);
@@ -1001,7 +1004,7 @@ public sealed partial class MainWindow : Window
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();
-        UpdateRing(kind);
+        UpdateRing(kind, ViewModel.Phase is MonitorPhase.Paused);
         _headline.Text = ViewModel.Headline;
         _sentence.Text = ViewModel.StatusSentence;
 
@@ -1012,11 +1015,13 @@ public sealed partial class MainWindow : Window
             0 => "Add partners",
             _ => "Add more partners",
         };
-        var needsAttention = ViewModel.Phase is MonitorPhase.Error or MonitorPhase.Stopped;
+        var paused = ViewModel.Phase is MonitorPhase.Paused;
+        var needsAttention = ViewModel.Phase is MonitorPhase.NeedsAttention or MonitorPhase.Stopped or MonitorPhase.Paused;
         var signedIn = ViewModel.HasLoadedStatus && ViewModel.LoggedIn;
+        _resumeButton.Visibility = VisibleIf(signedIn && paused);
         _partnersButton.Visibility = VisibleIf(signedIn && !needsAttention);
         _reportFromHomeButton.Visibility = VisibleIf(signedIn && needsAttention);
-        _stopButton.Visibility = VisibleIf(signedIn);
+        _stopButton.Visibility = VisibleIf(signedIn && !paused);
 
         // CLIENT-033. Rebuilt only when it changes, since button colors are
         // fixed once its template is applied.
@@ -1031,6 +1036,7 @@ public sealed partial class MainWindow : Window
         var busy = ViewModel.IsBusy;
         // While an action runs others are ignored (CLIENT-027).
         _stopButton.IsEnabled = !busy;
+        _resumeButton.IsEnabled = !busy;
         _emailTextBox.IsEnabled = !busy;
         _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
@@ -1094,14 +1100,14 @@ public sealed partial class MainWindow : Window
         ViewModel.Phase switch
         {
             MonitorPhase.Loading or MonitorPhase.SignedOut => StatusKind.Neutral,
-            MonitorPhase.Error or MonitorPhase.Stopped => StatusKind.Bad,
+            MonitorPhase.NeedsAttention or MonitorPhase.Stopped => StatusKind.Bad,
             MonitorPhase.Active => StatusKind.Good,
             _ => StatusKind.Warn,
         };
 
-    private void UpdateRing(StatusKind kind)
+    private void UpdateRing(StatusKind kind, bool paused)
     {
-        var key = kind.ToString();
+        var key = paused ? "Paused" : kind.ToString();
         if (_ringKey == key)
         {
             return;
@@ -1110,7 +1116,7 @@ public sealed partial class MainWindow : Window
         _ringKey = key;
         var brush = KindBrush(kind);
         _ring.BorderBrush = brush;
-        _ring.Child = kind switch
+        _ring.Child = paused ? CreateGlyph("M9,7 L9,17 M15,7 L15,17", brush, 52, 2.4) : kind switch
         {
             StatusKind.Good => CreateGlyph("M5,12.5 L9.5,17 L19,7.5", brush, 56, 2.4),
             StatusKind.Bad => CreateExclamation(brush),
@@ -1195,7 +1201,7 @@ public sealed partial class MainWindow : Window
     private string DetailsSentence() =>
         ViewModel.Phase switch
         {
-            MonitorPhase.Starting => "Waiting for the first screenshot.",
+            MonitorPhase.Waiting => "Waiting for the first screenshot.",
             MonitorPhase.Active => "Everything is working. Screenshots are being taken and uploaded.",
             _ => ViewModel.StatusSentence,
         };
@@ -1256,7 +1262,7 @@ public sealed partial class MainWindow : Window
     private RowSpec ProblemRow()
     {
         var status = ViewModel.MonitorStatus;
-        if (ViewModel.Phase == MonitorPhase.Error)
+        if (ViewModel.Phase == MonitorPhase.Stopped && !string.IsNullOrWhiteSpace(ViewModel.MonitorError))
         {
             return new RowSpec(StatusKind.Bad, "Last problem", "Monitoring could not start", ViewModel.StatusSentence);
         }
@@ -1353,6 +1359,12 @@ public sealed partial class MainWindow : Window
 
         _reportValidationError = null;
         var contactEmail = _reportEmailBox.Text.Trim();
+        if (ViewModel.NeedsEmailWarning(contactEmail) && !await ConfirmSendWithoutEmailAsync())
+        {
+            _reportEmailBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         var succeeded = await ViewModel.SubmitBugReportAsync(
             message,
             string.IsNullOrEmpty(contactEmail) ? null : contactEmail,
@@ -1373,6 +1385,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>True for "Send anyway"; "Add email" and Escape send nothing (CLIENT-016).</summary>
+    private async Task<bool> ConfirmSendWithoutEmailAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Content = new TextBlock { Text = "We can't reply to you without your email address.", TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
+            PrimaryButtonText = "Add email",
+            SecondaryButtonText = "Send anyway",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        ApplyDialogTheme(dialog, (AccentBrush, AccentHoverBrush, AccentPressedBrush));
+        return await ShowDialogAsync(dialog) == ContentDialogResult.Secondary;
+    }
+
     public async Task<bool> ShowStopMonitoringConfirmationAsync()
     {
         return await ConfirmAsync(
@@ -1380,6 +1406,19 @@ public sealed partial class MainWindow : Window
             "This will stop monitoring on this device and close the main window and tray app.",
             "People monitoring you may be alerted.",
             "Stop monitoring");
+    }
+
+    /// <summary>
+    /// After a stop that failed because monitoring was not running (CLIENT-011):
+    /// nothing is being monitored, so the user may exit anyway.
+    /// </summary>
+    public async Task<bool> ShowExitAnywayConfirmationAsync(string? error)
+    {
+        return await ConfirmAsync(
+            "Could not stop monitoring",
+            $"Monitoring is not running, so nothing is being monitored. {error}".TrimEnd(),
+            "Exiting now records no stop.",
+            "Exit anyway");
     }
 
     private async Task<bool> ShowLogoutConfirmationAsync()

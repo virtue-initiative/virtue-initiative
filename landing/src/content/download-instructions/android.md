@@ -34,7 +34,7 @@ Virtue needs Android 11 or later. It is not in the Play Store yet, so you instal
 <p data-min="13">Android blocks Accessibility access for apps installed from a downloaded file. The first three steps unlock it.</p>
 <ol>
 <li>
-Open <strong>Settings</strong>, then <strong>Accessibility</strong>. You can also tap <strong>Open Accessibility settings</strong> in the Virtue app. Under <strong><span data-max="11">Downloaded services</span><span data-min="12">Downloaded apps</span></strong>, tap <strong>Virtue Screen Monitor</strong>.<span data-min="13"> It is grayed out, which is expected.</span>
+Open <strong>Settings</strong>, then <strong>Accessibility</strong>. You can also tap <strong>Open Accessibility settings</strong> in the Virtue app. Under <strong><span data-max="11">Downloaded services</span><span data-min="12">Downloaded apps</span></strong><span data-min="12"> (<strong>Installed apps</strong> on some phones)</span>, tap <strong>Virtue Screen Monitor</strong>.<span data-min="13"> It is grayed out, which is expected.</span>
 <img data-max="11" src="/images/android-setup/a11y_list_v11.webp" alt="Accessibility settings on Android 11, with Virtue Screen Monitor highlighted under Downloaded services">
 <img data-min="12" data-max="12" src="/images/android-setup/a11y_list_v12.webp" alt="Accessibility settings on Android 12, with Virtue Screen Monitor highlighted under Downloaded apps">
 <img data-min="13" data-max="14" src="/images/android-setup/a11y_list_v13.webp" alt="Accessibility settings on Android 13, with the grayed-out Virtue Screen Monitor highlighted">

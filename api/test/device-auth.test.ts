@@ -172,6 +172,7 @@ describe('POST /d/device (API-035)', () => {
     const sent = (await listEmailDeliveries()).slice(before);
     expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([['email_verification', EMAIL]]);
     expect(await res.json()).toEqual({
+      code: 'email_unverified',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
   });
@@ -264,6 +265,7 @@ describe('GET /d/device (API-036)', () => {
       wrapping_keys: [{ user_id: userId, pub_key: await publicKeyFor(EMAIL) }],
       hash_base_url: expect.stringMatching(/^https:\/\//),
       feature_flags: [],
+      dns_filter_domain: null,
     });
 
     const claims = decodeJwt(settings.hash_token);

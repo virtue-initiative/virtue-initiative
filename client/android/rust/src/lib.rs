@@ -7,15 +7,14 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{Global, JByteArray, JClass, JString, JValue};
-use jni::sys::{jboolean, jstring};
+use jni::sys::jstring;
 use jni::{jni_sig, jni_str, Env, EnvUnowned, JavaVM};
 use once_cell::sync::OnceCell;
 use serde::de::DeserializeOwned;
-use virtue_core::api::{BugReportRequest, HttpApiClient};
-use virtue_core::force_capture;
+use virtue_core::api::HttpApiClient;
 use virtue_core::{
-    AuthState, Config, CoreError, CoreResult, Daemon, DeviceSettings, LifecycleHooks, Screenshot,
-    ScreenshotHooks,
+    Config, CoreError, CoreResult, Daemon, DeviceSettings, ErrorCode, LifecycleHooks, Reply,
+    ReportHooks, Screenshot, ScreenshotHooks,
 };
 use virtue_text_detection::OcrError;
 
@@ -51,7 +50,6 @@ enum LoopState {
 }
 
 struct AndroidCore {
-    state_dir: PathBuf,
     daemon: Arc<AndroidDaemon>,
     loop_state: Mutex<LoopState>,
     /// Notified whenever `loop_state` returns to `Idle`.
@@ -326,10 +324,12 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeInit<
     _class: JClass<'l>,
     config_dir: JString<'l>,
     data_dir: JString<'l>,
+    platform_details: JString<'l>,
 ) -> jstring {
     native_result(&mut unowned_env, |env| -> Result<()> {
         let config_dir: String = config_dir.to_string();
         let data_dir: String = data_dir.to_string();
+        let platform_details: String = platform_details.to_string();
 
         fs::create_dir_all(&config_dir)
             .with_context(|| format!("failed to create config dir {config_dir}"))?;
@@ -388,11 +388,15 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeInit<
             };
             let state_path = state_dir.join("event_state.json");
             let api = HttpApiClient::new(&config)?;
+            let report = AndroidReport {
+                platform_details,
+                log_dir: state_dir.join("logs"),
+            };
             let daemon = Daemon::new(config, platform, api, state_path)
-                .map_err(|err| anyhow!("failed to construct daemon: {err}"))?;
+                .map_err(|err| anyhow!("failed to construct daemon: {err}"))?
+                .with_report_hooks(Arc::new(report));
 
             CORE.set(AndroidCore {
-                state_dir,
                 daemon: Arc::new(daemon),
                 loop_state: Mutex::new(LoopState::Idle),
                 loop_idle: Condvar::new(),
@@ -401,71 +405,6 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeInit<
         }
 
         Ok(())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeLogin<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-    email: JString<'l>,
-    password: JString<'l>,
-    device_name: JString<'l>,
-    server: JString<'l>,
-) -> jstring {
-    native_result(&mut unowned_env, |_env| -> Result<()> {
-        let email: String = email.to_string();
-        let password: String = password.to_string();
-        let device_name: String = device_name.to_string();
-        // CLIENT-034: empty means the default server.
-        let server: String = server.to_string();
-        let server = Some(server).filter(|s| !s.trim().is_empty());
-        let core = core()?;
-        core.daemon
-            .login(&email, &password, Some(&device_name), server.as_deref())
-            .map_err(|err| anyhow!(err.to_string()))?;
-        Ok(())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeLogout<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-) -> jstring {
-    native_result(&mut unowned_env, |_env| -> Result<()> {
-        core()?
-            .daemon
-            .logout()
-            .map_err(|err| anyhow!(err.to_string()))?;
-        Ok(())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeIsLoggedIn<'l>(
-    _env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-) -> jboolean {
-    matches!(
-        core()
-            .ok()
-            .and_then(|core| read_auth_state(&core.state_dir))
-            .map(|auth| auth.device_credentials.is_some()),
-        Some(true)
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeGetDeviceId<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-) -> jstring {
-    native_string(&mut unowned_env, |_env| {
-        core()
-            .ok()
-            .and_then(|core| read_auth_state(&core.state_dir))
-            .and_then(|auth| auth.device_credentials.map(|device| device.device_id))
     })
 }
 
@@ -483,7 +422,7 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeRunDa
                 .map_err(|_| anyhow!("daemon state lock poisoned"))?;
             // Sign Out stops the loop and a quick Sign In restarts it before
             // the old loop has finished its final flush. Wait for it rather
-            // than failing, or no loop would run and `nativeLogin` would
+            // than failing, or no loop would run and a `Login` request would
             // time out with "daemon loop unresponsive".
             let (mut guard, _) = core
                 .loop_idle
@@ -496,17 +435,15 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeRunDa
         }
         let _reset = LoopStateReset(core);
 
-        // `Daemon::new` (in `nativeInit`) already does this once, but the
-        // accessibility service can stop and resume this same loop many
-        // times within one process without a fresh `nativeInit` in between
-        // — each resume needs its own `note_user_start` to clear a prior
-        // `note_user_stop`, or tamper detection would stay suspended for
-        // the rest of the process's life. A no-op when not currently
-        // stopped. Queued rather than awaited: this thread is the one about
-        // to run the loop, so a blocking request would only time out after
-        // 30s and delay a `nativeLogin` queued behind it. See CORE-002,
-        // CORE-022.
-        core.daemon.queue_note_user_start();
+        // The loop starts when the Accessibility service connects, so this
+        // is where turning Accessibility back on resumes the stop that
+        // turning it off recorded. Only that stop: a "Pause monitoring"
+        // stop lasts until the user resumes it (CLIENT-030, CORE-033). A
+        // no-op when not stopped. Queued rather than awaited: this thread is
+        // the one about to run the loop, so a blocking request would only
+        // time out after 30s and delay a `Login` request queued behind it
+        // (CORE-022).
+        core.daemon.queue_note_user_start("accessibility_off");
 
         core.daemon.run_forever();
         Ok(())
@@ -536,107 +473,61 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeStopD
     })
 }
 
+/// The app's one way to ask the core for anything (CLIENT-015): takes a
+/// CORE-030 request as JSON and returns its reply as JSON. Blocks while the
+/// request waits on the loop, so Kotlin calls it off the main thread.
 #[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeNoteUserStop<'l>(
+pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeRequest<'l>(
     mut unowned_env: EnvUnowned<'l>,
     _class: JClass<'l>,
-    source: JString<'l>,
-) -> jstring {
-    native_result(&mut unowned_env, |_env| -> Result<()> {
-        let core = core()?;
-        let source: String = source.to_string();
-        core.daemon.note_user_stop(&source);
-        Ok(())
-    })
-}
-
-/// Forces a capture and waits for the batch it produced to reach the server,
-/// so the UI can confirm what actually happened. Returns JSON: either
-/// `{"outcome": …, "message": …}` (see `virtue_core::force_capture`) or
-/// `{"error": …}`.
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeForceCapture<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
+    request: JString<'l>,
 ) -> jstring {
     native_string(&mut unowned_env, |_env| {
-        let report = (|| -> Result<String> {
-            let core = core()?;
-            let before = core.daemon.status();
-            core.daemon.force_capture_now();
-            let outcome = force_capture::wait_for_upload(
-                &before,
-                force_capture::DEFAULT_UPLOAD_TIMEOUT,
-                force_capture::DEFAULT_POLL_INTERVAL,
-                || Ok(core.daemon.status()),
-                std::thread::sleep,
-            )?;
-            Ok(outcome.report_json())
-        })()
-        .unwrap_or_else(|err| serde_json::json!({ "error": format!("{err:#}") }).to_string());
-        Some(report)
+        let request: String = request.to_string();
+        Some(match core() {
+            Ok(core) => virtue_core::request::handle_json(&request, |request| {
+                let name = request.name();
+                let reply = core.daemon.handle(request);
+                log_failure(name, &reply);
+                reply
+            }),
+            Err(err) => {
+                let reply = Reply::error_details(ErrorCode::NotRunning, err.to_string());
+                log_failure("request", &reply);
+                reply.to_json()
+            }
+        })
     })
 }
 
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeGetStatusJson<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-) -> jstring {
-    native_string(&mut unowned_env, |_env| {
-        Some(
-            (|| -> Result<String> {
-                let core = core()?;
-                Ok(serde_json::to_string(&core.daemon.status())?)
-            })()
-            .unwrap_or_else(|_| "{}".to_string()),
-        )
-    })
+/// CLIENT-015: the app shows a failed request's message; the log keeps the
+/// code and details behind it.
+fn log_failure(request: &str, reply: &Reply) {
+    if let Reply::Error(error) = reply {
+        tracing::warn!(
+            request,
+            code = %error.code,
+            details = error.details.as_deref().unwrap_or(""),
+            "request failed"
+        );
+    }
 }
 
-#[no_mangle]
-pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeReportIssue<'l>(
-    mut unowned_env: EnvUnowned<'l>,
-    _class: JClass<'l>,
-    message: JString<'l>,
-    contact_email: JString<'l>,
-    include_logs: jboolean,
-    platform_details: JString<'l>,
-) -> jstring {
-    native_result(&mut unowned_env, |_env| -> Result<()> {
-        let message: String = message.to_string();
-        let message = message.trim().to_string();
-        if message.is_empty() {
-            return Err(anyhow!("message is required"));
-        }
-        let contact_email: String = contact_email.to_string();
-        let contact_email = (!contact_email.is_empty()).then_some(contact_email);
-        let platform_details: String = platform_details.to_string();
+/// What Android adds to Report an Issue (CORE-030): the details Kotlin
+/// passed to `nativeInit`, and the daemon's own log files.
+struct AndroidReport {
+    platform_details: String,
+    log_dir: PathBuf,
+}
 
-        let core = core()?;
-        let credentials = read_auth_state(&core.state_dir).and_then(|auth| auth.device_credentials);
+impl ReportHooks for AndroidReport {
+    fn platform_details(&self) -> String {
+        self.platform_details.clone()
+    }
 
-        let logs = include_logs
-            .then(|| virtue_core::logging::recent_logs(&core.state_dir.join("logs")))
-            .flatten();
-
-        let config = build_core_config(&core.state_dir);
-        let api = HttpApiClient::new(&config)?;
-        api.report_issue(
-            credentials.as_ref(),
-            &BugReportRequest {
-                message: &message,
-                contact_email: contact_email.as_deref(),
-                platform: "android",
-                app_version: virtue_core::BUILD_LABEL,
-                platform_details: Some(&platform_details),
-            },
-            logs.as_deref(),
-        )
-        .context("failed to submit bug report")?;
-
-        Ok(())
-    })
+    fn recent_logs(&self) -> Option<Vec<u8>> {
+        virtue_core::logging::recent_logs(&self.log_dir)
+    }
 }
 
 pub fn is_interactive(env: &mut Env) -> jni::errors::Result<bool> {
@@ -713,13 +604,6 @@ fn sanitize_json_file<T: DeserializeOwned>(root: &Path, name: &str) -> Result<()
 
     fs::remove_file(&path).with_context(|| format!("failed removing {}", path.display()))?;
     Ok(())
-}
-
-fn read_auth_state(state_dir: &Path) -> Option<AuthState> {
-    let path = state_dir.join("event_state.json");
-    let bytes = fs::read(&path).ok()?;
-    let state: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    serde_json::from_value(state.get("auth")?.clone()).ok()
 }
 
 fn core() -> Result<&'static AndroidCore> {

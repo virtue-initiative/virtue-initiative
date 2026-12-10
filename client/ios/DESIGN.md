@@ -30,7 +30,8 @@ extension's process:
    daemon itself.
 
 The Rust bridge (`rust/src/lib.rs`) holds one `Daemon` per process, the same shape as Android's
-JNI bridge.
+JNI bridge, and both processes reach it through one request function (CORE-030). Neither runs a
+loop: a sign-in, a pause or a test capture is applied by the one tick `handle_once` runs.
 
 ## No tamper detection
 

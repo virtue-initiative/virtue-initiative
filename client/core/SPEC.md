@@ -25,7 +25,7 @@ loop(persisted state):
 
 ## CORE-020 Wakeup scheduling
 
-The wakeup time picked at the end of a tick MUST be the earliest time at which scheduled work can make progress: the next screenshot draw, the next heartbeat, the pending batch becoming eligible to upload (its batch interval elapsing, or immediately when it is otherwise ready to send, e.g. a forced flush), or a hash/batch retry backoff expiring. Pending work that is held by a condition no timer can clear (e.g. uploads held while the screen is locked, or no device credentials or settings) MUST NOT pull the wakeup time earlier; it waits for the next wakeup or client request instead.
+The wakeup time picked at the end of a tick MUST be the earliest time at which scheduled work can make progress: the next screenshot draw, the next heartbeat, the pending batch becoming eligible to upload (its batch interval elapsing, or immediately when it is otherwise ready to send, e.g. a forced flush), a hash/batch retry backoff expiring, or the next DNS filter check (CORE-029). Pending work that is held by a condition no timer can clear (e.g. uploads held while the screen is locked, or no device credentials or settings) MUST NOT pull the wakeup time earlier; it waits for the next wakeup or client request instead.
 
 The loop MUST NOT run a tick before the wakeup time unless a client request was applied. It MAY wake before the wakeup time (e.g. to bound how far a platform timer can drift across a system suspend), but MUST then go back to waiting without running a tick.
 
@@ -37,7 +37,7 @@ Its clock MUST be the server's time, read from the `Date` header of each API res
 
 When a response's time is more than 2 seconds from the daemon's clock, the daemon MUST move its clock to the response's time. It MUST move the next wakeup time, and every persisted time that later work is scheduled or measured from, by the same amount, so the correction neither holds off nor brings forward scheduled work. Events already recorded MUST keep their times. A correction made while the daemon starts, before it has recorded anything, MUST NOT move anything.
 
-Any other correction of more than 5 minutes MUST send an `alert` event (risk 80%) saying how far the clock was off. It MUST NOT be sent where `lifecycle_enabled` is false (CORE-002).
+Any other correction of more than 5 minutes MUST send an `alert` event (risk 80%) saying how far the clock was off. It MUST NOT be sent where `lifecycle_enabled` is false (CORE-002) or while monitoring is stopped (CORE-033).
 
 ## CORE-002 Tamper detection
 
@@ -60,7 +60,17 @@ Login and logout times MUST be compared with the daemon's clock as the platform 
 
 Tamper detection MUST be skipped, recording nothing, on a platform whose hooks report `lifecycle_enabled` as false (iOS, which has no boot or session signal to compare against).
 
-A user-initiated stop MUST excuse the gap that follows it — the lateness check MUST be skipped once, rather than recorded, so restarting after it isn't also reported as tampering on top of the user-stop alert. This skip MUST apply to the first tick of the monitoring session that follows the daemon actually stopping and restarting, not to any tick that runs beforehand in the same still-running session (e.g. while an already-requested stop is still being processed) — a tick that happens before the daemon has actually stopped isn't the gap being excused, and consuming the excuse there would leave the real gap unprotected. A stop MUST NOT be excused this way merely because the process exited cleanly (e.g. a caught termination signal) — only an actual user-initiated stop, since anything broader would let simply killing the process defeat tamper detection.
+A user stop MUST excuse the gap it causes, so the stopped time isn't also reported as tampering on top of the user-stop alert: while monitoring is stopped (CORE-033) the lateness check MUST be skipped, recording nothing, and resuming MUST start the schedule afresh, so the first tick after it has no wakeup to be late for. A gap MUST NOT be excused this way merely because the process exited cleanly (e.g. a caught termination signal), and a restart MUST NOT end a stop: only an actual user stop excuses a gap, since anything broader would let simply killing the process defeat tamper detection.
+
+## CORE-033 Stopped monitoring
+
+A user stop (CORE-011) stops monitoring until the user resumes it. The daemon MUST persist that monitoring is stopped, when the stop began and the stop's `source` with the rest of its state (CORE-016), so that restarting the process, an update or a reboot leaves monitoring stopped.
+
+While monitoring is stopped the daemon MUST NOT capture screenshots, a forced capture (CORE-021) included, and MUST NOT send heartbeats (CORE-006), report system login or logout times (CORE-006), count capture failures (CORE-006), run DNS filter checks (CORE-029), run tamper detection (CORE-002), record restarts (CORE-019) or send the clock-correction alert (CORE-027). The next screenshot draw, heartbeat and DNS filter check MUST NOT pull the wakeup time earlier then (CORE-020). It MUST still upload what is queued, the `user_stop` itself above all, refresh device settings, keep its clock (CORE-027) and serve every client request (CORE-007). A stopped daemon MUST keep running and wait for requests rather than exit on its own, so a service manager doesn't restart it over and over. A platform MAY still stop it, as macOS Quit and Windows Exit do (CLIENT-011); what is still queued then goes out at the next start.
+
+Only `note_user_start` (CORE-022), `login` (CORE-008) and `logout` (CORE-009) MAY end a stop. Constructing the daemon, starting the process or starting its loop again MUST NOT end one, and the core MUST NOT call `note_user_start` itself. A `note_user_stop` while monitoring is already stopped MUST change nothing and send nothing, so the stop keeps its first time and source.
+
+A state file from a client before this section (state version 1) can hold a stop with no `source`. The upgrade step from version 1 to 2 (CORE-016) MUST keep such a stop and give it the source `legacy_stop`, so an upgrade never resumes monitoring on its own and the stop then ends like any other: by `note_user_start`, `login` or `logout`, but not by a resume limited to another source (CORE-022).
 
 ## CORE-003 Screenshots
 
@@ -127,9 +137,9 @@ When the daemon detects that the System Login time changed, it MUST send a "syst
 
 When the daemon detects thtat hte System Logout time changed, it MUST send a "system logout at" event (risk 0%).
 
-While authenticated, the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours.
+While authenticated, and while monitoring is not stopped (CORE-033), the daemon MUST send a `heartbeat` event (risk 0%) at least once every 24 hours. A stopped device sends nothing, so partners see the days it was stopped as days without logs.
 
-When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count.
+When five screenshot captures fail within 30 minutes, the daemon MUST send a `capture_failed` event (risk 80%, high) and reset the failure count. A failure older than 30 minutes MUST NOT count. From then until a capture next succeeds, `capture_failing` (CORE-010) MUST be true. A capture of an unchanged screen counts as a success, and a skip for a locked screen changes nothing.
 
 The first System Login/Logout time observed (i.e. there is no prior value to compare against) MUST NOT be reported — it only establishes the baseline a later change is measured against. A time that is not more than 1 second later than the last reported one is jitter and MUST NOT be reported.
 
@@ -137,11 +147,42 @@ The first System Login/Logout time observed (i.e. there is no prior value to com
 
 The core MUST expose the following methods to clients. Each blocks until the loop thread has applied and persisted the request, except `status`, which reads the last-committed state directly, and `request_stop`, which is fire-and-forget.
 
+Apps MUST reach every method except `request_stop`, `tick_once` and `queue_note_user_start` through the requests of CORE-030. Those three, and setting the core up, concern the process the core runs in, so each platform calls them natively.
+
+### CORE-030 Requests and replies
+
+The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON the same way whether it travels over the socket (CORE-025) or through a platform's native function (CLIENT-015):
+
+| Request                                                 | Reply                                      |
+| ------------------------------------------------------- | ------------------------------------------ |
+| `Login { email, password, device_name?, server? }`      | `LoggedIn { device_id }` (CORE-008)        |
+| `Logout`                                                | `Ack` (CORE-009)                           |
+| `Status`                                                | `Status { status }` (CORE-010)             |
+| `NoteUserStop { source }`                               | `Ack` (CORE-011)                           |
+| `NoteUserStart`                                         | `Ack` (CORE-022)                           |
+| `QueueUpload { upload }`                                | `Ack` (CORE-012)                           |
+| `FlushBatchNow`                                         | `Ack` (CORE-013)                           |
+| `ForceCapture`                                          | `Captured { outcome, message }` (CORE-021) |
+| `ReportIssue { message, contact_email?, include_logs }` | `Ack` (API-042)                            |
+
+- A request that fails MUST get `Error { code, message, details? }` in its place, carrying the error as CORE-032 describes. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
+- The names and fields of the requests the socket carried before this section MUST stay as they were, so an app and a daemon from either side of an upgrade still understand each other's older requests. A field added to a request MUST be optional.
+- Logs MUST NOT contain the `Login` password, including when the request cannot be decoded.
+- `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured`, `paused` (CORE-033) or `pending`, and `message` the matching CLIENT-008 wording.
+- `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "Describe the issue before sending the report." before anything is sent.
+- When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`. Over the socket, any failure to connect MUST count as the daemon not running; only a daemon that accepts the connection and then fails to answer is reported as a failure.
+- A platform that drives the daemon with `tick_once` (CORE-015) MUST answer through `handle_once(request) -> reply`, which applies a request the loop would apply with one `tick_once` on the caller's thread, then replies. Its `ForceCapture` reply MUST NOT wait beyond that tick.
+- `protocol_version` in the status (CORE-010) MUST go up by one whenever a request or reply is added or changed.
+
+### CORE-031 Request and reply examples
+
+`client/core/vectors/requests.json` MUST hold an example of every CORE-030 request and reply, and of every status field, with an absent optional field left out. The core MUST be tested to decode each example and encode it back to the same JSON. Each app that builds requests or reads replies in its own language MUST be tested against the same examples, so that a field renamed on one side fails CI.
+
 ### CORE-008 login
 
 `login(email, password, device_name?, server?) -> device_id`
 
-When `server` is present, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
+When `server` is present and not blank, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent or blank, the build's default API URL (CORE-024) MUST be used. MUST register a new device with the API before anything else is changed. A refusal of the registration or its login material MUST fail the login with the server's code and message (API-075, CORE-026). On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent or blank. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used.
 
 ### CORE-009 logout
 
@@ -154,31 +195,36 @@ MUST best-effort revoke the device session with the API, and MUST reset all pers
 ```
 status() -> {
   is_authenticated, is_running,
+  monitoring_stopped, monitoring_stopped_at_ms,
   account_email, device_id, device_name, partner_count,
   pending_hash_count, pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
-  last_skip_reason, last_batch_at_ms,
-  recent_errors,
+  last_skip_reason, capture_failing, last_batch_at_ms,
+  headline, recent_errors,
   api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
-  announcement
+  announcement, protocol_version
 }
 ```
 
 MUST return, without blocking on the loop:
 
 - `is_authenticated` / `is_running` — whether device credentials are stored, and whether the loop is running.
+- `monitoring_stopped` / `monitoring_stopped_at_ms` — whether monitoring is stopped (CORE-033), and when the stop began. The time MUST be absent while monitoring is not stopped, and MAY be absent for a stop recorded by a client from before this rule.
 - `account_email`, `device_id`, `device_name` — the account and device this install is registered as, where known.
 - `partner_count` — the number of partners this device wraps batch keys for: the number of wrapping keys minus the owner's own key. MUST be absent when device settings have never been fetched, which is distinct from a count of zero.
 - `pending_hash_count` / `pending_batch_count` — the number of events waiting to be uploaded to the hash server, and the number waiting to go out in a batch. `pending_request_count` is retained as the coarser combined figure.
 - `last_loop_at_ms` — the timestamp of the last completed tick (if any).
 - `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
+- `capture_failing` — see CORE-006.
 - `last_batch_at_ms` — when a batch last uploaded successfully.
+- `headline` — the core's part of the CLIENT-006 headline, the first of these that matches: `signed_out` (not authenticated); `paused` (monitoring is stopped, CORE-033); `needs_attention` (`capture_failing`); `active` (a screenshot has been taken); `waiting` otherwise. It MUST NOT depend on `is_running`, so a status computed from the state file gives the same value.
 - `recent_errors` — see CORE-018.
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
 - `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.
 - `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
 - `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
 - `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
+- `protocol_version` — the version of the CORE-030 requests and replies this core speaks. A status without it comes from a core older than CORE-030 and MUST be read as version 0.
 
 Every field except `is_running` MUST be derivable from persisted state plus the compile-time configuration, so a client whose daemon process is not running can compute the same status from `state_path` alone and report only `is_running: false`.
 
@@ -186,13 +232,13 @@ Every field except `is_running` MUST be derivable from persisted state plus the 
 
 `note_user_stop(source)`
 
-MUST record that the user explicitly stopped monitoring while it was expected to be running (see §2's `user_stop` alert).
+MUST record that the user explicitly stopped monitoring: it MUST send a `user_stop` event (risk 90%) and stop monitoring (CORE-033), keeping `source` as the stop's source. MUST return an error when the loop did not apply the request or could not persist it (CORE-016), so a platform can refuse to stop monitoring when the stop was not recorded (CLIENT-011). Monitoring MUST then be left as it was: a request the caller gave up waiting for MUST NOT be applied later, and a stop that could not be persisted MUST NOT stay in effect.
 
 ### CORE-022 note_user_start
 
 `note_user_start()`
 
-MUST record that monitoring has resumed after a prior `note_user_stop`, so tamper detection (CORE-002) resumes, and MUST send a `user_start` event. A no-op, sending nothing, when no stop is active. The core MUST also offer `queue_note_user_start()`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it. A caller that is itself about to start the loop (Android's accessibility service restarting it) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
+MUST end a stop (CORE-033), so capture and tamper detection (CORE-002) resume, and MUST send a `user_start` event. A no-op, sending nothing, when monitoring is not stopped. MUST return an error, leaving monitoring as it was, in the same cases as `note_user_stop` (CORE-011). The core MUST also offer `queue_note_user_start(only_source)`, a variant that only enqueues this request and returns without waiting for the loop's reply, which the loop applies before anything queued after it, and which ends only a stop recorded with `only_source`, leaving a stop from any other source in place. A caller that is itself about to start the loop (Android's accessibility service restarting it after an `accessibility_off` stop) MUST use that variant: the blocking form waits on a loop that is not yet running and fails with a timeout, and anything the caller queues behind it (such as `login`) waits out the same timeout.
 
 ### CORE-012 queue_upload
 
@@ -216,15 +262,15 @@ MUST stop the loop after its current tick. The loop MAY be started again afterwa
 
 `tick_once()`
 
-MUST apply and persist any currently-queued requests, then MUST run exactly one tick, then MUST return — without waiting for a scheduled wakeup and without looping. For a platform with no way to keep a background thread alive between invocations (iOS's Safari-extension native message handler, which the OS only guarantees runs for the duration of one request/response round trip — see `architecture.md`), this MUST be the method called once per invocation instead of `run_forever`. MUST NOT be called concurrently with `run_forever` or with itself on the same `Daemon`.
+MUST apply and persist any currently-queued requests, then MUST run exactly one tick, then MUST return — without waiting for a scheduled wakeup and without looping. For a platform with no way to keep a background thread alive between invocations (iOS's Safari-extension native message handler, which the OS only guarantees runs for the duration of one request/response round trip — see `architecture.md`), this MUST be the method called once per invocation instead of `run_forever`. MUST NOT be called while `run_forever` runs on the same `Daemon`. Two calls on the same `Daemon` MUST take turns rather than fail.
 
 ### CORE-021 force_capture_now
 
 `force_capture_now()`
 
-MUST take a screenshot on the next tick even if one is not yet due, still honoring the locked/screensaver gate, and MUST then force the batch holding it to upload as `flush_batch_now` does.
+MUST take a screenshot on the next tick even if one is not yet due, still honoring the locked/screensaver gate, and MUST then force the batch holding it to upload as `flush_batch_now` does. While monitoring is stopped (CORE-033) it MUST NOT take one, and MUST still force the upload.
 
-A platform that drives the daemon with `tick_once` has no loop to service this request while the caller waits for it. It MUST instead be able to ask for a single `tick_once` that applies a `force_capture_now` before the tick, as if that request had been queued.
+A platform that drives the daemon with `tick_once` has no loop to service this request while the caller waits for it. It MUST instead send the `ForceCapture` request with `handle_once` (CORE-030), whose one tick takes the screenshot and uploads its batch.
 
 ## CORE-016 State persistence
 
@@ -240,7 +286,7 @@ This locking MUST NOT be required — though it MAY be applied unconditionally, 
 
 If `state_path` exists but its contents cannot be parsed into the expected state type (truncated by a crash, corrupted, or written by an incompatible older/newer build), the reader MUST treat this the same as a missing file — falling back to that type's default value — rather than treating it as a fatal error. This MUST be logged (at error level) so the condition is diagnosable, but MUST NOT prevent `Daemon::new` from returning successfully. Losing an unreadable file's contents is an acceptable trade-off against the alternative: a `Daemon` that fails to construct leaves every caller permanently unable to distinguish "not authenticated" from "state unreadable," including on platforms whose UI has no path to report or recover from a `Daemon::new` failure short of clearing the file manually or reinstalling.
 
-Before falling back to the default value, the reader MUST copy the unparseable file's original bytes, unmodified, to a sibling path so they remain available for debugging — otherwise the next persisted write silently overwrites the only evidence of what went wrong. A best-effort failure to write that backup (e.g. a read-only volume) MUST be logged but MUST NOT itself prevent the fallback to the default value.
+Before falling back to the default value, the reader MUST copy the unparseable file's original bytes, unmodified, to a sibling path so they remain available for debugging — otherwise the next persisted write silently overwrites the only evidence of what went wrong. A best-effort failure to write that backup (e.g. a read-only volume) MUST be logged but MUST NOT itself prevent the fallback to the default value. A reader that never writes the file back, such as a status read while the daemon is down (CORE-030), MUST NOT write the backup, since it may run every few seconds; it SHOULD NOT build anything a status does not need, such as an API client.
 
 ## CORE-018 Retained status data
 
@@ -255,12 +301,33 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 The daemon SHOULD track the timestamps of its own restarts, pruned to a
 rolling 10-minute window, and SHOULD alert once 20 restarts fall within that
-window, regardless of user-stop status. A restart exactly 10 minutes old is
+window. A restart while monitoring is stopped (CORE-033) MUST NOT be recorded
+or alerted on, since partners already know monitoring is off. A restart exactly 10 minutes old is
 still within it. Alerts MUST be rate-limited to at most one per 30 minutes,
 and one is allowed again exactly 30 minutes after the last. The restart-timestamps array MUST be cleared once
 the threshold is reached, alert sent or not. The event SHOULD be called
 "repeated_restarts". This check MUST be skipped where `lifecycle_enabled` is
 false (see CORE-002).
+
+## CORE-029 DNS filter check
+
+The device settings MAY name a check domain (`dns_filter_domain`) that the owner blocks in their DNS filter. A domain that is empty after trimming whitespace MUST be treated as absent. The daemon MUST only report on the filter and MUST NOT block or change any DNS traffic.
+
+While authenticated and while the settings name a check domain, the daemon MUST check it as soon as it first appears or changes, then again after a delay drawn anew at random for each check. The delay MUST follow an exponential distribution with a mean of 20 minutes, clamped to between 1 and 60 minutes, so that the time since the last check does not tell when the next one comes. The random source MUST NOT be predictable from earlier delays. The daemon MUST NOT start a check while it stops (CORE-014), so the network cannot hold up a stop; a check that is due then runs after the next start. A check MUST run off the daemon loop, so its network work never delays a tick or an answer to an app; the loop records its outcome once it arrives. Only one check MAY run at a time. A check that has not finished 2 minutes after it started MUST be given up: the daemon MAY then start the next one and MUST ignore the given-up check's outcome. A check MUST look domains up through the operating system's resolver. An answer counts as blocked when the lookup fails or returns only unspecified (`0.0.0.0`, `::`) or loopback addresses. A domain is reachable when its answer is not blocked and one of its other addresses completes a TLS handshake on port 443 with a certificate valid for that domain, as the device's trust store judges it. A blocked answer MUST NOT be connected to. Each connection MUST give up after 5 seconds, and the daemon MAY try only the first few addresses of an answer.
+
+A check MUST first try the control domains `virtueinitiative.org`, `apple.com`, `microsoft.com`, `google.com` and `one.one.one.one`, in that order, stopping at the first reachable one, and then the check domain.
+
+- If no control domain is reachable, the network is down or behind a captive portal, and the result is unknown: the daemon MUST NOT send an event, MUST keep the last result, and MUST check again after 10 minutes.
+- Otherwise the result is unfiltered when the check domain is reachable, and filtered when its answer is blocked or an address tried answers the TLS handshake without a valid certificate for it. A filter that answers with the address of a block page is filtered this way, since the block page cannot show a valid certificate for the check domain.
+- When no address tried answers at all (the connection is refused, reset, closed or times out), the check domain is unreachable, which a flaky network causes as well as a filter. The result is then unknown as above, except that the third unreachable check in a row for the same domain is filtered, since some filters answer with an address that refuses connections. The daemon MUST persist this count with the last result, and any other result for the domain MUST reset it.
+
+The daemon MUST persist the last result and MUST send an event only when it changes:
+
+- `dns_filter_inactive` (risk 80%) when the first result for a domain is unfiltered, or when it changes from filtered to unfiltered. A first result of filtered MUST NOT send an event.
+- `dns_filter_active` (risk 0%) when it changes from unfiltered to filtered.
+- `dns_filter_check_removed` (risk 80%) when fetched settings stop naming a domain. The daemon MUST then forget the last result. The server already emails partners when the check is turned off (API-020, API-030), so this event MUST NOT be extra-high-risk, which would email them again from every device.
+
+When the domain changes to another domain, the daemon MUST forget the last result without sending an event. Each event carries the domain it is about (BATCH-003).
 
 ## CORE-023 Logging
 
@@ -276,18 +343,50 @@ The default API base URL is fixed at build time. It and any server chosen at log
 
 ## CORE-025 Cross-process IPC
 
-On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-007 methods to them over a Unix socket, using one JSON message per line, and MUST serve one client at a time: once a client disconnects, the next MUST be served. If the daemon replies to `login` or `logout` with a failure that has an empty message, the caller MUST receive the message `login failed` or `logout failed` respectively.
+On Linux and macOS, the CLI and tray run as a separate process from the daemon. The daemon MUST serve the CORE-030 requests to them over a Unix socket, one JSON message per line, answering each with one reply line. It MUST serve each connection independently, so that one client's slow request, such as a sign-in, MUST NOT hold up another client's `Status`. Requests on one connection are answered in order. A caller MUST stop waiting for a reply after 2 minutes, so a daemon that never answers cannot leave it waiting forever. A caller that gives up this way MUST fail with `timed_out`. A reply the caller cannot decode, as from a daemon of another version still running after an upgrade, MUST fail with `unknown_reply`, whose message says to restart Virtue. A failure reply with an empty message, which no daemon is meant to send, MUST reach the caller with the generic message for its code (CORE-032).
+
+## CORE-032 Errors
+
+Every error the core reports to an app MUST carry:
+
+- `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning. An app MUST NOT branch on the message.
+- `message`: a full sentence for a person, saying what happened and what to do. It MUST always be present and MUST be safe to show as is, so it MUST NOT be developer text such as an HTTP status line, a file path or a library's error.
+- `details`: optional, for developers. An app MUST NOT show it as the message, and SHOULD log it.
+
+An error from the server MUST keep the server's code and message (CORE-026). A failure the core detects itself MUST use one of these codes, with the message given here unless a section names a more specific one:
+
+| Code                     | When                                                                                              | Message                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `cannot_reach_server`    | A request never got a reply: no network, unknown host, refused or timed out connection, TLS error | Can't reach Virtue. Check your internet connection and try again.                      |
+| `bad_server_reply`       | A successful reply the core cannot read                                                           | The server sent a reply Virtue could not read. Try again later.                        |
+| `server_error`           | A failure reply without a code (CORE-026)                                                         | As CORE-026 says.                                                                      |
+| `not_signed_in`          | The request needs a session and there is none                                                     | This device is not signed in. Sign in and try again.                                   |
+| `not_running`            | No daemon or loop is running to answer (CORE-030)                                                 | Virtue's background service isn't running. Restart Virtue and try again.               |
+| `timed_out`              | The daemon did not answer in time (CORE-025)                                                      | Virtue's background service didn't answer. Restart Virtue and try again.               |
+| `unknown_request`        | The core cannot decode a request (CORE-030)                                                       | Virtue could not understand this request. Restart Virtue to finish updating.           |
+| `unknown_reply`          | A caller cannot decode the daemon's reply (CORE-025)                                              | Virtue's background service is a different version. Restart Virtue to finish updating. |
+| `invalid_request`        | A request asks for something invalid                                                              | That request isn't valid. Check what you entered and try again.                        |
+| `invalid_server_address` | A server address the core cannot use (CORE-028)                                                   | As CORE-028 says.                                                                      |
+| `server_not_found`       | No Virtue server at the address (CORE-028)                                                        | As CORE-028 says.                                                                      |
+| `failed`                 | Anything else                                                                                     | Something went wrong in Virtue. Try again, and report an issue if it keeps happening.  |
+
+A local failure's details SHOULD hold the underlying error.
 
 ## CORE-026 API error messages
 
-When the API replies with a non-2xx status, the error reported to the caller MUST be, in order of preference: the validation messages in the body's `details`, the body's non-empty `error` field, the body text, or, when the body is missing or empty, a non-empty message naming the HTTP status code and its reason phrase (e.g. `HTTP 502 Bad Gateway error`).
+When the API or the hash server replies with a non-2xx status, the error reported to the caller (CORE-032) MUST be read from the body:
+
+- When the body is a JSON object with a non-empty string `code` and a non-empty string `message` or `error` (`message` first: the hash server sends it (HASH-002), the API sends `error` (API-075)), the error MUST carry that `code`, that text as its message, and the body's `details`, if any, as its details. The texts `Bad Request`, `Unauthorized` and `Not found`, which the API keeps only for released clients (API-075), MUST be replaced by the generic sentence below.
+- Otherwise, as with a proxy's error page, the error MUST have the code `server_error` and a generic sentence for the status as its message: "The server had a problem. Try again later." for a 5xx status, and "The server could not complete this request. Try again later." for any other. Its details MUST be the body text, or the status code and its reason phrase (e.g. `HTTP 502 Bad Gateway`) when the body is missing or empty.
+
+Validation `details` MUST NOT be used as the message.
 
 ## CORE-028 Choosing a server
 
 A user MAY sign in to a server other than the build's default (CLIENT-034). Before a login uses the URL the user gave, the core MUST resolve it:
 
 - Surrounding whitespace and trailing slashes MUST be removed, and a URL with no scheme MUST be read as `https://`.
-- The URL MUST use `https`, except that `http` MAY be used with a loopback host (`localhost`, `127.0.0.1` or `[::1]`). Any other URL MUST fail with "The server address must start with https://."
-- The core MUST ask for the health payload (API-007) at the URL and, if that does not reply with the name `Virtue Initiative API`, at the URL with `/api` added. It MUST accept the first that does. If neither does, it MUST fail with "No Virtue server found at <url>." naming the URL as resolved so far.
+- The URL MUST use `https`, except that `http` MAY be used with a loopback host (`localhost`, `127.0.0.1` or `[::1]`). Any other URL MUST fail with `invalid_server_address` and "The server address must start with https://."
+- The core MUST ask for the health payload (API-007) at the URL and, if that does not reply with the name `Virtue Initiative API`, at the URL with `/api` added. It MUST accept the first that does. If neither does, it MUST fail with `server_not_found` and "No Virtue server found at <url>." naming the URL as resolved so far, except that when neither request got any HTTP reply, as with no network or an unknown host, it MUST fail with `cannot_reach_server`.
 - The accepted API URL, and the `app_url` from its health payload when present and an `http` or `https` URL, MUST be stored with the device credentials, so they last as long as the session and logout clears them (CORE-009).
 - A session with no stored server, including one from a build before this rule, MUST use the build's default API URL.

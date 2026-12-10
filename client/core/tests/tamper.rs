@@ -456,14 +456,13 @@ fn restart(previous: &Scenario, now_ms: i64) -> Scenario {
     next
 }
 
-// CORE-002: a user stop excuses the first tick after the daemon actually restarts, and only that one.
+// CORE-002, CORE-033: a user stop excuses every gap until the user resumes, restarts included, and nothing after.
 #[test]
-fn a_user_stop_excuses_only_the_first_tick_after_the_restart() {
+fn a_user_stop_excuses_the_gap_until_the_user_resumes() {
     let mut first = held_scenario();
     first.note_user_stop("test");
 
-    // Ticks in the still-running session are not the gap being excused, and
-    // they record nothing even when very late.
+    // Ticks while stopped record nothing even when very late.
     hold_batches(&mut first);
     first.at_t(T0 + 1_000).tick();
     hold_batches(&mut first);
@@ -471,12 +470,20 @@ fn a_user_stop_excuses_only_the_first_tick_after_the_restart() {
     assert!(first.state().lifecycle.late_wakeups.is_empty());
     assert_eq!(missed_alerts(&first), 0);
 
+    // Nor do ticks after a restart: the restart doesn't end the stop.
     let mut second = restart(&first, T0 + 2 * 3_600_000);
     second.tick();
+    tick_with_lateness(&mut second, &[3_600_000]);
+    assert!(second.state().lifecycle.monitoring_stopped);
     assert!(second.state().lifecycle.late_wakeups.is_empty());
-    assert_eq!(missed_alerts(&second), 0, "the restart gap is excused");
+    assert_eq!(missed_alerts(&second), 0);
 
-    // The excuse is spent: the next late wakeup is reported as usual.
+    // Resuming starts the schedule afresh, so the stopped time is excused.
+    second.at_t(T0 + 5 * 3_600_000).note_user_start().tick();
+    assert!(second.state().lifecycle.late_wakeups.is_empty());
+    assert_eq!(missed_alerts(&second), 0, "the stopped time is excused");
+
+    // From then on a late wakeup is reported as usual.
     tick_with_lateness(&mut second, &[600_000]);
     assert_eq!(missed_alerts(&second), 1);
 }
@@ -617,20 +624,19 @@ fn only_restarts_inside_the_ten_minute_window_count_towards_the_alert() {
     }
 }
 
-// CORE-019: the alert fires regardless of user-stop status.
+// CORE-019, CORE-033: restarts while monitoring is stopped are not counted, so they never alert.
 #[test]
-fn restarts_after_a_user_stop_still_count_towards_the_alert() {
+fn restarts_while_stopped_never_alert() {
     let times = twenty_restarts_spanning(190_000);
     let mut scenarios = restart_at(&times, |previous| {
         previous.note_user_stop("test");
     });
-    // Every earlier stop and resume left events ahead of the alert in the hash
-    // queue, and a tick hashes at most 8 of them, so let the queue drain.
     let last = scenarios.last_mut().unwrap();
     for i in 0..12 {
         last.at_t(190_000 + i * 61_000).tick();
     }
-    assert!(has_repeated_restarts_alert(last));
+    assert!(!has_repeated_restarts_alert(last));
+    assert!(last.state().lifecycle.restart_times.len() <= 1);
 }
 
 // CORE-019: the timestamps are cleared when the threshold is reached, alert sent or not.

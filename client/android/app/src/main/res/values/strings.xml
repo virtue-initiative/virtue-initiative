@@ -10,7 +10,8 @@
     <string name="status_signed_out">Signed out</string>
     <string name="status_monitoring">Monitoring active</string>
     <string name="status_paused">Monitoring paused</string>
-    <string name="status_waiting">Waiting for first capture</string>
+    <string name="status_needs_attention">Monitoring needs attention</string>
+    <string name="status_waiting">Waiting for the first screenshot</string>
     <string name="status_a11y_off">Accessibility is off</string>
 
     <!-- What Virtue monitors. Short summary; the full list is on the linked help
@@ -40,10 +41,11 @@
     <string name="open_log_no_viewer">No app on this device can open a text file.</string>
     <string name="btn_report_bug">Report an issue</string>
     <string name="btn_send_report">Send report</string>
+    <string name="btn_add_email">Add email</string>
+    <string name="btn_send_anyway">Send anyway</string>
 
     <!-- Messages -->
     <string name="msg_sign_in_required_fields">Enter your email and password.</string>
-    <string name="msg_sign_in_failed">Sign in failed. %1$s</string>
     <string name="btn_open_accessibility_settings">Open Accessibility settings</string>
     <string name="btn_open_app_info">Open app info</string>
     <string name="btn_open_app_list">Open app list</string>
@@ -61,10 +63,13 @@
     <string name="dialog_pause_message">This will stop monitoring on this device. People monitoring you may be alerted.</string>
     <string name="dialog_resume_title">Resume monitoring?</string>
     <string name="dialog_resume_message">Resume monitoring on this device?</string>
+    <string name="dialog_pause_failed_title">Could not pause monitoring</string>
+    <string name="dialog_resume_failed_title">Could not resume monitoring</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="dialog_report_bug_title">Report an issue</string>
     <string name="report_bug_description_hint">Describe the issue</string>
     <string name="report_bug_message_required">Please describe the issue.</string>
+    <string name="dialog_report_no_email_message">We can\'t reply to you without your email address.</string>
     <string name="report_bug_send_failed">Failed to send the report.</string>
     <string name="dialog_report_sent_title">Report sent</string>
     <string name="dialog_report_sent_message">Thanks, your report was sent to the Virtue Initiative team.</string>
@@ -89,6 +94,7 @@
     <string name="sentence_active">Virtue is capturing your screen. Last screenshot at %1$s.</string>
     <string name="sentence_waiting">Virtue is on. The first screenshot is taken within a few minutes.</string>
     <string name="sentence_not_running">Virtue is not running. Resume monitoring to start capturing.</string>
+    <string name="sentence_needs_attention">Recent screenshot captures failed.</string>
     <string name="sentence_paused">Monitoring is stopped on this device until you resume it.</string>
     <string name="tone_good">Good</string>
     <string name="tone_warn">Warning</string>
@@ -175,6 +181,7 @@
     <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. No interaction data is collected.</string>
     <string name="a11y_guide_restricted_note">Android blocks this permission for apps installed from a downloaded file, so it takes a few extra steps.</string>
     <string name="a11y_section_downloaded_apps">Downloaded apps</string>
+    <string name="a11y_section_installed_apps_aside">" (\"Installed apps\" on some phones)"</string>
     <string name="a11y_section_downloaded_services">Downloaded services</string>
     <string name="a11y_toggle_use_service_named">Use %1$s</string>
     <string name="a11y_toggle_use_service">Use service</string>
@@ -184,8 +191,8 @@
     <string name="a11y_warning_button_close">Close</string>
     <string name="a11y_screenshot_description">Screenshot for the step: %1$s.</string>
     <string name="a11y_step_open_title">Open Accessibility settings</string>
-    <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\", tap &lt;b>%2$s&lt;/b>.</string>
-    <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\", tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
+    <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>.</string>
+    <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
     <string name="a11y_step_warning_title">Close the warning</string>
     <string name="a11y_step_warning_body">Android shows &lt;b>%1$s&lt;/b>. Tap &lt;b>%2$s&lt;/b>, then come back to this app.</string>
     <string name="a11y_step_unlock_title">Allow restricted settings</string>

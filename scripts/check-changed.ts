@@ -96,8 +96,17 @@ const AREAS: Area[] = [
     name: 'client-linux',
     matches: (f) =>
       under('client/linux/', 'client/core/', 'batch-format/')(f) ||
-      (f.startsWith('client/') && f.endsWith('.rs')),
+      (f.startsWith('client/') && (f.endsWith('.rs') || f.endsWith('Cargo.toml'))) ||
+      [
+        'client/Cargo.lock',
+        'client/about.toml',
+        'client/deny.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
+      { cwd: 'client', cmd: 'cargo deny --locked check licenses' },
+      { cwd: '.', cmd: 'bun scripts/notices.ts' },
       { cwd: 'client', cmd: 'cargo fmt --all -- --check' },
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-linux --all-targets -- -D warnings' },

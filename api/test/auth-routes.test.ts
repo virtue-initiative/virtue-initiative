@@ -241,7 +241,10 @@ describe('Auth routes', () => {
       }),
     });
     expect(signupRes.status).toBe(400);
-    expect(await signupRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await signupRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
 
     const consumedToken = await latestEmailToken('signup');
     expect(consumedToken?.consumed_at).not.toBeNull();
@@ -274,7 +277,10 @@ describe('Auth routes', () => {
       body: JSON.stringify({ token: 'not-a-real-token' }),
     });
     expect(badRes.status).toBe(400);
-    expect(await badRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await badRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
 
     const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
       method: 'POST',
@@ -294,7 +300,10 @@ describe('Auth routes', () => {
       body: JSON.stringify({ token: verificationToken }),
     });
     expect(claimedRes.status).toBe(400);
-    expect(await claimedRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await claimedRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
   });
 
   it('logs in with password_auth and sets a refresh cookie (API-016)', async () => {
@@ -338,6 +347,7 @@ describe('Auth routes', () => {
     });
     expect(loginRes.status).toBe(403);
     expect(await loginRes.json()).toEqual({
+      code: 'email_unverified',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
 
@@ -442,7 +452,10 @@ describe('Auth routes', () => {
 
     const bad = await patch({ email_frequency: 'daily', timezone: 'Not/AZone' });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ error: 'Invalid request data' });
+    expect(await bad.json()).toMatchObject({
+      code: 'invalid_request',
+      error: 'The request is not valid. Check what you entered and try again.',
+    });
     expect(await readSettings()).toMatchObject({ email_frequency: 'weekly', timezone: 'UTC' });
 
     expect((await patch({ timezone: 'America/Chicago' })).status).toBe(200);

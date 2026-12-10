@@ -68,7 +68,11 @@ struct ContentView: View {
     private var content: some View {
         switch screen {
         case .home:
-            HomeView(coordinator: coordinator) { showStopConfirmation = true }
+            HomeView(
+                coordinator: coordinator,
+                onReport: { screen = .report },
+                onStop: { showStopConfirmation = true }
+            )
         case .details:
             StatusDetailsView(coordinator: coordinator)
         case .monitors:
@@ -83,25 +87,14 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            if screen == .home {
-                WebsiteLink()
-            } else {
-                HStack(spacing: 6) {
-                    Button {
-                        screen = .home
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .pointingHandCursor()
-                    .keyboardShortcut("[", modifiers: .command)
-                    .help("Back")
-                    .accessibilityLabel("Back")
-                    Text(screen.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(VirtueBrand.text)
-                }
-            }
+        // On macOS 26 every toolbar item gets its own glass capsule. The logo
+        // draws its own hover background and the title is not a button, so
+        // both opt out of the capsule. The back button and menu keep it.
+        if screen == .home {
+            logoItem
+        } else {
+            backItem
+            titleItem
         }
         // With the title hidden nothing pushes the menu to the trailing edge,
         // so a Spacer does (it becomes a flexible toolbar space).
@@ -116,6 +109,56 @@ struct ContentView: View {
             .help("Menu")
             .accessibilityLabel("Menu")
         }
+    }
+
+    /// The logo, without the system's glass capsule where there is one.
+    @ToolbarContentBuilder
+    private var logoItem: some ToolbarContent {
+        #if compiler(>=6.2)  // The macOS 26 SDK (Xcode 26) has this API.
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+            }
+        #else
+            ToolbarItem(placement: .navigation) { WebsiteLink() }
+        #endif
+    }
+
+    private var backItem: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                screen = .home
+            } label: {
+                Image(systemName: "chevron.backward")
+            }
+            .pointingHandCursor()
+            .keyboardShortcut("[", modifiers: .command)
+            .help("Back")
+            .accessibilityLabel("Back")
+        }
+    }
+
+    /// The screen title, without the system's glass capsule where there is one.
+    @ToolbarContentBuilder
+    private var titleItem: some ToolbarContent {
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { titleText }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { titleText }
+            }
+        #else
+            ToolbarItem(placement: .navigation) { titleText }
+        #endif
+    }
+
+    private var titleText: some View {
+        Text(screen.title)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(VirtueBrand.text)
     }
 
     /// While a Test Screenshot runs, its current step (CLIENT-008).
@@ -193,7 +236,7 @@ struct ContentView: View {
             }
             .keyboardShortcut("w", modifiers: .command)
             Button("Quit") {
-                if coordinator.loggedIn {
+                if coordinator.loggedIn && !coordinator.isPaused {
                     showStopConfirmation = true
                 } else {
                     coordinator.stopMonitoringAndQuit()
@@ -243,40 +286,51 @@ private struct WebsiteLink: View {
 /// The window's state, first match wins (CLIENT-006). Screen Recording comes
 /// first because CLIENT-025 asks for it before sign-in.
 enum HomeState {
-    case needsScreenRecording, signedOut, stopped, starting, active
+    case needsScreenRecording, signedOut, paused, stopped, needsAttention, active, waiting
 
     var headline: String {
         switch self {
         case .needsScreenRecording: return "Screen Recording off"
         case .signedOut: return "Signed out"
         case .stopped: return "Monitoring stopped"
-        case .starting: return "Starting…"
+        case .paused: return "Monitoring paused"
+        case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
+        case .waiting: return "Waiting for the first screenshot"
         }
     }
 
     var kind: StatusKind {
         switch self {
-        case .needsScreenRecording, .stopped: return .bad
+        case .needsScreenRecording, .stopped, .needsAttention: return .bad
         case .signedOut: return .neutral
-        case .starting: return .warn
+        case .paused, .waiting: return .warn
         case .active: return .good
         }
     }
 }
 
 extension MonitoringCoordinator {
+    /// The core picks every row but Screen Recording and stopped (CORE-010).
+    /// Until the daemon runs, its saved status can't say capture is working.
     var homeState: HomeState {
         if needsScreenRecording { return .needsScreenRecording }
-        if !loggedIn { return .signedOut }
+        let headline = coreStatus?.headline ?? .signedOut
+        if headline == .signedOut { return .signedOut }
+        if headline == .paused { return .paused }
         if unexpectedStopMessage != nil { return .stopped }
-        if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
-        return .starting
+        guard daemonStatus == .running else { return .waiting }
+        switch headline {
+        case .needsAttention: return .needsAttention
+        case .active: return .active
+        case .signedOut, .paused, .waiting: return .waiting
+        }
     }
 }
 
 private struct HomeView: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
 
     var body: some View {
@@ -287,8 +341,8 @@ private struct HomeView: View {
                     ScreenRecordingSteps(coordinator: coordinator)
                 case .signedOut:
                     SignInForm(coordinator: coordinator)
-                case .stopped, .starting, .active:
-                    StatusFocus(coordinator: coordinator, onStop: onStop)
+                case .paused, .stopped, .needsAttention, .active, .waiting:
+                    StatusFocus(coordinator: coordinator, onReport: onReport, onStop: onStop)
                 }
             }
             .frame(maxWidth: 400)
@@ -483,6 +537,7 @@ private struct InputStyle: ViewModifier {
 
 private struct StatusFocus: View {
     @ObservedObject var coordinator: MonitoringCoordinator
+    let onReport: () -> Void
     let onStop: () -> Void
     @Environment(\.openURL) private var openURL
 
@@ -519,6 +574,25 @@ private struct StatusFocus: View {
                         coordinator.restartApp()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                } else if state == .paused {
+                    // CLIENT-011: resumes without asking.
+                    Button("Resume Monitoring") {
+                        coordinator.resumeMonitoring()
+                    }
+                    .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    .disabled(coordinator.isResuming)
+                    if let error = coordinator.resumeError {
+                        Text(error)
+                            .font(.system(size: 13))
+                            .foregroundStyle(VirtueBrand.bad)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if state == .needsAttention {
+                    Button("Report an Issue", action: onReport)
+                        .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    Button("Stop Monitoring & Quit", action: onStop)
+                        .buttonStyle(VirtueButtonStyle(large: true))
                 } else {
                     Button(partnersTitle) {
                         openURL(partnersURL)
@@ -544,7 +618,8 @@ private struct StatusFocus: View {
     private var ringSymbol: String {
         switch state {
         case .active: return "checkmark"
-        case .stopped: return "exclamationmark"
+        case .stopped, .needsAttention: return "exclamationmark"
+        case .paused: return "pause"
         default: return "ellipsis"
         }
     }
@@ -554,6 +629,13 @@ private struct StatusFocus: View {
         case .stopped:
             return (coordinator.unexpectedStopMessage ?? "")
                 .replacingOccurrences(of: "\n\n", with: " ")
+        case .paused:
+            guard let since = coordinator.coreStatus?.monitoringStoppedAtMs else {
+                return "Monitoring is paused on this device."
+            }
+            return "Monitoring has been paused on this device since \(shortTime(since))."
+        case .needsAttention:
+            return "Recent screenshot captures failed."
         case .active:
             let last =
                 coordinator.coreStatus?.lastScreenshotAtMs.map {

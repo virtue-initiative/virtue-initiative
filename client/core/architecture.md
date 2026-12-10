@@ -8,6 +8,69 @@ Platform crates provide only raw screen data and OS hooks. `core` owns
 everything else: the daemon loop, persistence, retrying, hashing, batch
 construction, compression, encryption, and upload semantics.
 
+## The boundary with the apps
+
+Below the daemon the line is the design rule above: core monitors, and each
+platform supplies `PlatformHooks`. Above it, where apps ask for things and
+show the results, the rule is:
+
+**Core decides what is true and what it means. The platform decides how to
+get OS facts and how to show things.**
+
+Core owns state, which status headline applies, error codes and default wording. A
+platform owns OS permissions, process lifetime, layout, updates and any
+wording that names its own controls (such as "run `virtue daemon start`").
+
+| Concern                                                        | Belongs in                                       |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| Monitoring, crypto, upload, state                              | core                                             |
+| Screenshot, lock state, login and logout times, clocks         | platform, through `PlatformHooks`                |
+| Process or loop lifetime, OS permissions, tray and UI, updates | platform                                         |
+| Building the core config                                       | core, with the platform passing paths and a name |
+| Status, including when the daemon is down                      | core                                             |
+| Sign-in state, account email, last server                      | core, as status fields                           |
+| Reporting an issue                                             | core, with `ReportHooks` for logs and OS details |
+| Waiting for a test screenshot                                  | core                                             |
+| Skip reason and sign-in error wording, the headline's row      | core (the apps word the headline)                |
+| Log setup                                                      | platform for the destination, core for policy    |
+
+Every app reaches core the same way: it sends a `Request` and gets a `Reply`
+(`src/request.rs`, CORE-030), as the same JSON everywhere. Linux and macOS
+send it over the socket, and the in-process platforms through one native
+function. Setting the core up, starting and stopping the loop
+(`run_forever`, `request_stop`, `tick_once`, `queue_note_user_start`) and
+freeing strings stay native calls, because they concern the process the core
+runs in. There is no generic "platform command" request: a platform fact the
+status needs comes through a hook.
+
+`Daemon::handle` answers a request while a daemon exists. When none is
+running (a stopped Linux or macOS service), the caller answers `Status` and
+`ReportIssue` itself with `SavedState::handle`, from the state file, and
+every other request fails with `not_running`.
+
+A platform with no loop running, iOS, answers with `Daemon::handle_once`
+instead: a request the loop would apply is applied by one `tick_once` on the
+caller's thread, so a `ForceCapture` takes its screenshot and uploads in that
+tick (CORE-015, CORE-021).
+
+Every status carries `protocol_version` (`request::PROTOCOL_VERSION`), which
+goes up whenever a request or reply changes, so an app can tell what an older
+daemon understands. `core/vectors/requests.json` holds an example of every
+request and reply (CORE-031). The Rust types, Kotlin, Swift (`VirtueKit`) and
+C# are each tested against it, so renaming a field on one side fails CI.
+
+A failed request replies with `Error { code, message, details }` (CORE-032,
+`src/error.rs`). `code` is for programs: the server's own code when the
+server sent one (CORE-026), or one of the core's `ErrorCode`s. `message` is a
+sentence an app shows as it is, and `details` is the underlying error, for the
+log. `CoreError`'s `Display` is for logs too; an app sees it only through
+`details`.
+
+Windows keeps one piece of its own: a sign-in goes through `Daemon::login`
+rather than `handle`, and maps the `CoreError` to the CLIENT-004 wording
+itself. The core's codes and messages now cover that, so moving Windows onto
+`handle` is left for the app step of #959.
+
 ## Where things are
 
 - `src/daemon.rs`: `Daemon<P, A>` and `DaemonState`, the loop itself.
@@ -15,6 +78,7 @@ construction, compression, encryption, and upload semantics.
 - `src/platform.rs`: the `ScreenshotHooks`, `LifecycleHooks` and `PlatformHooks` traits.
 - `src/api.rs`: the `ApiTransport` trait and `HttpApiClient`.
 - `src/crypto.rs`: AES-256-GCM, HPKE key wrapping and hashing.
+- `src/request.rs`: `Request`, `Reply`, `Daemon::handle` and `SavedState`, the API every app uses.
 - `src/ipc.rs`: the Unix-socket transport for Linux and macOS.
 - `src/state.rs`: loading and storing `event_state.json`.
 - `src/testing/`: the mocks and the `Scenario` test harness.
@@ -40,7 +104,10 @@ run_forever loop:
       lifecycle::tick, screenshot::plan                             // phase 1, 2a
       screenshot::capture_and_process                               // phase 2b
       screenshot::commit, capture_availability::tick,
-        heartbeat::tick, upload::plan_hash_retries                  // phase 2c, 3, 4a
+        heartbeat::tick                                             // phase 2c, 3
+      dns_filter::plan, start dns_filter::execute on its own thread,
+        dns_filter::commit for checks that finished                 // CORE-029
+      upload::plan_hash_retries                                     // phase 4a
       upload::execute_hash_retries (network)                        // phase 5a
       upload::commit_hash_retries, upload::plan_batch               // phase 5c, 4b
       upload::execute_batch (network)                               // phase 5b
@@ -50,6 +117,14 @@ run_forever loop:
 
 Hash results are committed _before_ the batch is planned so an event hashed
 this tick is eligible for the same tick's batch upload.
+
+The DNS filter check is the one network step that runs off the loop, because a
+lookup through the OS resolver has no timeout. `start_dns_check` hands
+`dns_filter::execute` to a `DnsCheckRunner` (a thread per check in production,
+inline in `Scenario`). The outcome comes back on a channel, tagged with the
+check's generation, and a `DaemonRequest::DnsCheckDone` wakes the loop so the
+next tick commits it. A check still running after 2 minutes is given up: the
+next one may start, and the late outcome's old generation is dropped.
 
 The file lock matters only on iOS, where the app and its Safari extension each
 hold a `Daemon` for the same state file. Everywhere else it is uncontended.
@@ -69,9 +144,9 @@ daemon.run_forever(); // blocking; call from its own thread
 One flat struct, persisted to `event_state.json`. Its top-level keys (`auth`,
 `lifecycle`, `screenshot`, `upload`, `capture_availability`, `heartbeat`) are
 what installs already have on disk, so renaming one breaks every existing
-install. Some readers also bypass the daemon and read the `auth` key directly
-(`read_auth_state` in `client/mac/src/config.rs`, and the Android and iOS
-bridges' signed-in checks):
+install. Later keys such as `dns_filter` default when absent. Readers with no daemon at
+hand build status from it with `SavedState`, and the iOS bridge builds its
+status from it directly, since the other process may have changed it:
 
 ```rust
 pub struct DaemonState {
@@ -82,6 +157,7 @@ pub struct DaemonState {
     pub upload: UploadState,
     pub capture_availability: CaptureAvailabilityState,
     pub heartbeat: HeartbeatState,
+    pub dns_filter: DnsFilterState,
     pub errors: ErrorState,
     pub next_wakeup_at_ms: i64,
     pub last_tick_at_ms: Option<i64>,
@@ -116,9 +192,26 @@ request stays queued until a loop consumes it, it must not be sent while no
 loop is running (CORE-014).
 
 Blocking on the reply means a request can only be served once the loop is
-running. A caller that is about to start the loop itself (Android's restart)
-therefore uses `queue_note_user_start()`, which only enqueues the resume; the
-loop applies it ahead of anything queued after it (CORE-022).
+running. A caller that is about to start the loop itself (Android's restart
+after Accessibility comes back on) therefore uses
+`queue_note_user_start(only_source)`, which only enqueues the resume, and
+resumes only a stop recorded with that source; the loop applies it ahead of
+anything queued after it (CORE-022).
+
+`note_user_stop` and `note_user_start` must not take effect when they
+report failure (CORE-011). Each carries a `Ticket` that the loop takes
+before applying it and the caller cancels when it times out, so a request
+given up on is skipped rather than applied late. Their request batch runs
+through `with_locked_state_checked(true, …)`, which reports a failed persist
+to them and leaves the in-memory state as it was read, so nothing unsaved
+shows in `status` either.
+
+A user stop is a state, not an event: `LifecycleState.monitoring_stopped`
+(with `stopped_at_ms` and `stopped_source`) lives in the state file, and
+nothing but `note_user_start`, `login` or `logout` clears it. Constructing a
+`Daemon` never does. While it is set, `run_phases` skips everything that
+records something of its own (lifecycle, capture, heartbeat, capture
+failures, DNS filter checks) and only uploads what is queued (CORE-033).
 
 A platform with no thread that can stay alive between calls uses
 `tick_once()` instead of `run_forever()`: it applies whatever requests are
@@ -133,16 +226,17 @@ thread) can drive the daemon synchronously.
 
 ### The modules
 
-| Module                 | Owns                                                         | Notable functions                                                                                                                      |
-| ---------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth`                 | nothing (writes into the `DaemonState` passed in)            | `login()`, `logout()`                                                                                                                  |
-| `lifecycle`            | `LifecycleState` (`late_wakeups: VecDeque<i64>`)             | `tick()`, `note_user_stop()`                                                                                                           |
-| `screenshot`           | `ScreenshotState`                                            | `plan()`, `capture_and_process()`, `commit()`                                                                                          |
-| `upload`               | `UploadState`                                                | `enqueue()`, `plan_hash_retries()`/`execute_hash_retries()`/`commit_hash_retries()`, `plan_batch()`/`execute_batch()`/`commit_batch()` |
-| `capture_availability` | `CaptureAvailabilityState`                                   | `note_failure()`, `tick()`                                                                                                             |
-| `heartbeat`            | `HeartbeatState`                                             | `tick()` (reads `upload.device_credentials` for auth — no separate flag)                                                               |
-| `errors`               | `ErrorState` (`recent: VecDeque<StatusError>`, capped at 20) | `record()`, `record_all()` — the recent-errors ring the status page shows (CORE-018)                                                   |
-| `status`               | nothing                                                      | `build()` — pure `ServiceStatus` assembly from `&DaemonState` + `&Config` (CORE-010)                                                   |
+| Module                 | Owns                                                         | Notable functions                                                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`                 | nothing (writes into the `DaemonState` passed in)            | `login()`, `logout()`                                                                                                                                                                                                                                               |
+| `lifecycle`            | `LifecycleState` (`late_wakeups: VecDeque<i64>`)             | `tick()`, `note_user_stop()`                                                                                                                                                                                                                                        |
+| `screenshot`           | `ScreenshotState`                                            | `plan()`, `capture_and_process()`, `commit()`                                                                                                                                                                                                                       |
+| `upload`               | `UploadState`                                                | `enqueue()`, `plan_hash_retries()`/`execute_hash_retries()`/`commit_hash_retries()`, `plan_batch()`/`execute_batch()`/`commit_batch()`                                                                                                                              |
+| `capture_availability` | `CaptureAvailabilityState`                                   | `note_failure()`, `tick()`                                                                                                                                                                                                                                          |
+| `heartbeat`            | `HeartbeatState`                                             | `tick()` (reads `upload.device_credentials` for auth — no separate flag)                                                                                                                                                                                            |
+| `dns_filter`           | `DnsFilterState`                                             | `plan()`/`execute()`/`commit()`, `next_check_at_ms()` — CORE-029; lookups and TLS handshakes go through the injectable `DnsProbe` (`SystemDnsProbe` by default, `Daemon::with_dns_probe`), run off the loop by a `DnsCheckRunner` (`Daemon::with_dns_check_runner`) |
+| `errors`               | `ErrorState` (`recent: VecDeque<StatusError>`, capped at 20) | `record()`, `record_all()` — the recent-errors ring the status page shows (CORE-018)                                                                                                                                                                                |
+| `status`               | nothing                                                      | `build()` — pure `ServiceStatus` assembly from `&DaemonState` + `&Config` (CORE-010)                                                                                                                                                                                |
 
 ### Screenshot dedup (two gates) + random cadence
 
@@ -176,35 +270,42 @@ version, in order, from the saved version up to `DAEMON_STATE_VERSION`.
 Version 0 means nothing saved yet (a missing or unparseable file, or a
 logout's reset via `DaemonState::initial`), and 0 → 1 changes no data,
 because clients before CORE-016's versioning rule saved 0 with data already
-in the version 1 format. A file from a newer client keeps its version and
+in the version 1 format. 1 → 2 gives a stop saved without a source (by a
+client before CORE-033) the source `legacy_stop`, so it stays stopped and
+ends like any other user stop. A file from a newer client keeps its version and
 runs no steps. A breaking change to the shape bumps `DAEMON_STATE_VERSION`
 and adds its step to `upgrade`.
 
-### IPC: one file, one channel type (Linux/Mac only)
+### IPC: the socket (Linux/Mac only)
 
-Windows/Android/iOS need no code here at all: each holds one process-global
-`Arc<Daemon<..>>` and calls its methods directly, which already **is** the
-one channel type in this system (`DaemonRequest`, see above). Linux/Mac
-additionally run their CLI/tray as a separate OS process, so `ipc.rs` adds a
-thin cross-process translator on top of those same `Daemon` methods:
+Windows, Android and iOS hold one process-global `Arc<Daemon<..>>` in the
+app's own process. Linux and Mac run their CLI, tray and app as separate
+processes, so `ipc.rs` carries the same requests and replies between them:
 
-- **`spawn_server`** binds a Unix socket and spawns one thread total —
-  `loop { accept (blocking); serve that connection to completion; accept
-again }` — decoding a newline-JSON `WireRequest` off the socket, calling
-  the matching `Daemon` method (which internally round-trips the
-  `DaemonRequest` channel exactly like an in-process caller would), and
-  encoding the `WireReply` back. Only one client is ever connected at a
-  time — a second `connect()` simply blocks in the OS listen backlog until
-  the first disconnects — so there's no concurrent-connection bookkeeping.
-- The protocol is strictly request/reply — **the daemon never writes
-  unprompted**. The CLI/tray connects, sends one request, reads the reply,
-  and disconnects, so a push had nowhere to land anyway; both platforms
-  learn about a logout (explicit, an implicit revoke during `login()`, or a
-  server-forced one on 401/404) from their next `get_status()` poll. Keeping
-  it one-directional is also what lets `Daemon` stay free of any `ipc`
-  dependency, and therefore of any `target_os` cfg.
+- **`spawn_server`** binds a Unix socket and serves each accepted connection
+  on its own thread (CORE-025): read a JSON `Request` line, answer it with
+  `Daemon::handle` (which round-trips the `DaemonRequest` channel exactly
+  like an in-process caller would), write the `Reply` line. No locking is
+  needed for this, since every change still goes through the loop thread and
+  `status` reads the snapshot under its own lock. So a slow sign-in on one
+  connection never holds up another's `Status`. A line that does not decode
+  gets an `unknown_request` error, never silence.
+- The protocol is strictly request/reply: **the daemon never writes
+  unprompted**. Callers learn about a logout (explicit, an implicit revoke
+  during `login()`, or a server-forced one on 401/404) from their next
+  `Status`. Keeping it one-directional is also what lets `Daemon` stay free
+  of any `ipc` dependency, and therefore of any `target_os` cfg.
 - **`ClientController`** is the client side: connect, then block on each
-  request/reply round trip.
+  round trip, giving up after 2 minutes. A reply it cannot decode, as from a
+  daemon of another version still running after an upgrade, becomes an error
+  that says to restart Virtue. **`ipc::request`** wraps it for callers that
+  want a `Reply` whatever happens, answering from `SavedState` when no daemon
+  is listening.
+- Requests keep the names and fields the socket used before CORE-030, and
+  `Status` and `Ack` replies keep their old shape, so a status poll works
+  across versions. Login and logout replies changed shape; an older caller
+  would fail to read them, which upgrades avoid by restarting both sides
+  together (#951).
 - `ipc.rs` gates itself with an inner `#![cfg(any(target_os = "linux",
 target_os = "macos"))]` rather than being gated at its `mod` declaration,
   which confines `target_os` in this crate to that single line. `lib.rs`
@@ -214,7 +315,7 @@ target_os = "macos"))]` rather than being gated at its `mod` declaration,
 ## Platform process model
 
 Every platform drives the **same** `Daemon`; only how each host language
-reaches it differs. All but the iOS Safari extension run `run_forever()`.
+reaches it differs. All but iOS run `run_forever()`.
 
 ### Linux / Mac — separate daemon process
 
@@ -229,38 +330,40 @@ independent daemon-loop plumbing, not part of the core alerting model.
 
 No separate process. `resident_monitor::start_monitoring()` builds a
 `Daemon` once, spawns `run_forever()` on a background thread, and holds
-`Arc<Daemon<...>>` in process-global state. `app_login`/`app_logout`/
-`status_snapshot`/the stop functions call the daemon's public methods
-directly, which send a `DaemonRequest` and block on the reply like any other
-caller.
+`Arc<Daemon<...>>` in process-global state. `virtue_windows_request` passes
+each request to `resident_monitor::request`, which hands it to
+`Daemon::handle`, or to `SavedState` while the monitor is stopped. The only
+other entry points start and stop the monitor and report its own state.
 
 ### Android — JNI entry points, one shared `Arc<Daemon>`
 
 `nativeInit` builds a `Daemon` once and stores it in process-global state
-(`AndroidCore.daemon: Arc<Daemon<...>>`). Every other `native*` call is a
-direct method call on that shared daemon (`nativeLogin` → `daemon.login()`,
-`nativeRunDaemonLoop` → `daemon.run_forever()`, `nativeStopDaemon` →
-`daemon.request_stop()`). `nativeRunDaemonLoop` and `nativeStopDaemon` share a
-`LoopState` (`Idle`/`Running`/`Stopping`): a start waits (up to 15s) for a
-previous loop still flushing on its way out instead of failing with `daemon
-already running`, and a stop is only sent to a loop that is `Running`, so
-Kotlin's unconditional `stopDaemonLoop()` cannot leave a stale `Stop` queued for
-the next loop. `nativeIsLoggedIn`/`nativeGetDeviceId` read
-`event_state.json`'s `auth` key directly from disk rather than going through
-the daemon.
+(`AndroidCore.daemon: Arc<Daemon<...>>`), with the platform details Kotlin
+passes for Report an Issue. Everything the app asks of the core goes through
+`nativeRequest`, which hands a JSON request to `Daemon::handle` and returns
+the JSON reply (CLIENT-015). The only other entry points are
+`nativeRunDaemonLoop` → `daemon.run_forever()` and `nativeStopDaemon` →
+`daemon.request_stop()`. They share a `LoopState`
+(`Idle`/`Running`/`Stopping`): a start waits (up to 15s) for a previous loop
+still flushing on its way out instead of failing with `daemon already
+running`, and a stop is only sent to a loop that is `Running`, so Kotlin's
+unconditional `stopDaemonLoop()` cannot leave a stale `Stop` queued for the
+next loop.
 
 ### iOS — two processes, C FFI, lifecycle disabled
 
 `virtue_ios_native_init` builds one `Daemon<IosPlatformHooks, HttpApiClient>`
-and stores it in process-global state, same pattern as Android's JNI bridge;
-every other `virtue_ios_native_*` call is a direct method call on that shared
-daemon.
+and stores it in process-global state, same pattern as Android's JNI bridge.
+Both processes send requests through `virtue_ios_native_request`, which
+answers `Status` and `ReportIssue` from the state file and everything else
+with `Daemon::handle_once`.
 
 Two processes do this against the same state file. The Safari extension does
 the monitoring: its native message handler calls `virtue_ios_native_tick_once`
 once per message, because the OS only keeps that process alive for one
-message's round trip. The app runs `run_forever()` only for the length of a
-call that blocks on the loop, such as sign-in. The file lock in `with_locked_state`
+message's round trip, and sends a `ForceCapture` request in its place when the
+app has asked for a test capture. The app never runs a loop: a sign-in or a
+pause is applied by the one tick `handle_once` runs. The file lock in `with_locked_state`
 keeps them from overwriting each other's state (CORE-016).
 
 `IosPlatformHooks::lifecycle_enabled()` returns `false`: the monitoring

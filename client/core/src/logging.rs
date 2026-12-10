@@ -103,13 +103,20 @@ fn recent_logs_at(dir: &std::path::Path, now: std::time::SystemTime) -> Option<V
         return None;
     }
 
-    let redacted = crate::api::redact_secrets(&combined);
+    Some(log_attachment(combined.as_bytes()))
+}
+
+/// `logs` as a bug report attaches them (API-042): secrets redacted
+/// (`api::redact_secrets`) and trimmed to `api::MAX_LOG_ATTACHMENT_BYTES`,
+/// keeping the most recent bytes. Running it twice changes nothing more.
+pub fn log_attachment(logs: &[u8]) -> Vec<u8> {
+    let redacted = crate::api::redact_secrets(&String::from_utf8_lossy(logs));
     let mut logs = redacted.into_bytes();
     if logs.len() > crate::api::MAX_LOG_ATTACHMENT_BYTES {
         let start = logs.len() - crate::api::MAX_LOG_ATTACHMENT_BYTES;
         logs.drain(0..start);
     }
-    Some(logs)
+    logs
 }
 
 /// Deletes all but the newest `max_retained_files` files in `dir` whose name

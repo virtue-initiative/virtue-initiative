@@ -48,6 +48,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "encrypted_priv_key": Base64 | undefined,
   "xwing_pub_key": Base64 | undefined,
   "encrypted_xwing_priv_key": Base64 | undefined,
+  "dns_filter_domain": "example.net" | null,
   "feature_flags": ["flag_key", ...]
 }
 ```
@@ -55,6 +56,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 `feature_flags` lists the keys of the flags enabled for this user (see API-061).
 
 `pub_key` and `encrypted_priv_key` are the user's X25519 key pair, and `xwing_pub_key` and `encrypted_xwing_priv_key` are the X-Wing key pair (BATCH-005). Each private key is encrypted with the password wrapping key. The X-Wing fields are absent for an account with no X-Wing key. `pub_key` MUST stay the X25519 key.
+
+`dns_filter_domain` is the domain the user blocks in their DNS filter, or `null` until they set one (API-020). It applies to all the user's devices (see DeviceSettings).
 
 **Device**
 
@@ -64,6 +67,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "owner": UUID,
   "name": "My Laptop",
   "platform": "linux",
+  "dns_filter_disabled": false,
   "last_hash_at": DateTime | null,
   "pending_count": Number,
   "status": "online" | "offline" | "logged_out"
@@ -114,6 +118,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "id": UUID,
   "name": "My Laptop",
   "platform": "linux",
+  "dns_filter_domain": "example.net" | null,
   "wrapping_keys": [
     {
       "user_id": UUID,
@@ -155,6 +160,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "created_at": DateTime
 }
 ```
+
+`dns_filter_domain` is the owner's `dns_filter_domain` (see User), which the device uses for the check in CORE-029. It MUST be `null` when the owner has none or the device has `dns_filter_disabled` set (API-030), and MUST reflect the current values of both each time settings are returned.
 
 **FeatureFlag**
 
@@ -392,7 +399,7 @@ If the account exists, the server SHOULD send a password reset email. It MUST NO
 
 The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response.
 
-The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
 ### API-013 `POST /password-reset/validate`
 
@@ -556,9 +563,14 @@ The client MUST provide a request in this shape.
   "settings": {
     "email_frequency": "none" | "alerts-only" | "daily" | "weekly" | undefined,
     "timezone": "America/New_York" | undefined
-  } | undefined
+  } | undefined,
+  "dns_filter_domain": "example.net" | null | undefined
 }
 ```
+
+`dns_filter_domain` names the domain the user blocks in their DNS filter, which all their devices resolve to check that the filter is in use (CORE-029). The server MUST trim and lowercase it, and MUST respond **HTTP 400** and change nothing unless it is a plain domain name of at most 253 characters with at least one dot and no scheme, port, path or whitespace. It MUST also respond **HTTP 400** for the check's control domains (CORE-029) and their subdomains, since no filter is meant to block them. Before saving a domain that differs from the current one, the server MUST request `https://<domain>/` without following redirects, and MUST respond **HTTP 400** and change nothing unless that gets an HTTP response, of any status, over a valid certificate within 5 seconds: a device counts a domain without such a website as blocked (CORE-029), so the check would never alert. `null` MUST clear it.
+
+If the request clears a set `dns_filter_domain` or replaces it with a different one, the server MUST immediately email every accepted watcher, naming the previous domain and any new one, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). Setting a domain where none was set, or sending the current one again, MUST NOT email. A failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed. The alert does not wait for a device to pick up its settings (CORE-029), so turning the check off and back on between two device checks is still reported.
 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
@@ -815,7 +827,7 @@ The server SHOULD fetch the count from the hash server and the last updated from
 
 The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_hash_at` is within the last 2 hours, and `offline` otherwise, including when the hash server cannot be reached. The server SHOULD NOT read batches to build this response. A client that needs a device's last upload SHOULD derive it from the batches returned by `GET /data` (API-033).
 
-The server SHOULD return **HTTP 200** plus a list of all the devices that a user can view.
+The server SHOULD return **HTTP 200** plus a list of all the devices that a user can view. Each device MUST include its `dns_filter_disabled` (see API-030).
 
 ```js
 Device[]
@@ -827,9 +839,14 @@ The client MUST be authenticated with a **Web Token** and send
 
 ```js
 {
-  "name": "New Device Name"
+  "name": "New Device Name" | undefined,
+  "dns_filter_disabled": true | false | undefined
 }
 ```
+
+At least one field MUST be present. `dns_filter_disabled: true` turns the DNS filter check (CORE-029) off for this device only, for example a work laptop with its own DNS; `false` turns it back on. It MUST be `false` for a new device.
+
+If the request turns `dns_filter_disabled` from `false` to `true` while the owner has a `dns_filter_domain` (API-020), the server MUST immediately email every accepted watcher, naming the device, with the same delivery as the API-020 alert. Turning it back to `false`, or sending the current value again, MUST NOT email.
 
 The server MUST respond **HTTP 404** if the device does not exist or is not owned by the user.
 
@@ -870,7 +887,7 @@ The server MUST only return batches where `created_at > since`.
 
 ## API-034 Device Only
 
-The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
+The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
 
 ### API-035 `POST /d/device`
 
@@ -1056,7 +1073,7 @@ The server SHOULD delete an email's bounces when a `signup`, `email_change` or `
 
 The server MUST run a digest job every hour. It MUST send each verified watcher whose `email_frequency` is `daily` or `weekly` one digest email that summarizes every user they watch.
 
-A daily digest covers the 24 hours before 06:00 in the watcher's `timezone`. A weekly digest covers the 7 days before 06:00 on Monday in that timezone. The server MUST send a digest during the hour that starts at the end of the period it covers.
+A daily digest covers one calendar day in the watcher's `timezone`, from local midnight to the next local midnight (a local day can be 23 or 25 hours long where the clocks change). A weekly digest covers the seven calendar days from a Monday at local midnight to the next Monday at local midnight. The server MUST send a digest during the hour that starts at 06:00 local time on the day after the last day it covers: a daily digest every day, and a weekly digest on Monday. The report a digest links to MUST open on the day it covers, or on the last day of the week, so that a report viewed in the watcher's `timezone` covers the same period as the digest. Where the clocks jump over local midnight, the day starts at the jump.
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
@@ -1141,9 +1158,9 @@ A client that attaches logs MUST warn the user what will be sent (that up to two
 
 The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) with **HTTP 400**.
 
-The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
-The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity.
+The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity. The report email's subject MUST be a single line.
 
 The server SHOULD set the Reply-To header to the `contact_email` or the email of the authenticated account.
 
@@ -1214,14 +1231,14 @@ Rows read are billed, so the server SHOULD inspect the plan of raw `sql` (`EXPLA
 
 ```js
 {
-  "error": "Query would scan a large table",
+  "code": "query_full_scan",
   "details": { "code": "full_scan", "tables": ["batches"], "plan": ["SCAN batches", ...] }
 }
 ```
 
 Presets are trusted and skip the plan check.
 
-The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `error: "Query failed"` and the database message in `details`.
+The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `code: "query_failed"` and the database message in `details`.
 
 ## API-061 Feature flags
 
@@ -1329,3 +1346,22 @@ The client MUST send:
 ### API-071 `DELETE /admin/announcements/:id`
 
 The server MUST delete the announcement, so that no device is sent it from then on. It MUST respond **HTTP 404** for an unknown id and otherwise **HTTP 204**.
+
+### API-074 `PUT /admin/announcements/:id`
+
+The client MUST send the same body as API-070. The server MUST validate it in the same way and respond **HTTP 400** otherwise. It MUST respond **HTTP 404** for an unknown id. Otherwise it MUST update the announcement's message, link, level, platforms and version rule, keeping its `id` and `created_at` unchanged, and respond **HTTP 200** with the updated `Announcement`. As with API-070 and API-071, it MUST clear the server's announcement cache so devices see the change when they next fetch their settings (API-068).
+
+## API-075 Error responses
+
+Every error response MUST be built by the same helper in the API server. This includes request validation failures (API-004), unknown routes, unsupported API versions (API-005) and unexpected errors. Error examples elsewhere in this spec show only the fields particular to their endpoint; the fields below are present on every error response.
+
+An error response MUST carry:
+
+- `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning; a new situation MUST get a new code rather than reuse one.
+- `error`: a full sentence for a person, saying what happened and what to do. It MUST be present on every error response and MUST be safe to show as is.
+
+A failed email and password check MUST use `code` `invalid_credentials`.
+
+An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs, such as `first_seq` and `seq` on a `batch_already_stored` conflict (API-038). Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
+
+Codes already read by clients MUST keep their names: `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). The `error` strings `Bad Request`, `Unauthorized` and `Not found` are read verbatim by released clients and MUST keep those exact values even though they are not full sentences. Any other `error` string a released client matches on MUST also keep its exact value.

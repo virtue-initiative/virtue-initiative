@@ -240,7 +240,8 @@ describe('Partner routes', () => {
     });
     expect(acceptRes.status).toBe(409);
     expect(await acceptRes.json()).toEqual({
-      error: 'You cannot accept your own partner invite',
+      code: 'own_partner_invite',
+      error: 'You cannot accept your own partner invite. Ask someone else to accept it.',
     });
   });
 });

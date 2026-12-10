@@ -17,8 +17,10 @@ Everything runs in the app's process:
   on without it.
 - **`KeepAliveWorker`** (WorkManager) and **`BootReceiver`** bring things back after the process
   is killed or the device reboots.
-- **The Rust bridge** (`rust/src/lib.rs`) holds one `Daemon` for the process. Every `native*`
-  JNI call is a method call on it. `nativeRunDaemonLoop` and `nativeStopDaemon` share a
+- **The Rust bridge** (`rust/src/lib.rs`) holds one `Daemon` for the process. The app asks it
+  for everything through `nativeRequest`, which takes a core request as JSON and returns the
+  reply (CORE-030); `NativeBridge.kt` and `CoreRequest.kt` build and read them. The only other
+  calls are `nativeInit`, `nativeRunDaemonLoop` and `nativeStopDaemon`. The last two share a
   loop state, so a restart waits for a previous loop that is still flushing instead of failing
   (see `client/core/architecture.md`).
 

@@ -112,7 +112,7 @@ public sealed class SessionViewModelTests
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null, Headline: "active"),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
@@ -211,10 +211,94 @@ public sealed class SessionViewModelTests
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
-        await viewModel.StopMonitoringFromTrayExitAsync();
+        Assert.True(await viewModel.StopMonitoringFromTrayExitAsync());
 
         Assert.True(fakeClient.StopMonitoringFromTrayExitCalled);
         Assert.Equal("Monitoring stopped", viewModel.Headline);
+    }
+
+    // CLIENT-011: a stop that could not be recorded fails, says why and leaves monitoring running.
+    [Fact]
+    public async Task StopMonitoringFromTrayExitAsync_FailsClosedWhenTheStopIsNotRecorded()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null, Headline: "active"),
+            StopMonitoringFromTrayExitError = new InvalidOperationException("could not record the stop: disk full"),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        await viewModel.RefreshAsync();
+
+        Assert.False(await viewModel.StopMonitoringFromTrayExitAsync());
+
+        Assert.Equal("could not record the stop: disk full", viewModel.ErrorText);
+        Assert.Equal("Monitoring active", viewModel.Headline);
+    }
+
+    // CLIENT-011: a failed stop offers exiting anyway only when the loop is not running.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StopMonitoringFromTrayExitAsync_OffersExitAnywayOnlyWhenNothingIsMonitoring(
+        bool loopRunning, bool canExitAnyway)
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+            StopMonitoringFromTrayExitError = new InvalidOperationException("could not record the stop: daemon loop is not running"),
+            MonitoringLoopRunning = loopRunning,
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        await viewModel.RefreshAsync();
+
+        Assert.False(await viewModel.StopMonitoringFromTrayExitAsync());
+
+        Assert.Equal(canExitAnyway, viewModel.CanExitAnyway);
+    }
+
+    // CLIENT-027, CORE-033: paused monitoring reads as paused, with the time it began.
+    [Fact]
+    public async Task RefreshAsync_PausedSaysSinceWhen()
+    {
+        const long pausedAtMs = 1_761_900_000_000;
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("paused", true, 0, 123, null, Headline: "paused")
+            {
+                MonitoringStopped = true,
+                MonitoringStoppedAtMs = pausedAtMs,
+            },
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal("Monitoring paused", viewModel.Headline);
+        Assert.True(viewModel.IsPaused);
+        Assert.Equal(
+            $"Monitoring has been paused on this device since {SessionViewModel.FormatShortTime(pausedAtMs)}.",
+            viewModel.StatusSentence);
+    }
+
+    // CLIENT-011, CORE-022: Resume monitoring resumes without asking.
+    [Fact]
+    public async Task ResumeMonitoringAsync_ResumesPausedMonitoring()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("paused", true, 0, 123, null, Headline: "paused") { MonitoringStopped = true },
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        await viewModel.RefreshAsync();
+
+        await viewModel.ResumeMonitoringAsync();
+
+        Assert.True(fakeClient.ResumeMonitoringCalled);
+        Assert.Equal("Monitoring active", viewModel.Headline);
     }
 
     // CLIENT-027: signed out clears the device id, error, queue count and last screenshot but keeps the typed email.
@@ -258,7 +342,7 @@ public sealed class SessionViewModelTests
 
         Assert.True(viewModel.LoggedIn);
         Assert.Equal("starting", viewModel.MonitorState);
-        Assert.Equal("Starting...", viewModel.Headline);
+        Assert.Equal("Waiting for the first screenshot", viewModel.Headline);
     }
 
     // CLIENT-027: the tray menu offers Open and Exit (design test).
@@ -347,6 +431,32 @@ public sealed class SessionViewModelTests
 
         Assert.Null(fakeClient.LastLogin);
         Assert.Equal("Password is required.", viewModel.ErrorText);
+    }
+
+    // CLIENT-004: a failed sign-in shows the core's message as it is, with no prefix, and
+    // never its details.
+    [Theory]
+    [InlineData("invalid_credentials", "Wrong email or password.")]
+    [InlineData("invalid_credentials", "Wrong email or password. Check them and try again.")]
+    [InlineData("email_unverified", "Please verify your email before signing in.")]
+    [InlineData("cannot_reach_server", "Can't reach Virtue. Check your internet connection and try again.")]
+    [InlineData("not_running", "Virtue's background service isn't running. Restart Virtue and try again.")]
+    public async Task LoginAsync_ShowsTheCoresMessageAsItIs(string code, string message)
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            LoginError = new CoreErrorException(code, message, "HTTP 401 Unauthorized"),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        {
+            EmailInput = "user@example.com",
+            PasswordInput = "secret",
+        };
+
+        await viewModel.LoginAsync();
+
+        Assert.Equal(message, viewModel.ErrorText);
+        Assert.Equal("secret", viewModel.PasswordInput);
     }
 
     // CLIENT-034: a blank custom server box means the default server.
@@ -511,15 +621,15 @@ public sealed class SessionViewModelTests
 
     // CLIENT-027: the headline, tray and phase agree for a state the window does not list.
     [Theory]
-    [InlineData(null, MonitorPhase.Starting, "Starting...", "Virtue: starting monitoring")]
-    [InlineData(123L, MonitorPhase.Active, "Monitoring active", "Virtue: monitoring active")]
+    [InlineData(null, "waiting", MonitorPhase.Waiting, "Waiting for the first screenshot", "Virtue: waiting for the first screenshot")]
+    [InlineData(123L, "active", MonitorPhase.Active, "Monitoring active", "Virtue: monitoring active")]
     public async Task RefreshAsync_UnlistedStateFollowsTheHeadlineEverywhere(
-        long? lastScreenshotAtMs, MonitorPhase expectedPhase, string expectedHeadline, string expectedTooltip)
+        long? lastScreenshotAtMs, string coreHeadline, MonitorPhase expectedPhase, string expectedHeadline, string expectedTooltip)
     {
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("paused", true, 0, lastScreenshotAtMs, null),
+            MonitorStatus = new MonitorStatusPayload("some_future_state", true, 0, lastScreenshotAtMs, null, Headline: coreHeadline),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
@@ -566,21 +676,25 @@ public sealed class SessionViewModelTests
         Assert.Equal("Monitoring stopped", viewModel.Headline);
     }
 
-    // CLIENT-027: the headline and its sentence for each state, first match wins.
+    // CLIENT-006, CLIENT-027: the headline and its sentence for each core headline, with a
+    // stopped monitor after paused and before the rest.
     [Theory]
-    [InlineData(false, "signed_out", null, null, "Signed out", "Sign in to start monitoring on this device.")]
-    [InlineData(true, "error", 123L, "upload failed", "Monitoring needs attention", "upload failed.")]
-    [InlineData(true, "error", null, null, "Monitoring needs attention", "Virtue could not start monitoring.")]
-    [InlineData(true, "stopped", 123L, null, "Monitoring stopped", "Monitoring is stopped on this device.")]
-    [InlineData(true, "running", null, null, "Starting...", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
-    [InlineData(true, "starting", null, null, "Starting...", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
-    public async Task RefreshAsync_HeadlineAndSentenceFollowTheState(
-        bool loggedIn, string monitorState, long? lastScreenshotAtMs, string? lastError, string expectedHeadline, string expectedSentence)
+    [InlineData(false, "signed_out", null, null, "signed_out", "Signed out", "Sign in to start monitoring on this device.")]
+    [InlineData(true, "paused", 123L, null, "paused", "Monitoring paused", "Monitoring is paused on this device.")]
+    [InlineData(true, "stopped", 123L, null, "paused", "Monitoring paused", "Monitoring is paused on this device.")]
+    [InlineData(true, "error", 123L, "upload failed", "needs_attention", "Monitoring stopped", "upload failed.")]
+    [InlineData(true, "error", null, null, "waiting", "Monitoring stopped", "Monitoring is stopped on this device.")]
+    [InlineData(true, "stopped", 123L, null, "active", "Monitoring stopped", "Monitoring is stopped on this device.")]
+    [InlineData(true, "running", 123L, null, "needs_attention", "Monitoring needs attention", "Recent screenshot captures failed.")]
+    [InlineData(true, "running", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
+    [InlineData(true, "starting", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
+    public async Task RefreshAsync_HeadlineAndSentenceFollowTheCoreHeadline(
+        bool loggedIn, string monitorState, long? lastScreenshotAtMs, string? lastError, string coreHeadline, string expectedHeadline, string expectedSentence)
     {
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(loggedIn, loggedIn ? "device-1" : null, loggedIn ? "user@example.com" : null, "build-123"),
-            MonitorStatus = new MonitorStatusPayload(monitorState, loggedIn, 0, lastScreenshotAtMs, lastError),
+            MonitorStatus = new MonitorStatusPayload(monitorState, loggedIn, 0, lastScreenshotAtMs, lastError, Headline: coreHeadline),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
@@ -598,7 +712,7 @@ public sealed class SessionViewModelTests
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("running", true, 0, lastScreenshotAtMs, null),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, lastScreenshotAtMs, null, Headline: "active"),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
@@ -608,6 +722,23 @@ public sealed class SessionViewModelTests
         Assert.Equal(
             $"Virtue is capturing every screen. Last screenshot at {SessionViewModel.FormatShortTime(lastScreenshotAtMs)}.",
             viewModel.StatusSentence);
+    }
+
+    // CLIENT-027: the tray tooltip for needs attention.
+    [Fact]
+    public async Task RefreshAsync_TrayTooltipSaysNeedsAttentionWhenCapturesFail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null, Headline: "needs_attention"),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal(MonitorPhase.NeedsAttention, viewModel.Phase);
+        Assert.Equal("Virtue: monitoring needs attention", viewModel.TrayTooltip);
     }
 
     // CLIENT-027: before the first status load the headline reads Loading, with its sentence.
@@ -622,21 +753,22 @@ public sealed class SessionViewModelTests
 
     // CLIENT-027: the tray tooltip text for each monitor state; running and starting follow the headline.
     [Theory]
-    [InlineData("running", true, 123L, null, "Virtue: monitoring active")]
-    [InlineData("starting", true, 123L, null, "Virtue: monitoring active")]
-    [InlineData("running", true, null, null, "Virtue: starting monitoring")]
-    [InlineData("starting", true, null, null, "Virtue: starting monitoring")]
-    [InlineData("stopped", true, null, null, "Virtue: monitoring stopped")]
-    [InlineData("error", true, null, "upload failed", "Virtue: upload failed")]
-    [InlineData("error", true, null, null, "Virtue: monitoring error")]
-    [InlineData("signed_out", false, null, null, "Virtue: sign in required")]
+    [InlineData("running", true, 123L, null, "active", "Virtue: monitoring active")]
+    [InlineData("starting", true, 123L, null, "active", "Virtue: monitoring active")]
+    [InlineData("running", true, null, null, "waiting", "Virtue: waiting for the first screenshot")]
+    [InlineData("starting", true, null, null, "waiting", "Virtue: waiting for the first screenshot")]
+    [InlineData("stopped", true, null, null, "waiting", "Virtue: monitoring stopped")]
+    [InlineData("paused", true, 123L, null, "paused", "Virtue: monitoring paused")]
+    [InlineData("error", true, null, "upload failed", "waiting", "Virtue: upload failed")]
+    [InlineData("error", true, null, null, "waiting", "Virtue: monitoring stopped")]
+    [InlineData("signed_out", false, null, null, "signed_out", "Virtue: sign in required")]
     public async Task RefreshAsync_TrayTooltipReflectsMonitorState(
-        string monitorState, bool loggedIn, long? lastScreenshotAtMs, string? lastError, string expectedTooltip)
+        string monitorState, bool loggedIn, long? lastScreenshotAtMs, string? lastError, string coreHeadline, string expectedTooltip)
     {
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(loggedIn, loggedIn ? "device-1" : null, loggedIn ? "user@example.com" : null, "build-123"),
-            MonitorStatus = new MonitorStatusPayload(monitorState, loggedIn, 0, lastScreenshotAtMs, lastError),
+            MonitorStatus = new MonitorStatusPayload(monitorState, loggedIn, 0, lastScreenshotAtMs, lastError, Headline: coreHeadline),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
@@ -769,6 +901,25 @@ public sealed class SessionViewModelTests
         Assert.Null(viewModel.ErrorText);
     }
 
+    // CLIENT-016: Send warns first only when signed out with a blank contact email.
+    [Fact]
+    public async Task NeedsEmailWarning_OnlyWhenSignedOutWithNoEmail()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "me@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+
+        Assert.True(viewModel.NeedsEmailWarning(" "));
+        Assert.False(viewModel.NeedsEmailWarning("me@example.com"));
+
+        await viewModel.RefreshAsync();
+
+        Assert.False(viewModel.NeedsEmailWarning(string.Empty));
+    }
+
     // CLIENT-016: a failed report shows the error.
     [Fact]
     public async Task SubmitBugReportAsync_ReturnsFalseAndSetsErrorTextOnFailure()
@@ -859,14 +1010,17 @@ public sealed class SessionViewModelTests
     {
         var fakeClient = new FakeRustInteropClient
         {
-            ForceScreenshotAndUploadError = new InvalidOperationException("monitoring is not running"),
+            ForceScreenshotAndUploadError = new CoreErrorException(
+                "not_running", "Virtue's background service isn't running. Restart Virtue and try again.", null),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
         var result = await viewModel.ForceCaptureAsync();
 
         Assert.Null(result);
-        Assert.Equal("Test screenshot failed: monitoring is not running", viewModel.ErrorText);
+        Assert.Equal(
+            "Test screenshot failed: Virtue's background service isn't running. Restart Virtue and try again.",
+            viewModel.ErrorText);
     }
 
     // CLIENT-027: the tray menu offers Report an Issue (design test).
@@ -1063,20 +1217,46 @@ public sealed class SessionViewModelTests
             MonitorStatus = MonitorStatus with { State = "stopped" };
         }
 
+        public Exception? StopMonitoringFromTrayExitError { get; set; }
+
         public void StopMonitoringFromTrayExit()
         {
+            if (StopMonitoringFromTrayExitError is not null)
+            {
+                throw StopMonitoringFromTrayExitError;
+            }
+
             StopMonitoringFromTrayExitCalled = true;
             MonitorStatus = MonitorStatus with { State = "stopped" };
+        }
+
+        public bool ResumeMonitoringCalled { get; private set; }
+
+        public bool MonitoringLoopRunning { get; set; } = true;
+
+        public bool IsMonitoringLoopRunning() => MonitoringLoopRunning;
+
+        public void ResumeMonitoring()
+        {
+            ResumeMonitoringCalled = true;
+            MonitorStatus = MonitorStatus with { State = "running", MonitoringStopped = false, MonitoringStoppedAtMs = null, Headline = "active" };
         }
 
         public SessionStatusPayload GetSessionStatus() => SessionStatus;
 
         public MonitorStatusPayload GetMonitorStatus() => MonitorStatus;
 
+        public Exception? LoginError { get; set; }
+
         public void Login(string email, string password, string? deviceName = null, string? server = null)
         {
             LastLogin = (email, password, deviceName);
             LastServer = server;
+            if (LoginError is not null)
+            {
+                throw LoginError;
+            }
+
             SessionStatus = SessionStatus with { LoggedIn = true, Email = email };
             MonitorStatus = MonitorStatus with { State = "running", LoggedIn = true, LastError = null };
         }
@@ -1084,7 +1264,7 @@ public sealed class SessionViewModelTests
         public void Logout()
         {
             SessionStatus = SessionStatus with { LoggedIn = false };
-            MonitorStatus = MonitorStatus with { State = "signed_out", LoggedIn = false, LastError = null };
+            MonitorStatus = MonitorStatus with { State = "signed_out", LoggedIn = false, LastError = null, Headline = "signed_out" };
         }
 
         public (string Message, string? ContactEmail, bool IncludeLogs)? LastReportIssue { get; private set; }

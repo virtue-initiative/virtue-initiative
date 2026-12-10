@@ -35,6 +35,7 @@ import { Env, Variables } from '../types/bindings';
 import { verifyUserCredentials } from '../lib/credentials';
 import { fillNewsletterLocation, requestLocation } from '../lib/newsletter';
 import { unverifiedLoginResponse } from '../lib/email-verification';
+import { apiError, notFound } from '../lib/errors';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -138,7 +139,13 @@ async function createDeviceSession(
  */
 async function buildDeviceSettings(
   c: Context<{ Bindings: Env; Variables: Variables }>,
-  device: { id: string; owner: string; name: string; platform: string },
+  device: {
+    id: string;
+    owner: string;
+    name: string;
+    platform: string;
+    dns_filter_disabled: number;
+  },
   version: string | null,
 ) {
   const hashBaseUrl = c.env.HASH_SERVER_URL?.trim();
@@ -146,10 +153,8 @@ async function buildDeviceSettings(
     return null; // caller returns the existing 500
   }
 
-  const { recipients, ownerFlagOverrides } = await listBatchAccessRecipientsForOwner(
-    c.env.DB,
-    device.owner,
-  );
+  const { recipients, ownerFlagOverrides, ownerDnsFilterDomain } =
+    await listBatchAccessRecipientsForOwner(c.env.DB, device.owner);
   const [hashToken, featureFlags, announcement] = await Promise.all([
     generateToken('device', device.id, c.env.JWT_PRIVATE_KEY, HASH_TOKEN_TTL_SECONDS),
     // API-061: a device gets its owner's flags, so all their devices agree.
@@ -162,6 +167,8 @@ async function buildDeviceSettings(
     id: device.id,
     name: device.name,
     platform: device.platform,
+    // CORE-029: the owner's domain, unless they turned the check off for this device.
+    dns_filter_domain: device.dns_filter_disabled ? null : ownerDnsFilterDomain,
     wrapping_keys: recipients.map((recipient) => ({
       user_id: recipient.id,
       pub_key: encodeBase64(recipient.pub_key!),
@@ -184,7 +191,11 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   const result = await verifyUserCredentials(c.env.DB, email, password_auth);
 
   if (result.status === 'invalid') {
-    return c.json({ error: 'Invalid email or password' }, 401);
+    return apiError(c, {
+      code: 'invalid_credentials',
+      error: 'Wrong email or password.',
+      status: 401,
+    });
   }
 
   if (result.status === 'unverified') {
@@ -200,9 +211,17 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   await createDevice(c.env.DB, { id, owner, name, platform, app_version: version });
   const refreshToken = await createDeviceSession(c, id);
 
-  const settings = await buildDeviceSettings(c, { id, owner, name, platform }, version);
+  const settings = await buildDeviceSettings(
+    c,
+    { id, owner, name, platform, dns_filter_disabled: 0 },
+    version,
+  );
   if (!settings) {
-    return c.json({ error: 'Hash server not configured' }, 500);
+    return apiError(c, {
+      code: 'hash_server_not_configured',
+      error: 'The server is not set up correctly. Try again later.',
+      status: 500,
+    });
   }
 
   return c.json({ token: refreshToken, settings }, 200);
@@ -217,7 +236,7 @@ deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), asyn
   const device = await findDeviceById(c.env.DB, c.get('sub'));
 
   if (!device) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   // API-036: a client fetches its settings when it starts, so an update
@@ -227,7 +246,11 @@ deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), asyn
 
   const settings = await buildDeviceSettings(c, device, version);
   if (!settings) {
-    return c.json({ error: 'Hash server not configured' }, 500);
+    return apiError(c, {
+      code: 'hash_server_not_configured',
+      error: 'The server is not set up correctly. Try again later.',
+      status: 500,
+    });
   }
 
   return c.json(settings);
@@ -330,8 +353,9 @@ async function notifyAboutDeviceLogout(
 }
 
 const hashChainMoved = {
-  error: 'The device hashed more events after this batch was built',
   code: 'hash_chain_moved',
+  error: 'The device hashed more events after this batch was built. Send a new batch to continue.',
+  status: 409,
 } as const;
 
 /**
@@ -350,7 +374,7 @@ deviceOnly.post(
     const device = await findDeviceById(c.env.DB, c.get('sub'));
 
     if (!device) {
-      return c.json({ error: 'Not found' }, 404);
+      return notFound(c);
     }
 
     const { metadata, file } = c.req.valid('form');
@@ -380,7 +404,11 @@ deviceOnly.post(
     // malformed value, so hold the hash server to its 64-hex-character contract.
     if (!/^[0-9a-f]{64}$/i.test(endHash)) {
       console.error(`[batch] hash server returned a malformed hash for device ${device.id}`);
-      return c.json({ error: 'Hash server returned an invalid hash' }, 502);
+      return apiError(c, {
+        code: 'invalid_hash',
+        error: 'The hash server returned an invalid hash. Try again later.',
+        status: 502,
+      });
     }
     // API-038: with the batch's seqs, check it against the chain the hash server holds.
     const checkSeqs = start_seq !== undefined && end_seq !== undefined;
@@ -389,18 +417,16 @@ deviceOnly.post(
       if (hashState.seq === 0 || (firstSeq !== 0 && firstSeq > start_seq)) {
         // An earlier attempt stored this batch's first events and reset the chain,
         // and the device never got that response.
-        return c.json(
-          {
-            error: 'This batch begins with events that were already stored',
-            code: 'batch_already_stored',
-            first_seq: firstSeq,
-            seq: hashState.seq,
-          },
-          409,
-        );
+        return apiError(c, {
+          code: 'batch_already_stored',
+          error:
+            'This batch begins with events that were already stored. Send a new batch to continue.',
+          status: 409,
+          fields: { first_seq: firstSeq, seq: hashState.seq },
+        });
       }
       if (hashState.seq > end_seq) {
-        return c.json(hashChainMoved, 409);
+        return apiError(c, hashChainMoved);
       }
     }
     const batchId = uuidv4();
@@ -422,7 +448,7 @@ deviceOnly.post(
     if (inserted.meta.changes === 0) {
       // The device was deleted while this upload was in flight.
       await deleteObject(c.env, key);
-      return c.json({ error: 'Not found' }, 404);
+      return notFound(c);
     }
     if (!checkSeqs) {
       await hashReset(c.env, device.id);
@@ -431,7 +457,7 @@ deviceOnly.post(
       // ends the chain. Only a retry holding those events can be stored.
       await deleteBatch(c.env.DB, { ...stored, created_at: createdAt });
       await deleteObject(c.env, key);
-      return c.json(hashChainMoved, 409);
+      return apiError(c, hashChainMoved);
     }
 
     for (const notification of notifications) {
@@ -463,7 +489,11 @@ deviceOnly.post(
 
     const settings = await buildDeviceSettings(c, device, version);
     if (!settings) {
-      return c.json({ error: 'Hash server not configured' }, 500);
+      return apiError(c, {
+        code: 'hash_server_not_configured',
+        error: 'The server is not set up correctly. Try again later.',
+        status: 500,
+      });
     }
 
     return c.json(

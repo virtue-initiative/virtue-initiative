@@ -51,7 +51,7 @@ Install the `.dmg`, drag to Applications, and launch.
 2. Log in from the tray menu and confirm screenshots appear in the web app within ~10 minutes.
 3. Sleep and wake the machine; confirm capture resumes automatically and no Screenshot Missed entry appears.
 4. Reboot the machine; confirm zero-risk login and logout entries, no Screenshot Missed entry, and that monitoring resumes without re-login.
-5. Use Stop Monitoring and Quit from the menu bar; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and a Monitoring Resumed by User entry with no Screenshot Missed entry when you open Virtue again more than 2 minutes later.
+5. Use Stop Monitoring and Quit from the menu bar; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and that no `virtue-daemon` process is left running (`pgrep -fl virtue-daemon`). Open Virtue again (or reboot) and confirm the window says "Monitoring paused", the menu offers Quit, and no screenshots or Monitoring Resumed by User entry arrive. Click **Resume Monitoring**; confirm a Monitoring Resumed by User entry with no Screenshot Missed entry. Then stop the daemon (`launchctl bootout gui/$(id -u)/org.virtueinitiative.virtue.daemon`) and use Stop Monitoring and Quit again; confirm "Could not stop monitoring" offers **Quit Anyway**. With the daemon running but the state folder read-only, confirm it offers only OK and the app stays open.
 6. Sign out from the window menu; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
 7. Unload the LaunchAgent so the daemon stays down for more than 2 minutes, then load it again; confirm a Screenshot Missed entry.
 8. Kill the daemon 20 times within 10 minutes; confirm a Repeated Restarts entry, emailed to partners straight away.
@@ -66,11 +66,12 @@ Install the MSIX and launch from Start.
 3. Sleep and wake the machine; confirm capture resumes automatically and no Screenshot Missed entry appears.
 4. Reboot the machine; confirm zero-risk login and logout entries, no Screenshot Missed entry, and that monitoring restarts via the startup task without re-login.
 5. Sign out of the Windows user session and back in; confirm a zero-risk logout entry and no Screenshot Missed entry.
-6. Use tray → Exit; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and a Monitoring Resumed by User entry with no Screenshot Missed entry when you start Virtue again.
+6. Use tray → Exit; confirm the confirmation prompt and a Monitoring Stopped by User entry and email. Start Virtue again (or reboot) and confirm the window says "Monitoring paused", no Monitoring Resumed by User entry arrives, and no screenshots are taken. Select **Resume monitoring**; confirm a Monitoring Resumed by User entry with no Screenshot Missed entry.
 7. Select **Stop monitoring** in the window; confirm the same prompt and entries as tray → Exit.
-8. Open the window menu (**☰**) and choose **Sign out**; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
-9. Force-kill `Virtue.WindowsApp.exe` from Task Manager (End Task); confirm the watchdog relaunches it within a minute and no entry is logged.
-10. Disable the `VirtueTrayStartup` task and reboot, then start Virtue by hand more than 2 minutes after signing in; confirm a Screenshot Missed entry.
+8. Make the state folder read-only (or otherwise stop the stop from being saved) and use tray → Exit; confirm the app stays open with an error and monitoring keeps running.
+9. Open the window menu (**☰**) and choose **Sign out**; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
+10. Force-kill `Virtue.WindowsApp.exe` from Task Manager (End Task); confirm the watchdog relaunches it within a minute and no entry is logged.
+11. Disable the `VirtueTrayStartup` task and reboot, then start Virtue by hand more than 2 minutes after signing in; confirm a Screenshot Missed entry.
 
 ## Linux
 
@@ -80,8 +81,9 @@ Install the `.deb` and verify.
 2. Confirm screenshots appear in the web app within ~10 minutes.
 3. Suspend and resume the machine; confirm capture resumes automatically and no Screenshot Missed entry appears.
 4. Reboot the machine; confirm zero-risk login and logout entries, no Screenshot Missed entry, and that the systemd user service starts automatically without re-login.
-5. Run `virtue daemon stop`; confirm the confirmation prompt and a Monitoring Stopped by User entry and email. Wait more than 2 minutes, run `virtue daemon start`, and confirm a Monitoring Resumed by User entry with no Screenshot Missed entry.
+5. Run `virtue daemon stop`; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, that `virtue status` says "Monitoring paused" with "Run `virtue daemon start` to resume monitoring.", and that the tray tooltip says "Monitoring paused". Run `virtue daemon stop` again and confirm "Monitoring is already paused." and no second entry. Reboot, and confirm it still says "Monitoring paused" and no new screenshots, Screenshot Missed or Repeated Restarts entries arrive. Run `virtue daemon start`, and confirm "Monitoring resumed.", a Monitoring Resumed by User entry and no Screenshot Missed entry.
 6. Run `virtue logout`; confirm the confirmation prompt, that the device shows Deactivated, and that partners are emailed.
+   Then run `virtue daemon stop` and confirm "Not signed in, so there is no monitoring to pause." and no entry.
 7. Run `systemctl --user stop virtue.service` (outside `virtue daemon stop`), wait more than 2 minutes and start it again; confirm a Screenshot Missed entry.
 8. `kill -9 <daemon-pid>` once; confirm systemd restarts it within 5 seconds and no entry is logged.
 9. Kill the daemon 20 times within 10 minutes; confirm a Repeated Restarts entry, emailed to partners straight away.
@@ -96,8 +98,8 @@ Install the APK and launch.
 3. Swipe the app away from Recents; confirm monitoring continues via the foreground service.
 4. Reboot the device; confirm monitoring restarts automatically and new activity appears in the web app.
 5. Force-stop the app from Android Settings → Apps and leave it more than 2 minutes; confirm a Screenshot Missed entry once monitoring resumes.
-6. Pause monitoring; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and a Monitoring Resumed by User entry after resuming.
-7. Turn off the Accessibility service mid-session; confirm the app does not crash, capture stops, and capture resumes when it is turned back on.
+6. Pause monitoring; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and that the notification reads "Monitoring paused". Force-stop the app, reboot, and turn Accessibility off and on again; confirm it stays paused with no Monitoring Resumed by User entry. Resume monitoring; confirm a Monitoring Resumed by User entry.
+7. Turn off the Accessibility service mid-session; confirm the app does not crash, capture stops with a Monitoring Stopped by User entry, and capture resumes with a Monitoring Resumed by User entry when it is turned back on.
 8. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
 
 ## iOS
@@ -108,7 +110,7 @@ Build and run on a device or simulator.
 2. Browse in Safari and confirm screenshots appear in the web app within ~5 minutes.
 3. Disable the Safari extension; confirm Check Extension reports it off, new captures stop, any queued data still uploads, and no Screenshot Missed entry appears (iOS has no tamper detection).
 4. Force-quit Safari or the extension and reopen; confirm capture resumes when Safari is active again.
-5. Pause monitoring; confirm the confirmation prompt and a Monitoring Stopped by User entry and email.
+5. Pause monitoring; confirm the confirmation prompt and a Monitoring Stopped by User entry and email. Force-quit and reopen Virtue; confirm it still says "Monitoring paused" and no Monitoring Resumed by User entry arrives until you tap **Resume Monitoring**.
 6. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
 
 ## Specific tests

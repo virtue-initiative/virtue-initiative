@@ -779,10 +779,9 @@ fn already_stored_drops_no_further_than_the_lost_attempt() {
 #[test]
 fn already_stored_never_drops_events_a_4xx_rejected() {
     let mut scenario = quiet_scenario();
-    scenario.api.program_batch(Err(CoreError::HttpStatus {
-        status: 429,
-        message: "slow down".into(),
-    }));
+    scenario
+        .api
+        .program_batch(Err(CoreError::http_status(429, "slow down")));
     scenario.api.program_batch(Err(already_stored(0, 0)));
     scenario
         .queue_upload(dev("one"))
@@ -807,18 +806,9 @@ fn already_stored_never_drops_events_a_4xx_rejected() {
 fn failed_batch_uploads_never_stop_hashing_below_the_cap() {
     let mut scenario = quiet_scenario();
     let rejections = [
-        CoreError::HttpStatus {
-            status: 409,
-            message: "hash_chain_moved".into(),
-        },
-        CoreError::HttpStatus {
-            status: 429,
-            message: "slow down".into(),
-        },
-        CoreError::HttpStatus {
-            status: 400,
-            message: "bad".into(),
-        },
+        CoreError::http_status(409, "hash_chain_moved"),
+        CoreError::http_status(429, "slow down"),
+        CoreError::http_status(400, "bad"),
         timed_out(),
         down(),
     ];
@@ -859,6 +849,7 @@ fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
         hash_base_url: None,
         feature_flags: flags.iter().map(|f| f.to_string()).collect(),
         announcement: None,
+        dns_filter_domain: None,
     }
 }
 
@@ -997,10 +988,9 @@ fn the_hash_token_is_kept_until_shortly_before_it_expires() {
 fn an_unauthorized_hash_upload_fetches_a_new_token_before_the_next_one() {
     let mut scenario = quiet_scenario();
     hold_batches(&mut scenario);
-    scenario.api.program_hash(Err(CoreError::HttpStatus {
-        status: 401,
-        message: "token rejected".into(),
-    }));
+    scenario
+        .api
+        .program_hash(Err(CoreError::http_status(401, "token rejected")));
     let default_settings = scenario.api.state().default_device_settings.clone();
     scenario.api.program_get_device_settings(Ok(DeviceState {
         settings: default_settings,
@@ -1038,10 +1028,7 @@ fn an_unauthorized_hash_upload_fetches_a_new_token_before_the_next_one() {
 const UNEVEN: i64 = T0 + 123;
 
 fn http(status: u16) -> CoreError {
-    CoreError::HttpStatus {
-        status,
-        message: String::new(),
-    }
+    CoreError::http_status(status, String::new())
 }
 
 // CORE-005: the wait starts at 1 second, doubles up to 20 minutes, and gets under

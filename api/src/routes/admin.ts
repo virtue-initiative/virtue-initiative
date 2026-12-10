@@ -7,9 +7,11 @@ import {
   createAnnouncement,
   deleteAnnouncement,
   deleteFeatureFlag,
+  getAnnouncement,
   listAnalyticsSnapshots,
   listAnnouncements,
   setUserFlagOverride,
+  updateAnnouncement,
   upsertFeatureFlag,
 } from '../lib/db';
 import { snapshotAnalytics } from '../lib/analytics';
@@ -23,6 +25,7 @@ import {
   runReadOnlyQuery,
 } from '../lib/admin-queries';
 import { Env, Variables } from '../types/bindings';
+import { apiError, notFound } from '../lib/errors';
 import {
   adminQuerySchema,
   createAnnouncementSchema,
@@ -74,7 +77,7 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     if ('preset' in body) {
       const result = await runPresetQuery(c.env.DB, body.preset, body.limit);
       if (!result) {
-        return c.json({ error: 'Not found' }, 404);
+        return notFound(c);
       }
       return c.json(result);
     }
@@ -86,19 +89,28 @@ admin.post('/query', validateZ('json', adminQuerySchema), async (c) => {
     );
   } catch (error) {
     if (error instanceof FullScanError) {
-      return c.json(
-        {
-          error: 'Query would scan a large table',
-          details: { code: 'full_scan', tables: error.tables, plan: error.plan },
-        },
-        400,
-      );
+      return apiError(c, {
+        code: 'query_full_scan',
+        error: 'Query would scan a large table. Add a filter or allow the scan.',
+        status: 400,
+        details: { code: 'full_scan', tables: error.tables, plan: error.plan },
+      });
     }
     if (error instanceof InvalidAdminQueryError) {
-      return c.json({ error: 'Invalid query', details: { message: error.message } }, 400);
+      return apiError(c, {
+        code: 'invalid_query',
+        error: 'The query is not valid. Check it and try again.',
+        status: 400,
+        details: { message: error.message },
+      });
     }
     const message = error instanceof Error ? error.message : String(error);
-    return c.json({ error: 'Query failed', details: { message } }, 400);
+    return apiError(c, {
+      code: 'query_failed',
+      error: 'The query failed. Check it and try again.',
+      status: 400,
+      details: { message },
+    });
   }
 });
 
@@ -129,7 +141,7 @@ admin.put(
 admin.delete('/flags/:key', validateZ('param', flagKeyParamSchema), async (c) => {
   const { key } = c.req.valid('param');
   if (!(await deleteFeatureFlag(c.env.DB, key))) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
   clearFeatureFlagCache();
   return c.body(null, 204);
@@ -144,11 +156,19 @@ admin.put(
     const { key } = c.req.valid('param');
     const { email, enabled } = c.req.valid('json');
     if (!(await findFeatureFlag(c.env.DB, key))) {
-      return c.json({ error: 'Flag not found' }, 404);
+      return apiError(c, {
+        code: 'flag_not_found',
+        error: 'That feature flag does not exist. Check the key and try again.',
+        status: 404,
+      });
     }
     const updated = await setUserFlagOverride(c.env.DB, email.trim().toLowerCase(), key, enabled);
     if (!updated) {
-      return c.json({ error: 'User not found' }, 404);
+      return apiError(c, {
+        code: 'user_not_found',
+        error: 'That user does not exist. Check the email and try again.',
+        status: 404,
+      });
     }
     return c.json(await findFeatureFlag(c.env.DB, key));
   },
@@ -174,10 +194,30 @@ admin.post('/announcements', validateZ('json', createAnnouncementSchema), async 
   return c.json(announcement);
 });
 
+// API-074. A malformed id is answered as unknown (API-004) by getAnnouncement.
+admin.put('/announcements/:id', validateZ('json', createAnnouncementSchema), async (c) => {
+  const body = c.req.valid('json');
+  const existing = await getAnnouncement(c.env.DB, c.req.param('id'));
+  if (!existing) {
+    return notFound(c);
+  }
+  const updated: Announcement = {
+    ...existing,
+    message: body.message,
+    url: body.url ?? null,
+    level: body.level,
+    platforms: body.platforms ?? null,
+    below_version: body.below_version ?? null,
+  };
+  await updateAnnouncement(c.env.DB, updated);
+  clearAnnouncementCache();
+  return c.json(updated);
+});
+
 // API-071. A malformed id is answered as unknown (API-004) by uuidToBytes.
 admin.delete('/announcements/:id', async (c) => {
   if (!(await deleteAnnouncement(c.env.DB, c.req.param('id')))) {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
   clearAnnouncementCache();
   return c.body(null, 204);

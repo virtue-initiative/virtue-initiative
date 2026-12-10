@@ -58,11 +58,19 @@ pub struct LifecycleState {
     pub last_seen_login_ms: Option<i64>,
     pub last_seen_logout_ms: Option<i64>,
     /// Set by `note_user_stop` (never by a plain clean shutdown — see that
-    /// function's doc comment for why) and cleared by `note_user_start`.
-    /// While true, `tick()` ignores lateness entirely — no gap is recorded,
-    /// checked, or alerted on — so the gap the stop itself caused is never
-    /// mistaken for tampering. See CORE-002.
+    /// function's doc comment for why) and cleared only by `note_user_start`
+    /// or a login/logout's reset, never by a restart (CORE-033). While true,
+    /// `tick()` ignores lateness entirely — no gap is recorded, checked, or
+    /// alerted on — so the gap the stop itself caused is never mistaken for
+    /// tampering (CORE-002), and the daemon records nothing of its own.
     pub monitoring_stopped: bool,
+    /// When the current stop began, on the daemon's clock. `None` while not
+    /// stopped, and for a stop saved before this was recorded (CORE-010).
+    /// Kept as recorded through clock corrections, like any recorded event.
+    pub stopped_at_ms: Option<i64>,
+    /// The `source` the current stop was recorded with (CORE-033), so a
+    /// resume can be limited to one kind of stop (CORE-022).
+    pub stopped_source: Option<String>,
     /// The daemon's time, and the boot-clock and suspend-safe-clock
     /// (`LifecycleHooks::get_boot_clock_ms`, `get_monotonic_clock_ms`)
     /// readings, all captured at the previous `tick()` call. `tick()` diffs
@@ -273,46 +281,68 @@ pub fn note_session_events(
 /// let the simplest possible evasion (just kill the process) silently
 /// defeat tamper detection; excusing only here means the gap is forgiven
 /// exactly when — and only when — it was already reported via this alert.
-/// Checking resumes only once `note_user_start` is called. See
-/// CORE-002.
+/// Checking resumes only once `note_user_start` is called, and a restart
+/// never calls it (CORE-033). A stop while already stopped changes nothing,
+/// so the stop keeps its first time and source. See CORE-002.
 pub fn note_user_stop(
     state: &mut LifecycleState,
     upload: &mut UploadState,
     now_ms: i64,
     source: &str,
 ) {
+    if state.monitoring_stopped {
+        tracing::info!(source, "user-initiated stop while already stopped; ignored");
+        return;
+    }
     tracing::info!(source, "user-initiated stop");
     upload::enqueue(upload, now_ms, EXTRA_HIGH_RISK, UploadKind::UserStop);
     state.monitoring_stopped = true;
+    state.stopped_at_ms = Some(now_ms);
+    state.stopped_source = Some(source.to_string());
 }
 
-/// Re-enables lifecycle tamper detection after a prior `note_user_stop`.
-/// Called by `Daemon::new` for every fresh monitoring session (and,
-/// redundantly but harmlessly, wherever a platform explicitly signals that
-/// monitoring has resumed — see `Daemon::note_user_start`).
+/// Ends a prior `note_user_stop` (CORE-033), re-enabling tamper detection.
+/// Only an explicit resume calls this (`Daemon::note_user_start` and its
+/// queued form), never a restart.
+///
+/// With `only_source`, ends only a stop recorded with that source and leaves
+/// any other stop in place (CORE-022): Android's accessibility service
+/// resumes its own `accessibility_off` stop, but not the user's pause.
 ///
 /// Only enqueues the `UserStart` upload (and reports having done anything)
-/// when a stop was actually active — a no-op call (e.g. an ordinary launch
-/// that never called `note_user_stop`) must stay silent. The caller uses
-/// the return value to decide whether to also reset the wakeup schedule
-/// baseline: it must NOT be reset unconditionally on every restart, since
-/// that would let a plain kill signal escape detection too — see
-/// CORE-002 and the `daemon.rs` caller.
-pub fn note_user_start(state: &mut LifecycleState, upload: &mut UploadState, now_ms: i64) -> bool {
-    let was_stopped = state.monitoring_stopped;
-    state.monitoring_stopped = false;
-    state.late_wakeups.clear();
-    if was_stopped {
-        upload::enqueue(upload, now_ms, 0.0, UploadKind::UserStart);
+/// when it actually ended a stop — a no-op call must stay silent. The caller
+/// uses the return value to decide whether to also reset the wakeup schedule
+/// baseline: it must NOT be reset otherwise, since that would let a plain
+/// kill signal escape detection too — see CORE-002 and the `daemon.rs`
+/// caller.
+pub fn note_user_start(
+    state: &mut LifecycleState,
+    upload: &mut UploadState,
+    now_ms: i64,
+    only_source: Option<&str>,
+) -> bool {
+    if !state.monitoring_stopped {
+        return false;
     }
-    was_stopped
+    if let Some(only) = only_source
+        && state.stopped_source.as_deref() != Some(only)
+    {
+        return false;
+    }
+    state.monitoring_stopped = false;
+    state.stopped_at_ms = None;
+    state.stopped_source = None;
+    state.late_wakeups.clear();
+    upload::enqueue(upload, now_ms, 0.0, UploadKind::UserStart);
+    true
 }
 
 /// Records a fresh daemon (re)start and alerts if the count within
 /// RESTART_WINDOW_MS crosses RESTART_ALERT_THRESHOLD, unless the last such
 /// alert fired within RESTART_ALERT_COOLDOWN_MS. Called once per
-/// `Daemon::new()`, unconditionally of user-stop status — a repeatedly
-/// killed daemon is exactly the not-user-initiated case. See CORE-019.
+/// `Daemon::new()`, except while monitoring is stopped (CORE-033): partners
+/// already know a stopped device is off, so its restarts mean nothing.
+/// See CORE-019.
 pub fn note_restart(state: &mut LifecycleState, upload: &mut UploadState, now_ms: i64) {
     state.restart_times.push_back(now_ms);
     while state
@@ -860,13 +890,11 @@ mod tests {
         assert!(state.late_wakeups.is_empty());
         assert!(!has_late_wakeup_alert(&upload));
 
-        // Time passes while the process is down. Restarting: `note_user_start`
-        // runs once per fresh session (mirroring `Daemon::new`). Resetting
-        // the wakeup-schedule baseline so the first post-restart tick isn't
-        // itself compared against a stale pre-stop schedule is `daemon.rs`'s
-        // job (`apply_note_user_start`), exercised end-to-end in
-        // `tests/scenarios.rs::user_stop_excuse_survives_across_a_real_restart_not_just_the_next_tick`.
-        assert!(note_user_start(&mut state, &mut upload, 1_000_000));
+        // Time passes until the user resumes. Resetting the wakeup-schedule
+        // baseline so the first tick after it isn't compared against a stale
+        // pre-stop schedule is `daemon.rs`'s job (`apply_note_user_start`),
+        // exercised end-to-end in `tests/scenarios.rs`.
+        assert!(note_user_start(&mut state, &mut upload, 1_000_000, None));
         assert!(!state.monitoring_stopped);
         assert!(
             has_user_start_event(&upload),
@@ -888,9 +916,31 @@ mod tests {
         // must not log a spurious `UserStart` on every ordinary launch.
         let mut state = LifecycleState::default();
         let mut upload = upload_with_credentials();
-        assert!(!note_user_start(&mut state, &mut upload, 1_000));
+        assert!(!note_user_start(&mut state, &mut upload, 1_000, None));
         assert!(!state.monitoring_stopped);
         assert!(!has_user_start_event(&upload));
+    }
+
+    // CORE-033, CORE-011: a stop while already stopped keeps the first stop's
+    // time and source and sends nothing more.
+    #[test]
+    fn a_second_stop_changes_nothing() {
+        let mut state = LifecycleState::default();
+        let mut upload = upload_with_credentials();
+        note_user_stop(&mut state, &mut upload, 1_000, "android_pause_button");
+        note_user_stop(&mut state, &mut upload, 5_000, "accessibility_off");
+
+        assert_eq!(state.stopped_at_ms, Some(1_000));
+        assert_eq!(
+            state.stopped_source.as_deref(),
+            Some("android_pause_button")
+        );
+        let stops = upload
+            .pending_hash_events
+            .iter()
+            .filter(|e| matches!(e.event, UploadKind::UserStop))
+            .count();
+        assert_eq!(stops, 1);
     }
 
     // ── Repeated restart detection (CORE-019) ─────────────────────────────

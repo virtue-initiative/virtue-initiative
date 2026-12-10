@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/preact';
+import { screen, waitFor, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
@@ -458,6 +458,65 @@ describe('Admin', () => {
       });
       expect(screen.getByText('Please update')).toBeInTheDocument();
     });
+  });
+
+  it('edits an announcement from a prefilled dialog (WEB-072)', async () => {
+    let body: unknown;
+    let id: unknown;
+    server.use(
+      http.put(`${BASE}/admin/announcements/:id`, async ({ params, request }) => {
+        id = params.id;
+        body = await request.json();
+        return HttpResponse.json({ ...TEST_ANNOUNCEMENT, ...(body as object), id: params.id });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await screen.findByText(TEST_ANNOUNCEMENT.message);
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+
+    const dialog = screen.getByText('Edit announcement').closest('dialog')!;
+    const message = within(dialog).getByLabelText('Message');
+    expect(message).toHaveValue(TEST_ANNOUNCEMENT.message);
+    expect(within(dialog).getByLabelText('Link (optional)')).toHaveValue(TEST_ANNOUNCEMENT.url);
+    expect(within(dialog).getByLabelText('Level')).toHaveValue('urgent');
+    expect(within(dialog).getByLabelText('Show only below version')).toHaveValue('0.2.0');
+    expect(within(dialog).getByLabelText('Windows')).toBeChecked();
+    expect(within(dialog).getByLabelText('macOS')).toBeChecked();
+    expect(within(dialog).getByLabelText('Android')).not.toBeChecked();
+
+    await user.clear(message);
+    await user.type(message, 'Updated message');
+    await user.click(within(dialog).getByRole('button', { name: /^save changes$/i }));
+
+    await waitFor(() => {
+      expect(id).toBe(TEST_ANNOUNCEMENT.id);
+      expect(body).toEqual({
+        message: 'Updated message',
+        url: TEST_ANNOUNCEMENT.url,
+        level: 'urgent',
+        platforms: ['windows', 'macos'],
+        below_version: '0.2.0',
+      });
+      expect(screen.getByText('Updated message')).toBeInTheDocument();
+    });
+  });
+
+  it('drops unsaved edits when the dialog is closed (WEB-072)', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Admin />);
+
+    await screen.findByText(TEST_ANNOUNCEMENT.message);
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const dialog = screen.getByText('Edit announcement').closest('dialog')!;
+    await user.clear(within(dialog).getByLabelText('Message'));
+    await user.type(within(dialog).getByLabelText('Message'), 'Not saved');
+    await user.click(within(dialog).getByRole('button', { name: /close/i }));
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+
+    expect(within(dialog).getByLabelText('Message')).toHaveValue(TEST_ANNOUNCEMENT.message);
   });
 
   it('deletes an announcement after confirming (WEB-072, WEB-020)', async () => {

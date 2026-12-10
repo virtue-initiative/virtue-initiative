@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use crate::api::{ApiTransport, DeviceState, RegisteredDevice, UploadedBatchResponse};
+use crate::api::{
+    ApiTransport, BugReportRequest, DeviceState, RegisteredDevice, UploadedBatchResponse,
+};
 use crate::error::CoreResult;
 use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, DeviceSettings, NotifyPayload};
 use crate::testing::clock::MockClock;
@@ -41,6 +43,7 @@ pub struct MockApiState {
     /// The `api_base_url` each main-API call was sent to, with the method's
     /// name, in call order (`None` is the build's default).
     pub api_base_urls: Vec<(&'static str, Option<String>)>,
+    pub bug_reports: Vec<BugReportCall>,
 
     // --- canned responses (FIFO per method) ---
     pub resolve_server_responses: VecDeque<CoreResult<ChosenServer>>,
@@ -91,6 +94,18 @@ pub struct NotifyCall {
     pub payload: NotifyPayload,
 }
 
+/// One `report_issue` call (API-042).
+#[derive(Debug, Clone)]
+pub struct BugReportCall {
+    /// The device's refresh token when the report was attributed to it.
+    pub bearer: Option<String>,
+    pub message: String,
+    pub contact_email: Option<String>,
+    pub platform: String,
+    pub platform_details: Option<String>,
+    pub logs: Option<Vec<u8>>,
+}
+
 #[derive(Debug, Clone)]
 pub struct HashCall {
     pub hash_base_url: Option<String>,
@@ -111,6 +126,7 @@ impl Default for MockApiState {
             hash_uploads: Vec::new(),
             resolve_server_calls: Vec::new(),
             api_base_urls: Vec::new(),
+            bug_reports: Vec::new(),
 
             resolve_server_responses: VecDeque::new(),
             logout_responses: VecDeque::new(),
@@ -135,6 +151,7 @@ impl Default for MockApiState {
                 hash_base_url: None,
                 feature_flags: Vec::new(),
                 announcement: None,
+                dns_filter_domain: None,
             },
             batch_id_counter: 0,
             server_clock: None,
@@ -203,6 +220,30 @@ impl Default for MockApiClient {
 }
 
 impl ApiTransport for MockApiClient {
+    fn report_issue(
+        &self,
+        credentials: Option<&DeviceCredentials>,
+        request: &BugReportRequest,
+        log_file: Option<&[u8]>,
+    ) -> CoreResult<()> {
+        let mut state = self.state();
+        state.api_base_urls.push((
+            "report_issue",
+            credentials
+                .and_then(DeviceCredentials::api_base_url)
+                .map(String::from),
+        ));
+        state.bug_reports.push(BugReportCall {
+            bearer: credentials.map(|c| c.refresh_token.clone()),
+            message: request.message.to_string(),
+            contact_email: request.contact_email.map(String::from),
+            platform: request.platform.to_string(),
+            platform_details: request.platform_details.map(String::from),
+            logs: log_file.map(<[u8]>::to_vec),
+        });
+        Ok(())
+    }
+
     /// Accepts any address as-is, with no web app, unless programmed.
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let mut state = self.state();

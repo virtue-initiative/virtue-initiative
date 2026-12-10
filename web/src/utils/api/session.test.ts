@@ -14,7 +14,8 @@ import {
 import type { LoginPayload } from '@virtueinitiative/shared-web/types';
 import { Session } from './session';
 
-vi.mock('../cache/client', () => ({ cacheClient: null }));
+const cache = vi.hoisted(() => ({ clearCache: vi.fn(async () => {}) }));
+vi.mock('../cache/client', () => ({ cacheClient: cache }));
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
 // Real argon2id, but cheap enough to run several derivations per test.
@@ -108,6 +109,7 @@ function installAccountHandlers() {
 
 beforeEach(async () => {
   localStorage.clear();
+  cache.clearCache.mockClear();
   changeRequests = [];
   loginRequests = [];
   state = await seedAccount(OLD_PASSWORD);
@@ -262,5 +264,68 @@ describe('Session.logout (WEB-007, WEB-071)', () => {
     );
     expect(calls).toBe(3);
     expect(localStorage.getItem('virtue_wrapping_key')).not.toBeNull();
+  });
+});
+
+describe('Session and the log cache owner (WEB-013)', () => {
+  // The server's answer for GET /user as another account.
+  function signInAs(id: string) {
+    server.use(
+      http.get(`${BASE}/user`, () =>
+        HttpResponse.json({
+          ...TEST_USER,
+          id,
+          pub_key: state.pubKey,
+          encrypted_priv_key: state.encryptedPrivKey,
+          xwing_pub_key: state.xwingPubKey,
+          encrypted_xwing_priv_key: state.encryptedXWingPrivKey,
+        }),
+      ),
+    );
+  }
+
+  it('empties the cache when a different account signs in after a session that ended without logout', async () => {
+    signInAs('user-a');
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    cache.clearCache.mockClear();
+
+    // The first account's session was deleted on the server, so nothing cleared the cache.
+    signInAs('user-b');
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+
+    expect(cache.clearCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cache when the same account signs in again, and when the app restarts with its session', async () => {
+    signInAs('user-a');
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    cache.clearCache.mockClear();
+
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    await Session.restore();
+
+    expect(cache.clearCache).not.toHaveBeenCalled();
+  });
+
+  it('empties the cache on app start when its session belongs to another account', async () => {
+    signInAs('user-a');
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    cache.clearCache.mockClear();
+
+    signInAs('user-b');
+    await Session.restore();
+
+    expect(cache.clearCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('empties a cache whose account was never recorded', async () => {
+    signInAs('user-a');
+    await Session.fromLogin(EMAIL, OLD_PASSWORD);
+    localStorage.removeItem('virtue_cache_owner');
+    cache.clearCache.mockClear();
+
+    await Session.restore();
+
+    expect(cache.clearCache).toHaveBeenCalledTimes(1);
   });
 });
