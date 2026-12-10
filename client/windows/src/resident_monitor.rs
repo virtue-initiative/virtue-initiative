@@ -173,6 +173,19 @@ pub fn stop_monitoring_from_tray_exit() -> Result<()> {
     stop_monitoring()
 }
 
+/// Whether the monitoring loop is running: started and not ended, by Exit or
+/// by dying. When it isn't, nothing is monitoring, so a stop that fails has
+/// nothing to protect and the app may offer to exit anyway (CLIENT-011).
+pub fn loop_running() -> bool {
+    controller()
+        .state
+        .lock()
+        .expect("monitor controller lock")
+        .worker
+        .as_ref()
+        .is_some_and(|worker| !worker.handle.is_finished())
+}
+
 /// Resumes monitoring the user paused (CORE-022). A no-op when it is not
 /// paused.
 pub fn resume_monitoring() -> Result<()> {

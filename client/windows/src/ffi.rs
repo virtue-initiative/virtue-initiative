@@ -517,6 +517,12 @@ pub extern "C" fn virtue_windows_stop_monitoring_from_tray_exit() -> *mut c_char
     into_error_ptr(resident_monitor::stop_monitoring_from_tray_exit())
 }
 
+/// Whether the monitoring loop is running (CLIENT-011).
+#[unsafe(no_mangle)]
+pub extern "C" fn virtue_windows_monitoring_loop_running() -> bool {
+    resident_monitor::loop_running()
+}
+
 /// Resumes monitoring the user paused (CLIENT-011, CORE-022).
 #[unsafe(no_mangle)]
 pub extern "C" fn virtue_windows_resume_monitoring() -> *mut c_char {
@@ -729,6 +735,13 @@ mod tests {
         let _guard = test_lock().lock().expect("test lock");
         let error = ptr_to_string(virtue_windows_force_capture());
         assert_eq!(error, "monitoring is not running");
+    }
+
+    // CLIENT-011: with no monitoring loop started, it reads as not running.
+    #[test]
+    fn the_loop_reads_as_not_running_before_it_starts() {
+        let _guard = test_lock().lock().expect("test lock");
+        assert!(!virtue_windows_monitoring_loop_running());
     }
 
     // CLIENT-015, CLIENT-011: resuming fails with "monitoring is not running" when it is not running.

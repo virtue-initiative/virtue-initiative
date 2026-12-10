@@ -1388,6 +1388,19 @@ public sealed partial class MainWindow : Window
             "Stop monitoring");
     }
 
+    /// <summary>
+    /// After a stop that failed because monitoring was not running (CLIENT-011):
+    /// nothing is being monitored, so the user may exit anyway.
+    /// </summary>
+    public async Task<bool> ShowExitAnywayConfirmationAsync(string? error)
+    {
+        return await ConfirmAsync(
+            "Could not stop monitoring",
+            $"Monitoring is not running, so nothing is being monitored. {error}".TrimEnd(),
+            "Exiting now records no stop.",
+            "Exit anyway");
+    }
+
     private async Task<bool> ShowLogoutConfirmationAsync()
     {
         return await ConfirmAsync(

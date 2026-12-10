@@ -704,20 +704,34 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     /// Exit waits for a running action instead of being ignored (CLIENT-027),
     /// so the user stop is always recorded before the app closes. Returns
     /// false, with <see cref="ErrorText"/> saying why, when the stop could
-    /// not be recorded; monitoring then keeps running (CLIENT-011).
+    /// not be recorded; monitoring then keeps running (CLIENT-011), and
+    /// <see cref="CanExitAnyway"/> says whether nothing was monitoring anyway.
     /// </summary>
     public async Task<bool> StopMonitoringFromTrayExitAsync()
     {
         await WaitForIdleAsync();
         var stopped = false;
+        CanExitAnyway = false;
         await RunBusyAsync(async () =>
         {
             await Task.Run(() => _interopClient.StopMonitoringFromTrayExit());
             stopped = true;
             await RefreshInternalAsync();
         });
+        if (!stopped)
+        {
+            CanExitAnyway = !await Task.Run(() => _interopClient.IsMonitoringLoopRunning());
+        }
+
         return stopped;
     }
+
+    /// <summary>
+    /// After a failed <see cref="StopMonitoringFromTrayExitAsync"/>: true when the
+    /// monitoring loop was not running, so nothing is monitoring and Exit may go
+    /// ahead if the user chooses (CLIENT-011).
+    /// </summary>
+    public bool CanExitAnyway { get; private set; }
 
     /// <summary>Resumes monitoring the user paused, without asking (CLIENT-011).</summary>
     public async Task ResumeMonitoringAsync()

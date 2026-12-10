@@ -45,6 +45,8 @@ public sealed class RustInteropClient : IRustInteropClient
         ThrowIfError(error);
     }
 
+    public bool IsMonitoringLoopRunning() => NativeMethods.virtue_windows_monitoring_loop_running();
+
     public void StopMonitoringForOsSessionEnd()
     {
         var error = NativeMethods.virtue_windows_stop_monitoring_for_os_session_end();
@@ -182,6 +184,10 @@ public sealed class RustInteropClient : IRustInteropClient
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_stop_monitoring_for_os_session_end();
+
+        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.U1)]
+        internal static extern bool virtue_windows_monitoring_loop_running();
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_get_monitor_status_json();

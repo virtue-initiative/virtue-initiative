@@ -236,6 +236,28 @@ public sealed class SessionViewModelTests
         Assert.Equal("Monitoring active", viewModel.Headline);
     }
 
+    // CLIENT-011: a failed stop offers exiting anyway only when the loop is not running.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StopMonitoringFromTrayExitAsync_OffersExitAnywayOnlyWhenNothingIsMonitoring(
+        bool loopRunning, bool canExitAnyway)
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
+            MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null),
+            StopMonitoringFromTrayExitError = new InvalidOperationException("could not record the stop: daemon loop is not running"),
+            MonitoringLoopRunning = loopRunning,
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
+        await viewModel.RefreshAsync();
+
+        Assert.False(await viewModel.StopMonitoringFromTrayExitAsync());
+
+        Assert.Equal(canExitAnyway, viewModel.CanExitAnyway);
+    }
+
     // CLIENT-027, CORE-033: paused monitoring reads as paused, with the time it began.
     [Fact]
     public async Task RefreshAsync_PausedSaysSinceWhen()
@@ -1141,6 +1163,10 @@ public sealed class SessionViewModelTests
         }
 
         public bool ResumeMonitoringCalled { get; private set; }
+
+        public bool MonitoringLoopRunning { get; set; } = true;
+
+        public bool IsMonitoringLoopRunning() => MonitoringLoopRunning;
 
         public void ResumeMonitoring()
         {
