@@ -241,10 +241,10 @@ From `client/android/`:
 Notes:
 
 - CI also installs `cargo-ndk`.
-- Pushes to `staging` and `main` run this instead, to build the signed release APK:
+- Pushes to `staging` and `main` run this instead, to build the signed release APK and the app bundle for Google Play:
 
 ```bash
-./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease
+./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
 ```
 
 ### iOS client CI (`.github/workflows/client-ios.yml`)

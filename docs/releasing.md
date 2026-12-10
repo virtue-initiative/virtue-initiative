@@ -35,8 +35,9 @@ apart in its own way:
   (`client/mac/RELEASING.md`).
 - **Windows:** `staging` goes to the Store's "Staging" package flight and `main` to the public
   listing (`client/windows/RELEASING.md`).
-- **Android:** both are APKs on GitHub Releases, but only stable builds update themselves
-  (`client/android/DESIGN.md`).
+- **Android:** both are APKs on GitHub Releases. Neither updates itself. CI also keeps an app
+  bundle as a workflow artifact, to upload to Play Console by hand. Builds up to 0.1.10 still
+  update from the stable APK through the feed in LAND-012, so keep publishing it.
 - **iOS:** `staging` goes to an opt-in TestFlight group and `main` to the public beta group
   (`client/ios/RELEASING.md`).
 

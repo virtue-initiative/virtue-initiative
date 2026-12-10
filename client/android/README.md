@@ -1,8 +1,8 @@
 # Virtue Android client
 
 A Kotlin app whose Accessibility service runs the shared Rust core through JNI and takes the
-screenshots. It is sideloaded as an APK and updates itself. What it does for users is specified
-in `client/SPEC.md` (CLIENT-030 and CLIENT-031).
+screenshots. The same build goes to Google Play and, as an APK, to GitHub releases for sideloading. What it does for users is specified
+in `client/SPEC.md` (CLIENT-030 and CLIENT-037).
 
 - [DESIGN.md](DESIGN.md): what runs where, and how self-update works.
 
@@ -10,7 +10,7 @@ in `client/SPEC.md` (CLIENT-030 and CLIENT-031).
 
 - `app/src/main/java/org/virtueinitiative/virtue/`: the app. `VirtueAccessibilityService.kt`
   runs the daemon loop and captures, `MainActivity.kt` is the UI, `NativeBridge.kt` declares the
-  JNI calls, `AppUpdater.kt` is the self-updater.
+  JNI calls.
 - `rust/`: the JNI bridge crate (`android/rust/src/lib.rs`), built by Gradle through
   `cargo-ndk`.
 - `scripts/`: emulator and build helpers, wrapped by the `just android-*` recipes.
@@ -19,11 +19,11 @@ in `client/SPEC.md` (CLIENT-030 and CLIENT-031).
 
 You need JDK 17, the Android SDK in `~/Android/Sdk` (or set `ANDROID_SDK_ROOT`), Rust with the
 Android targets, and `cargo-ndk`. Install the SDK pieces the project expects (`compileSdk` and
-`targetSdk` 35, NDK `26.1.10909125`):
+`targetSdk` 36, NDK `26.1.10909125`):
 
 ```bash
 yes | sdkmanager --licenses
-sdkmanager "platform-tools" "emulator" "platforms;android-35" "build-tools;35.0.0" \
+sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;35.0.0" \
   "system-images;android-35;google_apis;x86_64" "ndk;26.1.10909125" "cmdline-tools;latest"
 ```
 
@@ -54,7 +54,15 @@ in the background.
 After installing, turn on the "Virtue Screen Monitor" Accessibility service when the app asks.
 It won't show the sign-in form until the service is on.
 
-`docs/ci-checks.md` lists the exact Gradle tasks CI runs.
+## Google Play rules
+
+The app follows Google Play's rules in every build (CLIENT-037): it doesn't update itself and
+declares `isMonitoringTool`. The one restricted permission it asks for is
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Its Play Console declaration should say that monitoring
+stops when Android puts the app to sleep, so partners would miss activity and get false alerts.
+Play reviewers read the wording of the Accessibility disclosure, so change it with the Play
+Console declaration in mind, and raise `AccessibilityConsent.VERSION` when users should see it
+again.
 
 ## Pointing it at a local API
 
@@ -67,5 +75,5 @@ interfaces (see `api/README.md`).
 
 CI (`.github/workflows/client-android.yml`) builds a signed release APK from the
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` secrets and attaches it to the GitHub
-release. Only stable builds update themselves (see [DESIGN.md](DESIGN.md#self-update)). Android
+release. It also keeps an app bundle (`.aab`) as a workflow artifact for Play Console. Android
 refuses an update signed with a different key, so the keystore must never change.

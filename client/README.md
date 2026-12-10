@@ -7,13 +7,13 @@ signals, a way to sign in, a status display and OS integration (CLIENT-001).
 
 ## Platforms
 
-| Platform | App                                                     | How it captures                           | Updates                         | Docs                                   |
-| -------- | ------------------------------------------------------- | ----------------------------------------- | ------------------------------- | -------------------------------------- |
-| Linux    | `virtue` CLI, a systemd user service and a tray icon    | `import`/`maim` on X11, `grim` on Wayland | `.deb` from GitHub Releases     | [linux/README.md](linux/README.md)     |
-| macOS    | SwiftUI menu bar app plus a `virtue-daemon` LaunchAgent | `screencapture`                           | Sparkle                         | [mac/README.md](mac/README.md)         |
-| Windows  | WinUI 3 tray app hosting the core in-process            | GDI                                       | Microsoft Store                 | [windows/README.md](windows/README.md) |
-| Android  | Kotlin app; the Accessibility service runs the core     | `AccessibilityService.takeScreenshot()`   | Self-update from a landing feed | [android/README.md](android/README.md) |
-| iOS      | SwiftUI app plus a Safari Web Extension                 | The visible Safari tab only               | TestFlight                      | [ios/README.md](ios/README.md)         |
+| Platform | App                                                     | How it captures                           | Updates                     | Docs                                   |
+| -------- | ------------------------------------------------------- | ----------------------------------------- | --------------------------- | -------------------------------------- |
+| Linux    | `virtue` CLI, a systemd user service and a tray icon    | `import`/`maim` on X11, `grim` on Wayland | `.deb` from GitHub Releases | [linux/README.md](linux/README.md)     |
+| macOS    | SwiftUI menu bar app plus a `virtue-daemon` LaunchAgent | `screencapture`                           | Sparkle                     | [mac/README.md](mac/README.md)         |
+| Windows  | WinUI 3 tray app hosting the core in-process            | GDI                                       | Microsoft Store             | [windows/README.md](windows/README.md) |
+| Android  | Kotlin app; the Accessibility service runs the core     | `AccessibilityService.takeScreenshot()`   | Google Play, or a newer APK | [android/README.md](android/README.md) |
+| iOS      | SwiftUI app plus a Safari Web Extension                 | The visible Safari tab only               | TestFlight                  | [ios/README.md](ios/README.md)         |
 
 Each platform folder has up to three docs:
 

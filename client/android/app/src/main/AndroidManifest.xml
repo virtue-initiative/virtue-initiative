@@ -8,11 +8,19 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Lets "Request permissions" show Android's exemption dialog (CLIENT-037). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Self-update (AppUpdater). The second lets Android 12+ install an
-         update without asking once Virtue is its own installer of record. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <!-- Google Play's stalkerware policy requires monitoring apps to declare
+         this flag, directly under <manifest>. Virtue is neither a parental
+         control (child_monitoring) nor an enterprise tool
+         (enterprise_management): people install it on their own device and
+         choose who sees their activity. `other` sends the app to Play's
+         reviewers to assess against the policy's exemptions, which is the
+         honest answer, so don't change it to get past review. -->
+    <meta-data
+        android:name="isMonitoringTool"
+        android:value="other" />
 
     <!-- Android 11+ package visibility: without this, `resolveActivity` for the
          Status Details "Open log file" action can't see installed text viewers
@@ -86,10 +94,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-
-        <receiver
-            android:name=".UpdateInstallReceiver"
-            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

@@ -78,14 +78,14 @@ jobs:
           path: |
             ${{ env.ANDROID_SDK_ROOT }}
             ~/.android
-          key: ${{ runner.os }}-android-sdk-35-26.1.10909125-v1
+          key: ${{ runner.os }}-android-sdk-36-26.1.10909125-v1
 
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager \
             "platform-tools" \
-            "platforms;android-35" \
+            "platforms;android-36" \
             "build-tools;35.0.0" \
             "ndk;26.1.10909125"
 
@@ -142,9 +142,11 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
           } >> "$GITHUB_ENV"
 
+      # The APK is published below for sideloading. The bundle is only kept as
+      # a workflow artifact, for uploading to Play Console by hand.
       - name: Android lint + build (release)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
-        run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease
+        run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
         working-directory: client/android
 
       - name: Package Android artifact
@@ -158,6 +160,12 @@ jobs:
             exit 1
           fi
           cp "${apk_path}" "dist/virtue-android-${{ steps.version.outputs.build_label }}.apk"
+          aab_path="$(find app/build/outputs/bundle/release -maxdepth 1 -type f -name '*.aab' | head -n1)"
+          if [[ -z "${aab_path}" ]]; then
+            echo "App bundle not found" >&2
+            exit 1
+          fi
+          cp "${aab_path}" "dist/virtue-android-bundle-${{ steps.version.outputs.build_label }}.aab"
         working-directory: client/android
 
       - name: Upload Android artifact
@@ -166,6 +174,13 @@ jobs:
         with:
           name: virtue-android-${{ steps.version.outputs.build_label }}
           path: client/android/dist/virtue-android-${{ steps.version.outputs.build_label }}.apk
+
+      - name: Upload app bundle for Google Play
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtue-android-bundle-${{ steps.version.outputs.build_label }}
+          path: client/android/dist/virtue-android-bundle-${{ steps.version.outputs.build_label }}.aab
 
       - name: Clear existing Android release assets
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')

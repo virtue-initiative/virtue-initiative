@@ -53,7 +53,8 @@ object AccessibilitySetupGuide {
      * isn't readable by the app (the app-op behind it needs GET_APP_OPS_STATS),
      * so the guide keeps showing those steps until Accessibility is on.
      *
-     * An in-app update ([AppUpdater]) resets the install source. Android 15+
+     * An in-app update, which builds up to 0.1.10 made, resets the install
+     * source. Android 15+
      * lifts the block along with it, but Android 13 and 14 keep it, so there
      * the source first recorded by [recordInstallSource] counts too.
      */
@@ -88,9 +89,20 @@ object AccessibilitySetupGuide {
         source == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE ||
             source == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE
 
-    /** The title, intro and every step on one page, for Home while Accessibility is off (CLIENT-030). */
-    fun renderGuide(context: Context, container: LinearLayout, onAction: (Action) -> Unit) {
+    /**
+     * The title, intro and every step on one page, for Home while Accessibility is off (CLIENT-030).
+     * Until the user agrees to the disclosure ([AccessibilityConsent], CLIENT-037), the disclosure is
+     * all it shows. [onConsentChanged] runs after the user agrees, declines or asks to see it again.
+     */
+    fun renderGuide(context: Context, container: LinearLayout, onAction: (Action) -> Unit, onConsentChanged: () -> Unit) {
         container.removeAllViews()
+        if (!AccessibilityConsent.isGiven(context)) {
+            renderDisclosure(context, container) {
+                renderGuide(context, container, onAction, onConsentChanged)
+                onConsentChanged()
+            }
+            return
+        }
         container.addView(context.text(context.getString(R.string.a11y_guide_title), 26f, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         })
@@ -109,12 +121,19 @@ object AccessibilitySetupGuide {
             ).apply { topMargin = context.dp(20) }
         }
         container.addView(list)
-        renderSteps(context, list, onAction)
+        renderSteps(context, list, onAction, onConsentChanged)
     }
 
-    /** Every step as a numbered card, for Setup Steps and the guide. */
-    fun renderSteps(context: Context, container: LinearLayout, onAction: (Action) -> Unit) {
+    /** Every step as a numbered card, for Setup Steps and the guide. Gated like [renderGuide]. */
+    fun renderSteps(context: Context, container: LinearLayout, onAction: (Action) -> Unit, onConsentChanged: () -> Unit) {
         container.removeAllViews()
+        if (!AccessibilityConsent.isGiven(context)) {
+            renderDisclosure(context, container) {
+                renderSteps(context, container, onAction, onConsentChanged)
+                onConsentChanged()
+            }
+            return
+        }
         val steps = steps(context)
         // A single step needs no number or heading of its own: the page title
         // already says what to do.
@@ -137,6 +156,42 @@ object AccessibilitySetupGuide {
                 addView(stepContent(context, step, onAction).topMargin(10))
             })
         }
+    }
+
+    // Google Play's prominent disclosure for the Accessibility API: shown in
+    // normal use, on its own, saying what is accessed and how it is shared,
+    // and ending in an explicit choice (CLIENT-037).
+    private fun renderDisclosure(context: Context, container: LinearLayout, rerender: () -> Unit) {
+        if (AccessibilityConsent.declined) {
+            container.addView(bodyText(context, context.getString(R.string.a11y_declined_body)))
+            container.addView(context.filledButton(context.getString(R.string.a11y_declined_review)) {
+                AccessibilityConsent.declined = false
+                rerender()
+            }.topMargin(16))
+            return
+        }
+
+        container.addView(context.text(context.getString(R.string.a11y_disclosure_title), 26f, bold = true).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
+        })
+        listOf(
+            R.string.a11y_disclosure_intro,
+            R.string.a11y_disclosure_shared,
+            R.string.a11y_disclosure_not_collected,
+            R.string.a11y_disclosure_turn_off,
+        ).forEach { res ->
+            container.addView(bodyText(context, html(context.getString(res))).apply {
+                (layoutParams as LinearLayout.LayoutParams).topMargin = context.dp(12)
+            })
+        }
+        container.addView(context.filledButton(context.getString(R.string.a11y_disclosure_agree)) {
+            AccessibilityConsent.give(context)
+            rerender()
+        }.topMargin(20))
+        container.addView(context.tonalButton(context.getString(R.string.a11y_disclosure_decline)) {
+            AccessibilityConsent.declined = true
+            rerender()
+        }.topMargin(12))
     }
 
     /** The body, screenshot and button of one step. */

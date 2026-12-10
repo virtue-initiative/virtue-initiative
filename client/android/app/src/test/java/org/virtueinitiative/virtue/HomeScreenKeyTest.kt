@@ -9,7 +9,7 @@ import org.junit.Test
 // restart, even when nothing else on it has changed.
 class HomeScreenKeyTest {
     private fun key(status: String) =
-        homeScreenKey("ACTIVE", JSONObject(status), permissionsGranted = false, readyVersion = null)
+        homeScreenKey("ACTIVE", JSONObject(status), permissionsGranted = false)
 
     @Test
     fun changesWhenTheAnnouncementChanges() {

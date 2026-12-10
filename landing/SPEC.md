@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap and the issue report form are specified so far. Other pages of the site have no sections here yet.
+Only the roadmap, the issue report form and the Android update feed are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -68,3 +68,11 @@ All text on the roadmap page and in roadmap items MUST follow the copy style che
 ## LAND-011 Report an issue
 
 The "Report an issue" buttons on the site MUST open a dialog with a required description and an optional contact email, which sends a report to the Virtue Initiative team (API-042). When the contact email is blank, "Send report" MUST NOT send yet. The same dialog MUST show "We can't reply to you without your email address." with "Add email" and "Send anyway". "Add email" MUST return to the form with the description kept and the email field focused. "Send anyway" MUST send the report. With a contact email, "Send report" MUST send without the warning.
+
+## LAND-012 Android update feed
+
+Android builds up to 0.1.10 update themselves from `https://virtueinitiative.org/android-update.json`. Later builds do not read it (CLIENT-037), but the site MUST keep serving it for as long as such installs may exist.
+
+- The feed MUST be `{"version", "url", "sha256"}` for the newest stable release: its tag (dot-separated numbers), the `https` download URL of its `virtue-android-*.apk` asset, and the SHA-256 of that file.
+- When any of these is unknown the feed MUST be `{}`, which offers no update, and the site build MUST NOT fail.
+- Stable releases MUST keep publishing that APK to GitHub Releases, with the package name `org.virtueinitiative.virtue`, the same signing key, a higher version code than any earlier release, and a minimum Android version of 11.

@@ -64,7 +64,6 @@ private object Session {
     var detailsMessage: String? = null
     var sendingReport = false
     var reportError: String? = null
-    var installing = false
 }
 
 class MainActivity : AppCompatActivity() {
@@ -86,7 +85,6 @@ class MainActivity : AppCompatActivity() {
     private var signInAdvancedOpen = false
     private var loginErrorView: TextView? = null
     private var loginButton: com.google.android.material.button.MaterialButton? = null
-    private var installButton: com.google.android.material.button.MaterialButton? = null
 
     // Report an Issue form state. A null email means the form was not touched
     // yet, so it starts from the account's email.
@@ -128,9 +126,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         KeepAliveWorker.schedule(this)
-        AppUpdater.checkSoon(this)
         showScreen(screen)
-        handleIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -164,37 +160,6 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) Session.passwordDraft = ""
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: Intent?) {
-        if (intent?.action == AppUpdater.ACTION_INSTALL_UPDATE) {
-            // Consume it so a rotation or recreation doesn't start a second install.
-            intent.action = null
-            installUpdate()
-        }
-    }
-
-    private fun installUpdate() {
-        // Each call commits its own install session, so a double tap would
-        // show two prompts.
-        if (Session.installing) return
-        Session.installing = true
-        installButton?.isEnabled = false
-        val app = applicationContext
-        Session.scope.launch {
-            val started = withContext(Dispatchers.IO) { AppUpdater.installReadyUpdate(app) }
-            Session.installing = false
-            Session.activity?.apply {
-                installButton?.isEnabled = true
-                if (!started) refreshUi()
-            }
-        }
-    }
-
     // Home follows the monitoring state while it is on screen, so "Waiting for
     // first capture" turns into "Monitoring active" without leaving the app.
     // Status Details polls too, so its relative ages (CLIENT-007) keep counting.
@@ -213,13 +178,11 @@ class MainActivity : AppCompatActivity() {
         // leave Session.activity null here, and a sign-in or test screenshot
         // would finish into nothing (#874).
         Session.activity = this
-        AppUpdater.uiVisible = true
         binding.root.postDelayed(homePoll, 3000)
     }
 
     override fun onStop() {
         super.onStop()
-        AppUpdater.uiVisible = false
         binding.root.removeCallbacks(homePoll)
     }
 
@@ -283,7 +246,7 @@ class MainActivity : AppCompatActivity() {
             toolbar.menu.findItem(R.id.menu_sign_out).title = tinted(getString(R.string.btn_sign_out), R.color.bad)
             toolbar.menu.findItem(R.id.menu_build).title =
                 tinted(getString(R.string.menu_build, BuildConfig.VIRTUE_BUILD_LABEL), R.color.ink_3)
-            toolbar.menu.findItem(R.id.menu_sign_out).isVisible = signedIn(statusJson())
+            showAccountItems(signedIn(statusJson()))
         } else {
             brandView.visibility = View.GONE
             toolbar.title = when (screen) {
@@ -298,6 +261,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showAccountItems(signedIn: Boolean) {
+        binding.toolbar.menu.findItem(R.id.menu_sign_out)?.isVisible = signedIn
+        binding.toolbar.menu.findItem(R.id.menu_delete_account)?.isVisible = signedIn
+    }
+
     private fun tinted(text: String, color: Int) = SpannableString(text).apply {
         setSpan(ForegroundColorSpan(getColor(color)), 0, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
@@ -309,6 +277,11 @@ class MainActivity : AppCompatActivity() {
             R.id.menu_what_virtue_monitors -> showScreen(Screen.MONITORS)
             R.id.menu_report_issue -> showScreen(Screen.REPORT)
             R.id.menu_sign_out -> logout()
+            // Deletion is in the web app's Settings, and Google Play requires
+            // a way to reach it from the app (CLIENT-037).
+            R.id.menu_delete_account -> runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webAppUrl(statusJson(), "/settings"))))
+            }
             else -> return false
         }
         return true
@@ -413,7 +386,7 @@ class MainActivity : AppCompatActivity() {
         val content = binding.content
         val json = statusJson()
         val state = currentState(json)
-        binding.toolbar.menu.findItem(R.id.menu_sign_out)?.isVisible = signedIn(json)
+        showAccountItems(signedIn(json))
 
         // The sign-in form keeps focus and the keyboard while the user types, so
         // a refresh that changes nothing must not rebuild it. Only the guide
@@ -424,21 +397,13 @@ class MainActivity : AppCompatActivity() {
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
-        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions, AppUpdater.readyVersion(this))
+        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions)
         if (lastHomeKey == key && content.childCount > 0) return
         lastHomeKey = key
 
         content.removeAllViews()
         loginErrorView = null
         loginButton = null
-        installButton = null
-
-        AppUpdater.readyVersion(this)?.let { version ->
-            val install = tonalButton(getString(R.string.btn_install_update, version)) { installUpdate() }
-            install.isEnabled = !Session.installing
-            installButton = install
-            content.addView(install.topMargin(8))
-        }
 
         when (focus) {
             HomeFocus.SETUP_GUIDE -> {
@@ -449,7 +414,7 @@ class MainActivity : AppCompatActivity() {
                     ).apply { topMargin = dp(8) }
                 }
                 content.addView(guide)
-                AccessibilitySetupGuide.renderGuide(this, guide, ::handleGuideAction)
+                AccessibilitySetupGuide.renderGuide(this, guide, ::handleGuideAction, ::onConsentChanged)
             }
             HomeFocus.ALLOW_NOTIFICATIONS -> renderAllowNotifications(content)
             HomeFocus.SIGN_IN -> renderSignIn(content)
@@ -873,7 +838,14 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(16) }
         }
         content.addView(list)
-        AccessibilitySetupGuide.renderSteps(this, list, ::handleGuideAction)
+        AccessibilitySetupGuide.renderSteps(this, list, ::handleGuideAction, ::onConsentChanged)
+    }
+
+    // The disclosure and what replaces it differ in length, and the
+    // notification's tap target depends on the answer (CLIENT-037).
+    private fun onConsentChanged() {
+        binding.scroll.scrollTo(0, 0)
+        ScreenshotService.refreshNotification()
     }
 
     private fun openAccessibilitySettings() {
@@ -957,13 +929,13 @@ class MainActivity : AppCompatActivity() {
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun requestBatteryExemption() {
-        if (!batteryExempt()) {
-            runCatching {
-                startActivity(
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
-                        .setData(Uri.parse("package:$packageName"))
-                )
-            }
+        if (batteryExempt()) return
+        // Android's dialog first. Some devices have no screen for it, and
+        // then the list is the only way left (CLIENT-037).
+        val dialog = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:$packageName"))
+        if (runCatching { startActivity(dialog) }.isFailure) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 
@@ -1488,11 +1460,10 @@ internal fun homeScreenKey(
     state: String,
     status: JSONObject,
     permissionsGranted: Boolean,
-    readyVersion: String?,
 ): String {
     val partners = if (status.isNull("partner_count")) 0 else status.optInt("partner_count", 0)
     val lastScreenshot = status.optLong("last_screenshot_at_ms", 0)
     // CLIENT-033: a new announcement shows without waiting for anything else to change.
     val announcement = Announcement.fromStatus(status)
-    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$readyVersion/$announcement"
+    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$announcement"
 }

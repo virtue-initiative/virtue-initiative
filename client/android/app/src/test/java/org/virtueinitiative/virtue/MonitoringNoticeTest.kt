@@ -14,8 +14,8 @@ class MonitoringNoticeTest {
     // CLIENT-030: the notification says monitoring stopped, and how to fix it, while Accessibility is off.
     @Test
     fun noticeFollowsAccessibility() {
-        assertEquals("Monitoring active", MonitoringNotice.text(true).text)
-        val off = MonitoringNotice.text(false)
+        assertEquals("Monitoring active", MonitoringNotice.text(true, disclosureAccepted = true).text)
+        val off = MonitoringNotice.text(false, disclosureAccepted = true)
         assertEquals("Monitoring stopped", off.title)
         assertEquals("Accessibility is off. Tap to turn it on.", off.text)
         assertTrue(off.opensAccessibilitySettings)
@@ -24,11 +24,18 @@ class MonitoringNoticeTest {
     // CLIENT-030, CORE-033: the notification says monitoring is paused while the user has paused it.
     @Test
     fun noticeSaysPausedWhilePaused() {
-        val paused = MonitoringNotice.text(accessibilityConnected = true, paused = true)
+        val paused = MonitoringNotice.text(accessibilityConnected = true, disclosureAccepted = true, paused = true)
         assertEquals("Monitoring paused", paused.text)
         assertFalse(paused.opensAccessibilitySettings)
         // With Accessibility off, fixing that comes first.
-        assertEquals("Monitoring stopped", MonitoringNotice.text(accessibilityConnected = false, paused = true).title)
+        val off = MonitoringNotice.text(accessibilityConnected = false, disclosureAccepted = true, paused = true)
+        assertEquals("Monitoring stopped", off.title)
+    }
+
+    // CLIENT-037: nothing leads to Accessibility settings before the disclosure is accepted.
+    @Test
+    fun noticeOpensTheAppUntilTheDisclosureIsAccepted() {
+        assertFalse(MonitoringNotice.text(false, disclosureAccepted = false).opensAccessibilitySettings)
     }
 
     // CLIENT-030: a notification posted while Android would not show it comes back once it

@@ -18,6 +18,10 @@
         android:title="@string/btn_report_bug"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_delete_account"
+        android:title="@string/menu_delete_account"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_sign_out"
         android:title="@string/btn_sign_out"
         app:showAsAction="never" />

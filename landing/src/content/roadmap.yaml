@@ -25,7 +25,7 @@
 
 - id: google-play
   title: Publish on Google Play
-  status: planned
+  status: in-progress
   area: Android
   issue: 924
   description: >-

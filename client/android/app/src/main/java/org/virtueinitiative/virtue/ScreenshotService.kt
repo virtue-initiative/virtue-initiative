@@ -140,7 +140,11 @@ class ScreenshotService : Service() {
 
     private fun buildNotification(): Notification {
         val connected = VirtueAccessibilityService.isConnected()
-        val notice = MonitoringNotice.text(connected, connected && NativeBridge.monitoringPaused())
+        val notice = MonitoringNotice.text(
+            connected,
+            AccessibilityConsent.isGiven(this),
+            connected && NativeBridge.monitoringPaused(),
+        )
         val target = if (notice.opensAccessibilitySettings) {
             Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
         } else {
@@ -148,7 +152,7 @@ class ScreenshotService : Service() {
         }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(this, 1996, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_stat_virtue)
             .setContentTitle(notice.title)
             .setContentText(notice.text)
             .setContentIntent(tap)

@@ -61,7 +61,7 @@ function langOf(file: string): Lang | undefined {
   if (/\.test\.tsx?$/.test(file)) return 'ts';
   if (file.endsWith('.rs') && ['client', 'hash-server'].includes(parts[0])) return 'rust';
   if (file.endsWith('.cs') && dirs.some((d) => d.endsWith('.Tests'))) return 'csharp';
-  if (file.endsWith('.kt') && /(^|\/)src\/(test|androidTest)\//.test(file)) return 'kotlin';
+  if (file.endsWith('.kt') && /(^|\/)src\/(test\w*|androidTest\w*)\//.test(file)) return 'kotlin';
   if (file.endsWith('.swift') && dirs.some((d) => d.endsWith('Tests'))) return 'swift';
 }
 
