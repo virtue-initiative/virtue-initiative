@@ -603,7 +603,7 @@ public sealed class SessionViewModelTests
         var fakeClient = new FakeRustInteropClient
         {
             SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("paused", true, 0, lastScreenshotAtMs, null),
+            MonitorStatus = new MonitorStatusPayload("some_future_state", true, 0, lastScreenshotAtMs, null),
         };
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
