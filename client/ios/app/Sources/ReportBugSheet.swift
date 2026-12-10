@@ -66,7 +66,7 @@ struct ReportBugSheet: View {
                 Button(isSending ? "Sending…" : "Send Report") {
                     send()
                 }
-                .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true, capsule: true))
                 .disabled(
                     isSending || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
