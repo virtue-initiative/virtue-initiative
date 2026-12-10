@@ -80,7 +80,9 @@ are missing.
 
 The cache is shared by everyone who signs in on the browser, so every row carries a `viewer_id`,
 and queries read the signed-in viewer's rows. Logging out, or a session expiring,
-empties it (WEB-013). The private keys reach the worker as `CryptoKey`s in the
+empties it (WEB-013). A session that ended without either leaves the cache behind, so the browser also
+records which account filled it (`virtue_cache_owner` in localStorage, set by `Session` when it opens),
+and a different account signing in empties the cache first. The private keys reach the worker as `CryptoKey`s in the
 `setSession` message, and switching accounts bumps a session counter, so a sync that started for the
 previous person finishes without marking the new person's data as fresh.
 

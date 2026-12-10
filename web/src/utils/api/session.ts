@@ -31,6 +31,24 @@ async function loadWrappingKey(): Promise<CryptoKey | null> {
   }
 }
 
+const CACHE_OWNER_STORAGE = 'virtue_cache_owner';
+
+/**
+ * WEB-013: the log cache is keyed by batch id alone, so what one account left in it must not
+ * outlive that account. A session that ended without a logout never emptied it, so the next
+ * account to sign in empties it unless it is the one that filled it.
+ */
+async function claimCache(userId: string): Promise<void> {
+  if (localStorage.getItem(CACHE_OWNER_STORAGE) === userId) return;
+  // Record the owner only once the old data is gone, so a failed wipe is tried again.
+  try {
+    await cacheClient?.clearCache();
+  } catch {
+    return;
+  }
+  localStorage.setItem(CACHE_OWNER_STORAGE, userId);
+}
+
 function clearWrappingKey(): void {
   localStorage.removeItem(WRAPPING_KEY_STORAGE);
 }
@@ -127,6 +145,7 @@ export class Session {
     await saveWrappingKey(wrappingKey);
     const user = await api.getUser();
     const keys = await decryptStoredPrivateKeys(user, wrappingKey);
+    await claimCache(user.id);
     const session = new Session(user.id, wrappingKey, keys, user);
     session.installUnauthorizedHandler();
     return session;
@@ -157,6 +176,7 @@ export class Session {
       timezone: timezone || 'UTC',
     });
     await saveWrappingKey(wrappingKey);
+    await claimCache(res.user.id);
     const session = new Session(res.user.id, wrappingKey, keys);
     session.installUnauthorizedHandler();
     return session;
@@ -172,6 +192,7 @@ export class Session {
       return null;
     }
     const keys = await decryptStoredPrivateKeys(user, wrappingKey);
+    await claimCache(user.id);
     const session = new Session(user.id, wrappingKey, keys, user);
     session.installUnauthorizedHandler();
     return session;
