@@ -1004,7 +1004,7 @@ public sealed partial class MainWindow : Window
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();
-        UpdateRing(kind);
+        UpdateRing(kind, ViewModel.Phase is MonitorPhase.Paused);
         _headline.Text = ViewModel.Headline;
         _sentence.Text = ViewModel.StatusSentence;
 
@@ -1100,14 +1100,14 @@ public sealed partial class MainWindow : Window
         ViewModel.Phase switch
         {
             MonitorPhase.Loading or MonitorPhase.SignedOut => StatusKind.Neutral,
-            MonitorPhase.Error or MonitorPhase.Stopped or MonitorPhase.Paused => StatusKind.Bad,
+            MonitorPhase.Error or MonitorPhase.Stopped => StatusKind.Bad,
             MonitorPhase.Active => StatusKind.Good,
             _ => StatusKind.Warn,
         };
 
-    private void UpdateRing(StatusKind kind)
+    private void UpdateRing(StatusKind kind, bool paused)
     {
-        var key = kind.ToString();
+        var key = paused ? "Paused" : kind.ToString();
         if (_ringKey == key)
         {
             return;
@@ -1116,7 +1116,7 @@ public sealed partial class MainWindow : Window
         _ringKey = key;
         var brush = KindBrush(kind);
         _ring.BorderBrush = brush;
-        _ring.Child = kind switch
+        _ring.Child = paused ? CreateGlyph("M9,7 L9,17 M15,7 L15,17", brush, 52, 2.4) : kind switch
         {
             StatusKind.Good => CreateGlyph("M5,12.5 L9.5,17 L19,7.5", brush, 56, 2.4),
             StatusKind.Bad => CreateExclamation(brush),
