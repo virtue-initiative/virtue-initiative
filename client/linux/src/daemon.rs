@@ -4,6 +4,7 @@ use anyhow::Result;
 use virtue_core::Daemon;
 use virtue_core::api::HttpApiClient;
 
+use crate::LinuxReport;
 use crate::capture::LinuxPlatformHooks;
 use crate::config::{ClientPaths, build_core_config};
 use crate::tray;
@@ -37,6 +38,7 @@ pub async fn run_daemon(paths: &ClientPaths) -> Result<()> {
     let daemon: Arc<LinuxDaemon> = Arc::new(tokio::task::block_in_place(|| {
         let api = HttpApiClient::new(&config)?;
         Daemon::new(config, LinuxPlatformHooks::new(), api, state_path)
+            .map(|daemon| daemon.with_report_hooks(Arc::new(LinuxReport)))
     })?);
 
     virtue_core::ipc::spawn_server(paths.state_dir.join("daemon.sock"), Arc::clone(&daemon));

@@ -1,0 +1,46 @@
+# `cargo deny check licenses`: an early CI gate on the licenses in the Rust
+# workspace, before scripts/notices.ts generates the notices (CLIENT-038).
+# Keep `allow` and the exceptions in step with about.toml. Unlike the notices,
+# this also checks build-only crates, so nothing copyleft slips into the build.
+
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+]
+exclude-dev = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+]
+# MPL-2.0 only for the crates named here, shipped unmodified, as in about.toml.
+# clipboard-win and error-code (BSL-1.0, permissive) are listed only because
+# cargo deny joins every target above for every crate, which puts the Windows
+# side of virtue-linux's rustyline in the graph. No app ships them, so the
+# notices don't need BSL-1.0.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    { allow = ["BSL-1.0"], crate = "error-code" },
+]
+# Licenses on this list that no crate uses are fine.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Our own crates (publish = false) are under LICENSE.
+ignore = true

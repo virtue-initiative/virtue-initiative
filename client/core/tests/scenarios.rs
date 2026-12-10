@@ -9,7 +9,7 @@
 
 use virtue_core::module::upload::Upload;
 use virtue_core::testing::Scenario;
-use virtue_core::{CoreError, StatusSkipReason, UploadKind};
+use virtue_core::{CoreError, Reply, Request, StatusSkipReason, UploadKind};
 
 // ── Basic unauthenticated loop ────────────────────────────────────────────────
 
@@ -442,9 +442,10 @@ fn forced_capture_flushes_the_batch_without_waiting_for_the_interval() {
     );
 }
 
-// CORE-015, CORE-021: tick_once with a forced capture.
+// CORE-015, CORE-021, CORE-030: with no loop, a ForceCapture request
+// captures and uploads in the one tick that applies it, and says so.
 #[test]
-fn tick_once_forced_captures_and_uploads_without_a_loop_thread() {
+fn a_force_capture_without_a_loop_captures_uploads_and_replies() {
     let mut scenario = Scenario::authenticated();
     scenario.at_t(0).tick();
     scenario.with_state_mut(|s| {
@@ -454,12 +455,16 @@ fn tick_once_forced_captures_and_uploads_without_a_loop_thread() {
     let batches_before = scenario.api.state().batch_uploads.len();
 
     scenario.at_t(1_000);
-    scenario.daemon.tick_once_forced();
+    let reply = scenario.daemon.handle_once(Request::ForceCapture);
 
     assert!(
         scenario.api.state().batch_uploads.len() > batches_before,
-        "tick_once_forced should capture and flush a batch even though neither is due"
+        "the forced capture should capture and flush a batch even though neither is due"
     );
+    match reply {
+        Reply::Captured { outcome, .. } => assert_eq!(outcome, "uploaded"),
+        other => panic!("expected Captured, got {other:?}"),
+    }
 }
 
 // ── Upload: batching ──────────────────────────────────────────────────────────

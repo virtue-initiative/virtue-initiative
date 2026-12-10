@@ -1,4 +1,3 @@
-import { DAY_MS } from './digest-schedule';
 import type { Announcement, KeySuite } from '../../../shared-web/types';
 
 type SqlValue = string | number | ArrayBuffer | Uint8Array | null;
@@ -913,10 +912,10 @@ const BATCH_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
  * - screenshots: each batch counts its overlap with the window in capture
  *   intervals, rounded, and at least 1. With critical and warning (the
  *   batches' high and medium risk counts), these add up to the user's totals.
- * - first_day, last_day: the whole days the batches overlap, counted from the
- *   later of the window start and the device's created_at, which is how a
- *   digest reports missing days. Both are null for batches from before the
- *   device existed, and the sums are null too for a device with no batches.
+ * - first_day, last_day: the indexes in `window.days` of the local days the
+ *   batches overlap, after the device's created_at, which is how a digest
+ *   reports missing days. Both are null for batches from before the device
+ *   existed, and the sums are null too for a device with no batches.
  *
  * The statement is driven from devices because most users have one, and the
  * batches primary key can't seek on device_id: each device reads the user's
@@ -926,7 +925,7 @@ const BATCH_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
 export async function listDigestActivity(
   db: D1Database,
   userIds: string[],
-  window: { start: number; end: number },
+  window: { start: number; end: number; days: Array<{ start: number }> },
   captureIntervalMs: number,
 ) {
   return allWithUuidFields<{
@@ -946,7 +945,7 @@ export async function listDigestActivity(
         // end_time to the time it was stored, so created_at >= end_time. The created_at
         // bound lets the (user_id, created_at, id) primary key skip everything well
         // before the window instead of reading each user's whole retention period.
-        // ?1 window end, ?2 window start, ?3 capture interval, ?4 one day,
+        // ?1 window end, ?2 window start, ?3 capture interval, ?4 the start of each local day in the window as a JSON array,
         // ?5 created_at bound, ?6 the user IDs as a JSON array of hex strings.
         `SELECT d.id, d.owner, d.name, d.created_at,
                 CAST(SUM(MAX(1, ROUND((MIN(b.end_time, ?1) - MAX(b.start_time, ?2)) * 1.0 / ?3)))
@@ -954,11 +953,12 @@ export async function listDigestActivity(
                 SUM(b.high_risk_count) AS critical,
                 SUM(b.medium_risk_count) AS warning,
                 CASE WHEN b.end_time > MAX(?2, d.created_at)
-                     THEN CAST((MAX(b.start_time, MAX(?2, d.created_at)) - MAX(?2, d.created_at))
-                               / ?4 AS INTEGER)
+                     THEN (SELECT COUNT(*) FROM json_each(?4)
+                           WHERE value <= MAX(b.start_time, ?2, d.created_at)) - 1
                 END AS first_day,
                 CASE WHEN b.end_time > MAX(?2, d.created_at)
-                     THEN CAST((MIN(b.end_time, ?1) - 1 - MAX(?2, d.created_at)) / ?4 AS INTEGER)
+                     THEN (SELECT COUNT(*) FROM json_each(?4)
+                           WHERE value <= MIN(b.end_time, ?1) - 1) - 1
                 END AS last_day
          FROM devices d
          LEFT JOIN batches b
@@ -972,7 +972,7 @@ export async function listDigestActivity(
         window.end,
         window.start,
         captureIntervalMs,
-        DAY_MS,
+        JSON.stringify(window.days.map((day) => day.start)),
         window.start - BATCH_CLOCK_SKEW_MS,
         JSON.stringify(userIds.map((id) => normalizeUuidString(id).replace(/-/g, ''))),
       ),

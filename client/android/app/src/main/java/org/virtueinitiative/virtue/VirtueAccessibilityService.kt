@@ -28,12 +28,12 @@ class VirtueAccessibilityService : AccessibilityService() {
             Log.e(TAG, "Core init failed: $initError")
             return
         }
-        val loggedIn = NativeBridge.nativeIsLoggedIn()
+        val loggedIn = NativeBridge.isLoggedIn()
         // A signed-in user who never saw the notification gets it now
         // (CLIENT-030).
         if (loggedIn) ScreenshotService.start(this)
 
-        // The daemon loop must be running before login can succeed: nativeLogin()
+        // The daemon loop must be running before login can succeed: a login request
         // sends a request over the daemon's mpsc channel and blocks for a reply
         // from the run_forever() loop thread, so it needs a loop thread already
         // running here — same as every other platform, which starts the loop
@@ -60,7 +60,7 @@ class VirtueAccessibilityService : AccessibilityService() {
     }
 
     private fun lastLoopAtMs(): Long? = runCatching {
-        val status = org.json.JSONObject(NativeBridge.nativeGetStatusJson())
+        val status = NativeBridge.status()
         if (status.isNull("last_loop_at_ms")) null else status.getLong("last_loop_at_ms")
     }.getOrNull()
 
@@ -78,11 +78,11 @@ class VirtueAccessibilityService : AccessibilityService() {
         // when the setting really is off: a rebind or a uiautomator dump also
         // destroys the service and must stay silent. Already paused, the core
         // keeps the pause and records nothing (CORE-033).
-        if (wasRunning && NativeBridge.nativeIsLoggedIn() &&
+        if (wasRunning && NativeBridge.isLoggedIn() &&
             !MonitoringNotice.accessibilitySettingOn(applicationContext)
         ) {
             Log.i(TAG, "Accessibility turned off, recording a user stop")
-            val t = Thread { runCatching { NativeBridge.nativeNoteUserStop("accessibility_off") } }
+            val t = Thread { runCatching { NativeBridge.noteUserStop("accessibility_off") } }
             t.start()
             // Bounded: onDestroy runs on the main thread. The foreground
             // service keeps the process alive if the note needs longer.

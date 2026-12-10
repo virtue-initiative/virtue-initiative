@@ -2,6 +2,7 @@
 name = "virtue-mac-ffi"
 version = "0.0.8"
 edition = "2024"
+publish = false
 description = "Thin FFI bridge from the Virtue macOS SwiftUI app to the shared Rust core"
 
 [lib]

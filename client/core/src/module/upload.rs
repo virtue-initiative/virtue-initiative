@@ -31,7 +31,7 @@ pub fn batch_upload_count() -> u64 {
     BATCH_UPLOAD_SUCCESS_COUNT.load(Ordering::Relaxed)
 }
 
-/// Payload for `Daemon::queue_upload` / `ClientController::queue_upload`.
+/// Payload for `Daemon::queue_upload` and the `QueueUpload` request (CORE-030).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Upload {
     pub risk: f32,
@@ -1016,10 +1016,7 @@ mod tests {
         state.hash_token_cache = Some(("token".into(), 1_000));
         enqueue(&mut state, 1_000, 0.0, UploadKind::CaptureFailed);
         let api = MockApiClient::new();
-        api.program_hash(Err(CoreError::HttpStatus {
-            status: 401,
-            message: "token expired".into(),
-        }));
+        api.program_hash(Err(CoreError::http_status(401, "token expired")));
 
         let plan = plan_hash_retries(&mut state, 2_000, true).expect("an event to hash");
         let outcome = execute_hash_retries(plan, &api);

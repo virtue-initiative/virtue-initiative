@@ -490,6 +490,10 @@ pub struct ServiceStatus {
     pub batch_window_seconds: u64,
     #[serde(default)]
     pub announcement: Option<DeviceAnnouncement>,
+    /// The `request::PROTOCOL_VERSION` of the core that answered (CORE-030).
+    /// 0 from a daemon older than CORE-030, which sends none.
+    #[serde(default)]
+    pub protocol_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

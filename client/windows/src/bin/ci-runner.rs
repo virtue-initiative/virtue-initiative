@@ -6,7 +6,8 @@
 // `virtue_windows` is purely a cdylib the WinUI app loads via P/Invoke (see
 // `RustInteropClient.cs`), and monitoring/login both happen as in-process
 // calls against a background thread that same process spawns
-// (`resident_monitor::start_monitoring`, `SessionManager::login_blocking`).
+// (`resident_monitor::start_monitoring`, then a `Login` request through
+// `resident_monitor::request`).
 //
 // This binary reproduces exactly what the WinUI app's `SessionViewModel`
 // does at startup and login time -- start monitoring, then log in (see
@@ -33,9 +34,9 @@ use std::time::Duration;
 
 use clap::Parser;
 
+use virtue_core::{Reply, Request};
 use virtue_windows::config::ClientPaths;
 use virtue_windows::resident_monitor;
-use virtue_windows::session::SessionManager;
 
 #[derive(Parser)]
 struct Args {
@@ -52,27 +53,26 @@ struct Args {
 fn main() -> ExitCode {
     let args = Args::parse();
 
-    let paths = match ClientPaths::discover().and_then(|paths| {
-        paths.ensure_dirs()?;
-        Ok(paths)
-    }) {
-        Ok(paths) => paths,
-        Err(err) => {
-            eprintln!("ci-runner: failed to resolve client paths: {err:#}");
-            return ExitCode::FAILURE;
-        }
-    };
+    if let Err(err) = ClientPaths::discover().and_then(|paths| paths.ensure_dirs()) {
+        eprintln!("ci-runner: failed to resolve client paths: {err:#}");
+        return ExitCode::FAILURE;
+    }
 
     if let Err(err) = resident_monitor::start_monitoring() {
         eprintln!("ci-runner: failed to start monitoring: {err:#}");
         return ExitCode::FAILURE;
     }
 
-    let manager = SessionManager { paths };
-    match manager.login_blocking(&args.email, &args.password, &args.device_name, None) {
-        Ok(device_id) => println!("ci-runner: logged in, device_id={device_id}"),
-        Err(err) => {
-            eprintln!("ci-runner: login failed: {err:#}");
+    let login = Request::Login {
+        email: args.email,
+        password: args.password.into(),
+        device_name: Some(args.device_name),
+        server: None,
+    };
+    match resident_monitor::request(login) {
+        Reply::LoggedIn { device_id } => println!("ci-runner: logged in, device_id={device_id}"),
+        other => {
+            eprintln!("ci-runner: login failed: {other:?}");
             return ExitCode::FAILURE;
         }
     }

@@ -53,6 +53,7 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
         capture_interval_seconds: config.screenshot_interval.as_secs(),
         batch_window_seconds: config.batch_interval.as_secs(),
         announcement: settings.and_then(|s| s.announcement.clone()),
+        protocol_version: crate::request::PROTOCOL_VERSION,
     }
 }
 

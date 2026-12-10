@@ -220,8 +220,9 @@ mod tests {
         let mut state = DaemonState::default();
         let api = MockApiClient::new();
         let _ = login_as(&mut state, &api, "alice@example.org");
-        api.program_resolve_server(Err(crate::error::CoreError::Remote(
-            "No Virtue server found at https://nowhere.example.org.".into(),
+        api.program_resolve_server(Err(crate::error::CoreError::with_message(
+            crate::error::ErrorCode::ServerNotFound,
+            "No Virtue server found at https://nowhere.example.org.",
         )));
         let result = login(
             &mut state,

@@ -58,8 +58,8 @@ public struct CoreAnnouncement: Decodable, Equatable {
     public let level: CoreAnnouncementLevel
 }
 
-/// Mirrors `virtue_core::ServiceStatus`, the JSON payload returned by
-/// `virtue_*_native_get_status_json()` on both platforms. This is the shared
+/// Mirrors `virtue_core::ServiceStatus`, the status in the core's `Status`
+/// reply (CORE-030) on both platforms. This is the shared
 /// status-page contract — see `client/core/SPEC.md` CORE-010.
 ///
 /// Every field added after the original five is optional here, so an app
@@ -94,6 +94,9 @@ public struct CoreServiceStatus: Decodable {
     /// The user paused monitoring (CORE-033), and since when.
     public let monitoringStopped: Bool?
     public let monitoringStoppedAtMs: Int64?
+    /// The version of the requests and replies the core speaks (CORE-030),
+    /// nil from a core older than that.
+    public let protocolVersion: Int?
 
     private enum CodingKeys: String, CodingKey {
         case isAuthenticated = "is_authenticated"
@@ -120,6 +123,7 @@ public struct CoreServiceStatus: Decodable {
         case announcement
         case monitoringStopped = "monitoring_stopped"
         case monitoringStoppedAtMs = "monitoring_stopped_at_ms"
+        case protocolVersion = "protocol_version"
     }
 
     public static func decode(fromJson json: String) -> CoreServiceStatus? {
