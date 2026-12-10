@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Shares Rust build output across worktrees with copy-on-write (reflink) copies.
 #
-# A base build of origin/staging lives on a reflink-capable filesystem (XFS or
-# btrfs; on an ext4 machine, a loop-mounted XFS image). Each worktree's
+# A base build of origin/staging lives in a directory on a reflink-capable
+# filesystem: a plain directory on btrfs or XFS, or on ext4 a loop-mounted XFS
+# image. Each worktree's
 # client/target and hash-server/target become symlinks to its own reflinked
 # copy of that base, so a new worktree starts with every dependency already
 # compiled and only rebuilds the workspace's own crates. The copy is instant
@@ -10,13 +11,15 @@
 #
 # Usage: cow-cache.sh <command>
 #
-#   init     one-time (sudo): create, format and mount an XFS image at
-#            $VIRTUE_COW_DIR, with an fstab entry so it survives reboots
+#   init     one-time: create $VIRTUE_COW_DIR. On btrfs or XFS that's just a
+#            directory. Elsewhere (sudo) it formats and mounts an XFS image
+#            there, with an fstab entry so it survives reboots
 #   warm     (re)build the shared base from origin/staging; rerun after a Rust
 #            toolchain upgrade or a big Cargo.lock change
 #   link     give this worktree reflinked target dirs (setup.sh runs this)
 #   prune    delete cached target dirs whose worktree no longer exists
-#   status   show the mount, base build and linked worktrees
+#   status   show the cache dir, base build and linked worktrees
+#   ready    exit 0 if the cache and a base build exist (setup.sh checks this)
 #
 # The Windows VM gets the same treatment on a ReFS Dev Drive inside the VM
 # (see client/windows/VM_SETUP.md); client/windows/scripts/remote-windows-build.sh
@@ -26,17 +29,28 @@
 #   prune-windows  delete VM build roots whose worktree no longer exists
 #
 # Env:
-#   VIRTUE_COW_DIR   mount point (default /mnt/virtue-cow)
-#   VIRTUE_COW_IMG   image file for `init` (default ~/storage/virtue-cow.img,
-#                    or ~/virtue-cow.img if ~/storage doesn't exist)
-#   VIRTUE_COW_SIZE  image size for `init` (default 80G; the file is sparse)
+#   VIRTUE_COW_DIR   cache directory (default ~/.cache/virtue-cow, or
+#                    /mnt/virtue-cow while an older setup still mounts it)
+#   VIRTUE_COW_IMG   image file, if `init` needs one (default
+#                    ~/storage/virtue-cow.img, or ~/virtue-cow.img if
+#                    ~/storage doesn't exist)
+#   VIRTUE_COW_SIZE  image size, if `init` needs one (default 80G; the file
+#                    is sparse)
 #   VIRTUE_WIN_HOST      SSH host of the Windows VM (default virtue-win11)
 #   VIRTUE_WIN_COW_ROOT  cache root on the VM's Dev Drive (default V:/virtue)
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COW="${VIRTUE_COW_DIR:-/mnt/virtue-cow}"
+# /mnt/virtue-cow is where `init` used to mount the image on every machine.
+# Keep using it while it's mounted, so a machine set up that way still works.
+if [ -n "${VIRTUE_COW_DIR:-}" ]; then
+    COW="$VIRTUE_COW_DIR"
+elif mountpoint -q /mnt/virtue-cow 2> /dev/null; then
+    COW=/mnt/virtue-cow
+else
+    COW="${XDG_CACHE_HOME:-$HOME/.cache}/virtue-cow"
+fi
 BASE="$COW/base"
 TREES="$COW/worktrees"
 LOCK="$COW/.lock"
@@ -52,8 +66,19 @@ die() {
     exit 1
 }
 
-require_mount() {
-    mountpoint -q "$COW" || die "$COW is not mounted (run: $0 init)"
+require_cache() {
+    [ -d "$COW" ] || die "$COW doesn't exist (run: $0 init)"
+}
+
+# True if files in $1 can be reflinked, i.e. copied without copying their data.
+supports_reflink() {
+    local probe
+    probe="$(mktemp -p "$1" .reflink-probe.XXXXXX)" || return 1
+    echo probe > "$probe"
+    local ok=0
+    cp --reflink=always "$probe" "$probe.copy" 2> /dev/null || ok=1
+    rm -f "$probe" "$probe.copy"
+    return "$ok"
 }
 
 rustc_version() {
@@ -61,10 +86,24 @@ rustc_version() {
 }
 
 cmd_init() {
-    if mountpoint -q "$COW"; then
-        echo "$COW is already mounted."
+    if [ -d "$COW" ] && supports_reflink "$COW"; then
+        echo "$COW is already set up."
         return
     fi
+
+    # On btrfs or XFS a plain directory is all it takes. It shares free space
+    # with the rest of the disk, and deleted files give their space straight
+    # back.
+    local made=""
+    if [ ! -e "$COW" ] && mkdir -p "$COW" 2> /dev/null; then
+        made=1
+    fi
+    if [ -d "$COW" ] && [ -w "$COW" ] && supports_reflink "$COW"; then
+        echo "Created $COW on $(stat -f -c %T "$COW")."
+        return
+    fi
+    [ -n "$made" ] && rmdir "$COW"
+
     local default_img="$HOME/virtue-cow.img"
     [ -d "$HOME/storage" ] && default_img="$HOME/storage/virtue-cow.img"
     local img="${VIRTUE_COW_IMG:-$default_img}"
@@ -134,7 +173,7 @@ build_android_jni() {
 }
 
 cmd_warm() {
-    require_mount
+    require_cache
     exec 9> "$LOCK"
     flock 9
 
@@ -177,7 +216,7 @@ tree_key() {
 }
 
 cmd_link() {
-    require_mount
+    require_cache
     [ -f "$BASE/info" ] || die "no base build yet (run: $0 warm)"
     exec 9> "$LOCK"
     flock -s 9
@@ -196,8 +235,13 @@ cmd_link() {
     for c in $COMPONENTS; do
         local link="$ROOT/$c/target" cached="$dir/$c-target"
         if [ -L "$link" ]; then
-            echo "cow-cache: $c/target already linked"
-            continue
+            if [ "$(readlink "$link")" = "$cached" ]; then
+                echo "cow-cache: $c/target already linked"
+                continue
+            fi
+            # Linked to an older cache dir (e.g. the image at /mnt/virtue-cow
+            # before a move to btrfs): point it at this one instead.
+            rm "$link"
         fi
         if [ -e "$link" ]; then
             echo "cow-cache: $c/target is a real directory, leaving it alone" \
@@ -214,7 +258,7 @@ cmd_link() {
 }
 
 cmd_prune() {
-    require_mount
+    require_cache
     [ -d "$TREES" ] || return 0
     for dir in "$TREES"/*/; do
         dir="${dir%/}"
@@ -228,10 +272,11 @@ cmd_prune() {
 }
 
 cmd_status() {
-    if ! mountpoint -q "$COW"; then
-        echo "$COW: not mounted"
+    if [ ! -d "$COW" ]; then
+        echo "$COW: not set up (run: $0 init)"
         return
     fi
+    echo "$COW ($(stat -f -c %T "$COW"))"
     df -h "$COW" | tail -1
     if [ -f "$BASE/info" ]; then
         echo "base: $(tr '\n' ' ' < "$BASE/info")"
@@ -318,6 +363,7 @@ case "${1:-}" in
     link) cmd_link ;;
     prune) cmd_prune ;;
     status) cmd_status ;;
+    ready) [ -d "$COW" ] && [ -f "$BASE/info" ] ;;
     warm-windows) cmd_warm_windows ;;
     prune-windows) cmd_prune_windows ;;
     *)
