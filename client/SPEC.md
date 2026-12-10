@@ -436,6 +436,6 @@ There is one Android build, and it MUST meet Google Play's rules whether it come
 - "Delete account" MUST open the Settings page of the web app of the server signed in to (CLIENT-034).
 - The app MUST NOT update itself. Google Play updates the installs it made, and a sideloaded install is updated by installing a newer APK over it.
 - Builds up to 0.1.10 updated themselves. After one is replaced, the app MUST delete its downloaded APK, notification and scheduled checks. Those installs find the new version through the feed in LAND-012.
-- The app MUST NOT request `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` or `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
-- "Request permissions" MUST open Android's battery optimization list in place of asking for the exemption, and the step MUST say what to choose there.
+- The app MUST NOT request `REQUEST_INSTALL_PACKAGES` or `UPDATE_PACKAGES_WITHOUT_USER_ACTION`.
+- "Request permissions" MUST ask for the battery optimization exemption with Android's own dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which Google Play allows for an app that stops working when Android puts it to sleep), and MUST open the battery optimization list only when that dialog can't be shown. The step MUST say what to choose in either.
 - The manifest MUST declare `isMonitoringTool` = `other`.

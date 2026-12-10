@@ -56,10 +56,13 @@ It won't show the sign-in form until the service is on.
 
 ## Google Play rules
 
-The app follows Google Play's rules in every build (CLIENT-037): it doesn't update itself, asks
-for no restricted permission and declares `isMonitoringTool`. Play reviewers read the wording of
-the Accessibility disclosure, so change it with the Play Console declaration in mind, and raise
-`AccessibilityConsent.VERSION` when users should see it again.
+The app follows Google Play's rules in every build (CLIENT-037): it doesn't update itself and
+declares `isMonitoringTool`. The one restricted permission it asks for is
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`. Its Play Console declaration should say that monitoring
+stops when Android puts the app to sleep, so partners would miss activity and get false alerts.
+Play reviewers read the wording of the Accessibility disclosure, so change it with the Play
+Console declaration in mind, and raise `AccessibilityConsent.VERSION` when users should see it
+again.
 
 ## Pointing it at a local API
 

@@ -107,7 +107,7 @@
     <string name="setup_steps_on">Accessibility is on. Virtue can capture screenshots.</string>
     <string name="setup_steps_off">Virtue only works after Accessibility is turned on.</string>
     <string name="a11y_step_permissions_title">Allow permissions</string>
-    <string name="a11y_step_permissions_body">Virtue asks for two permissions. Notifications let Virtue show the \"Monitoring active\" notification while it is on, and you need to allow them before you sign in. Unrestricted battery use stops Android from closing Virtue in the background. When the battery list opens, show all apps and tap Virtue. Choose Don\'t optimize, or tap Allow background usage and choose Unrestricted.</string>
+    <string name="a11y_step_permissions_body">Virtue asks for two permissions. Notifications let Virtue show the \"Monitoring active\" notification while it is on, and you need to allow them before you sign in. Unrestricted battery use stops Android from closing Virtue in the background. When Android asks to let Virtue always run in the background, choose Allow. If the battery list opens instead, show all apps and tap Virtue. Choose Don\'t optimize, or tap Allow background usage and choose Unrestricted.</string>
     <string name="btn_request_permissions">Request permissions</string>
     <string name="allow_notifications_title">Allow notifications</string>
     <string name="allow_notifications_body">Virtue shows a \"Monitoring active\" notification whenever it is monitoring this device. Allow notifications before you sign in.</string>

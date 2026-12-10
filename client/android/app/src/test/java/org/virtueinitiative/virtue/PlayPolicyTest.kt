@@ -14,13 +14,14 @@ class PlayPolicyTest {
         return File(config.getProperty("android_merged_manifest")).readText()
     }
 
-    // CLIENT-037: the app requests none of the permissions Google Play restricts.
+    // CLIENT-037: the app requests neither update permission, and asks for the battery
+    // exemption with Android's dialog.
     @Test
-    fun requestsNoRestrictedPermission() {
+    fun requestsOnlyTheBatteryExemption() {
         val manifest = mergedManifest()
         assertFalse(manifest.contains("REQUEST_INSTALL_PACKAGES"))
         assertFalse(manifest.contains("UPDATE_PACKAGES_WITHOUT_USER_ACTION"))
-        assertFalse(manifest.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
+        assertTrue(manifest.contains("android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"))
     }
 
     // CLIENT-037: the app declares itself a monitoring tool.

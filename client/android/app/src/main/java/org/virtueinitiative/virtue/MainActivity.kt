@@ -929,9 +929,12 @@ class MainActivity : AppCompatActivity() {
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
     private fun requestBatteryExemption() {
-        if (!batteryExempt()) {
-            // Google Play restricts asking for the exemption directly, so
-            // open the list and let the user pick Virtue (CLIENT-037).
+        if (batteryExempt()) return
+        // Android's dialog first. Some devices have no screen for it, and
+        // then the list is the only way left (CLIENT-037).
+        val dialog = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(Uri.parse("package:$packageName"))
+        if (runCatching { startActivity(dialog) }.isFailure) {
             runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
