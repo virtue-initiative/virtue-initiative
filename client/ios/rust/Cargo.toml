@@ -2,6 +2,7 @@
 name = "virtue-ios"
 version = "0.1.10"
 edition = "2021"
+publish = false
 
 [lib]
 name = "virtue_ios_rust"

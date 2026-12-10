@@ -2,6 +2,7 @@
 name = "virtue-core"
 version = "0.1.10"
 edition = "2024"
+publish = false
 
 [features]
 # Exposes the `testing` module (MockClock, TestPlatformHooks, MockApiClient,

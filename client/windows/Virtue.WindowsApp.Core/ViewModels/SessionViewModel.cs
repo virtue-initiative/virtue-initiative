@@ -578,6 +578,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         return result;
     }
 
+    /// <summary>Signed out with no email, no one can reply, so Send warns first (CLIENT-016).</summary>
+    public bool NeedsEmailWarning(string? contactEmail) => !LoggedIn && string.IsNullOrWhiteSpace(contactEmail);
+
     public async Task<bool> SubmitBugReportAsync(string message, string? contactEmail, bool includeLogs)
     {
         var succeeded = false;

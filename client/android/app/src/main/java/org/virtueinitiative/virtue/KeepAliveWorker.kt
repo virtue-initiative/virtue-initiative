@@ -13,7 +13,7 @@ class KeepAliveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val initError = NativeBridge.ensureInitialized(applicationContext)
         if (initError != null) return Result.retry()
 
-        if (!NativeBridge.nativeIsLoggedIn()) return Result.success()
+        if (!NativeBridge.isLoggedIn()) return Result.success()
 
         // Keep the foreground service (and its notification, which says when
         // Accessibility is off) alive as a process anchor (CLIENT-030).

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::ApiTransport;
 use crate::clock::{self, DaemonClock};
 use crate::config::Config;
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::logging::log_warning;
 use crate::model::{AuthState, ServiceStatus, UploadKind};
 use crate::module::auth;
@@ -25,7 +25,7 @@ use crate::module::screenshot::{
 };
 use crate::module::status;
 use crate::module::upload::{self, Upload, UploadState};
-use crate::platform::PlatformHooks;
+use crate::platform::{NoReportHooks, PlatformHooks, ReportHooks};
 use crate::rng::{OsRandomSource, RandomSource};
 use crate::state::{load_state, lock_state, store_state};
 use virtue_text_detection::ScreenshotOCR;
@@ -69,7 +69,7 @@ fn log_state_upgrade(saved_version: u32) {
 /// its own reply channel so a caller's public method can block until its
 /// request has been applied and persisted, the same way a direct locked call
 /// used to behave.
-enum DaemonRequest {
+pub(crate) enum DaemonRequest {
     Login {
         email: String,
         password: String,
@@ -179,12 +179,15 @@ impl DaemonState {
 /// which clones it once per tick, mutates the clone with no locking, then
 /// writes the result back (to `state` and to disk) before the next tick.
 pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
-    state: Arc<Mutex<DaemonState>>,
+    pub(crate) state: Arc<Mutex<DaemonState>>,
     request_tx: mpsc::Sender<DaemonRequest>,
     request_rx: Mutex<Option<mpsc::Receiver<DaemonRequest>>>,
+    /// Held for each `tick_once`, so two callers in one process take turns
+    /// rather than both reaching for the request receiver (CORE-015).
+    tick_once_lock: Mutex<()>,
     platform: P,
-    api: A,
-    config: Config,
+    pub(crate) api: A,
+    pub(crate) config: Config,
     state_path: PathBuf,
     classifier: Option<Arc<RiskClassifier>>,
     ocr: Option<Arc<ScreenshotOCR>>,
@@ -194,6 +197,8 @@ pub struct Daemon<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> {
     dns_check: Mutex<DnsCheckSlot>,
     dns_outcome_tx: mpsc::Sender<(u64, DnsCheckOutcome)>,
     dns_outcome_rx: Mutex<mpsc::Receiver<(u64, DnsCheckOutcome)>>,
+    /// What the platform adds to Report an Issue (CORE-030).
+    pub(crate) report: Arc<dyn ReportHooks>,
     /// Every time the daemon records, schedules or compares comes from here,
     /// not the system clock. See CORE-027.
     clock: Mutex<DaemonClock>,
@@ -220,6 +225,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             state: Arc::new(Mutex::new(state)),
             request_tx,
             request_rx: Mutex::new(Some(request_rx)),
+            tick_once_lock: Mutex::new(()),
             platform,
             api,
             config,
@@ -232,6 +238,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             dns_check: Mutex::new(DnsCheckSlot::default()),
             dns_outcome_tx,
             dns_outcome_rx: Mutex::new(dns_outcome_rx),
+            report: Arc::new(NoReportHooks),
             clock: Mutex::new(clock),
         };
 
@@ -271,6 +278,13 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// (CORE-029) — used by the test [`Scenario`] harness to script answers.
     ///
     /// [`Scenario`]: crate::testing::Scenario
+    /// What this platform adds to Report an Issue (CORE-030). Without it, a
+    /// report says `unknown` and attaches no logs.
+    pub fn with_report_hooks(mut self, report: Arc<dyn ReportHooks>) -> Self {
+        self.report = report;
+        self
+    }
+
     pub fn with_dns_probe(mut self, dns: Arc<dyn DnsProbe>) -> Self {
         self.dns = dns;
         self
@@ -503,6 +517,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         server: Option<&str>,
         now_ms: i64,
     ) -> CoreResult<String> {
+        // CORE-008: a blank server means the build's default.
+        let server = server.filter(|s| !s.trim().is_empty());
         auth::login(
             state,
             &self.api,
@@ -602,14 +618,34 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     // Each blocks on a fresh reply channel until the loop thread has applied
     // and persisted the request, matching the old locked-call contract.
 
-    fn call<T>(&self, build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest) -> CoreResult<T> {
+    pub(crate) fn call<T>(
+        &self,
+        build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest,
+    ) -> CoreResult<T> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.request_tx
             .send(build(reply_tx))
-            .map_err(|_| CoreError::InvalidState("daemon loop is not running"))?;
+            .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
         reply_rx
             .recv_timeout(REQUEST_TIMEOUT)
-            .map_err(|_| CoreError::InvalidState("daemon loop unresponsive"))
+            .map_err(|_| CoreError::coded(ErrorCode::TimedOut, "daemon loop unresponsive"))
+    }
+
+    /// `call` for a platform with no loop (CORE-015): queues the request,
+    /// runs one `tick_once` on this thread to apply it, and takes the reply
+    /// that tick left.
+    pub(crate) fn call_once<T>(
+        &self,
+        build: impl FnOnce(mpsc::Sender<T>) -> DaemonRequest,
+    ) -> CoreResult<T> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.request_tx
+            .send(build(reply_tx))
+            .map_err(|_| CoreError::coded(ErrorCode::NotRunning, "daemon loop is not running"))?;
+        self.tick_once();
+        reply_rx
+            .try_recv()
+            .map_err(|_| CoreError::InvalidState("daemon tick did not apply the request"))
     }
 
     /// `server` is a server address the user chose (CORE-028), or `None` for
@@ -1008,33 +1044,19 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// trip, not a persistent background loop; see `architecture.md`), call
     /// this once per invocation instead of `run_forever`.
     ///
-    /// Not callable concurrently with `run_forever` or with itself on the
-    /// same `Daemon` (same restriction as `run_forever`, enforced the same
-    /// way — see `take_request_receiver`).
+    /// Two calls on the same `Daemon` take turns. Not callable while
+    /// `run_forever` runs (enforced by `take_request_receiver`).
     pub fn tick_once(&self) {
-        self.tick_once_with(false);
-    }
-
-    /// `tick_once`, but with a `force_capture_now` applied ahead of the
-    /// tick as if it had been queued (CORE-021). A `tick_once` caller has no
-    /// loop to service `force_capture_now`'s blocking request, so this is
-    /// how it asks for one.
-    pub fn tick_once_forced(&self) {
-        self.tick_once_with(true);
-    }
-
-    fn tick_once_with(&self, force_capture: bool) {
+        let _turn = self
+            .tick_once_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let rx = self.take_request_receiver();
         let now_ms = self.now_ms();
 
         let mut requests: Vec<DaemonRequest> = Vec::new();
         while let Ok(req) = rx.try_recv() {
             requests.push(req);
-        }
-        if force_capture {
-            // Nobody waits on this reply; the fire's send just fails quietly.
-            let (reply, _) = mpsc::channel();
-            requests.push(DaemonRequest::ForceCapture { reply });
         }
         // A finished DNS check needs no wakeup here: this tick records it.
         let (stopping, _) = take_signals(&mut requests);

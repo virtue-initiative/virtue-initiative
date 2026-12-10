@@ -87,25 +87,14 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            if screen == .home {
-                WebsiteLink()
-            } else {
-                HStack(spacing: 6) {
-                    Button {
-                        screen = .home
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .pointingHandCursor()
-                    .keyboardShortcut("[", modifiers: .command)
-                    .help("Back")
-                    .accessibilityLabel("Back")
-                    Text(screen.title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(VirtueBrand.text)
-                }
-            }
+        // On macOS 26 every toolbar item gets its own glass capsule. The logo
+        // draws its own hover background and the title is not a button, so
+        // both opt out of the capsule. The back button and menu keep it.
+        if screen == .home {
+            logoItem
+        } else {
+            backItem
+            titleItem
         }
         // With the title hidden nothing pushes the menu to the trailing edge,
         // so a Spacer does (it becomes a flexible toolbar space).
@@ -120,6 +109,56 @@ struct ContentView: View {
             .help("Menu")
             .accessibilityLabel("Menu")
         }
+    }
+
+    /// The logo, without the system's glass capsule where there is one.
+    @ToolbarContentBuilder
+    private var logoItem: some ToolbarContent {
+        #if compiler(>=6.2)  // The macOS 26 SDK (Xcode 26) has this API.
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { WebsiteLink() }
+            }
+        #else
+            ToolbarItem(placement: .navigation) { WebsiteLink() }
+        #endif
+    }
+
+    private var backItem: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                screen = .home
+            } label: {
+                Image(systemName: "chevron.backward")
+            }
+            .pointingHandCursor()
+            .keyboardShortcut("[", modifiers: .command)
+            .help("Back")
+            .accessibilityLabel("Back")
+        }
+    }
+
+    /// The screen title, without the system's glass capsule where there is one.
+    @ToolbarContentBuilder
+    private var titleItem: some ToolbarContent {
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .navigation) { titleText }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { titleText }
+            }
+        #else
+            ToolbarItem(placement: .navigation) { titleText }
+        #endif
+    }
+
+    private var titleText: some View {
+        Text(screen.title)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(VirtueBrand.text)
     }
 
     /// While a Test Screenshot runs, its current step (CLIENT-008).

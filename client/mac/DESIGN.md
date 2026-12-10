@@ -8,7 +8,8 @@ Why the macOS-specific parts work the way they do. The behavior is specified in
 The app is two processes from one bundle:
 
 - **The menu bar app** (`app/Sources/`, SwiftUI) shows the window and menu. It calls Rust through
-  `rust/src/lib.rs`, which talks to the daemon over the core's IPC socket (CORE-025).
+  `rust/src/lib.rs`, whose one request function sends the core's requests to the daemon over its
+  IPC socket (CORE-025, CORE-030), or answers from the saved state when the daemon is down.
 - **The daemon** (`Contents/MacOS/virtue-daemon`, built from `src/`) runs the core's loop. A
   LaunchAgent, `org.virtueinitiative.virtue.daemon`, keeps it running across sign-ins and
   reboots. The app installs and starts the agent at every launch (`src/launch_agent.rs`).

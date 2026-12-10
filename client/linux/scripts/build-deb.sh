@@ -37,6 +37,20 @@ PKG_NAME="${INSTANCE:+virtue-$INSTANCE}"
 PKG_NAME="${PKG_NAME:-virtue}"
 BIN_NAME="$PKG_NAME"
 
+# Third party notices for the Rust crates (CLIENT-038), made first so a crate
+# with a license that isn't allowed fails the build before the long compile.
+# build-deb-docker.sh makes them on the host, which has cargo-about and bun,
+# and passes the file in.
+NOTICES_FILE="${VIRTUE_NOTICES_FILE:-}"
+if [[ -z "$NOTICES_FILE" ]]; then
+    bun "$CLIENT_ROOT/../scripts/notices.ts" linux
+    NOTICES_FILE="target-notices/linux/THIRD_PARTY_NOTICES.txt"
+fi
+if [[ ! -s "$NOTICES_FILE" ]]; then
+    echo "ERROR: notices file $NOTICES_FILE is missing or empty" >&2
+    exit 1
+fi
+
 VIRTUE_BUILD_LABEL="$BUILD_LABEL" VIRTUE_INSTANCE="$INSTANCE" cargo build $TYPEARG -p virtue-linux
 
 
@@ -101,9 +115,11 @@ fi
 BUNDLE_SONAMES="$(ldd "$PKG_DIR/usr/bin/$BIN_NAME" | grep -oE 'lib(tesseract|lept|leptonica|jpeg)[^ ]*\.so\.[0-9]+' | sort -u)"
 
 mkdir -p "$PKG_DIR/usr/lib/$PKG_NAME"
+BUNDLED_FILES=()
 for soname in $BUNDLE_SONAMES; do
     resolved="$(ldd "$PKG_DIR/usr/bin/$BIN_NAME" | awk -v s="$soname" '$1==s {print $3}')"
     install -m 0644 "$resolved" "$PKG_DIR/usr/lib/$PKG_NAME/$soname"
+    BUNDLED_FILES+=("$resolved")
 done
 
 # RPATH lets the dynamic linker find the bundled libs without needing them in
@@ -139,6 +155,59 @@ if [[ -z "$ENG_TRAINEDDATA" ]]; then
 fi
 mkdir -p "$PKG_DIR/usr/lib/$PKG_NAME/tessdata"
 install -m 0644 "$ENG_TRAINEDDATA" "$PKG_DIR/usr/lib/$PKG_NAME/tessdata/eng.traineddata"
+BUNDLED_FILES+=("$ENG_TRAINEDDATA")
+
+# The Debian package that owns a file. With merged /usr, ldd may name a file by
+# its /lib path while dpkg knows it by its /usr/lib path, or the reverse.
+deb_package_of() {
+    local real
+    real="$(readlink -f "$1")"
+    for candidate in "$1" "$real" "/usr${real#/usr}" "${real#/usr}"; do
+        local pkg
+        # "libjpeg62-turbo:amd64: /usr/lib/..." -> "libjpeg62-turbo:amd64"
+        pkg="$(dpkg-query -S "$candidate" 2>/dev/null | head -1 | sed 's/: .*//')"
+        if [[ -n "$pkg" ]]; then
+            echo "$pkg"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Install the notices (CLIENT-022, CLIENT-038): the Rust crates' notices, then
+# the copyright file of each Debian package whose files are bundled above,
+# since the package doesn't depend on (or install) those packages.
+NOTICES_OUT="$PKG_DIR/usr/share/doc/$PKG_NAME/THIRD_PARTY_NOTICES.txt"
+cp "$NOTICES_FILE" "$NOTICES_OUT"
+BUNDLED_PACKAGES=()
+for file in "${BUNDLED_FILES[@]}"; do
+    if ! pkg="$(deb_package_of "$file")"; then
+        echo "ERROR: no Debian package owns bundled file $file, so its license is unknown" >&2
+        exit 1
+    fi
+    BUNDLED_PACKAGES+=("$pkg")
+done
+{
+    printf '\n%s\n' "$(printf '=%.0s' {1..80})"
+    echo "Libraries bundled in the Linux package"
+    echo
+    echo "The package includes files from these Debian packages: Tesseract OCR, its"
+    echo "English language data and the image libraries it uses. Each package's"
+    echo "copyright file, with its licenses, follows."
+    for pkg in $(printf '%s\n' "${BUNDLED_PACKAGES[@]}" | sort -u); do
+        copyright="/usr/share/doc/${pkg%%:*}/copyright"
+        if [[ ! -s "$copyright" ]]; then
+            echo "ERROR: $copyright is missing, so $pkg's license can't be shipped" >&2
+            exit 1
+        fi
+        echo
+        printf '%s\n' "$(printf -- '-%.0s' {1..80})"
+        echo "${pkg%%:*} $(dpkg-query -W -f='${Version}' "$pkg")"
+        echo
+        cat "$copyright"
+    done
+} >> "$NOTICES_OUT"
+chmod 0644 "$NOTICES_OUT"
 
 # Auto-detect remaining shared library dependencies via dpkg-shlibdeps, since
 # the binary links libraries pulled in transitively by Cargo dependencies

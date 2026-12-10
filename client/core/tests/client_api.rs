@@ -11,9 +11,10 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use virtue_core::model::Redacted;
 use virtue_core::module::status;
 use virtue_core::testing::Scenario;
-use virtue_core::{ChosenServer, Config, CoreError, DaemonState};
+use virtue_core::{ChosenServer, Config, CoreError, DaemonState, Reply, Request};
 
 /// Runs the closure when dropped, including while a failed assertion unwinds.
 struct StopOnDrop<F: Fn()>(F);
@@ -384,6 +385,80 @@ fn a_failed_login_keeps_the_existing_session() {
     assert!(scenario.daemon.status().is_authenticated);
 }
 
+// CORE-008, CORE-030, CORE-032: a failed sign-in replies with the server's
+// code and sentence, and with the generic one for a reply without a code,
+// such as a proxy's 403 or 401 page, so the password is not blamed.
+#[test]
+fn a_failed_sign_in_replies_with_a_code_and_a_sentence() {
+    let cases = [
+        (
+            CoreError::HttpStatus {
+                status: 401,
+                code: Some("invalid_credentials".into()),
+                message: "Wrong email or password.".into(),
+                details: None,
+            },
+            ("invalid_credentials", "Wrong email or password."),
+        ),
+        (
+            CoreError::http_status(403, "<html>Access denied</html>"),
+            (
+                "server_error",
+                "The server could not complete this request. Try again later.",
+            ),
+        ),
+        (
+            CoreError::http_status(401, r#"{"error":"Unauthorized"}"#),
+            (
+                "server_error",
+                "The server could not complete this request. Try again later.",
+            ),
+        ),
+        (
+            CoreError::http_status(403, r#"{"error":"Forbidden"}"#),
+            (
+                "server_error",
+                "The server could not complete this request. Try again later.",
+            ),
+        ),
+        (
+            CoreError::http_status(502, "<html>Bad gateway</html>"),
+            ("server_error", "The server had a problem. Try again later."),
+        ),
+        (
+            CoreError::HttpStatus {
+                status: 429,
+                code: Some("too_many_requests".into()),
+                message: "Too many requests. Wait a moment and try again.".into(),
+                details: None,
+            },
+            (
+                "too_many_requests",
+                "Too many requests. Wait a moment and try again.",
+            ),
+        ),
+    ];
+    for (err, (code, message)) in cases {
+        let scenario = Scenario::new();
+        scenario.api.program_register_device(Err(err));
+        let reply = scenario.daemon.handle_once(Request::Login {
+            email: "me@example.org".into(),
+            password: Redacted("wrong".into()),
+            device_name: None,
+            server: None,
+        });
+        match reply {
+            Reply::Error(error) => {
+                assert_eq!(
+                    (error.code.as_str(), error.message.as_str()),
+                    (code, message)
+                );
+            }
+            other => panic!("expected an error, got {other:?}"),
+        }
+    }
+}
+
 // CORE-008: a failed login keeps queued events and keeps queueing new ones.
 #[test]
 fn a_failed_login_keeps_queueing_events() {
@@ -515,9 +590,12 @@ fn logout_returns_the_device_to_the_default_server() {
 #[test]
 fn a_login_to_a_server_that_does_not_resolve_keeps_the_current_session() {
     let mut scenario = Scenario::authenticated();
-    scenario.api.program_resolve_server(Err(CoreError::Remote(
-        "No Virtue server found at https://nowhere.example.org.".into(),
-    )));
+    scenario
+        .api
+        .program_resolve_server(Err(CoreError::with_message(
+            virtue_core::ErrorCode::ServerNotFound,
+            "No Virtue server found at https://nowhere.example.org.",
+        )));
 
     let err = scenario
         .login_to_server("me@example.org", "secret", "nowhere.example.org")
@@ -561,6 +639,25 @@ fn the_typed_server_is_remembered_until_a_login_to_the_default_one() {
     assert_eq!(next.status().remembered_server, None);
 }
 
+// CORE-008: a blank server is the build's default one, so it is neither
+// resolved nor remembered.
+#[test]
+fn a_blank_server_signs_in_to_the_default_one() {
+    let mut scenario = Scenario::new();
+    let reply = scenario.daemon.handle_once(Request::Login {
+        email: "me@example.org".to_string(),
+        password: Redacted("secret".to_string()),
+        device_name: None,
+        server: Some("  ".to_string()),
+    });
+
+    assert!(matches!(reply, Reply::LoggedIn { .. }), "{reply:?}");
+    assert!(scenario.api.state().resolve_server_calls.is_empty());
+    let status = scenario.status();
+    assert_eq!(status.remembered_server, None);
+    assert_eq!(status.web_app_url, None);
+}
+
 // CORE-008: a failed login leaves the remembered server unchanged.
 #[test]
 fn a_failed_login_keeps_the_remembered_server() {
@@ -571,9 +668,12 @@ fn a_failed_login_keeps_the_remembered_server() {
         .expect("login succeeds");
     scenario.logout().expect("logout succeeds");
 
-    scenario.api.program_resolve_server(Err(CoreError::Remote(
-        "No Virtue server found at https://nowhere.example.org.".into(),
-    )));
+    scenario
+        .api
+        .program_resolve_server(Err(CoreError::with_message(
+            virtue_core::ErrorCode::ServerNotFound,
+            "No Virtue server found at https://nowhere.example.org.",
+        )));
     assert!(
         scenario
             .login_to_server("me@example.org", "secret", "nowhere.example.org")
@@ -598,10 +698,9 @@ fn a_rejected_device_keeps_the_remembered_server() {
     scenario
         .login_to_server("me@example.org", "secret", "virtue.example.org")
         .expect("login succeeds");
-    scenario.api.program_batch(Err(CoreError::HttpStatus {
-        status: 401,
-        message: "gone".into(),
-    }));
+    scenario
+        .api
+        .program_batch(Err(CoreError::http_status(401, "gone")));
     scenario.queue_upload(dev("rejected"));
     scenario.at_t(T0).flush_batch_now().tick();
 
@@ -670,10 +769,9 @@ fn logout_resets_the_whole_state() {
 fn a_device_the_server_rejects_is_logged_out() {
     for status in [401, 404] {
         let mut scenario = Scenario::authenticated();
-        scenario.api.program_batch(Err(CoreError::HttpStatus {
-            status,
-            message: "gone".into(),
-        }));
+        scenario
+            .api
+            .program_batch(Err(CoreError::http_status(status, "gone")));
         scenario.at_t(T0).tick();
 
         let state = scenario.state();

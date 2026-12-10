@@ -911,15 +911,20 @@ struct VirtueLogoShape: Shape {
 struct IOSButtonStyle: ButtonStyle {
     var prominent: Bool = false
     var fullWidth: Bool = false
+    /// Pill-shaped ends instead of 10pt corners, for a button in a Form row, which iOS 26 clips round.
+    var capsule: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, prominent: prominent, fullWidth: fullWidth)
+        StyledButton(
+            configuration: configuration, prominent: prominent, fullWidth: fullWidth,
+            capsule: capsule)
     }
 
     private struct StyledButton: View {
         let configuration: Configuration
         let prominent: Bool
         let fullWidth: Bool
+        let capsule: Bool
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
@@ -936,13 +941,18 @@ struct IOSButtonStyle: ButtonStyle {
                         : (configuration.isPressed ? VirtueBrand.border : VirtueBrand.bgSubtle)
                 )
                 .foregroundStyle(prominent ? Color.white : VirtueBrand.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(shape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(prominent ? Color.clear : VirtueBrand.border, lineWidth: 1)
+                    shape.stroke(prominent ? Color.clear : VirtueBrand.border, lineWidth: 1)
                 )
                 .opacity(isEnabled ? 1 : 0.4)
                 .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+        }
+
+        private var shape: AnyShape {
+            capsule
+                ? AnyShape(Capsule())
+                : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 }
