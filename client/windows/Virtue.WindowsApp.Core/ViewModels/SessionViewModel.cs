@@ -37,7 +37,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private string? _deviceId;
     private int _pendingRequestCount;
     private long? _lastScreenshotAtMs;
-    private bool _captureFailing;
     private MonitorStatusPayload? _monitorStatus;
     private bool _isBusy;
     private bool _hasLoadedStatus;
@@ -221,19 +220,25 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The one state the headline, ring, tray and Status Details all follow
-    /// (CLIENT-006, CLIENT-027). A monitor that failed to start reads as
-    /// stopped. Active needs a screenshot, so a fresh sign-in reads as
-    /// waiting until the first one.
+    /// (CLIENT-006, CLIENT-027). The core picks the row (CORE-010); only
+    /// loading and a stopped monitor are the app's own, and a monitor that
+    /// failed to start reads as stopped. Signed out follows the session,
+    /// which a background refresh leaves alone, so a core that reads signed
+    /// out before the session does shows as waiting.
     /// </summary>
     public MonitorPhase Phase =>
         MonitorState switch
         {
             "loading" => MonitorPhase.Loading,
             "signed_out" => MonitorPhase.SignedOut,
-            "paused" => MonitorPhase.Paused,
-            "error" or "stopped" => MonitorPhase.Stopped,
-            _ when CaptureFailing => MonitorPhase.NeedsAttention,
-            _ => LastScreenshotAtMs is null ? MonitorPhase.Waiting : MonitorPhase.Active,
+            _ => CoreHeadline switch
+            {
+                "paused" => MonitorPhase.Paused,
+                _ when MonitorState is "error" or "stopped" => MonitorPhase.Stopped,
+                "needs_attention" => MonitorPhase.NeedsAttention,
+                "active" => MonitorPhase.Active,
+                _ => MonitorPhase.Waiting,
+            },
         };
 
     /// <summary>The window's headline (CLIENT-027).</summary>
@@ -318,20 +323,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _pendingRequestCount, value);
     }
 
-    /// <summary>Capture failures reached the Capture Failed threshold (CORE-006).</summary>
-    public bool CaptureFailing
-    {
-        get => _captureFailing;
-        private set
-        {
-            if (SetProperty(ref _captureFailing, value))
-            {
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
-                RaiseHeadlineChanged();
-            }
-        }
-    }
-
     public long? LastScreenshotAtMs
     {
         get => _lastScreenshotAtMs;
@@ -357,11 +348,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             if (SetProperty(ref _monitorStatus, value))
             {
-                // The paused sentence names when the pause began.
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusSentence)));
+                // The core's headline picks the phase, and the paused
+                // sentence names when the pause began.
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TrayTooltip)));
+                RaiseHeadlineChanged();
             }
         }
     }
+
+    /// <summary>The core's headline row (CORE-010), empty before the first status load.</summary>
+    private string CoreHeadline => MonitorStatus?.Headline ?? string.Empty;
 
     /// <summary>Whether the user paused monitoring (CORE-033), so Exit has nothing to record.</summary>
     public bool IsPaused => Phase == MonitorPhase.Paused;
@@ -631,7 +627,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         MonitorError = _loggedIn ? monitorStatus.LastError : null;
         PendingRequestCount = _loggedIn ? monitorStatus.PendingRequestCount : 0;
         LastScreenshotAtMs = _loggedIn ? monitorStatus.LastScreenshotAtMs : null;
-        CaptureFailing = _loggedIn && monitorStatus.CaptureFailing;
         MonitorStatus = monitorStatus;
 
         return Task.CompletedTask;
@@ -655,7 +650,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         MonitorError = isSignedIn ? monitorStatus.LastError : null;
         PendingRequestCount = isSignedIn ? monitorStatus.PendingRequestCount : 0;
         LastScreenshotAtMs = isSignedIn ? monitorStatus.LastScreenshotAtMs : null;
-        CaptureFailing = isSignedIn && monitorStatus.CaptureFailing;
         MonitorStatus = monitorStatus;
         if (isSignedIn)
         {

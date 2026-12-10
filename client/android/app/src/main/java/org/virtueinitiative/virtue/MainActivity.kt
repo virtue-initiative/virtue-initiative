@@ -377,16 +377,13 @@ class MainActivity : AppCompatActivity() {
     // The pause lives in the core and outlasts the app (CORE-033).
     private fun paused(json: JSONObject): Boolean = json.optBoolean("monitoring_stopped", false)
 
-    private fun currentState(json: JSONObject = statusJson()): HomeHeadline {
-        return HomeHeadline.of(
-            accessibilityConnected = VirtueAccessibilityService.isConnected(),
-            signedIn = signedIn(json),
-            paused = paused(json),
-            loopEnabled = VirtueAccessibilityService.isLoopRunning(),
-            captureFailing = json.optBoolean("capture_failing", false),
-            hasScreenshot = lastScreenshotMs(json) > 0,
-        )
-    }
+    // The core picks the headline's row (CORE-010); only Accessibility and the loop are ours.
+    // No status at all reads as signed out, as it did before the core reported a headline.
+    private fun currentState(json: JSONObject = statusJson()): HomeHeadline = HomeHeadline.of(
+        accessibilityConnected = VirtueAccessibilityService.isConnected(),
+        coreHeadline = json.optString("headline", "signed_out"),
+        loopRunning = VirtueAccessibilityService.isLoopRunning(),
+    )
 
     private fun headline(state: HomeHeadline): String = getString(
         when (state) {

@@ -233,7 +233,7 @@ final class MonitoringCoordinator: ObservableObject {
 
     /// The user paused monitoring (CORE-033). The pause is the core's, so it
     /// outlasts this app, the daemon and a reboot.
-    var isPaused: Bool { loggedIn && coreStatus?.monitoringStopped == true }
+    var isPaused: Bool { coreStatus?.headline == .paused }
 
     /// Stop Monitoring and Quit, or Quit (CLIENT-011). Signed in and not
     /// paused, records the user stop first; if it can't be recorded, says why
@@ -494,11 +494,13 @@ final class MonitoringCoordinator: ObservableObject {
             applySession(status)
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
-            coreStatus = status
         }
     }
 
+    /// Also keeps the core status, so the headline (CLIENT-006) follows the
+    /// same read as the session.
     private func applySession(_ status: CoreServiceStatus) {
+        coreStatus = status
         loggedIn = status.isAuthenticated
         deviceId = status.deviceId ?? "<none>"
         accountEmail = status.accountEmail

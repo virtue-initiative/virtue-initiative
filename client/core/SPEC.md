@@ -200,7 +200,7 @@ status() -> {
   pending_hash_count, pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, capture_failing, last_batch_at_ms,
-  recent_errors,
+  headline, recent_errors,
   api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
   announcement, protocol_version
 }
@@ -217,6 +217,7 @@ MUST return, without blocking on the loop:
 - `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
 - `capture_failing` — see CORE-006.
 - `last_batch_at_ms` — when a batch last uploaded successfully.
+- `headline` — the core's part of the CLIENT-006 headline, the first of these that matches: `signed_out` (not authenticated); `paused` (monitoring is stopped, CORE-033); `needs_attention` (`capture_failing`); `active` (a screenshot has been taken); `waiting` otherwise. It MUST NOT depend on `is_running`, so a status computed from the state file gives the same value.
 - `recent_errors` — see CORE-018.
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
 - `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.

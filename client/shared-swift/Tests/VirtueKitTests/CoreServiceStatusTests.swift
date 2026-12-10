@@ -5,10 +5,10 @@ import XCTest
 // CORE-010, CLIENT-033: the announcement decodes from status, is absent when
 // the core sends none, and an unknown level reads as info.
 final class CoreServiceStatusTests: XCTestCase {
-    private func decode(_ extra: String) -> CoreServiceStatus? {
+    private func decode(_ extra: String, headline: String = "waiting") -> CoreServiceStatus? {
         CoreServiceStatus.decode(
-            fromJson:
-                "{\"is_authenticated\":true,\"is_running\":true,\"pending_request_count\":0\(extra)}"
+            fromJson: "{\"is_authenticated\":true,\"is_running\":true,"
+                + "\"pending_request_count\":0,\"headline\":\"\(headline)\"\(extra)}"
         )
     }
 
@@ -38,12 +38,21 @@ final class CoreServiceStatusTests: XCTestCase {
             "virtue.example.org")
     }
 
-    // CORE-010, CLIENT-006: capture_failing decodes from status and is absent
-    // from an older core.
-    func testDecodesCaptureFailing() {
-        XCTAssertNil(decode("")?.captureFailing)
-        XCTAssertEqual(decode(",\"capture_failing\":true")?.captureFailing, true)
-        XCTAssertEqual(decode(",\"capture_failing\":false")?.captureFailing, false)
+    // CORE-010, CLIENT-006: every headline the core picks decodes, and a
+    // status without one does not.
+    func testDecodesTheHeadline() {
+        let cases: [(String, CoreHeadline)] = [
+            ("signed_out", .signedOut), ("paused", .paused),
+            ("needs_attention", .needsAttention), ("active", .active), ("waiting", .waiting),
+        ]
+        for (raw, headline) in cases {
+            XCTAssertEqual(decode("", headline: raw)?.headline, headline, raw)
+        }
+        XCTAssertNil(
+            CoreServiceStatus.decode(
+                fromJson:
+                    "{\"is_authenticated\":true,\"is_running\":true,\"pending_request_count\":0}"
+            ))
     }
 
     // CORE-010, CORE-033: the pause and when it began decode from status, and

@@ -69,17 +69,17 @@ While signed out, no screenshots are taken (CORE-009):
 
 Every app MUST show whether the user is signed in and a one-line monitoring headline, and MUST give access to Status Details (CLIENT-007). The headline is the first of these that matches:
 
-| Headline                           | When                                                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| a setup headline                   | a step the platform needs is not done                                                               |
-| "Signed out"                       | no device is signed in                                                                              |
-| "Monitoring paused"                | the user stopped or paused monitoring (CORE-033)                                                    |
-| "Monitoring stopped"               | Linux, macOS and Windows: monitoring is not running                                                 |
-| "Monitoring needs attention"       | capture failures reached the Capture Failed threshold (CORE-006) and no capture has succeeded since |
-| "Monitoring active"                | monitoring is running and a screenshot has been taken                                               |
-| "Waiting for the first screenshot" | otherwise                                                                                           |
+| Headline                           | When                                                |
+| ---------------------------------- | --------------------------------------------------- |
+| a setup headline                   | a step the platform needs is not done               |
+| "Signed out"                       | the core's `headline` is `signed_out`               |
+| "Monitoring paused"                | the core's `headline` is `paused`                   |
+| "Monitoring stopped"               | Linux, macOS and Windows: monitoring is not running |
+| "Monitoring needs attention"       | the core's `headline` is `needs_attention`          |
+| "Monitoring active"                | the core's `headline` is `active`                   |
+| "Waiting for the first screenshot" | otherwise (`waiting`)                               |
 
-A skip for a locked or unchanged screen MUST NOT count as a capture failure. Every app MUST tell that monitoring is paused from the core status (`monitoring_stopped`, CORE-010), not from a flag of its own, so restarting the app, the daemon or the device never shows a paused device as active.
+The core works out the rows it can know and reports the first that matches as `headline` (CORE-010). Every app MUST take those rows from `headline`, not work them out again, so a paused device never shows as active after a restart of the app, the daemon or the device. Only the setup headlines, which are platform facts, and "Monitoring stopped", which a core that is not running cannot report, are the app's own.
 
 The setup headlines are:
 

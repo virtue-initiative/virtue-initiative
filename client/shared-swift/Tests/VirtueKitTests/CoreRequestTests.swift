@@ -94,6 +94,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.lastScreenshotAtMs, 1_765_000_002_000)
         XCTAssertEqual(status.lastSkipReason, .lockedOrScreensaver)
         XCTAssertEqual(status.lastBatchAtMs, 1_765_000_003_000)
+        XCTAssertEqual(status.headline, .paused)
         XCTAssertEqual(status.recentErrors?.first?.context, "batch upload")
         XCTAssertEqual(status.apiBaseUrl, "https://api.example.org")
         XCTAssertEqual(status.webAppUrl, "https://app.example.org")
@@ -102,7 +103,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.captureIntervalSeconds, 300)
         XCTAssertEqual(status.batchWindowSeconds, 3600)
         XCTAssertEqual(status.announcement?.level, .urgent)
-        XCTAssertEqual(status.protocolVersion, 3)
+        XCTAssertEqual(status.protocolVersion, 4)
 
         guard
             case .captured(let outcome, let message) = CoreReply.decode(

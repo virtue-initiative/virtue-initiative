@@ -6,7 +6,7 @@ use std::thread;
 use anyhow::Result;
 use serde::Serialize;
 use virtue_core::api::HttpApiClient;
-use virtue_core::{Daemon, ErrorCode, Reply, Request, SavedState, ServiceStatus};
+use virtue_core::{Daemon, ErrorCode, Reply, Request, SavedState, ServiceStatus, StatusHeadline};
 
 use crate::capture::WindowsPlatformHooks;
 use crate::config::{ClientPaths, build_core_config};
@@ -140,14 +140,13 @@ pub fn stop_monitoring_from_tray_exit() -> Result<()> {
     stop_monitoring()
 }
 
-/// The app's monitor state for a running daemon's status (CLIENT-027).
+/// The app's monitor state for a running daemon's status (CLIENT-027),
+/// following the core's headline (CORE-010).
 fn monitor_state(status: &ServiceStatus) -> &'static str {
-    if !status.is_authenticated {
-        "signed_out"
-    } else if status.monitoring_stopped {
-        "paused"
-    } else {
-        "running"
+    match status.headline {
+        StatusHeadline::SignedOut => "signed_out",
+        StatusHeadline::Paused => "paused",
+        _ => "running",
     }
 }
 

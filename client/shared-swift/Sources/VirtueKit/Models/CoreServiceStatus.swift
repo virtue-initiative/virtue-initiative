@@ -58,12 +58,24 @@ public struct CoreAnnouncement: Decodable, Equatable {
     public let level: CoreAnnouncementLevel
 }
 
+/// The core's part of the CLIENT-006 headline — `virtue_core::StatusHeadline`
+/// (CORE-010). Each app maps it to its own words and puts its own setup and
+/// stopped rows around it.
+public enum CoreHeadline: String, Decodable {
+    case signedOut = "signed_out"
+    case paused
+    case needsAttention = "needs_attention"
+    case active
+    case waiting
+}
+
 /// Mirrors `virtue_core::ServiceStatus`, the status in the core's `Status`
 /// reply (CORE-030) on both platforms. This is the shared
 /// status-page contract — see `client/core/SPEC.md` CORE-010.
 ///
 /// Every field added after the original five is optional here, so an app
-/// talking to an older core still decodes.
+/// talking to an older core still decodes, except `headline`: the app and
+/// core ship together.
 public struct CoreServiceStatus: Decodable {
     public let isAuthenticated: Bool
     public let isRunning: Bool
@@ -78,10 +90,9 @@ public struct CoreServiceStatus: Decodable {
     public let lastScreenshotAttemptAtMs: Int64?
     public let lastScreenshotAtMs: Int64?
     public let lastSkipReason: CoreSkipReason?
-    /// Capture failures reached the Capture Failed threshold and no capture
-    /// has succeeded since (CORE-006).
-    public let captureFailing: Bool?
     public let lastBatchAtMs: Int64?
+    /// The headline row the core picked (CLIENT-006).
+    public let headline: CoreHeadline
     public let recentErrors: [CoreStatusError]?
     public let apiBaseUrl: String?
     /// The self-hosted server's web app, when the device is signed in to one
@@ -115,8 +126,8 @@ public struct CoreServiceStatus: Decodable {
         case lastScreenshotAttemptAtMs = "last_screenshot_attempt_at_ms"
         case lastScreenshotAtMs = "last_screenshot_at_ms"
         case lastSkipReason = "last_skip_reason"
-        case captureFailing = "capture_failing"
         case lastBatchAtMs = "last_batch_at_ms"
+        case headline
         case recentErrors = "recent_errors"
         case apiBaseUrl = "api_base_url"
         case webAppUrl = "web_app_url"

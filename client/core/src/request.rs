@@ -33,7 +33,7 @@ use crate::state::read_state;
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
 /// or changed, so an app can tell what the daemon it talks to understands.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Something an app asks of the core.
 ///

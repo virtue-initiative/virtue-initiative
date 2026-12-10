@@ -23,7 +23,7 @@ use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
 use virtue_core::{
     AnnouncementLevel, ErrorCode, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
-    StatusSkipReason, Upload, UploadKind,
+    StatusHeadline, StatusSkipReason, Upload, UploadKind,
 };
 
 use crate::capture::{CaptureBackend, LinuxPlatformHooks, detect_backend, probe_backend};
@@ -899,55 +899,39 @@ struct Headline {
 }
 
 /// The one-line monitoring state `virtue status` opens with (CLIENT-006).
+/// The core picks the row (CORE-010); only "Monitoring stopped" is ours, since
+/// a daemon that is not running cannot report it.
 fn status_headline(status: &ServiceStatus) -> Headline {
-    if !status.is_authenticated {
-        Headline {
-            text: "Signed out",
-            tone: Tone::Bad,
+    let row = status.headline;
+    let headline = |text, tone| Headline {
+        text,
+        tone,
+        fix_commands: &[],
+        fix_purpose: "fix this",
+    };
+    match row {
+        StatusHeadline::SignedOut => Headline {
             // `virtue login` talks to the daemon, so start it first if needed.
             fix_commands: if status.is_running {
                 &["virtue login"]
             } else {
                 &["virtue daemon start", "virtue login"]
             },
-            fix_purpose: "fix this",
-        }
-    } else if status.monitoring_stopped {
-        Headline {
-            text: "Monitoring paused",
-            tone: Tone::Bad,
+            ..headline("Signed out", Tone::Bad)
+        },
+        StatusHeadline::Paused => Headline {
             fix_commands: &["virtue daemon start"],
-            // A pause is the user's choice, not a fault (CLIENT-006).
+            // A pause is the user's choice, not a fault (CLIENT-020).
             fix_purpose: "resume monitoring",
-        }
-    } else if !status.is_running {
-        Headline {
-            text: "Monitoring stopped",
-            tone: Tone::Bad,
+            ..headline("Monitoring paused", Tone::Bad)
+        },
+        _ if !status.is_running => Headline {
             fix_commands: &["virtue daemon start"],
-            fix_purpose: "fix this",
-        }
-    } else if status.capture_failing {
-        Headline {
-            text: "Monitoring needs attention",
-            tone: Tone::Bad,
-            fix_commands: &[],
-            fix_purpose: "fix this",
-        }
-    } else if status.last_screenshot_at_ms.is_some() {
-        Headline {
-            text: "Monitoring active",
-            tone: Tone::Good,
-            fix_commands: &[],
-            fix_purpose: "fix this",
-        }
-    } else {
-        Headline {
-            text: "Waiting for the first screenshot",
-            tone: Tone::Warn,
-            fix_commands: &[],
-            fix_purpose: "fix this",
-        }
+            ..headline("Monitoring stopped", Tone::Bad)
+        },
+        StatusHeadline::NeedsAttention => headline("Monitoring needs attention", Tone::Bad),
+        StatusHeadline::Active => headline("Monitoring active", Tone::Good),
+        StatusHeadline::Waiting => headline("Waiting for the first screenshot", Tone::Warn),
     }
 }
 
@@ -1456,7 +1440,7 @@ mod tests {
         status_headline, stop_refusal, web_app_link,
     };
     use clap::Parser;
-    use virtue_core::{ErrorCode, Reply, ServiceStatus};
+    use virtue_core::{ErrorCode, Reply, ServiceStatus, StatusHeadline};
 
     // CLIENT-008: a failed test screenshot shows the core's message after
     // "Test screenshot failed".
@@ -1494,84 +1478,66 @@ mod tests {
         assert_eq!(stop_refusal(&active), None);
     }
 
-    // CLIENT-006: the status headline, first match wins, with the fixing command for the
-    // signed-out and stopped states.
+    // CLIENT-006: each core headline reads as its words, with the fixing
+    // command for signed out and paused.
     #[test]
-    fn status_headline_picks_first_matching_state() {
-        let signed_out = ServiceStatus {
-            is_running: true,
-            last_screenshot_at_ms: Some(1),
-            ..Default::default()
-        };
-        let headline = status_headline(&signed_out);
-        assert_eq!(headline.text, "Signed out");
-        assert_eq!(headline.fix_commands, ["virtue login"]);
+    fn status_headline_maps_the_core_headline() {
+        use StatusHeadline::*;
+        let login: &[&str] = &["virtue login"];
+        let start: &[&str] = &["virtue daemon start"];
+        let cases = [
+            (SignedOut, "Signed out", Tone::Bad, login),
+            (Paused, "Monitoring paused", Tone::Bad, start),
+            (NeedsAttention, "Monitoring needs attention", Tone::Bad, &[]),
+            (Active, "Monitoring active", Tone::Good, &[]),
+            (Waiting, "Waiting for the first screenshot", Tone::Warn, &[]),
+        ];
+        for (row, text, tone, fix_commands) in cases {
+            let headline = status_headline(&ServiceStatus {
+                is_running: true,
+                headline: row,
+                ..Default::default()
+            });
+            assert_eq!(headline.text, text);
+            assert_eq!(headline.tone, tone);
+            assert_eq!(headline.fix_commands, fix_commands);
+            let purpose = if row == Paused {
+                "resume monitoring"
+            } else {
+                "fix this"
+            };
+            assert_eq!(headline.fix_purpose, purpose);
+        }
+    }
 
+    // CLIENT-006: with the daemon not running, "Monitoring stopped" comes
+    // after signed out and paused and before the rest.
+    #[test]
+    fn status_headline_puts_stopped_after_signed_out_and_paused() {
+        let stopped = |row| {
+            status_headline(&ServiceStatus {
+                is_running: false,
+                headline: row,
+                ..Default::default()
+            })
+        };
         // Login needs the daemon, so a signed-out user with it stopped starts it first.
-        let signed_out_stopped = ServiceStatus::default();
-        let headline = status_headline(&signed_out_stopped);
-        assert_eq!(headline.text, "Signed out");
+        let signed_out = stopped(StatusHeadline::SignedOut);
+        assert_eq!(signed_out.text, "Signed out");
         assert_eq!(
-            headline.fix_commands,
+            signed_out.fix_commands,
             ["virtue daemon start", "virtue login"]
         );
-
-        let stopped = ServiceStatus {
-            is_authenticated: true,
-            last_screenshot_at_ms: Some(1),
-            ..Default::default()
-        };
-        let headline = status_headline(&stopped);
-        assert_eq!(headline.text, "Monitoring stopped");
-        assert_eq!(headline.fix_commands, ["virtue daemon start"]);
-
-        // A pause the user chose reads as paused, running or not, and is
-        // fixed the same way.
-        for is_running in [true, false] {
-            let paused = ServiceStatus {
-                is_authenticated: true,
-                is_running,
-                monitoring_stopped: true,
-                last_screenshot_at_ms: Some(1),
-                ..Default::default()
-            };
-            let headline = status_headline(&paused);
-            assert_eq!(headline.text, "Monitoring paused");
+        assert_eq!(stopped(StatusHeadline::Paused).text, "Monitoring paused");
+        for row in [
+            StatusHeadline::NeedsAttention,
+            StatusHeadline::Active,
+            StatusHeadline::Waiting,
+        ] {
+            let headline = stopped(row);
+            assert_eq!(headline.text, "Monitoring stopped");
             assert_eq!(headline.fix_commands, ["virtue daemon start"]);
-            assert_eq!(headline.fix_purpose, "resume monitoring");
         }
-
-        let waiting = ServiceStatus {
-            is_authenticated: true,
-            is_running: true,
-            ..Default::default()
-        };
-        let headline = status_headline(&waiting);
-        assert_eq!(headline.text, "Waiting for the first screenshot");
-        assert_eq!(headline.tone, Tone::Warn);
-        assert!(headline.fix_commands.is_empty());
-
-        let active = ServiceStatus {
-            last_screenshot_at_ms: Some(1),
-            ..waiting
-        };
-        let headline = status_headline(&active);
-        assert_eq!(headline.text, "Monitoring active");
-        assert!(headline.fix_commands.is_empty());
-
-        // Capture failures win over an older screenshot, but not over stopped.
-        let failing = ServiceStatus {
-            capture_failing: true,
-            ..active
-        };
-        let headline = status_headline(&failing);
-        assert_eq!(headline.text, "Monitoring needs attention");
-        assert_eq!(headline.tone, Tone::Bad);
-        let failing_stopped = ServiceStatus {
-            is_running: false,
-            ..failing
-        };
-        assert_eq!(status_headline(&failing_stopped).text, "Monitoring stopped");
     }
 
     // CLIENT-007: ages read Ns, Nm, Nh Mm or Nd Nh ago, rounded down, without

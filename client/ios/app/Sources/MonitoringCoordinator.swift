@@ -538,16 +538,20 @@ final class MonitoringCoordinator: ObservableObject {
 
     /// Paused when the switch is off or the core reports a stop
     /// (CLIENT-032). Opening the app never resumes.
-    var isPaused: Bool { !monitoringEnabled || coreStatus?.monitoringStopped == true }
+    var isPaused: Bool { !monitoringEnabled || coreStatus?.headline == .paused }
 
     /// Deliberately ignores `is_running` and heartbeat freshness: the app's
     /// own daemon is almost never running, and Safari is never in the
     /// foreground while this screen is, so both read as "stopped" every time
     /// someone looks. Setup facts persist, so they give the same answer
     /// whenever the app is opened.
+    ///
+    /// The core picks every row but the setup ones (CORE-010), which come
+    /// after signed out and paused (CLIENT-006).
     private func updateMonitoringState() {
         let setup = safariSetup
-        if !loggedIn {
+        let headline = coreStatus?.headline ?? .signedOut
+        if headline == .signedOut {
             monitoringState = .signedOut
         } else if isPaused {
             monitoringState = .paused
@@ -555,12 +559,12 @@ final class MonitoringCoordinator: ObservableObject {
             monitoringState = .needsSetup
         } else if setup.allSitesGranted == false || setup.privateAllowed == false {
             monitoringState = .needsPermission
-        } else if coreStatus?.captureFailing == true {
-            monitoringState = .needsAttention
-        } else if coreStatus?.lastScreenshotAtMs != nil {
-            monitoringState = .active
         } else {
-            monitoringState = .waiting
+            switch headline {
+            case .needsAttention: monitoringState = .needsAttention
+            case .active: monitoringState = .active
+            case .signedOut, .paused, .waiting: monitoringState = .waiting
+            }
         }
     }
 

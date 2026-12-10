@@ -73,11 +73,12 @@ class CoreRequestTest {
         assertEquals("ada@example.org", status.getString("account_email"))
         assertEquals("dev_0123", status.getString("device_id"))
         assertEquals(true, status.getBoolean("monitoring_stopped"))
+        assertEquals("paused", status.getString("headline"))
         assertEquals(1765000002000L, status.getLong("last_screenshot_at_ms"))
         assertEquals("virtue.example.org", status.getString("remembered_server"))
         assertEquals("https://app.example.org", status.getString("web_app_url"))
         assertEquals("urgent", status.getJSONObject("announcement").getString("level"))
-        assertEquals(3, status.getInt("protocol_version"))
+        assertEquals(4, status.getInt("protocol_version"))
 
         val captured = reply("captured")
         assertEquals("Captured", captured.kind)

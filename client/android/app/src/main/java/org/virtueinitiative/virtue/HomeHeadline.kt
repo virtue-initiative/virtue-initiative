@@ -1,6 +1,9 @@
 package org.virtueinitiative.virtue
 
-/** The headline Home and Status Details follow, first match wins (CLIENT-006, CLIENT-030). */
+/**
+ * The headline Home and Status Details follow, first match wins (CLIENT-006, CLIENT-030).
+ * The core picks every row but Accessibility (CORE-010 `headline`).
+ */
 enum class HomeHeadline {
     A11Y_OFF,
     SIGNED_OUT,
@@ -13,20 +16,14 @@ enum class HomeHeadline {
     NOT_RUNNING;
 
     companion object {
-        fun of(
-            accessibilityConnected: Boolean,
-            signedIn: Boolean,
-            paused: Boolean,
-            loopEnabled: Boolean,
-            captureFailing: Boolean,
-            hasScreenshot: Boolean,
-        ): HomeHeadline = when {
+        /** [coreHeadline] is the status's `headline`: `signed_out`, `paused`, `needs_attention`, `active` or `waiting`. */
+        fun of(accessibilityConnected: Boolean, coreHeadline: String, loopRunning: Boolean): HomeHeadline = when {
             !accessibilityConnected -> A11Y_OFF
-            !signedIn -> SIGNED_OUT
-            paused -> PAUSED
-            !loopEnabled -> NOT_RUNNING
-            captureFailing -> NEEDS_ATTENTION
-            hasScreenshot -> ACTIVE
+            coreHeadline == "signed_out" -> SIGNED_OUT
+            coreHeadline == "paused" -> PAUSED
+            !loopRunning -> NOT_RUNNING
+            coreHeadline == "needs_attention" -> NEEDS_ATTENTION
+            coreHeadline == "active" -> ACTIVE
             else -> WAITING
         }
     }

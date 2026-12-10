@@ -432,6 +432,20 @@ pub struct StatusError {
     pub message: String,
 }
 
+/// The core's part of the CLIENT-006 headline (CORE-010): the first of these
+/// that matches. Each app maps it to its own words and puts its own setup and
+/// "Monitoring stopped" rows around it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusHeadline {
+    #[default]
+    SignedOut,
+    Paused,
+    NeedsAttention,
+    Active,
+    Waiting,
+}
+
 /// Everything a platform's status page shows, assembled by
 /// `module::status::build`. See CORE-010; every field but `is_running` is
 /// derivable from persisted state plus compile-time config, so a client whose
@@ -476,6 +490,9 @@ pub struct ServiceStatus {
     pub capture_failing: bool,
     #[serde(default)]
     pub last_batch_at_ms: Option<i64>,
+    /// Required, unlike the fields around it: the app and core ship together,
+    /// and a daemon too old to send it is answered with `unknown_reply`.
+    pub headline: StatusHeadline,
     #[serde(default)]
     pub recent_errors: Vec<StatusError>,
     #[serde(default)]

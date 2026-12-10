@@ -311,14 +311,20 @@ enum HomeState {
 }
 
 extension MonitoringCoordinator {
+    /// The core picks every row but Screen Recording and stopped (CORE-010).
+    /// Until the daemon runs, its saved status can't say capture is working.
     var homeState: HomeState {
         if needsScreenRecording { return .needsScreenRecording }
-        if !loggedIn { return .signedOut }
-        if isPaused { return .paused }
+        let headline = coreStatus?.headline ?? .signedOut
+        if headline == .signedOut { return .signedOut }
+        if headline == .paused { return .paused }
         if unexpectedStopMessage != nil { return .stopped }
-        if daemonStatus == .running, coreStatus?.captureFailing == true { return .needsAttention }
-        if daemonStatus == .running, coreStatus?.lastScreenshotAtMs != nil { return .active }
-        return .waiting
+        guard daemonStatus == .running else { return .waiting }
+        switch headline {
+        case .needsAttention: return .needsAttention
+        case .active: return .active
+        case .signedOut, .paused, .waiting: return .waiting
+        }
     }
 }
 
