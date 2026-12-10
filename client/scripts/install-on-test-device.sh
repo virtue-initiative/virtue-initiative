@@ -33,8 +33,9 @@ case "$device" in
     "$CLIENT_ROOT/linux/scripts/build-deb-docker.sh" "$@"
     deb="$(ls -t "$CLIENT_ROOT"/target-docker/debian/*.deb | head -1)"
     scp -q -o BatchMode=yes "$deb" "$LINUX_HOST:/tmp/virtue.deb"
+    # --reinstall: every test build has the same version, which apt would otherwise skip as installed.
     ssh -o BatchMode=yes "$LINUX_HOST" \
-      'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades /tmp/virtue.deb && rm -f /tmp/virtue.deb'
+      'sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --allow-downgrades /tmp/virtue.deb && rm -f /tmp/virtue.deb'
     echo "Installed $(basename "$deb")"
     ;;
   *)
