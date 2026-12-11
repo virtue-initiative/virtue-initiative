@@ -105,46 +105,11 @@ export function reportUnauthorized() {
   unauthorizedHandler?.();
 }
 
-function firstValidationMessage(details: unknown): string | null {
-  if (!details) {
-    return null;
-  }
-
-  if (Array.isArray(details)) {
-    for (const item of details) {
-      if (typeof item === 'string' && item.trim()) {
-        return item;
-      }
-      const nested = firstValidationMessage(item);
-      if (nested) {
-        return nested;
-      }
-    }
-    return null;
-  }
-
-  if (typeof details === 'object') {
-    const record = details as Record<string, unknown>;
-
-    if (Array.isArray(record.errors)) {
-      const topError = record.errors.find(
-        (error): error is string => typeof error === 'string' && error.trim().length > 0,
-      );
-      if (topError) {
-        return topError;
-      }
-    }
-
-    for (const value of Object.values(record)) {
-      const nested = firstValidationMessage(value);
-      if (nested) {
-        return nested;
-      }
-    }
-  }
-
-  return null;
-}
+// WEB-010: the app's own wording for codes whose server text is not a sentence.
+const MESSAGES_BY_CODE: Record<string, string> = {
+  unauthorized: 'Your session is invalid or expired. Please log in again.',
+  not_found: 'Requested resource was not found.',
+};
 
 export function describeError(err: unknown, fallback: string): string | null {
   if (err && typeof err === 'object' && 'toastHandled' in err) {
@@ -193,21 +158,16 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
 
     const body = (await res.json().catch(() => ({}))) as {
+      code?: unknown;
       error?: unknown;
       details?: unknown;
     };
-    let message = typeof body.error === 'string' ? body.error : res.statusText;
-
-    if (message === 'Bad Request') {
-      const validationMessage = firstValidationMessage(body.details);
-      message = validationMessage
-        ? `Invalid request: ${validationMessage}`
-        : 'Invalid request data';
-    } else if (message === 'Unauthorized') {
-      message = 'Your session is invalid or expired. Please log in again.';
-    } else if (message === 'Not found') {
-      message = 'Requested resource was not found.';
-    }
+    const code = typeof body.code === 'string' ? body.code : undefined;
+    // WEB-010: show the server's sentence; reword only by code, never by text.
+    let message =
+      (code && MESSAGES_BY_CODE[code]) ||
+      (typeof body.error === 'string' && body.error) ||
+      res.statusText;
     // WEB-071
     if (res.status >= 500) {
       message = SERVER_ERROR_MESSAGE;
@@ -215,6 +175,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 
     throw Object.assign(new Error(message), {
       status: res.status,
+      code,
       details: body.details,
     });
   }

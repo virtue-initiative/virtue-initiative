@@ -80,7 +80,7 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 
 ### WEB-010 Error messages
 
-- When the API returns an error, the app MUST show the server's `error` text. A 400 MUST read "Invalid request: <first validation message>", or "Invalid request data" when there is none. A 401 MUST read "Your session is invalid or expired. Please log in again." and a 404 "Requested resource was not found."
+- When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. Where the app words a message itself, it MUST choose it by the error's `code` and MUST NOT match on the text: `unauthorized` MUST read "Your session is invalid or expired. Please log in again." and `not_found` "Requested resource was not found."
 - When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
 - When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
 - Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.
