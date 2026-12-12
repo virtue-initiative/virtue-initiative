@@ -200,9 +200,10 @@ macOS only. Requires `bun`, `cargo`, `curl` on `PATH`.
 
 Run these on Windows.
 
-From `client/`:
+From the repo root, write the Rust part of the third party notices (needs `bun` and `cargo-about`), then from `client/`:
 
 ```powershell
+bun scripts/notices.ts windows
 cargo clippy --target x86_64-pc-windows-msvc -p virtue-core --all-targets -- -D warnings
 cargo clippy --target x86_64-pc-windows-msvc -p virtue-windows --all-targets -- -D warnings
 cargo test --target x86_64-pc-windows-msvc -p virtue-core
@@ -210,10 +211,12 @@ cargo test --target x86_64-pc-windows-msvc -p virtue-core --features testing --t
 cargo test --target x86_64-pc-windows-msvc -p virtue-windows
 dotnet test ./windows/Virtue.WindowsApp.Tests/Virtue.WindowsApp.Tests.csproj -c Debug
 ./windows/scripts/build-msix.ps1 -Profile Debug -SkipTests
+./windows/scripts/check-notices.ps1 -Package (Get-ChildItem windows/dist/*.msix).FullName
 ```
 
 Notes:
 
+- `build-msix.ps1` adds the NuGet packages and the .NET runtime to the notices (`build-notices.ps1`, which uses the `nuget-license` tool pinned in `client/windows/.config/dotnet-tools.json`) and fails on a package whose license is not allowed or has no text (CLIENT-038). It checks its own MSIX with `check-notices.ps1`; the CI step checks again. `remote-windows-build.sh --mode msix` writes the Rust part on this machine and sends it to the VM.
 - From Linux, run the same checks in the Windows VM with `./client/windows/scripts/remote-windows-build.sh --build-host <vm> --mode smoke` (see `client/windows/README.md`).
 - `-SkipTests` stops `build-msix.ps1` running the .NET tests again after `dotnet test` has.
 - Pushes to `staging` and `main` add `--release` to the cargo commands, test with `-c Release`, and package with `-Profile Release -Version <build_label>`. Debug packaging is the PR-time smoke test.
