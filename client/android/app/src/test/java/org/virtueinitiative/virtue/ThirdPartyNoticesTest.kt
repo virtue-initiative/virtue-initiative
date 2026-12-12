@@ -27,7 +27,9 @@ class ThirdPartyNoticesTest {
 
     @Test
     fun holdsTheProjectNoticesAndTheRustCrates() {
-        assertTrue(notices.contains(File("../../../THIRD_PARTY_NOTICES.md").readText().trim()))
+        // The script joins wrapped lines, so compare without line breaks.
+        fun flat(text: String) = text.trim().replace(Regex("""\s+"""), " ")
+        assertTrue(flat(notices).contains(flat(File("../../../THIRD_PARTY_NOTICES.md").readText())))
         assertTrue(count("Rust crates") > 100)
         assertTrue(lists("ring"))
     }
@@ -42,7 +44,7 @@ class ThirdPartyNoticesTest {
             "org.jetbrains.kotlinx:kotlinx-coroutines-android",
             "org.jetbrains.kotlin:kotlin-stdlib",
         ).forEach { assertTrue(it, lists(it)) }
-        assertTrue(notices.contains("Apache License\nVersion 2.0, January 2004"))
+        assertTrue(Regex("""Apache License\s+Version 2.0, January 2004""").containsMatchIn(notices))
         // Only what ships: no test dependencies.
         assertFalse(lists("junit:junit"))
         assertFalse(lists("org.json:json"))

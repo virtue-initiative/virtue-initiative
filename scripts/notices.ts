@@ -23,6 +23,7 @@ import { spawnSync } from 'child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { reflowNotices } from './reflow-notices';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLIENT = join(ROOT, 'client');
@@ -276,7 +277,7 @@ function render(app: App, licenses: AboutLicense[], extra: string[] = []): strin
     parts.push('', license.text.replace(/\s+$/, ''), '');
   }
   parts.push(...extra);
-  return parts.join('\n') + '\n';
+  return reflowNotices(parts.join('\n')) + '\n';
 }
 
 const argv = process.argv.slice(2);
