@@ -16,6 +16,15 @@ describe('third party notices (LAND-014)', () => {
   const read = (file: string) => readFileSync(join(outDir, file), 'utf8');
 
   it('builds the notices file, the page, the footer link and the sitemap entry', () => {
+    // download.astro imports src/data/releases.json, which is not checked in. `bun run build`
+    // makes it in its prebuild step; this test runs astro directly, so it does the same.
+    const prepare = spawnSync('bun', ['./scripts/prepare-release-data.mjs'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+    expect(prepare.stderr + prepare.stdout).toContain('release data');
+    expect(prepare.status).toBe(0);
+
     const run = spawnSync('bunx', ['astro', 'build', '--outDir', outDir], {
       cwd: process.cwd(),
       encoding: 'utf8',
