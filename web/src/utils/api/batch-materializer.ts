@@ -1,6 +1,6 @@
 import { decode } from '@msgpack/msgpack';
 import type { Batch } from './api';
-import { decryptBatch, decompressGzip, MissingPrivateKeyError, verifyBatch } from './crypto';
+import { decryptBatch, decompressGzip, MissingPrivateKeyError } from './crypto';
 import { FeedLog, toUint8Array } from '../../pages/Logs/types';
 import { decodeWebpDimensions } from '../webp-dimensions';
 
@@ -16,7 +16,6 @@ const BATCH_FETCH_TIMEOUT_MS = 20_000;
 export async function decryptAndFlattenBatch(
   batch: Batch,
   openBatchKey: (encryptedKey: string) => Promise<CryptoKey>,
-  startChainHash: string,
 ): Promise<FeedLog[]> {
   // Bounded so one stalled blob can't keep a sync from ever finishing. The cache worker
   // counts a timeout as a transient failure and retries the batch on the next sync.
@@ -30,15 +29,12 @@ export async function decryptAndFlattenBatch(
   }
 
   let eventBytes: unknown[];
-  let batch_status: FeedLog['batch_status'];
   try {
     const batchKey = await openBatchKey(batch.encrypted_key);
     const decrypted = await decryptBatch(batchKey, raw);
     const decompressed = await decompressGzip(decrypted);
     const decoded = decode(decompressed) as unknown;
     eventBytes = Array.isArray(decoded) ? decoded : [];
-    const rawEventBytes = eventBytes.map((e) => toUint8Array(e) ?? new Uint8Array());
-    batch_status = await verifyBatch(rawEventBytes, startChainHash, batch.end_hash);
   } catch (err) {
     if (err instanceof DecryptionError || err instanceof MissingPrivateKeyError) throw err;
     throw new DecryptionError(`${(err as Error).message}`);
@@ -76,7 +72,6 @@ export async function decryptAndFlattenBatch(
       data,
       created_at: batch.created_at,
       risk: typeof event.risk === 'number' ? event.risk : undefined,
-      batch_status,
       source: 'batch' as const,
       image_w,
       image_h,

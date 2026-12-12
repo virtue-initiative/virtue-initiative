@@ -48,8 +48,8 @@ export const deviceSchema = z.object({
   owner: z.string(),
   name: z.string(),
   platform: z.string(),
-  last_hash_at: z.number().nullable(),
-  pending_count: z.number(),
+  // API-029: when the device's latest batch was received, or null when it has none.
+  last_batch_at: z.number().nullable(),
   status: z.enum(['online', 'offline', 'logged_out']),
   // CORE-029: true turns the DNS filter check off for this device only.
   dns_filter_disabled: z.boolean(),
@@ -64,7 +64,6 @@ export const batchSchema = z.object({
   device_id: z.string(),
   start_time: z.number(),
   end_time: z.number(),
-  end_hash: z.string(),
   version: z.string(),
   url: z.string(),
   encrypted_key: z.string(),

@@ -36,7 +36,6 @@ vi.mock('./utils/cache/client', () => ({
     refetch: () => {},
     clearCache: async () => {},
     getDeviceLastUploads: async () => ({}),
-    getDeviceBatchEndTimes: async () => [],
     getDecryptionStats: async () => ({}),
     getEventImage: async () => null,
   },
@@ -153,7 +152,6 @@ describe('Logs (WEB-009, WEB-040)', () => {
     created_at: Date.now(),
     type: 'heartbeat',
     data: {},
-    batch_status: 'verified',
     source: 'batch',
   });
 

@@ -13,7 +13,6 @@ vi.mock('../../utils/cache', () => ({
     clearCache: vi.fn().mockResolvedValue(undefined),
     deleteDeviceData: vi.fn().mockResolvedValue(undefined),
     getEventImage: vi.fn().mockResolvedValue(null),
-    getDeviceBatchEndTimes: vi.fn().mockResolvedValue([]),
     getDeviceLastUploads: (...args: unknown[]) => getDeviceLastUploads(...args),
   },
 }));

@@ -1,8 +1,6 @@
 import type { DataLog } from '../../utils/api/api';
-import type { BatchVerification } from '../../utils/api/crypto';
 
 export type FeedLog = DataLog & {
-  batch_status: BatchVerification;
   source: 'batch';
   image_w?: number;
   image_h?: number;

@@ -1,5 +1,4 @@
-// Golden vectors shared with the Rust client (client/core/tests/vectors.rs) and the hash
-// server (hash-server/tests/vectors.rs). The JSON lives in batch-format/vectors/; every
+// Golden vectors shared with the Rust client (client/core/tests/vectors.rs). The JSON lives in batch-format/vectors/; every
 // case is checked here against the production functions in crypto.ts and
 // batch-materializer.ts. See BATCH-008 in batch-format/SPEC.md.
 //
@@ -11,7 +10,6 @@
 // X-Wing ones. The draft's vectors (xwing-draft11.json) fix the encapsulation randomness,
 // which the production functions don't take, so they are checked against the HPKE library.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decode } from '@msgpack/msgpack';
@@ -26,7 +24,6 @@ import {
   importUserPrivateKey,
   privateKeyMatchesPublicKey,
   unwrapBatchKey,
-  verifyBatch,
 } from './crypto';
 import { decryptAndFlattenBatch } from './batch-materializer';
 import { buildBatch, type SeedEvent } from '../../../../scripts/seed/batch';
@@ -34,7 +31,6 @@ import type { Batch, HashParams } from './api';
 
 // vitest runs with web/ as the working directory.
 const VECTORS_DIR = resolve(process.cwd(), '../batch-format/vectors');
-const ZERO_STATE = '0'.repeat(64);
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -98,7 +94,7 @@ async function openAs(
   return unwrapBatchKey(await importPrivateKey(privateKeyHex), envelopeBytes);
 }
 
-async function consumeBatch(caseData: Json, endHash = caseData.end_hash_hex) {
+async function consumeBatch(caseData: Json) {
   const blob = hexToBytes(caseData.blob_hex);
   const fetchSpy = vi
     .spyOn(globalThis, 'fetch')
@@ -109,14 +105,11 @@ async function consumeBatch(caseData: Json, endHash = caseData.end_hash_hex) {
       device_id: 'device-1',
       url: 'https://example.invalid/blob',
       encrypted_key: caseData.access_key_base64,
-      end_hash: endHash,
       end_time: 1,
       created_at: 2,
     } as unknown as Batch;
-    return await decryptAndFlattenBatch(
-      batch,
-      (encryptedKey) => openAs(caseData.recipient_private_key_hex, base64ToBytes(encryptedKey)),
-      ZERO_STATE,
+    return await decryptAndFlattenBatch(batch, (encryptedKey) =>
+      openAs(caseData.recipient_private_key_hex, base64ToBytes(encryptedKey)),
     );
   } finally {
     fetchSpy.mockRestore();
@@ -152,46 +145,20 @@ async function openXWing(seedHex: string, envelope: Uint8Array<ArrayBuffer>) {
   return decryptForOwnKey(await importXWingKey(seedHex), envelope, 'xwing');
 }
 
-describe('event content hash (BATCH-006)', () => {
-  // verifyBatch is the only TypeScript entry point for the content hash: one event from a
-  // zero state ends at sha256(zeros || sha256(event)).
-  const { cases } = loadVectors('event-hash.json');
+describe('event encoding (BATCH-003, BATCH-004)', () => {
+  const { cases } = loadVectors('event-encoding.json');
 
-  it.each(cases.map((c) => [c.name, c]))('%s', async (_name, c) => {
-    const bytes = hexToBytes(c.encoded_hex);
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(c.content_hash_hex);
-    expect(await verifyBatch([bytes], ZERO_STATE, c.state_from_zero_hex)).toBe('verified');
-    // A different event must not verify against this state.
-    const other = new Uint8Array([...bytes, 0]);
-    expect(await verifyBatch([other], ZERO_STATE, c.state_from_zero_hex)).toBe('failed');
+  it.each(cases.map((c) => [c.name, c]))('decodes %s to its logical event', (_name, c) => {
+    const decoded = decode(hexToBytes(c.encoded_hex)) as Json;
+    const want = expectedLog(c.event);
+    expect(decoded.ts).toBe(want.ts);
+    expect(decoded.type).toBe(want.type);
+    expect(decoded.risk).toBe(want.risk);
+    expect(decoded.data ?? {}).toEqual(want.data);
   });
 });
 
-describe('rolling hash state (BATCH-006)', () => {
-  const { cases } = loadVectors('rolling-hash.json');
-  // Cases that only list content hashes cannot be fed to verifyBatch, which hashes events.
-  const withEvents = cases.filter((c) => c.events_hex);
-
-  it.each(withEvents.map((c) => [c.name, c]))('%s', async (_name, c) => {
-    const events = c.events_hex.map(hexToBytes);
-    expect(await verifyBatch(events, c.start_state_hex, c.end_state_hex)).toBe('verified');
-    // Every prefix reaches the intermediate state.
-    for (let i = 0; i < events.length; i++) {
-      expect(await verifyBatch(events.slice(0, i + 1), c.start_state_hex, c.states_hex[i])).toBe(
-        'verified',
-      );
-    }
-    // Dropping, reordering or adding an event changes the end state.
-    if (events.length > 0) {
-      expect(await verifyBatch(events.slice(1), c.start_state_hex, c.end_state_hex)).toBe('failed');
-      expect(await verifyBatch([...events, events[0]], c.start_state_hex, c.end_state_hex)).toBe(
-        'failed',
-      );
-    }
-  });
-});
-
-describe('batch blob (BATCH-002, BATCH-004, BATCH-005, BATCH-006)', () => {
+describe('batch blob (BATCH-002, BATCH-004, BATCH-005)', () => {
   const { cases } = loadVectors('batch.json');
 
   it.each(cases.map((c) => [`${c.name} (${c.producer})`, c]))('consumes %s', async (_name, c) => {
@@ -209,11 +176,6 @@ describe('batch blob (BATCH-002, BATCH-004, BATCH-005, BATCH-006)', () => {
       item instanceof Uint8Array ? item : new Uint8Array(item as number[]),
     );
     expect(eventBytes.map(bytesToHex)).toEqual(c.encoded_events_hex);
-    // BATCH-006: hash chain from zero.
-    expect(await verifyBatch(eventBytes, ZERO_STATE, c.end_hash_hex)).toBe('verified');
-    expect(eventBytes.map((e) => createHash('sha256').update(e).digest('hex'))).toEqual(
-      c.content_hashes_hex,
-    );
   });
 
   it.each(cases.filter((c) => c.events.length > 0).map((c) => [c.name, c]))(
@@ -227,25 +189,14 @@ describe('batch blob (BATCH-002, BATCH-004, BATCH-005, BATCH-006)', () => {
         expect(log.type).toBe(want.type);
         expect(log.risk).toBe(want.risk);
         expect(log.data).toEqual(want.data);
-        expect(log.batch_status).toBe('verified');
       });
     },
     30_000,
   );
 
-  it.each(cases.filter((c) => c.events.length > 0).map((c) => [c.name, c]))(
-    'marks %s failed when the end hash differs (BATCH-006)',
-    async (_name, c) => {
-      const logs = await consumeBatch(c, '1'.repeat(64));
-      expect(logs.length).toBe(c.events.length);
-      expect(logs.every((l) => l.batch_status === 'failed')).toBe(true);
-    },
-  );
-
   it('decrypts the empty event list to no events (BATCH-002)', async () => {
     const empty = cases.find((c) => c.name === 'empty_event_list')!;
     expect(await consumeBatch(empty)).toEqual([]);
-    expect(await verifyBatch([], ZERO_STATE, empty.end_hash_hex)).toBe('verified');
   });
 });
 
@@ -423,10 +374,10 @@ describe('password auth derivation (API-015, API-016)', () => {
   });
 });
 
-describe('seed script batches (BATCH-002, BATCH-006)', () => {
+describe('seed script batches (BATCH-002)', () => {
   // scripts/seed/batch.ts is a second TypeScript producer of the batch format. Its output
-  // must verify with the production consumer.
-  it('builds batches that the production consumer decrypts and verifies', async () => {
+  // must open with the production consumer.
+  it('builds batches that the production consumer decrypts', async () => {
     const batchCase = loadVectors('batch.json').cases.find(
       (c) => c.name === 'every_known_event_type',
     )!;
@@ -445,7 +396,6 @@ describe('seed script batches (BATCH-002, BATCH-006)', () => {
     const payload = decode(
       await decompressGzip(await decryptBatch(key, built.blob)),
     ) as Uint8Array[];
-    expect(await verifyBatch(payload, ZERO_STATE, built.endHashHex)).toBe('verified');
     const decoded = payload.map((p) => decode(p) as Json);
     expect(decoded.map((d) => d.type)).toEqual(events.map((e) => e.type));
     expect(decoded.map((d) => d.ts)).toEqual(events.map((e) => e.ts));
@@ -566,8 +516,6 @@ describe.skipIf(!process.env.REGENERATE_TS_VECTORS)(
           encoding: 'seed_js_msgpack',
           events,
           encoded_events_hex: payload.map(bytesToHex),
-          content_hashes_hex: payload.map((p) => createHash('sha256').update(p).digest('hex')),
-          end_hash_hex: built.endHashHex,
           recipient_private_key_hex: rustCase.recipient_private_key_hex,
           recipient_public_key_base64: rustCase.recipient_public_key_base64,
           access_key_base64: Buffer.from(accessKey).toString('base64'),

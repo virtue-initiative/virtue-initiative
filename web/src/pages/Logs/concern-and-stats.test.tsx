@@ -1,5 +1,5 @@
-// What the Logs page tells a partner about the trustworthiness of what they read: which
-// events are unverified (WEB-017), how concerning each one is (WEB-024), and what the
+// What the Logs page tells a partner about what they read: how concerning each event is
+// (WEB-024), and what the
 // Decryption stats dialog says about batches that could not be read (WEB-018). The cache
 // is replaced by a fake that serves fixed events; the decryption itself is proven against
 // real batches in utils/cache/decryption.test.ts.
@@ -31,7 +31,6 @@ vi.mock('../../utils/cache/client', () => ({
     resetCache: (...args: unknown[]) => resetCache(...args),
     getDecryptionStats: (...args: unknown[]) => getDecryptionStats(...args),
     getEventImage: vi.fn().mockResolvedValue(null),
-    getDeviceBatchEndTimes: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -60,7 +59,6 @@ function event(id: string, overrides: Partial<FeedLog> = {}): FeedLog {
     created_at: Date.now(),
     type: 'alert',
     data: { message: `message ${id}` },
-    batch_status: 'verified',
     source: 'batch',
     ...overrides,
   };
@@ -78,57 +76,13 @@ async function renderList(logs: FeedLog[]) {
   await screen.findByText('Logs synced');
 }
 
-describe('Logs list — unverified events (WEB-017)', () => {
-  it('marks events from a batch whose hash chain does not match as "⚠ Unverified", and only those (WEB-017)', async () => {
-    await renderList([
-      event('trusted'),
-      event('tampered', { batch_status: 'failed' }),
-      event('not-checked', { batch_status: 'unknown' }),
-    ]);
-    expect(within(row('message tampered')).getByText('⚠ Unverified')).toBeInTheDocument();
-    expect(within(row('message trusted')).queryByText('⚠ Unverified')).not.toBeInTheDocument();
-    expect(within(row('message not-checked')).queryByText('⚠ Unverified')).not.toBeInTheDocument();
+describe('Events carry no verification mark (WEB-016)', () => {
+  it('lists events without any unverified mark, and the sync line has no pending-upload count (WEB-016, WEB-040)', async () => {
+    await renderList([event('first'), event('second', { risk: 0.2 })]);
+    expect(row('message first')).toBeInTheDocument();
+    expect(screen.queryByText(/unverified/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/pending upload/i)).not.toBeInTheDocument();
   });
-
-  it('still shows the unverified event, with its message (WEB-017)', async () => {
-    await renderList([event('tampered', { batch_status: 'failed' })]);
-    expect(row('message tampered')).toBeInTheDocument();
-    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
-  });
-
-  it('marks the event "⚠ Unverified" in the detail dialog it opens (WEB-017)', async () => {
-    const user = userEvent.setup();
-    await renderList([event('tampered', { batch_status: 'failed' }), event('trusted')]);
-
-    await user.click(row('message tampered'));
-    expect(within(await screen.findByRole('dialog')).getByText('⚠ Unverified')).toBeInTheDocument();
-  });
-});
-
-describe('Log detail dialog — unverified events (WEB-017)', () => {
-  function renderDialog(item: FeedLog) {
-    return render(
-      <LogDetailDialog
-        item={item}
-        deviceName={() => TEST_DEVICES[0].name}
-        onClose={() => {}}
-        viewerId="user-1"
-      />,
-    );
-  }
-
-  it('shows "⚠ Unverified" for an event from a batch that failed verification (WEB-017)', () => {
-    renderDialog(event('tampered', { batch_status: 'failed' }));
-    expect(screen.getByText('⚠ Unverified')).toBeInTheDocument();
-  });
-
-  it.each(['verified', 'unknown'] as const)(
-    'shows no unverified mark for a %s event (WEB-017)',
-    (batch_status) => {
-      renderDialog(event('fine', { batch_status }));
-      expect(screen.queryByText('⚠ Unverified')).not.toBeInTheDocument();
-    },
-  );
 });
 
 describe('Concern levels (WEB-024)', () => {
