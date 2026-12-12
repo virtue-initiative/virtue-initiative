@@ -284,6 +284,14 @@ Because a `Daemon`'s working copy is normally cached in memory across iterations
 
 This locking MUST NOT be required — though it MAY be applied unconditionally, since it is then always uncontended — on platforms where at most one process ever holds a `Daemon` for a given `state_path` (Linux/Mac/Windows, which route all other processes' access through `ipc.rs`'s socket instead of a second `Daemon`; Android's single-process model).
 
+## CORE-034 State file encryption
+
+The core MUST write every state file it persists through `store_state` (CORE-016) encrypted with AES-256-GCM, never as plain JSON. The file MUST start with a short header (a magic string and a format version byte) followed by a random 12-byte nonce, generated fresh for each write, and then the ciphertext, with the header authenticated. The key is a constant built into the binary. It MUST NOT appear in the binary as one contiguous 32-byte value, so that `strings` does not show it. This stops casual or quick edits of the file. It does not stop someone who reads the source, and is not meant to.
+
+A reader MUST still accept a file that is valid plain JSON, as written by clients before this section, so an upgrade signs nobody out. The next write MUST store it encrypted.
+
+A file with the header that fails to decrypt (a changed byte, a truncated file, an unknown format version), or whose decrypted contents cannot be parsed, MUST be handled as an unreadable file (CORE-017): default state, so the user is signed out, with an error logged. It MUST NOT be reported as a tamper event.
+
 ## CORE-017 Unreadable state recovery
 
 If `state_path` exists but its contents cannot be parsed into the expected state type (truncated by a crash, corrupted, or written by an incompatible older/newer build), the reader MUST treat this the same as a missing file — falling back to that type's default value — rather than treating it as a fatal error. This MUST be logged (at error level) so the condition is diagnosable, but MUST NOT prevent `Daemon::new` from returning successfully. Losing an unreadable file's contents is an acceptable trade-off against the alternative: a `Daemon` that fails to construct leaves every caller permanently unable to distinguish "not authenticated" from "state unreadable," including on platforms whose UI has no path to report or recover from a `Daemon::new` failure short of clearing the file manually or reinstalling.

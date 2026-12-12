@@ -244,14 +244,13 @@ fn the_status_reports_the_stop() {
 /// state version 1, with a stop that has no source or start time.
 fn save_as_legacy_stop(previous: &Scenario) {
     let path = previous.state_dir_path().join("event_state.json");
-    let mut saved: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut saved: serde_json::Value = virtue_core::read_state(&path);
     saved["version"] = 1.into();
     let lifecycle = saved["lifecycle"].as_object_mut().unwrap();
     lifecycle.insert("monitoring_stopped".into(), true.into());
     lifecycle.remove("stopped_source");
     lifecycle.remove("stopped_at_ms");
-    std::fs::write(&path, saved.to_string()).unwrap();
+    virtue_core::store_state(&path, &saved).unwrap();
 }
 
 // CORE-033, CORE-016: a stop saved before stops had a source stays stopped

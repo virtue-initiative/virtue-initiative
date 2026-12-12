@@ -80,7 +80,8 @@ itself. The core's codes and messages now cover that, so moving Windows onto
 - `src/crypto.rs`: AES-256-GCM, HPKE key wrapping and hashing.
 - `src/request.rs`: `Request`, `Reply`, `Daemon::handle` and `SavedState`, the API every app uses.
 - `src/ipc.rs`: the Unix-socket transport for Linux and macOS.
-- `src/state.rs`: loading and storing `event_state.json`.
+- `src/state.rs`: loading and storing `event_state.json`, encrypted with AES-256-GCM under a
+  key built into the binary (CORE-034). It still reads the old plain JSON once.
 - `src/testing/`: the mocks and the `Scenario` test harness.
 
 ## The daemon loop
@@ -414,7 +415,7 @@ compiling it, this one loading path covers every platform.
 
 | File               | Owner    | Purpose                                                                                          |
 | ------------------ | -------- | ------------------------------------------------------------------------------------------------ |
-| `event_state.json` | `Daemon` | Serialised `DaemonState` (screenshot schedule, upload queues, lifecycle late-wakeup array, auth) |
+| `event_state.json` | `Daemon` | Serialised `DaemonState`, encrypted (CORE-034) (screenshot schedule, upload queues, lifecycle late-wakeup array, auth) |
 
 Permanent hash-upload failures (400 responses) are logged with
 `tracing::error!` in `upload::commit_hash_retries`. Every platform keeps

@@ -79,7 +79,9 @@ These are accepted under the current threat model (see the non-goals in `docs/ov
   nothing, not even a heartbeat, so partners see it the same way: offline, with its missing days
   named in the digest.
 - **Uninstalling** sends nothing, for the same reason.
-- **Client-stored state is trusted.** Someone who edits `event_state.json` can hide a gap. The
-  core makes no attempt to detect that.
+- **Client-stored state is only lightly protected.** The core encrypts `event_state.json` with a
+  key built into the binary (CORE-034), so a quick edit with a text editor fails. Someone who
+  reads the source can still forge the file and hide a gap, and the core makes no attempt to
+  detect that. A file that won't decrypt is not reported as tampering: the client signs out.
 - **A late wakeup has no cause attached.** Apart from the excuses above, a crash, a slow boot and
   a force-kill before logout all look the same: a gap against the schedule.
