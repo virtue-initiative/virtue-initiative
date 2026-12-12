@@ -514,7 +514,6 @@ mod tests {
             name: "iPhone".into(),
             platform: "ios".into(),
             wrapping_keys: Vec::new(),
-            hash_base_url: None,
             feature_flags: Vec::new(),
             announcement: Some(virtue_core::DeviceAnnouncement {
                 message: "Update by hand".into(),

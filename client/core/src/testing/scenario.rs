@@ -64,7 +64,6 @@ impl Scenario {
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
                 xwing_pub_key_base64: None,
             }],
-            hash_base_url: None,
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,

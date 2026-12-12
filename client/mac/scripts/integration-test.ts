@@ -1,9 +1,7 @@
 #!/usr/bin/env bun
-// Device -> api/hash-server integration smoke test (macOS).
+// Device -> api integration smoke test (macOS).
 //
-// Boots the api worker locally alongside a real standalone hash-server
-// process (see hash-server/SPEC.md and scripts/launch.sh, which starts it
-// the same way for local dev), seeds the deterministic dev account, builds
+// Boots the api worker locally, seeds the deterministic dev account, builds
 // and runs the real virtue-mac daemon binary directly (no launchd, no
 // packaged .app), logs it in over its IPC socket, waits for a real
 // screenshot/hash/batch cycle, then asserts that a device/batch landed in D1
@@ -37,7 +35,6 @@ import {
   fail,
   log,
   pickFreePort,
-  readDevVar,
   requireCommands,
   run,
   runIntegrationTest,
@@ -45,9 +42,8 @@ import {
   setupApiDevEnvironment,
   spawnLogged,
   startApiDevServer,
-  startHashServer,
   stopProcess,
-  verifyDeviceHashBatch,
+  verifyDeviceBatch,
   waitForHttpReady,
   waitUntil,
 } from '../../scripts/integration-test-lib.ts';
@@ -56,7 +52,6 @@ const SCRIPT_DIR = import.meta.dir;
 const ROOT = join(SCRIPT_DIR, '../../..');
 const CLIENT_DIR = join(ROOT, 'client');
 const API_DIR = join(ROOT, 'api');
-const HASH_SERVER_DIR = join(ROOT, 'hash-server');
 
 // capture_interval_seconds has a 15s floor enforced by client/core/src/config.rs.
 const CAPTURE_INTERVAL_SECONDS = 15;
@@ -74,7 +69,6 @@ requireCommands(['bun', 'cargo', 'curl']);
 
 const logDir = mkdtempSync('/tmp/virtue-mac-ci-log-');
 const apiLog = join(logDir, 'api.log');
-const hashLog = join(logDir, 'hash-server.log');
 const daemonLog = join(logDir, 'daemon.log');
 
 // Isolated HOME for the client under test only -- NOT exported globally. On
@@ -100,13 +94,11 @@ const clientEnv: Record<string, string> = {
 };
 
 let apiProc: Subprocess | undefined;
-let hashProc: Subprocess | undefined;
 let daemonProc: Subprocess | undefined;
 
 async function cleanup(): Promise<void> {
   await stopProcess(daemonProc);
   await stopProcess(apiProc);
-  await stopProcess(hashProc);
   rmSync(tmpHome, { recursive: true, force: true });
   rmSync(logDir, { recursive: true, force: true });
 }
@@ -114,8 +106,6 @@ async function cleanup(): Promise<void> {
 async function dumpLogs(): Promise<void> {
   console.log('=== api log ===');
   if (existsSync(apiLog)) console.log(await Bun.file(apiLog).text());
-  console.log('=== hash server log ===');
-  if (existsSync(hashLog)) console.log(await Bun.file(hashLog).text());
   console.log('=== daemon log ===');
   if (existsSync(daemonLog)) console.log(await Bun.file(daemonLog).text());
 }
@@ -129,22 +119,11 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 
 async function main(): Promise<void> {
   const apiPort = await pickFreePort();
-  const hashPort = await pickFreePort();
   const apiBaseUrl = `http://localhost:${apiPort}`;
-  const hashBaseUrl = `http://localhost:${hashPort}`;
 
   await setupApiDevEnvironment(API_DIR);
-  const jwtPublicKeyPem = readDevVar(API_DIR, 'JWT_PUBLIC_KEY');
 
-  hashProc = startHashServer(
-    HASH_SERVER_DIR,
-    hashPort,
-    jwtPublicKeyPem,
-    join(logDir, 'hash-server.sqlite'),
-    hashLog,
-  );
-  apiProc = startApiDevServer(API_DIR, apiPort, hashBaseUrl, apiLog);
-  await waitForHttpReady(`${hashBaseUrl}/`, 'hash server');
+  apiProc = startApiDevServer(API_DIR, apiPort, apiLog);
   await waitForHttpReady(`${apiBaseUrl}/`, 'api dev server');
 
   seedDevUser(ROOT);
@@ -183,11 +162,10 @@ async function main(): Promise<void> {
     DEVICE_NAME,
   ]);
 
-  log(`Waiting ${RUN_DURATION_SECONDS}s for capture/batch/hash activity`);
+  log(`Waiting ${RUN_DURATION_SECONDS}s for capture/batch activity`);
   await new Promise((resolve) => setTimeout(resolve, RUN_DURATION_SECONDS * 1000));
 
-  const jwtPrivateKeyPem = readDevVar(API_DIR, 'JWT_PRIVATE_KEY');
-  await verifyDeviceHashBatch(API_DIR, HASH_SERVER_DIR, hashBaseUrl, jwtPrivateKeyPem, DEVICE_NAME);
+  await verifyDeviceBatch(API_DIR, DEVICE_NAME);
 }
 
 await runIntegrationTest(main, dumpLogs);

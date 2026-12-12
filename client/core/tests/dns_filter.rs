@@ -786,7 +786,9 @@ fn a_clock_correction_moves_the_next_check_with_it() {
     // The server says the daemon's clock is a day ahead.
     scenario.api.serve_time(scenario.clock.clone(), -DAY_MS);
     scenario.platform.set_locked_or_screensaver(false);
-    scenario.queue_upload(dev("reach the server"));
+    scenario
+        .queue_upload(dev("reach the server"))
+        .flush_batch_now();
     scenario.at_t(T1 + 1_000).tick();
 
     let state = scenario.state();

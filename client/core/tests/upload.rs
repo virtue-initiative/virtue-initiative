@@ -16,7 +16,7 @@ use hpke::kdf::HkdfSha256;
 use hpke::kem::{Kem, X25519HkdfSha256, XWing};
 use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
 use virtue_core::CoreError;
-use virtue_core::api::{DeviceState, UploadedBatchResponse};
+use virtue_core::api::UploadedBatchResponse;
 use virtue_core::model::{AnnouncementLevel, BatchRecipient, DeviceAnnouncement, DeviceSettings};
 use virtue_core::testing::{MockApiClient, Scenario, TestPlatformHooks};
 
@@ -51,10 +51,9 @@ fn events_are_not_queued_while_no_device_credentials_are_stored() {
 
     assert!(queued_events(&scenario).is_empty());
     let status = scenario.status();
-    assert_eq!(status.pending_hash_count, 0);
     assert_eq!(status.pending_batch_count, 0);
     let api = scenario.api.state();
-    assert!(api.hash_uploads.is_empty() && api.batch_uploads.is_empty());
+    assert!(api.batch_uploads.is_empty());
 }
 
 // ── Retries with exponential backoff, kept in the state object ───────────────
@@ -103,32 +102,6 @@ fn assert_delays_grow(delays: &[i64]) {
     }
 }
 
-// CORE-005: a failed hash upload is kept in state and retried with exponential backoff.
-#[test]
-fn hash_uploads_are_retried_with_exponential_backoff() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    for _ in 0..3 {
-        scenario.api.program_hash(Err(down()));
-    }
-    scenario.queue_upload(dev("retry me"));
-
-    let delays = backoff_delays(
-        &mut scenario,
-        3,
-        |s| s.api.state().hash_uploads.len(),
-        |s| s.state().upload.hash_backoff.next_attempt_at_ms,
-    );
-    assert_delays_grow(&delays);
-    assert_eq!(scenario.state().upload.pending_hash_events.len(), 1);
-
-    // The fourth attempt succeeds and the event moves on to its batch.
-    scenario.tick();
-    assert_eq!(scenario.api.state().hash_uploads.len(), 4);
-    assert!(scenario.state().upload.pending_hash_events.is_empty());
-    assert_eq!(scenario.state().upload.pending_batch_events.len(), 1);
-}
-
 // CORE-005: a failed batch upload is kept in state and retried with exponential backoff.
 #[test]
 fn batch_uploads_are_retried_with_exponential_backoff() {
@@ -156,24 +129,23 @@ fn batch_uploads_are_retried_with_exponential_backoff() {
 #[test]
 fn a_restart_does_not_retry_before_the_stored_backoff_ends() {
     let mut first = quiet_scenario();
-    hold_batches(&mut first);
-    first.api.program_hash(Err(down()));
-    first.queue_upload(dev("retry me"));
+    first.api.program_batch(Err(down()));
+    first.queue_upload(dev("retry me")).flush_batch_now();
     first.at_t(T0).tick();
-    let retry_at = first.state().upload.hash_backoff.next_attempt_at_ms;
+    let retry_at = first.state().upload.batch_backoff.next_attempt_at_ms;
     assert!(retry_at > T0 + 500);
 
     let mut second =
         Scenario::authenticated_with_state_dir_at(first.state_dir_path().to_path_buf(), T0 + 500);
     second.tick();
     assert!(
-        second.api.state().hash_uploads.is_empty(),
+        second.api.state().batch_uploads.is_empty(),
         "still backing off"
     );
-    assert_eq!(second.state().upload.pending_hash_events.len(), 1);
+    assert_eq!(second.state().upload.pending_batch_events.len(), 1);
 
     second.at_t(retry_at).tick();
-    assert_eq!(second.api.state().hash_uploads.len(), 1);
+    assert_eq!(second.api.state().batch_uploads.len(), 1);
 }
 
 // CORE-005: a batch that cannot be built backs off rather than being retried at once.
@@ -184,6 +156,9 @@ fn a_batch_that_cannot_be_built_backs_off_like_a_failed_upload() {
         // A recipient key that is not valid base64 makes the batch unbuildable.
         s.upload.settings.as_mut().unwrap().wrapping_keys[0].pub_key_base64 = "not base64!".into();
     });
+    // The server still has the bad key, so refreshing the settings keeps it.
+    scenario.api.state().default_device_settings.wrapping_keys[0].pub_key_base64 =
+        "not base64!".into();
     scenario.queue_upload(dev("cannot be batched"));
 
     let build_errors = |s: &mut Scenario| {
@@ -216,6 +191,8 @@ fn a_batch_that_cannot_be_built_backs_off_like_a_failed_upload() {
         s.upload.settings.as_mut().unwrap().wrapping_keys[0].pub_key_base64 =
             X25519_BASE_POINT.into();
     });
+    scenario.api.state().default_device_settings.wrapping_keys[0].pub_key_base64 =
+        X25519_BASE_POINT.into();
     scenario.at_t(second_retry).tick();
     assert_eq!(scenario.api.state().batch_uploads.len(), 1);
 }
@@ -232,10 +209,9 @@ fn open_access_key<K: Kem>(private_key: &K::PrivateKey, wrapped: &str, enc_len: 
         .expect("the access key opens")
 }
 
-/// A restart configuration under which no settings fetch succeeds, so the saved
-/// ones stay: the one on startup and the one for a hash token.
+/// A restart configuration under which the settings fetch on startup fails, so
+/// the saved ones stay.
 fn no_settings(_: &TestPlatformHooks, api: &MockApiClient) {
-    api.program_get_device_settings(Err(down()));
     api.program_get_device_settings(Err(down()));
 }
 
@@ -373,6 +349,70 @@ fn recipients_saved_by_an_older_client_load_and_get_x25519() {
     assert_eq!(access_key_sizes(&second), [("old-owner".to_string(), 80)]);
 }
 
+// CORE-005, CORE-016: a state file written before 0.2, with its hash chain fields,
+// loads, uploads its queued events in order and does not write those fields again.
+#[test]
+fn a_state_file_from_before_0_2_uploads_its_queued_events_and_drops_the_hash_fields() {
+    let first = Scenario::authenticated();
+    let old_state = serde_json::json!({
+        "version": 2,
+        "auth": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "account_email": "old@example.org",
+        },
+        "screenshot": {"enabled": true, "next_screenshot_at_ms": FAR_FUTURE},
+        "upload": {
+            "device_credentials": {"device_id": "d", "refresh_token": "r"},
+            "settings": {
+                "device_id": "d",
+                "name": "old device",
+                "platform": "linux",
+                "wrapping_keys": [{"user_id": "owner", "pub_key_base64": X25519_BASE_POINT}],
+                "hash_base_url": "https://hash.example.org",
+            },
+            "pending_batch_events": [
+                {"ts": T0 - 2_000, "risk": 0.0, "encoded": [1, 2, 3], "seq": 4}
+            ],
+            "pending_hash_events": [
+                {"ts": T0 - 1_000, "risk": 0.0, "type": "dev", "data": {"title": "not hashed yet"}}
+            ],
+            "next_hash_seq": 4,
+            "unconfirmed_through_seq": 4,
+            "hash_backoff": {"next_attempt_at_ms": 5, "current_backoff_ms": 2_000},
+            "hash_token_cache": ["token", 123],
+        },
+    });
+    std::fs::write(
+        first.state_dir_path().join("event_state.json"),
+        old_state.to_string(),
+    )
+    .expect("write the old state file");
+
+    let mut second = Scenario::authenticated_with_state_dir_configured(
+        first.state_dir_path().to_path_buf(),
+        T0,
+        no_settings,
+    );
+    second.flush_batch_now();
+    second.at_t(T0).tick();
+
+    let api = second.api.state();
+    assert_eq!(api.batch_uploads.len(), 1);
+    assert_eq!(api.batch_uploads[0].batch.total_count, 2);
+    drop(api);
+    assert!(second.state().upload.pending_batch_events.is_empty());
+    let saved = std::fs::read_to_string(second.state_dir_path().join("event_state.json"))
+        .expect("the state file");
+    for field in [
+        "next_hash_seq",
+        "hash_backoff",
+        "hash_token_cache",
+        "unconfirmed_through_seq",
+    ] {
+        assert!(!saved.contains(field), "{field} was written again");
+    }
+}
+
 // CORE-005, BATCH-005: an X-Wing key that can't be used holds the batch back,
 // like a bad `pub_key`. The batch is never wrapped with X25519 instead.
 #[test]
@@ -393,6 +433,9 @@ fn an_unusable_xwing_key_holds_the_batch_instead_of_falling_back() {
 
     for (name, bad) in cases {
         let mut scenario = quiet_scenario();
+        // The server still has the bad key, so refreshing the settings keeps it.
+        scenario.api.state().default_device_settings.wrapping_keys =
+            vec![xwing_recipient("owner", bad.clone())];
         scenario.with_state_mut(|s| {
             s.upload.settings.as_mut().unwrap().wrapping_keys = vec![xwing_recipient("owner", bad)];
         });
@@ -404,8 +447,8 @@ fn an_unusable_xwing_key_holds_the_batch_instead_of_falling_back() {
         assert_eq!(state.upload.pending_batch_events.len(), 1, "{name}");
         assert!(state.upload.batch_backoff.next_attempt_at_ms > T0, "{name}");
 
-        // The server gets a usable key. The device fetches it with the next event
-        // once its hash token is old, and the batch goes through.
+        // The server gets a usable key. The device fetches it when the next
+        // attempt to build the batch fails, and the one after that goes through.
         scenario.api.state().default_device_settings.wrapping_keys =
             vec![xwing_recipient("owner", B64.encode(&good))];
         scenario
@@ -562,72 +605,38 @@ fn batch_event_counts_use_the_rounded_percentage_bands() {
 
 // ── What a batch holds ───────────────────────────────────────────────────────
 
-// CORE-005: a batch holds every hashed event in order, and no more than 200 hashes wait for it.
+// CORE-005, BATCH-002: a batch holds at most 200 events, oldest first, and the
+// rest go in the next one.
 #[test]
-fn hashing_stops_at_200_waiting_events_until_their_batch_uploads() {
+fn a_batch_holds_at_most_200_events_and_the_rest_go_in_the_next_one() {
     let mut scenario = quiet_scenario();
-    // A full batch is sent at once, so make its first upload fail to keep the
-    // 200 events waiting while the rest are queued behind them.
-    scenario.api.program_batch(Err(down()));
     for i in 0..250 {
         scenario.queue_upload(dev(&format!("event {i:03}")));
     }
 
-    // A tick hashes at most 8 events, so this is more than enough ticks.
-    scenario.at_t(T0).tick_n(40);
-    assert_eq!(
-        scenario.api.state().batch_uploads.len(),
-        1,
-        "the full batch was tried"
-    );
-    assert_eq!(scenario.api.state().hash_uploads.len(), 200);
-    let state = scenario.state();
-    assert_eq!(state.upload.pending_batch_events.len(), 200);
-    assert_eq!(state.upload.pending_hash_events.len(), 50);
+    scenario.at_t(T0).tick();
+    {
+        let api = scenario.api.state();
+        assert_eq!(api.batch_uploads.len(), 1);
+        assert_eq!(api.batch_uploads[0].batch.total_count, 200);
+    }
     let titles: Vec<String> = queued_events(&scenario)
         .into_iter()
         .filter_map(|e| e.title)
         .collect();
-    let expected: Vec<String> = (0..250).map(|i| format!("event {i:03}")).collect();
-    assert_eq!(
-        titles, expected,
-        "events keep the order they were queued in"
-    );
+    let expected: Vec<String> = (200..250).map(|i| format!("event {i:03}")).collect();
+    assert_eq!(titles, expected, "the oldest 200 went first, in order");
 
-    // Once the full batch uploads, the remaining 50 are hashed for the next one.
-    let retry_at = state.upload.batch_backoff.next_attempt_at_ms;
-    scenario.at_t(retry_at).tick();
-    assert_eq!(scenario.api.state().batch_uploads.len(), 2);
-    assert_eq!(scenario.api.state().batch_uploads[1].batch.total_count, 200);
-    scenario.tick_n(10);
-    assert_eq!(scenario.api.state().hash_uploads.len(), 250);
-    assert_eq!(scenario.state().upload.pending_batch_events.len(), 50);
-
-    scenario.flush_batch_now().tick();
+    scenario.flush_batch_now().advance(1).tick();
     let api = scenario.api.state();
-    assert_eq!(api.batch_uploads.len(), 3);
-    assert_eq!(api.batch_uploads[2].batch.total_count, 50);
+    assert_eq!(api.batch_uploads.len(), 2);
+    assert_eq!(api.batch_uploads[1].batch.total_count, 50);
 }
 
 // ── A lost batch response (API-038) ──────────────────────────────────────────
 
 fn timed_out() -> CoreError {
     CoreError::CommandFailed("timed out reading the response".into())
-}
-
-fn already_stored(first_seq: u32, seq: u32) -> CoreError {
-    CoreError::BatchAlreadyStored { first_seq, seq }
-}
-
-/// The `(start_seq, end_seq)` of each batch attempt so far.
-fn batch_seqs(scenario: &Scenario) -> Vec<(Option<u32>, Option<u32>)> {
-    scenario
-        .api
-        .state()
-        .batch_uploads
-        .iter()
-        .map(|call| (call.batch.start_seq, call.batch.end_seq))
-        .collect()
 }
 
 /// Ticks at each wakeup until `done` holds, at most `limit` times.
@@ -642,171 +651,34 @@ fn tick_until(scenario: &mut Scenario, limit: usize, done: impl Fn(&Scenario) ->
     assert!(done(scenario), "condition not reached in {limit} ticks");
 }
 
-// CORE-005: a batch carries the hash server seqs of its first and last event.
+// API-038: a batch whose response was lost is uploaded again, and nothing
+// stops events queued meanwhile from going with it.
 #[test]
-fn a_batch_sends_the_seqs_its_events_were_hashed_under() {
-    let mut scenario = quiet_scenario();
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .queue_upload(dev("three"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
-
-    let hashed: Vec<u32> = scenario
-        .api
-        .state()
-        .hash_uploads
-        .iter()
-        .map(|h| h.seq)
-        .collect();
-    assert_eq!(hashed, [1, 2, 3]);
-    assert_eq!(batch_seqs(&scenario), [(Some(1), Some(3))]);
-}
-
-// CORE-005: after a lost response the daemon keeps hashing, and on
-// batch_already_stored drops the events the lost attempt stored.
-#[test]
-fn a_batch_whose_response_was_lost_is_not_sent_twice() {
+fn a_batch_whose_response_was_lost_is_uploaded_again() {
     let mut scenario = quiet_scenario();
     scenario.api.program_batch(Err(timed_out()));
-    // The server stored seqs 1 and 2, reset, and then accepted 3 and 4.
-    scenario.api.program_batch(Err(already_stored(3, 4)));
     scenario
         .queue_upload(dev("one"))
         .queue_upload(dev("two"))
         .flush_batch_now();
     scenario.at_t(T0).tick();
-    assert_eq!(batch_seqs(&scenario), [(Some(1), Some(2))]);
-
-    // Hashing carries on while the batch is unconfirmed.
-    scenario
-        .queue_upload(dev("three"))
-        .queue_upload(dev("four"));
-    scenario.advance(1).tick();
-    assert_eq!(scenario.api.state().hash_uploads.len(), 4);
-
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 3
-    });
-    assert_eq!(
-        batch_seqs(&scenario),
-        [(Some(1), Some(2)), (Some(1), Some(4)), (Some(3), Some(4))]
-    );
-    let api = scenario.api.state();
-    assert_eq!(api.batch_uploads[2].batch.total_count, 2);
-    drop(api);
-    assert!(scenario.state().upload.pending_batch_events.is_empty());
-    assert_eq!(scenario.state().upload.unconfirmed_through_seq, None);
-}
-
-// CORE-005: if the server stored the batch and nothing has been hashed since,
-// its chain is empty and every event of the lost attempt is dropped.
-#[test]
-fn an_empty_chain_drops_every_event_the_lost_attempt_sent() {
-    let mut scenario = quiet_scenario();
-    scenario.api.program_batch(Err(timed_out()));
-    scenario.api.program_batch(Err(already_stored(0, 0)));
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
-
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 2
-    });
-    let state = scenario.state();
-    assert!(state.upload.pending_batch_events.is_empty());
-    assert!(state.upload.last_batch_at_ms.is_some());
-}
-
-// CORE-005: only events sent in an earlier failed attempt are dropped, and a
-// batch_already_stored that would drop none sends the batch unchecked.
-#[test]
-fn already_stored_never_drops_events_that_were_not_sent_before() {
-    let mut scenario = quiet_scenario();
-    // No attempt failed before, so nothing here can have been stored.
-    scenario.api.program_batch(Err(already_stored(0, 0)));
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
+    assert_eq!(scenario.api.state().batch_uploads.len(), 1);
     assert_eq!(scenario.state().upload.pending_batch_events.len(), 2);
 
+    scenario.queue_upload(dev("three"));
     tick_until(&mut scenario, 10, |s| {
         s.api.state().batch_uploads.len() == 2
     });
-    assert_eq!(batch_seqs(&scenario), [(Some(1), Some(2)), (None, None)]);
-    assert_eq!(scenario.api.state().batch_uploads[1].batch.total_count, 2);
+    assert_eq!(scenario.api.state().batch_uploads[1].batch.total_count, 3);
     assert!(scenario.state().upload.pending_batch_events.is_empty());
-
-    // Events hashed after that carry their seqs again.
-    scenario
-        .queue_upload(dev("three"))
-        .flush_batch_now()
-        .advance(1)
-        .tick();
-    assert_eq!(batch_seqs(&scenario)[2], (Some(1), Some(1)));
 }
 
-// CORE-005: a lost attempt bounds what may be dropped even when the server's
-// chain starts later, so events it never sent are kept.
+// CORE-005: rejections and timeouts are retried like any failure and keep the events.
 #[test]
-fn already_stored_drops_no_further_than_the_lost_attempt() {
-    let mut scenario = quiet_scenario();
-    scenario.api.program_batch(Err(timed_out()));
-    // A chain starting at 4 would cover seq 3 as well, but the lost attempt
-    // only held 1 and 2.
-    scenario.api.program_batch(Err(already_stored(4, 4)));
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
-    scenario.queue_upload(dev("three"));
-    scenario.advance(1).tick();
-
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 3
-    });
-    assert_eq!(batch_seqs(&scenario)[2], (Some(3), Some(3)));
-}
-
-// CORE-005: an attempt answered with a 4xx was not stored, so a later
-// batch_already_stored (here a hash server that lost its chain) drops nothing.
-#[test]
-fn already_stored_never_drops_events_a_4xx_rejected() {
-    let mut scenario = quiet_scenario();
-    scenario
-        .api
-        .program_batch(Err(CoreError::http_status(429, "slow down")));
-    scenario.api.program_batch(Err(already_stored(0, 0)));
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
-    assert_eq!(scenario.state().upload.unconfirmed_through_seq, None);
-
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 3
-    });
-    assert_eq!(
-        batch_seqs(&scenario),
-        [(Some(1), Some(2)), (Some(1), Some(2)), (None, None)]
-    );
-    assert_eq!(scenario.api.state().batch_uploads[2].batch.total_count, 2);
-}
-
-// CORE-005: hash_chain_moved, rejections and timeouts are retried like any
-// failure, and none of them stops hashing.
-#[test]
-fn failed_batch_uploads_never_stop_hashing_below_the_cap() {
+fn failed_batch_uploads_keep_their_events_until_one_lands() {
     let mut scenario = quiet_scenario();
     let rejections = [
-        CoreError::http_status(409, "hash_chain_moved"),
+        CoreError::http_status(409, "conflict"),
         CoreError::http_status(429, "slow down"),
         CoreError::http_status(400, "bad"),
         timed_out(),
@@ -822,7 +694,6 @@ fn failed_batch_uploads_never_stop_hashing_below_the_cap() {
         scenario.queue_upload(dev(&format!("later {i}")));
         let next = scenario.state().next_wakeup_at_ms;
         scenario.at_t(next).tick();
-        assert_eq!(scenario.api.state().hash_uploads.len(), i + 2);
     }
     tick_until(&mut scenario, 10, |s| {
         s.state().upload.pending_batch_events.is_empty()
@@ -832,7 +703,7 @@ fn failed_batch_uploads_never_stop_hashing_below_the_cap() {
     assert_eq!(api.batch_uploads[5].batch.total_count, 6);
 }
 
-// ── Device settings and the hash token ───────────────────────────────────────
+// ── Device settings ───────────────────────────────────────
 
 fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
     DeviceSettings {
@@ -846,7 +717,6 @@ fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
                 xwing_pub_key_base64: None,
             })
             .collect(),
-        hash_base_url: None,
         feature_flags: flags.iter().map(|f| f.to_string()).collect(),
         announcement: None,
         dns_filter_domain: None,
@@ -902,12 +772,11 @@ fn the_announcement_is_saved_from_settings_and_shown_in_status() {
 
 // CORE-005: device settings are refreshed on batch upload and saved.
 #[test]
-fn a_batch_upload_refreshes_the_saved_settings_and_hash_token() {
+fn a_batch_upload_refreshes_the_saved_settings() {
     let mut scenario = quiet_scenario();
     scenario.api.program_batch(Ok(UploadedBatchResponse {
         id: "batch-1".into(),
         settings: settings_with(&["gamma"], 2),
-        hash_token: "token-from-the-batch".into(),
     }));
     scenario.queue_upload(dev("batch me"));
     scenario.at_t(T0).tick();
@@ -915,10 +784,6 @@ fn a_batch_upload_refreshes_the_saved_settings_and_hash_token() {
     let state = scenario.state();
     let settings = state.upload.settings.expect("settings kept");
     assert!(settings.has_feature_flag("gamma"));
-    assert_eq!(
-        state.upload.hash_token_cache.map(|(token, _)| token),
-        Some("token-from-the-batch".to_string())
-    );
     assert_eq!(scenario.status().partner_count, Some(1));
 }
 
@@ -941,109 +806,23 @@ fn feature_flags_are_off_until_settings_have_been_fetched() {
     assert_eq!(second.status().partner_count, None);
 }
 
-const MINUTE_MS: i64 = 60_000;
-
-// CORE-005: the hash token is kept until shortly before it expires, not refreshed on a short schedule.
-#[test]
-fn the_hash_token_is_kept_until_shortly_before_it_expires() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    assert_eq!(
-        scenario.api.state().get_device_settings_calls.len(),
-        1,
-        "startup fetch"
-    );
-
-    // Well past the one-minute batch interval, and most of the token's 2 hours.
-    for minutes in [2, 30, 60, 100] {
-        scenario.queue_upload(dev("hash me"));
-        scenario.at_t(minutes * MINUTE_MS).tick();
-    }
-    {
-        let api = scenario.api.state();
-        assert_eq!(api.get_device_settings_calls.len(), 1, "no refresh yet");
-        assert_eq!(api.hash_uploads.len(), 4);
-        assert!(
-            api.hash_uploads
-                .iter()
-                .all(|h| h.hash_jwt == "mock-hash-token")
-        );
-    }
-
-    // Shortly before the 2 hours are up a new one is fetched.
-    let default_settings = scenario.api.state().default_device_settings.clone();
-    scenario.api.program_get_device_settings(Ok(DeviceState {
-        settings: default_settings,
-        hash_token: "renewed-token".into(),
-    }));
-    scenario.queue_upload(dev("hash me"));
-    scenario.at_t(115 * MINUTE_MS).tick();
-    let api = scenario.api.state();
-    assert_eq!(api.get_device_settings_calls.len(), 2);
-    assert_eq!(api.hash_uploads.last().unwrap().hash_jwt, "renewed-token");
-}
-
-// CORE-005: a hash server 401 means a new token is fetched before the next hash upload.
-#[test]
-fn an_unauthorized_hash_upload_fetches_a_new_token_before_the_next_one() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario
-        .api
-        .program_hash(Err(CoreError::http_status(401, "token rejected")));
-    let default_settings = scenario.api.state().default_device_settings.clone();
-    scenario.api.program_get_device_settings(Ok(DeviceState {
-        settings: default_settings,
-        hash_token: "fresh-token".into(),
-    }));
-    scenario.queue_upload(dev("hash me"));
-
-    scenario.at_t(T0).tick();
-    {
-        let api = scenario.api.state();
-        assert_eq!(api.hash_uploads.len(), 1);
-        assert_eq!(api.hash_uploads[0].hash_jwt, "mock-hash-token");
-        assert_eq!(
-            api.get_device_settings_calls.len(),
-            1,
-            "only the startup fetch so far"
-        );
-    }
-
-    let retry_at = scenario.state().upload.hash_backoff.next_attempt_at_ms;
-    scenario.at_t(retry_at).tick();
-    let api = scenario.api.state();
-    assert_eq!(
-        api.get_device_settings_calls.len(),
-        2,
-        "a new token was fetched"
-    );
-    assert_eq!(api.hash_uploads.len(), 2);
-    assert_eq!(api.hash_uploads[1].hash_jwt, "fresh-token");
-}
-
 // ── The backoff schedule ─────────────────────────────────────────────────────
 
 /// A time that is not a multiple of 250 ms, so the backoff's jitter is not zero.
 const UNEVEN: i64 = T0 + 123;
-
-fn http(status: u16) -> CoreError {
-    CoreError::http_status(status, String::new())
-}
 
 // CORE-005: the wait starts at 1 second, doubles up to 20 minutes, and gets under
 // 250 ms of jitter.
 #[test]
 fn the_backoff_doubles_from_one_second_to_twenty_minutes() {
     let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
     scenario.queue_upload(dev("retry me"));
 
     let mut now = UNEVEN;
     for attempt in 0..14 {
-        scenario.api.program_hash(Err(down()));
+        scenario.api.program_batch(Err(down()));
         scenario.at_t(now).tick();
-        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        let retry = scenario.state().upload.batch_backoff.next_attempt_at_ms;
         let nominal = (1_000_i64 << attempt).min(20 * 60 * 1_000);
         assert!(
             (nominal..nominal + 250).contains(&(retry - now)),
@@ -1058,21 +837,20 @@ fn the_backoff_doubles_from_one_second_to_twenty_minutes() {
 #[test]
 fn a_success_starts_the_backoff_over() {
     let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario.api.program_hash(Err(down()));
-    scenario.api.program_hash(Err(down()));
+    scenario.api.program_batch(Err(down()));
+    scenario.api.program_batch(Err(down()));
     scenario.queue_upload(dev("one"));
     scenario.at_t(T0).tick();
     for _ in 0..2 {
-        let retry = scenario.state().upload.hash_backoff.next_attempt_at_ms;
+        let retry = scenario.state().upload.batch_backoff.next_attempt_at_ms;
         scenario.at_t(retry).tick();
     }
-    assert!(scenario.state().upload.pending_hash_events.is_empty());
+    assert!(scenario.state().upload.pending_batch_events.is_empty());
 
-    scenario.api.program_hash(Err(down()));
-    scenario.queue_upload(dev("two"));
+    scenario.api.program_batch(Err(down()));
+    scenario.queue_upload(dev("two")).flush_batch_now();
     scenario.advance(1_000).tick();
-    let wait = scenario.state().upload.hash_backoff.next_attempt_at_ms - scenario.clock.now_ms();
+    let wait = scenario.state().upload.batch_backoff.next_attempt_at_ms - scenario.clock.now_ms();
     assert!((1_000..1_250).contains(&wait), "waits {wait} ms");
 }
 
@@ -1108,77 +886,6 @@ fn a_batch_without_recipients_does_not_pull_the_wakeup_earlier() {
     assert!(state.next_wakeup_at_ms > T0 + 1_000);
 }
 
-// ── Hash server answers ──────────────────────────────────────────────────────
-
-// CORE-005: each hash upload carries the daemon's time in whole seconds.
-#[test]
-fn a_hash_upload_carries_the_time_in_seconds() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario.queue_upload(dev("one"));
-    scenario.at_t(1_234_567_890).tick();
-    assert_eq!(scenario.api.state().hash_uploads[0].unix_time, 1_234_567);
-}
-
-// CORE-005: an event the hash server rejects with a 400 is dropped.
-#[test]
-fn an_event_rejected_with_a_400_is_dropped() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario.api.program_hash(Err(http(400)));
-    scenario.queue_upload(dev("bad"));
-    scenario.at_t(T0).tick();
-    scenario.advance(60_000).tick();
-
-    assert_eq!(scenario.api.state().hash_uploads.len(), 1);
-    assert!(queued_events(&scenario).is_empty());
-}
-
-// CORE-005: after a 409 the event is retried with a higher seq.
-#[test]
-fn an_event_refused_with_a_409_is_retried_with_a_higher_seq() {
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario.api.program_hash(Err(http(409)));
-    scenario.queue_upload(dev("again"));
-    scenario.at_t(T0).tick();
-    scenario.advance(60_000).tick();
-
-    let seqs: Vec<u32> = scenario
-        .api
-        .state()
-        .hash_uploads
-        .iter()
-        .map(|h| h.seq)
-        .collect();
-    assert_eq!(seqs, [1, 2]);
-    assert!(scenario.state().upload.pending_hash_events.is_empty());
-}
-
-// CORE-005: the hash token is kept until it nears expiry, including across a failure
-// that is not the server rejecting it.
-#[test]
-fn a_fresh_hash_token_is_kept_across_an_ordinary_failure() {
-    // Late enough that two times added together exceed the token's lifetime.
-    let start = 1_000_000_000;
-    let mut scenario = quiet_scenario();
-    hold_batches(&mut scenario);
-    scenario.queue_upload(dev("one"));
-    scenario.at_t(start).tick();
-    let fetches = scenario.api.state().get_device_settings_calls.len();
-    let uploads = scenario.api.state().hash_uploads.len();
-
-    scenario.api.program_hash(Err(down()));
-    scenario.queue_upload(dev("two"));
-    scenario.advance(60_000).tick();
-    scenario.advance(60_000).tick();
-
-    let api = scenario.api.state();
-    // The failed attempt and its retry.
-    assert_eq!(api.hash_uploads.len(), uploads + 2);
-    assert_eq!(api.get_device_settings_calls.len(), fetches);
-}
-
 // ── The first batches after a login ──────────────────────────────────────────
 
 /// A freshly logged in scenario with no screenshots coming.
@@ -1205,44 +912,4 @@ fn only_the_first_three_batches_after_a_login_skip_the_interval() {
     let mut scenario = logged_in();
     let attempts: Vec<usize> = (0..4).map(|_| queue_and_tick(&mut scenario)).collect();
     assert_eq!(attempts, [1, 2, 3, 3]);
-}
-
-// CORE-005: a batch found to be stored already counts as one of those 3.
-#[test]
-fn an_already_stored_batch_counts_as_one_of_the_first_three() {
-    let mut scenario = logged_in();
-    scenario.api.program_batch(Err(timed_out()));
-    scenario.api.program_batch(Err(already_stored(0, 0)));
-    assert_eq!(queue_and_tick(&mut scenario), 1);
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 2
-    });
-    assert!(scenario.state().upload.pending_batch_events.is_empty());
-
-    // Let the backoff from those two attempts run out.
-    scenario.advance(60_000);
-    let attempts: Vec<usize> = (0..3).map(|_| queue_and_tick(&mut scenario)).collect();
-    assert_eq!(attempts, [3, 4, 4]);
-}
-
-// CORE-005: the event at the server chain's first_seq is not stored yet, so it is kept
-// even when an earlier failed attempt held it.
-#[test]
-fn already_stored_keeps_the_event_at_the_chains_first_seq() {
-    let mut scenario = quiet_scenario();
-    scenario.api.program_batch(Err(timed_out()));
-    scenario.api.program_batch(Err(timed_out()));
-    scenario.api.program_batch(Err(already_stored(3, 3)));
-    scenario
-        .queue_upload(dev("one"))
-        .queue_upload(dev("two"))
-        .flush_batch_now();
-    scenario.at_t(T0).tick();
-    scenario.queue_upload(dev("three"));
-    scenario.advance(1).tick();
-
-    tick_until(&mut scenario, 10, |s| {
-        s.api.state().batch_uploads.len() == 4
-    });
-    assert_eq!(batch_seqs(&scenario)[3], (Some(3), Some(3)));
 }

@@ -145,7 +145,6 @@ public sealed class SessionViewModelTests
                 DeviceId: "device-1",
                 DeviceName: "Work Laptop",
                 PartnerCount: 2,
-                PendingHashCount: 3,
                 PendingBatchCount: 4,
                 LastLoopAtMs: 500,
                 LastScreenshotAttemptAtMs: 400,
@@ -153,7 +152,6 @@ public sealed class SessionViewModelTests
                 LastBatchAtMs: 300,
                 RecentErrors: new[] { new StatusErrorPayload(200, "batch_upload", "boom") },
                 ApiBaseUrl: "https://api.example.org",
-                HashBaseUrl: "https://hash.example.org",
                 CaptureIntervalSeconds: 300,
                 BatchWindowSeconds: 60,
                 LogDirectory: @"C:\ProgramData\Virtue\data\logs"),
@@ -166,7 +164,6 @@ public sealed class SessionViewModelTests
         Assert.NotNull(status);
         Assert.Equal("Work Laptop", status!.DeviceName);
         Assert.Equal(2, status.PartnerCount);
-        Assert.Equal(3, status.PendingHashCount);
         Assert.Equal(4, status.PendingBatchCount);
         Assert.Equal(400, status.LastScreenshotAttemptAtMs);
         Assert.Equal("Screen locked or screensaver active", status.LastSkipReason);

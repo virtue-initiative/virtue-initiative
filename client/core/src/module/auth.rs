@@ -49,7 +49,6 @@ pub fn login<A: ApiTransport>(
     state.upload.post_login_proof_batches_remaining = POST_LOGIN_PROOF_BATCH_COUNT;
     state.upload.device_credentials = Some(registered.credentials);
     state.upload.settings = Some(registered.settings);
-    state.upload.hash_token_cache = Some((registered.hash_token, now_ms));
     screenshot::enable(&mut state.screenshot);
     Ok(device_id)
 }

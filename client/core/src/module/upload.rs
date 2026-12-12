@@ -12,7 +12,7 @@ pub use batch::BatchBuilder as BatchBuilderForTests;
 pub(crate) use batch::MAX_BATCH_ITEMS_PER_UPLOAD;
 
 use crate::api::{ApiTransport, UploadedBatchResponse};
-use crate::crypto::{CryptoEngine, compute_event_hash, encode_batch_event};
+use crate::crypto::{CryptoEngine, encode_batch_event};
 use crate::error::{CoreError, CoreResult};
 use crate::logging::{log_error, log_warning};
 use crate::model::{
@@ -39,10 +39,6 @@ pub struct Upload {
 }
 
 pub(crate) const POST_LOGIN_PROOF_BATCH_COUNT: u32 = 3;
-const MAX_HASH_RETRIES_PER_LOOP: usize = 8;
-// The API mints hash tokens valid for 2 hours (API-002). Refreshing 10 minutes ahead of
-// that leaves an hourly batch upload to renew the token, with no GET /d/device in between.
-const HASH_TOKEN_MAX_AGE_MS: i64 = 110 * 60 * 1_000;
 
 const INITIAL_BACKOFF_MS: i64 = 1_000; // 1s
 const MAX_BACKOFF_MS: i64 = 20 * 60 * 1_000; // cap at 20 minutes
@@ -53,7 +49,7 @@ const MAX_BACKOFF_MS: i64 = 20 * 60 * 1_000; // cap at 20 minutes
 const HIGH_RISK_PERCENT: i64 = 70;
 const MEDIUM_RISK_PERCENT: i64 = 40;
 
-/// A hash-uploaded event awaiting batch upload, paired with its risk so the batch
+/// An encoded event awaiting batch upload, paired with its risk so the batch
 /// upload can report how many high/medium-risk events it carries.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PendingBatchEvent {
@@ -65,15 +61,11 @@ pub struct PendingBatchEvent {
     #[serde(default)]
     pub is_screenshot: bool,
     /// Alert-email metadata, set when the event's risk is at the `EXTRA_HIGH_RISK` level (see `is_extra_high_risk`) at
-    /// hash time. Rides with this event into the batch it's uploaded in — never
-    /// sent standalone.
+    /// enqueue time. Rides with this event into the batch it's uploaded in — never
+    /// sent standalone. (State files from before 0.2 also hold a `seq` here, which
+    /// is ignored.)
     #[serde(default)]
     pub notify: Option<NotifyPayload>,
-    /// The hash server `seq` this event was accepted under (CORE-005), or
-    /// `None` for an event queued before seqs were kept, or whose seq was
-    /// dropped after a mismatch nothing could fix.
-    #[serde(default)]
-    pub seq: Option<u32>,
 }
 
 /// Builds the notification payload for a high-risk event.
@@ -146,44 +138,75 @@ impl RetryBackoff {
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(default)]
 pub struct UploadState {
+    /// Encoded events waiting for the next batch, oldest first (CORE-005).
     pub pending_batch_events: Vec<PendingBatchEvent>,
-    pub pending_hash_events: Vec<LogEntry>,
+    /// Only read from a state file written before 0.2, which queued events
+    /// here until the hash server had them. `migrate_legacy_queue` moves them
+    /// into `pending_batch_events`, so this is empty afterwards (CORE-005).
+    #[serde(rename = "pending_hash_events")]
+    legacy_pending_events: Vec<LogEntry>,
     pub last_batch_at_ms: Option<i64>,
     pub post_login_proof_batches_remaining: u32,
     pub settings: Option<DeviceSettings>,
     pub device_credentials: Option<DeviceCredentials>,
-    /// The last `seq` accepted by the hash server for this device — hash-server/SPEC.md
-    /// HASH-006 requires each `POST /hash` to carry a `seq` strictly greater than this.
-    /// Reset to 0 in lockstep with every server-side reset: login, logout, and each
-    /// batch upload that lands (the API resets the server's hash state right after
-    /// storing the batch).
-    pub next_hash_seq: u32,
-    /// The highest `end_seq` of a batch attempt that was sent and failed, so
-    /// the server may have stored it with only the response lost. On
-    /// `batch_already_stored` only events up to here may be dropped (CORE-005).
-    pub unconfirmed_through_seq: Option<u32>,
-    pub hash_backoff: RetryBackoff,
     pub batch_backoff: RetryBackoff,
-    /// Cached hash-server JWT and the UTC-ms time it was fetched. Refreshed via
-    /// `GET /d/device` once older than `HASH_TOKEN_MAX_AGE_MS`.
-    pub hash_token_cache: Option<(String, i64)>,
     /// Set when a heartbeat or extra-high-risk event is enqueued (or an
     /// explicit flush is requested); makes the next batch plan bypass the
-    /// interval-wait check. Cleared once a batch successfully lands.
+    /// interval-wait check. Cleared once the queue empties.
     pub force_flush: bool,
     /// Set specifically by a heartbeat enqueue (or an explicit flush);
-    /// additionally bypasses the screen-lock battery gate. Cleared once a
-    /// batch successfully lands.
+    /// additionally bypasses the screen-lock battery gate. Cleared once the
+    /// queue empties.
     pub bypass_lock: bool,
 }
 
 impl UploadState {
-    pub fn pending_request_count(&self) -> usize {
-        self.pending_hash_events.len() + usize::from(!self.pending_batch_events.is_empty())
+    /// The queued events decoded again, for tests that check what was enqueued.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn pending_entries(&self) -> Vec<LogEntry> {
+        self.pending_batch_events
+            .iter()
+            .map(|event| rmp_serde::from_slice(&event.encoded).expect("a queued event decodes"))
+            .collect()
+    }
+
+    /// Moves the events a state file from before 0.2 had not yet encoded to
+    /// the end of the encoded queue, which already holds the older ones. An
+    /// event that cannot be encoded is dropped, as it would be at enqueue.
+    /// Called once, right after the state is loaded.
+    pub fn migrate_legacy_queue(&mut self) {
+        for entry in std::mem::take(&mut self.legacy_pending_events) {
+            if let Some(event) = encode_pending(&entry) {
+                self.pending_batch_events.push(event);
+            }
+        }
     }
 }
 
-/// Enqueues `kind` for hash + batch upload. Called by every other module
+/// Encodes `entry` for the batch queue, or logs and returns `None` when it
+/// cannot be encoded (nothing else would ever make it encodable).
+fn encode_pending(entry: &LogEntry) -> Option<PendingBatchEvent> {
+    let encoded = match encode_batch_event(entry) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            log_error("encoding an event failed, dropping it", Some(&err));
+            return None;
+        }
+    };
+    let notify = entry
+        .risk
+        .is_some_and(crate::module::lifecycle::is_extra_high_risk)
+        .then(|| build_notify_payload(entry));
+    Some(PendingBatchEvent {
+        ts: entry.ts,
+        risk: entry.risk.unwrap_or(0.0),
+        encoded,
+        is_screenshot: matches!(entry.event, UploadKind::Screenshot { .. }),
+        notify,
+    })
+}
+
+/// Enqueues `kind` for the next batch upload. Called by every other module
 /// instead of publishing an `Upload` event. A no-op while unauthenticated.
 pub fn enqueue(state: &mut UploadState, now_ms: i64, risk: f32, kind: UploadKind) {
     if state.device_credentials.is_none() {
@@ -191,11 +214,15 @@ pub fn enqueue(state: &mut UploadState, now_ms: i64, risk: f32, kind: UploadKind
     }
     let is_heartbeat = matches!(kind, UploadKind::Heartbeat);
     let is_high_risk = crate::module::lifecycle::is_extra_high_risk(risk);
-    state.pending_hash_events.push(LogEntry {
+    let entry = LogEntry {
         ts: now_ms,
         risk: Some(risk),
         event: kind,
-    });
+    };
+    let Some(event) = encode_pending(&entry) else {
+        return;
+    };
+    state.pending_batch_events.push(event);
     if is_heartbeat {
         state.force_flush = true;
         state.bypass_lock = true;
@@ -204,13 +231,12 @@ pub fn enqueue(state: &mut UploadState, now_ms: i64, risk: f32, kind: UploadKind
     }
 }
 
-/// Bypasses the batch/hash backoff cooldown and forces the next tick to flush
+/// Bypasses the batch backoff cooldown and forces the next tick to flush
 /// immediately, regardless of screen-lock state. Used by `Daemon::flush_batch_now`
 /// and the daemon's shutdown-time flush.
 pub fn request_immediate_flush(state: &mut UploadState, now_ms: i64) {
     state.force_flush = true;
     state.bypass_lock = true;
-    state.hash_backoff.make_ready_now(now_ms);
     state.batch_backoff.make_ready_now(now_ms);
 }
 
@@ -243,19 +269,6 @@ fn batch_due_at_ms(state: &UploadState, batch_interval_ms: i64) -> i64 {
     }
 }
 
-/// The earliest time a hash retry can next make progress, or `None` when
-/// nothing is pending or it's held by something no timer clears (CORE-020).
-pub fn next_hash_attempt_at_ms(state: &UploadState, screen_active: bool) -> Option<i64> {
-    if state.pending_hash_events.is_empty()
-        || !uploads_unlocked(state, screen_active)
-        || state.device_credentials.is_none()
-        || batch_room(state) == 0
-    {
-        return None;
-    }
-    Some(state.hash_backoff.next_attempt_at_ms)
-}
-
 /// The earliest time the pending batch can next upload, or `None` when
 /// nothing is pending or it's held by something no timer clears (CORE-020).
 pub fn next_batch_attempt_at_ms(
@@ -271,297 +284,6 @@ pub fn next_batch_attempt_at_ms(
         return None;
     }
     Some(batch_due_at_ms(state, batch_interval_ms).max(state.batch_backoff.next_attempt_at_ms))
-}
-
-// ── Hash retries: plan / execute / commit ──────────────────────────────────
-
-/// How many more events may be hashed before the pending batch is full. A
-/// batch must hold every event hashed since the last one (BATCH-006), so
-/// hashing stops at the cap until that batch uploads (CORE-005).
-fn batch_room(state: &UploadState) -> usize {
-    MAX_BATCH_ITEMS_PER_UPLOAD.saturating_sub(state.pending_batch_events.len())
-}
-
-pub struct HashRetryPlan {
-    device_id: String,
-    refresh_token: String,
-    /// The session's chosen server, `None` for the default (CORE-028).
-    api_base_url: Option<String>,
-    hash_base_url: Option<String>,
-    cached_token: Option<(String, i64)>,
-    events: Vec<LogEntry>,
-    /// Most events this pass may hash, see `batch_room`.
-    room: usize,
-    next_hash_seq: u32,
-    now_ms: i64,
-}
-
-/// Phase 4: decide whether hash retries should run this tick, and snapshot
-/// everything `execute_hash_retries` needs to make its network calls.
-pub fn plan_hash_retries(
-    state: &mut UploadState,
-    now_ms: i64,
-    screen_active: bool,
-) -> Option<HashRetryPlan> {
-    if state.pending_hash_events.is_empty() {
-        return None;
-    }
-    if !uploads_unlocked(state, screen_active) {
-        return None;
-    }
-    if !state.hash_backoff.ready(now_ms) {
-        return None;
-    }
-    let room = batch_room(state);
-    if room == 0 {
-        return None;
-    }
-    let creds = state.device_credentials.clone()?;
-    Some(HashRetryPlan {
-        room,
-        api_base_url: creds.api_base_url().map(String::from),
-        device_id: creds.device_id,
-        refresh_token: creds.refresh_token,
-        hash_base_url: state
-            .settings
-            .as_ref()
-            .and_then(|s| s.hash_base_url.clone()),
-        cached_token: state.hash_token_cache.clone(),
-        // Drain rather than clone: cheaper, and commit_hash_retries splices
-        // whatever's left back in.
-        events: std::mem::take(&mut state.pending_hash_events),
-        next_hash_seq: state.next_hash_seq,
-        now_ms,
-    })
-}
-
-pub struct HashRetryOutcome {
-    device_id: String,
-    still_pending: Vec<LogEntry>,
-    newly_hashed: Vec<PendingBatchEvent>,
-    next_hash_seq: u32,
-    had_failure: bool,
-    refreshed: Option<(String, DeviceSettings)>, // (hash_token, settings) from a GET /d/device refresh
-    /// The hash server answered 401, so the token must be refreshed before the next try.
-    token_rejected: bool,
-    permanent_failures: Vec<(LogEntry, CoreError)>,
-    /// `(context, message)` pairs for everything that went wrong this pass,
-    /// handed to the daemon for the status page's recent-errors ring
-    /// (CORE-018) — this phase runs without access to state, so it can't
-    /// record them itself.
-    pub errors: Vec<(String, String)>,
-}
-
-/// Phase 5a: the actual network calls, run without holding the state lock.
-pub fn execute_hash_retries<A: ApiTransport>(plan: HashRetryPlan, api: &A) -> HashRetryOutcome {
-    let HashRetryPlan {
-        device_id,
-        refresh_token,
-        api_base_url,
-        hash_base_url,
-        cached_token,
-        events,
-        room,
-        mut next_hash_seq,
-        now_ms,
-    } = plan;
-
-    let mut refreshed: Option<(String, DeviceSettings)> = None;
-    let needs_refresh = match &cached_token {
-        None => true,
-        Some((_, fetched_at)) => now_ms - fetched_at >= HASH_TOKEN_MAX_AGE_MS,
-    };
-    let mut hash_jwt = cached_token.map(|(token, _)| token).unwrap_or_default();
-    if needs_refresh || hash_jwt.is_empty() {
-        match api.get_device_settings(api_base_url.as_deref(), &refresh_token) {
-            Ok(result) => {
-                hash_jwt = result.hash_token.clone();
-                refreshed = Some((result.hash_token, result.settings));
-            }
-            Err(err) => {
-                log_warning(
-                    "failed to refresh hash token, deferring hash retries",
-                    Some(&err),
-                );
-                return HashRetryOutcome {
-                    device_id,
-                    still_pending: events,
-                    newly_hashed: Vec::new(),
-                    next_hash_seq,
-                    had_failure: true,
-                    refreshed: None,
-                    token_rejected: false,
-                    permanent_failures: Vec::new(),
-                    errors: vec![(
-                        "settings_refresh".to_string(),
-                        format!("failed to refresh hash token: {err}"),
-                    )],
-                };
-            }
-        }
-    }
-
-    let unix_time = (now_ms / 1000) as u32;
-    let mut still_pending = Vec::new();
-    let mut newly_hashed = Vec::new();
-    let mut permanent_failures = Vec::new();
-    let mut errors: Vec<(String, String)> = Vec::new();
-    let mut had_failure = false;
-    let mut token_rejected = false;
-    let mut retried = 0usize;
-    let mut stop = false;
-
-    for event in events {
-        if stop || retried >= MAX_HASH_RETRIES_PER_LOOP || newly_hashed.len() >= room {
-            still_pending.push(event);
-            continue;
-        }
-        retried += 1;
-        let encoded = match encode_batch_event(&event) {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                // Counts as a failure so the queue backs off instead of
-                // retrying the same event every tick (CORE-020).
-                had_failure = true;
-                log_warning(
-                    "encode_batch_event failed, keeping event for retry",
-                    Some(&err),
-                );
-                errors.push((
-                    "hash_upload".to_string(),
-                    format!("encoding an event failed: {err}"),
-                ));
-                still_pending.push(event);
-                continue;
-            }
-        };
-        let hash = compute_event_hash(&encoded);
-        let seq = next_hash_seq.saturating_add(1);
-        match api.upload_hash(hash_base_url.as_deref(), &hash_jwt, unix_time, seq, &hash) {
-            Ok(()) => {
-                next_hash_seq = seq;
-                let is_high_risk = event
-                    .risk
-                    .is_some_and(crate::module::lifecycle::is_extra_high_risk);
-                let notify = is_high_risk.then(|| build_notify_payload(&event));
-                let is_screenshot = matches!(event.event, UploadKind::Screenshot { .. });
-                newly_hashed.push(PendingBatchEvent {
-                    ts: event.ts,
-                    risk: event.risk.unwrap_or(0.0),
-                    encoded,
-                    is_screenshot,
-                    notify,
-                    seq: Some(seq),
-                });
-            }
-            Err(err) if err.is_bad_request() => {
-                errors.push((
-                    "hash_upload".to_string(),
-                    format!("hash server rejected an event permanently: {err}"),
-                ));
-                permanent_failures.push((event, err));
-            }
-            Err(err) if err.is_conflict() => {
-                // Our local seq counter is behind the hash server's. seq isn't part
-                // of the hash chain input, so retrying with a fresher seq is safe.
-                had_failure = true;
-                next_hash_seq = seq;
-                log_warning(
-                    "hash upload sequence conflict, advancing local seq and retrying",
-                    Some(&err),
-                );
-                errors.push((
-                    "hash_upload".to_string(),
-                    format!("hash upload sequence conflict, will retry: {err}"),
-                ));
-                still_pending.push(event);
-                stop = true;
-            }
-            Err(err) if err.is_unauthorized() => {
-                // CORE-005: the token has expired or is otherwise refused. Its age is
-                // judged by the local wall clock, which can be set back and make an
-                // expired token look fresh, so drop it and fetch a new one next pass.
-                had_failure = true;
-                token_rejected = true;
-                log_warning(
-                    "hash server rejected the token, refreshing it before retrying",
-                    Some(&err),
-                );
-                errors.push((
-                    "hash_upload".to_string(),
-                    format!("hash server rejected the token, will refresh: {err}"),
-                ));
-                still_pending.push(event);
-                stop = true;
-            }
-            Err(err) => {
-                had_failure = true;
-                log_warning("hash upload failed, will retry", Some(&err));
-                errors.push((
-                    "hash_upload".to_string(),
-                    format!("hash upload failed, will retry: {err}"),
-                ));
-                still_pending.push(event);
-                stop = true;
-            }
-        }
-    }
-
-    HashRetryOutcome {
-        device_id,
-        still_pending,
-        newly_hashed,
-        next_hash_seq,
-        had_failure,
-        refreshed,
-        token_rejected,
-        permanent_failures,
-        errors,
-    }
-}
-
-/// Phase 5c: apply the hash-retry outcome.
-pub fn commit_hash_retries(state: &mut UploadState, outcome: HashRetryOutcome, now_ms: i64) {
-    // Defensive: apply_login/apply_logout only ever run between ticks, never
-    // mid-tick, so this should always match — but drop silently rather than
-    // corrupt a different session's queue if it somehow doesn't.
-    if state
-        .device_credentials
-        .as_ref()
-        .is_none_or(|c| c.device_id != outcome.device_id)
-    {
-        return;
-    }
-
-    // Splice unclaimed events back at the front so anything already queued
-    // (or enqueued by this same tick's other requests) stays behind them.
-    let mut pending = outcome.still_pending;
-    pending.append(&mut state.pending_hash_events);
-    state.pending_hash_events = pending;
-
-    state.pending_batch_events.extend(outcome.newly_hashed);
-    state.next_hash_seq = outcome.next_hash_seq;
-
-    if let Some((hash_token, settings)) = outcome.refreshed {
-        state.hash_token_cache = Some((hash_token, now_ms));
-        state.settings = Some(settings);
-    }
-    if outcome.token_rejected {
-        state.hash_token_cache = None;
-    }
-
-    for (_, err) in &outcome.permanent_failures {
-        log_error(
-            "hash upload failed permanently (400), dropping event",
-            Some(err),
-        );
-    }
-
-    if outcome.had_failure {
-        state.hash_backoff.record_failure(now_ms);
-    } else {
-        state.hash_backoff.record_success();
-    }
 }
 
 // ── Batch upload: plan / execute / commit ──────────────────────────────────
@@ -599,16 +321,15 @@ pub fn plan_batch(
     let settings = state.settings.as_ref().filter(|s| can_capture(s))?;
     let recipients = batch_recipients(settings).ok()?;
 
-    // BATCH-006: the batch holds every hashed event, in the order the hash
-    // server accepted them (the queue's order), or it fails verification.
-    // `batch_room` is what keeps this within MAX_BATCH_ITEMS_PER_UPLOAD.
-    let count = state.pending_batch_events.len();
-    let items = state.pending_batch_events.clone();
-    // CORE-005: send the seqs only when every event has one.
-    let seqs: Option<Vec<u32>> = items.iter().map(|event| event.seq).collect();
-    let (start_seq, end_seq) = seqs
-        .map(|seqs| (seqs.first().copied(), seqs.last().copied()))
-        .unwrap_or_default();
+    // CORE-005: the oldest events, in queue order, up to the batch cap
+    // (BATCH-002). Any left over go in the next batch.
+    let items: Vec<PendingBatchEvent> = state
+        .pending_batch_events
+        .iter()
+        .take(MAX_BATCH_ITEMS_PER_UPLOAD)
+        .cloned()
+        .collect();
+    let count = items.len();
     let start_time_ms = items.iter().map(|event| event.ts).min()?;
     let high_risk_count = items
         .iter()
@@ -635,12 +356,7 @@ pub fn plan_batch(
         medium_risk_count,
         screenshot_count,
         notifications,
-    )
-    .map(|batch| BatchUpload {
-        start_seq,
-        end_seq,
-        ..batch
-    });
+    );
 
     Some(BatchPlan {
         device_id: creds.device_id.clone(),
@@ -665,15 +381,9 @@ pub enum BatchOutcome {
     Deferred {
         device_id: String,
         error: String,
-        /// The batch's `end_seq`, when it was sent and so may have been stored.
-        sent_end_seq: Option<u32>,
-    },
-    /// API-038: the batch began with events an earlier attempt stored.
-    AlreadyStored {
-        device_id: String,
-        error: String,
-        first_seq: u32,
-        seq: u32,
+        /// Fresh settings fetched because the batch could not be built, in
+        /// case a stored recipient key is what is wrong with it (CORE-005).
+        refreshed: Option<DeviceSettings>,
     },
 }
 
@@ -683,9 +393,7 @@ impl BatchOutcome {
     pub fn error(&self) -> Option<(String, String)> {
         match self {
             BatchOutcome::Uploaded { .. } => None,
-            BatchOutcome::LoggedOut { error, .. }
-            | BatchOutcome::Deferred { error, .. }
-            | BatchOutcome::AlreadyStored { error, .. } => {
+            BatchOutcome::LoggedOut { error, .. } | BatchOutcome::Deferred { error, .. } => {
                 Some(("batch_upload".to_string(), error.clone()))
             }
         }
@@ -698,14 +406,17 @@ pub fn execute_batch<A: ApiTransport>(plan: BatchPlan, api: &A) -> BatchOutcome 
         Ok(batch) => batch,
         Err(err) => {
             log_warning("building the batch failed, deferring upload", Some(&err));
+            let refreshed = api
+                .get_device_settings(plan.api_base_url.as_deref(), &plan.refresh_token)
+                .ok()
+                .map(|device| device.settings);
             return BatchOutcome::Deferred {
                 device_id: plan.device_id,
                 error: format!("building the batch failed: {err}"),
-                sent_end_seq: None,
+                refreshed,
             };
         }
     };
-    let end_seq = batch.end_seq;
     match api.upload_batch(plan.api_base_url.as_deref(), &plan.refresh_token, &batch) {
         Ok(response) => {
             tracing::info!(count = plan.count, "batch upload ok");
@@ -726,32 +437,12 @@ pub fn execute_batch<A: ApiTransport>(plan: BatchPlan, api: &A) -> BatchOutcome 
                 error: format!("device deregistered or unauthorized, logging out: {err}"),
             }
         }
-        Err(CoreError::BatchAlreadyStored { first_seq, seq }) => {
-            let error = format!(
-                "batch upload: the server already stored its first events (chain at {first_seq}..={seq})"
-            );
-            tracing::warn!("{error}");
-            BatchOutcome::AlreadyStored {
-                device_id: plan.device_id,
-                error,
-                first_seq,
-                seq,
-            }
-        }
         Err(err) => {
             log_warning("batch upload deferred", Some(&err));
-            // CORE-005: a 4xx means the server did not store the batch.
-            let rejected = matches!(
-                err,
-                CoreError::HttpStatus {
-                    status: 400..=499,
-                    ..
-                }
-            );
             BatchOutcome::Deferred {
                 device_id: plan.device_id,
                 error: format!("batch upload deferred: {err}"),
-                sent_end_seq: if rejected { None } else { end_seq },
+                refreshed: None,
             }
         }
     }
@@ -765,7 +456,6 @@ pub fn commit_batch(state: &mut UploadState, outcome: BatchOutcome, now_ms: i64)
         BatchOutcome::Uploaded { device_id, .. } => device_id,
         BatchOutcome::LoggedOut { device_id, .. } => device_id,
         BatchOutcome::Deferred { device_id, .. } => device_id,
-        BatchOutcome::AlreadyStored { device_id, .. } => device_id,
     };
     if state
         .device_credentials
@@ -780,16 +470,11 @@ pub fn commit_batch(state: &mut UploadState, outcome: BatchOutcome, now_ms: i64)
             count, response, ..
         } => {
             state.pending_batch_events.drain(..count);
-            state.unconfirmed_through_seq = None;
             if state.post_login_proof_batches_remaining > 0 {
                 state.post_login_proof_batches_remaining -= 1;
             }
             state.last_batch_at_ms = Some(now_ms);
-            // A landed batch makes the API reset the hash server's stored state
-            // for this device, so the local seq counter must reset in lockstep.
-            state.next_hash_seq = 0;
             state.settings = Some(response.settings);
-            state.hash_token_cache = Some((response.hash_token, now_ms));
             state.batch_backoff.record_success();
             if state.pending_batch_events.is_empty() {
                 state.force_flush = false;
@@ -798,70 +483,13 @@ pub fn commit_batch(state: &mut UploadState, outcome: BatchOutcome, now_ms: i64)
             false
         }
         BatchOutcome::LoggedOut { .. } => true,
-        BatchOutcome::Deferred { sent_end_seq, .. } => {
-            if let Some(end_seq) = sent_end_seq {
-                state.unconfirmed_through_seq = state.unconfirmed_through_seq.max(Some(end_seq));
+        BatchOutcome::Deferred { refreshed, .. } => {
+            if let Some(settings) = refreshed {
+                state.settings = Some(settings);
             }
             state.batch_backoff.record_failure(now_ms);
             false
         }
-        BatchOutcome::AlreadyStored { first_seq, seq, .. } => {
-            drop_stored_events(state, first_seq, seq, now_ms);
-            state.batch_backoff.record_failure(now_ms);
-            false
-        }
-    }
-}
-
-/// CORE-005: after `batch_already_stored`, drops the events an earlier attempt
-/// stored: those before the chain's `first_seq` (all of them if the chain is
-/// empty), but only ones sent in an attempt that failed. If that drops nothing,
-/// forgets every waiting event's seq so the next attempt is stored unchecked
-/// rather than refused forever.
-fn drop_stored_events(state: &mut UploadState, first_seq: u32, seq: u32, now_ms: i64) {
-    let stored_before = match (seq, first_seq) {
-        (0, _) => u32::MAX,
-        (_, 0) => 0,
-        (_, first) => first,
-    };
-    let sent_through = state.unconfirmed_through_seq;
-    let stored = state
-        .pending_batch_events
-        .iter()
-        .take_while(|event| {
-            event
-                .seq
-                .zip(sent_through)
-                .is_some_and(|(seq, sent)| seq < stored_before && seq <= sent)
-        })
-        .count();
-
-    if stored == 0 {
-        tracing::warn!(
-            first_seq,
-            seq,
-            "batch_already_stored, but no waiting event was sent before; uploading unchecked"
-        );
-        for event in &mut state.pending_batch_events {
-            event.seq = None;
-        }
-        return;
-    }
-
-    tracing::info!(
-        count = stored,
-        "dropping events an earlier batch attempt stored"
-    );
-    state.pending_batch_events.drain(..stored);
-    state.unconfirmed_through_seq = None;
-    // The earlier attempt landed, so count it as the batch it was.
-    if state.post_login_proof_batches_remaining > 0 {
-        state.post_login_proof_batches_remaining -= 1;
-    }
-    state.last_batch_at_ms = Some(now_ms);
-    if state.pending_batch_events.is_empty() {
-        state.force_flush = false;
-        state.bypass_lock = false;
     }
 }
 
@@ -888,7 +516,6 @@ mod tests {
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
                 xwing_pub_key_base64: None,
             }],
-            hash_base_url: None,
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,
@@ -912,7 +539,7 @@ mod tests {
     fn enqueue_without_credentials_is_a_noop() {
         let mut state = UploadState::default();
         enqueue(&mut state, 1_000, 0.0, UploadKind::CaptureFailed);
-        assert!(state.pending_hash_events.is_empty());
+        assert!(state.pending_batch_events.is_empty());
     }
 
     // CORE-005: a heartbeat forces an upload and bypasses the screen-locked hold.
@@ -920,7 +547,7 @@ mod tests {
     fn enqueue_heartbeat_forces_flush_and_bypasses_lock() {
         let mut state = authenticated_state();
         enqueue(&mut state, 1_000, 0.0, UploadKind::Heartbeat);
-        assert_eq!(state.pending_hash_events.len(), 1);
+        assert_eq!(state.pending_batch_events.len(), 1);
         assert!(state.force_flush);
         assert!(state.bypass_lock);
     }
@@ -941,22 +568,42 @@ mod tests {
         assert!(!state.bypass_lock);
     }
 
-    // CORE-005: a hashed event moves on to the batch queue (BATCH-006).
+    // CORE-005: an enqueued event is encoded right away and waits in the batch queue.
     #[test]
-    fn hash_retry_round_trip_moves_event_into_batch_queue() {
+    fn enqueued_event_is_encoded_into_the_batch_queue() {
         let mut state = authenticated_state();
         enqueue(&mut state, 1_000, 0.0, UploadKind::CaptureFailed);
-
-        let api = MockApiClient::new();
-        let plan = plan_hash_retries(&mut state, 1_000, true).expect("expected a hash plan");
-        let outcome = execute_hash_retries(plan, &api);
-        assert!(outcome.still_pending.is_empty());
-        assert_eq!(outcome.newly_hashed.len(), 1);
-        commit_hash_retries(&mut state, outcome, 1_000);
-
-        assert!(state.pending_hash_events.is_empty());
         assert_eq!(state.pending_batch_events.len(), 1);
-        assert_eq!(state.next_hash_seq, 1);
+        assert_eq!(state.pending_batch_events[0].ts, 1_000);
+        assert!(!state.pending_batch_events[0].encoded.is_empty());
+    }
+
+    // CORE-005: a state file from before 0.2 loads, keeps its queued events
+    // in order (encoded ones first) and ignores the hash-server fields.
+    #[test]
+    fn state_from_before_0_2_keeps_its_queued_events_in_order() {
+        let old = serde_json::json!({
+            "pending_batch_events": [
+                {"ts": 1, "risk": 0.0, "encoded": [1], "is_screenshot": false, "notify": null, "seq": 4}
+            ],
+            "pending_hash_events": [
+                {"ts": 2, "risk": 0.1, "type": "capture_failed"}
+            ],
+            "last_batch_at_ms": 7,
+            "next_hash_seq": 5,
+            "unconfirmed_through_seq": 4,
+            "hash_backoff": {"next_attempt_at_ms": 9, "current_backoff_ms": 2000},
+            "batch_backoff": {"next_attempt_at_ms": 0, "current_backoff_ms": 0},
+            "hash_token_cache": ["token", 123],
+            "force_flush": true,
+            "bypass_lock": false
+        });
+        let mut state: UploadState = serde_json::from_value(old).expect("old state loads");
+        state.migrate_legacy_queue();
+        let ts: Vec<i64> = state.pending_batch_events.iter().map(|e| e.ts).collect();
+        assert_eq!(ts, vec![1, 2]);
+        assert_eq!(state.last_batch_at_ms, Some(7));
+        assert!(state.force_flush);
     }
 
     // CORE-005: no batch is uploaded while the screen is locked.
@@ -964,7 +611,6 @@ mod tests {
     fn batch_plan_none_when_lock_gate_blocks_and_not_bypassed() {
         let mut state = authenticated_state();
         state.pending_batch_events.push(PendingBatchEvent {
-            seq: None,
             ts: 0,
             risk: 0.0,
             encoded: vec![1, 2, 3],
@@ -979,7 +625,6 @@ mod tests {
     fn batch_upload_round_trip_drains_queue_and_advances_state() {
         let mut state = authenticated_state();
         state.pending_batch_events.push(PendingBatchEvent {
-            seq: None,
             ts: 0,
             risk: 0.0,
             encoded: vec![1, 2, 3],
@@ -994,12 +639,10 @@ mod tests {
         let should_logout = commit_batch(&mut state, outcome, 1_000);
         assert!(!should_logout);
         assert!(state.pending_batch_events.is_empty());
-        assert_eq!(state.next_hash_seq, 0);
     }
 
     fn pending_batch_event() -> PendingBatchEvent {
         PendingBatchEvent {
-            seq: None,
             ts: 0,
             risk: 0.0,
             encoded: vec![1, 2, 3],
@@ -1008,72 +651,27 @@ mod tests {
         }
     }
 
-    /// CORE-005: a token the hash server refuses is dropped, so the next pass
-    /// fetches a new one even though the cached one doesn't look old yet.
+    /// CORE-005, BATCH-002: a batch holds at most 200 events, oldest first, and
+    /// the rest go in the next one.
     #[test]
-    fn rejected_hash_token_is_refreshed_before_the_next_try() {
+    fn a_batch_holds_at_most_the_cap_and_the_rest_wait() {
         let mut state = authenticated_state();
-        state.hash_token_cache = Some(("token".into(), 1_000));
-        enqueue(&mut state, 1_000, 0.0, UploadKind::CaptureFailed);
-        let api = MockApiClient::new();
-        api.program_hash(Err(CoreError::http_status(401, "token expired")));
-
-        let plan = plan_hash_retries(&mut state, 2_000, true).expect("an event to hash");
-        let outcome = execute_hash_retries(plan, &api);
-        commit_hash_retries(&mut state, outcome, 2_000);
-        assert!(api.state().get_device_settings_calls.is_empty());
-        assert!(state.hash_token_cache.is_none());
-        assert_eq!(state.pending_hash_events.len(), 1);
-
-        let plan = plan_hash_retries(&mut state, 3_000, true).expect("the event is still pending");
-        let outcome = execute_hash_retries(plan, &api);
-        commit_hash_retries(&mut state, outcome, 3_000);
-        assert_eq!(api.state().get_device_settings_calls.len(), 1);
-        assert!(state.hash_token_cache.is_some());
-        assert!(state.pending_hash_events.is_empty());
-    }
-
-    /// CORE-005: hashing stops at the batch cap, so a batch always holds
-    /// everything the hash server's state covers (BATCH-006).
-    #[test]
-    fn hashing_stops_at_the_batch_cap_and_resumes_after_the_batch_uploads() {
-        let mut state = authenticated_state();
-        state.hash_token_cache = Some(("token".into(), 1_000));
         state.last_batch_at_ms = None;
         state
             .pending_batch_events
-            .resize(MAX_BATCH_ITEMS_PER_UPLOAD - 1, pending_batch_event());
-        for _ in 0..3 {
-            enqueue(&mut state, 1_000, 0.0, UploadKind::CaptureFailed);
-        }
+            .resize(MAX_BATCH_ITEMS_PER_UPLOAD + 5, pending_batch_event());
         let api = MockApiClient::new();
-
-        let plan = plan_hash_retries(&mut state, 1_000, true).expect("room for one more");
-        let outcome = execute_hash_retries(plan, &api);
-        commit_hash_retries(&mut state, outcome, 1_000);
-        assert_eq!(api.state().hash_uploads.len(), 1);
-        assert_eq!(state.pending_batch_events.len(), MAX_BATCH_ITEMS_PER_UPLOAD);
-        assert_eq!(state.pending_hash_events.len(), 2);
-
-        assert!(plan_hash_retries(&mut state, 1_000, true).is_none());
-        assert_eq!(state.pending_hash_events.len(), 2);
-        assert!(
-            next_hash_attempt_at_ms(&state, true).is_none(),
-            "a full batch must not schedule a hash wakeup (CORE-020)"
-        );
 
         let plan = plan_batch(&state, 1_000, 60_000, true).expect("a full batch is due");
         let outcome = execute_batch(plan, &api);
         assert!(!commit_batch(&mut state, outcome, 1_000));
-        assert!(state.pending_batch_events.is_empty());
-
-        assert!(plan_hash_retries(&mut state, 1_000, true).is_some());
+        assert_eq!(state.pending_batch_events.len(), 5);
     }
 
-    /// BATCH-006: the payload keeps hash order even when timestamps disagree
+    /// BATCH-002: the payload keeps queue order even when timestamps disagree
     /// with it, and `start_time` is still the earliest event.
     #[test]
-    fn batch_keeps_hash_order_when_timestamps_are_out_of_order() {
+    fn batch_keeps_queue_order_when_timestamps_are_out_of_order() {
         use aes_gcm::aead::{Aead, KeyInit};
         use aes_gcm::{Aes256Gcm, Nonce};
         use base64::Engine;
@@ -1092,7 +690,6 @@ mod tests {
         state.last_batch_at_ms = None;
         for (ts, encoded) in [(300, vec![3]), (100, vec![1]), (200, vec![2])] {
             state.pending_batch_events.push(PendingBatchEvent {
-                seq: None,
                 ts,
                 risk: 0.0,
                 encoded,
@@ -1141,7 +738,6 @@ mod tests {
     fn batch_that_fails_to_build_backs_off_without_calling_the_api() {
         let mut state = authenticated_state();
         state.pending_batch_events.push(PendingBatchEvent {
-            seq: None,
             ts: 0,
             risk: 0.0,
             encoded: vec![1, 2, 3],
@@ -1166,7 +762,7 @@ mod tests {
         );
     }
 
-    // CORE-005, API-038: event_counts use the rounded risk percentage.
+    // CORE-005: event_counts use the rounded risk percentage.
     /// The medium/high counts use the rounded percentage, like the web app's
     /// "N% concern (Level)" label, so a digest never disagrees with the log feed.
     #[test]
@@ -1192,7 +788,6 @@ mod tests {
     fn commit_ignores_outcome_from_a_stale_session() {
         let mut state = authenticated_state();
         state.pending_batch_events.push(PendingBatchEvent {
-            seq: None,
             ts: 0,
             risk: 0.0,
             encoded: vec![1, 2, 3],

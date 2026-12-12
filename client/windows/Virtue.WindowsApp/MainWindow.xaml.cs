@@ -1279,7 +1279,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            var waiting = status.PendingHashCount + status.PendingBatchCount;
+            var waiting = status.PendingBatchCount;
             rows.Add(new RowSpec(signedIn ? StatusKind.Good : StatusKind.Neutral, "Waiting to upload", waiting.ToString()));
         }
 
@@ -1338,11 +1338,9 @@ public sealed partial class MainWindow : Window
             ("Device name", DisplayOrPlaceholder(status?.DeviceName)),
             ("Device ID", DisplayOrPlaceholder(ViewModel.DeviceId)),
             ("API URL", string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? "<unknown>" : status!.ApiBaseUrl!),
-            ("Hash base URL", string.IsNullOrWhiteSpace(status?.HashBaseUrl) ? "<default>" : status!.HashBaseUrl!),
             ("Capture interval", status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : "<unknown>"),
             ("Batch window", status?.BatchWindowSeconds is long batch ? $"{batch}s" : "<unknown>"),
             ("Last upload", FormatTimestamp(status?.LastBatchAtMs)),
-            ("Waiting for hash", (status?.PendingHashCount ?? 0).ToString()),
             ("Waiting in batch", (status?.PendingBatchCount ?? 0).ToString()),
             ("Pending requests", ViewModel.PendingRequestCount.ToString()),
             ("Monitor state", ViewModel.MonitorStateDisplay),

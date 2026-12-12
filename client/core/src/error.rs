@@ -30,7 +30,7 @@ pub enum CoreError {
     Base64(#[from] base64::DecodeError),
     #[error("argon2 error: {0}")]
     Argon2(String),
-    /// A failure reply from the API or hash server (CORE-026). `code` is the
+    /// A failure reply from the API (CORE-026). `code` is the
     /// server's, or `None` when the reply had none, as from a proxy.
     /// `message` is always a sentence for a person: the
     /// server's, or the generic one for the status. `Display` is developer
@@ -42,13 +42,6 @@ pub enum CoreError {
         message: String,
         details: Option<String>,
     },
-    /// API-038: the batch begins with events the server already stored, whose
-    /// response was lost. The hash chain now starts at `first_seq` (0 if not
-    /// known) and ends at `seq` (0 if empty).
-    #[error(
-        "the server already stored this batch's first events (its chain is at {first_seq}..={seq})"
-    )]
-    BatchAlreadyStored { first_seq: u32, seq: u32 },
     #[error("service has not been authenticated")]
     NotAuthenticated,
     #[error("service has already been shut down")]
@@ -275,10 +268,6 @@ impl CoreError {
 
     pub fn is_bad_request(&self) -> bool {
         matches!(self, Self::HttpStatus { status: 400, .. })
-    }
-
-    pub fn is_conflict(&self) -> bool {
-        matches!(self, Self::HttpStatus { status: 409, .. })
     }
 }
 

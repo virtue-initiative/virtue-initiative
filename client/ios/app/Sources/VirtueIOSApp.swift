@@ -602,7 +602,7 @@ private struct StatusDetailsView: View {
     }
 
     private var screenshotsSection: some View {
-        let pending = (status?.pendingHashCount ?? 0) + (status?.pendingBatchCount ?? 0)
+        let pending = status?.pendingBatchCount ?? 0
         return Section("Screenshots") {
             if let ms = status?.lastScreenshotAtMs {
                 DetailRow(
@@ -663,7 +663,6 @@ private struct StatusDetailsView: View {
                 DetailRow(label: "Device ID", value: coordinator.deviceId)
                 DetailRow(
                     label: "API URL", value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
-                DetailRow(label: "Hash base URL", value: status?.hashBaseUrl ?? "<default>")
                 DetailRow(
                     label: "Capture interval",
                     value: status?.captureIntervalSeconds.map { "\($0)s" }
@@ -675,7 +674,6 @@ private struct StatusDetailsView: View {
                         ?? "\(VirtueShared.defaultBatchWindowSeconds)s"
                 )
                 DetailRow(label: "Build", value: VirtueShared.buildLabel)
-                DetailRow(label: "Waiting for hash", value: "\(status?.pendingHashCount ?? 0)")
                 DetailRow(label: "Waiting in batch", value: "\(status?.pendingBatchCount ?? 0)")
                 DetailRow(label: "Pending requests", value: "\(coordinator.pendingRequestCount)")
                 DetailRow(label: "Last loop", value: coordinator.lastCoreLoop)

@@ -128,7 +128,6 @@ pub fn wait_for_upload(
 fn uploaded(before: &ServiceStatus, current: &ServiceStatus) -> bool {
     current.last_batch_at_ms.is_some()
         && current.last_batch_at_ms != before.last_batch_at_ms
-        && current.pending_hash_count == 0
         && current.pending_batch_count == 0
 }
 
@@ -199,7 +198,7 @@ mod tests {
     fn a_batch_that_left_events_behind_is_not_an_upload_yet() {
         let before = status_at(Some(1_000), Some(2_000));
         let mut landed_but_queued = status_at(Some(5_000), Some(6_000));
-        landed_but_queued.pending_hash_count = 1;
+        landed_but_queued.pending_batch_count = 1;
         let (outcome, _) = run(&before, vec![landed_but_queued], Duration::from_millis(0));
         assert_eq!(outcome, ForcedCaptureOutcome::Pending);
     }

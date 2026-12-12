@@ -25,7 +25,7 @@ loop(persisted state):
 
 ## CORE-020 Wakeup scheduling
 
-The wakeup time picked at the end of a tick MUST be the earliest time at which scheduled work can make progress: the next screenshot draw, the next heartbeat, the pending batch becoming eligible to upload (its batch interval elapsing, or immediately when it is otherwise ready to send, e.g. a forced flush), a hash/batch retry backoff expiring, or the next DNS filter check (CORE-029). Pending work that is held by a condition no timer can clear (e.g. uploads held while the screen is locked, or no device credentials or settings) MUST NOT pull the wakeup time earlier; it waits for the next wakeup or client request instead.
+The wakeup time picked at the end of a tick MUST be the earliest time at which scheduled work can make progress: the next screenshot draw, the next heartbeat, the pending batch becoming eligible to upload (its batch interval elapsing, or immediately when it is otherwise ready to send, e.g. a forced flush), a batch retry backoff expiring, or the next DNS filter check (CORE-029). Pending work that is held by a condition no timer can clear (e.g. uploads held while the screen is locked, or no device credentials or settings) MUST NOT pull the wakeup time earlier; it waits for the next wakeup or client request instead.
 
 The loop MUST NOT run a tick before the wakeup time unless a client request was applied. It MAY wake before the wakeup time (e.g. to bound how far a platform timer can drift across a system suspend), but MUST then go back to waiting without running a tick.
 
@@ -98,13 +98,11 @@ The skin tone score MUST be 0 for an image with no skin-toned pixels (e.g. all w
 
 Requests SHOULD be queued to be uploaded in a batch.
 
-See /api/SPEC.md and /hash-server/SPEC.md for details on the format.
+See /api/SPEC.md for details on the format.
 
-Both hash server uploads and batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately. The first wait MUST be 1 second and each further failure MUST double it, up to 20 minutes, with up to 250 milliseconds of jitter added. After a success the next wait MUST start from 1 second again.
+Batch uploads MUST be stored in the state object and retried with exponentional backoff on each wakeup. A batch that cannot be built MUST back off in the same way rather than be retried immediately. The first wait MUST be 1 second and each further failure MUST double it, up to 20 minutes, with up to 250 milliseconds of jitter added. After a success the next wait MUST start from 1 second again.
 
-Each hash upload MUST carry the daemon's time in whole seconds as `unix_time` (HASH-006). If the hash server rejects an event with a 400, the daemon MUST drop it. On a 409, it MUST retry the event with a higher `seq`.
-
-The first 3 batches after a login MUST upload without waiting for the batch interval. A batch the server turns out to have stored already counts as one of them.
+The first 3 batches after a login MUST upload without waiting for the batch interval.
 
 While no device credentials are stored, events MUST NOT be queued.
 
@@ -112,26 +110,21 @@ A batch MUST NOT be uploaded while the screen is locked or a screensaver is acti
 
 An event with a risk of 90% or more, rounded to a whole percent, MUST force the next batch to upload without waiting for the batch interval. A `heartbeat` MUST do the same and MUST also bypass the screen-locked hold. In the batch's `event_counts` (API-038), an event MUST count as `high` at 70% or more and as `medium` from 40% to below 70%, using the same rounded percentage, so that the counts agree with the labels the web app shows.
 
-A batch MUST hold every event hashed since the last batch, in the order they were hashed (BATCH-006). Once 200 hashed events are waiting for a batch, the daemon MUST NOT upload more hashes until that batch has uploaded.
+A batch MUST hold the waiting events in the order they were queued, and no more than 200 of them (BATCH-002). While 200 or more are waiting, the next batch MUST NOT wait for the batch interval, and the events beyond the 200 MUST go out in the batch after it. An event that cannot be encoded MUST be dropped and logged, rather than hold up the events behind it.
 
-The daemon MUST keep the hash server `seq` of each hashed event, and MUST send a batch's first and last as `start_seq` and `end_seq` (API-038) whenever every event in it has one. A batch upload can be stored with only its response lost, and the daemon keeps hashing while it retries, so these let the server say which events it already has:
+The daemon MUST NOT hash events, MUST NOT send anything to `hash_base_url`, and MUST NOT send `start_seq`, `end_seq` or any other field of the hash chain that versions before 0.2 sent (API-038). It MUST ignore `hash_base_url` and `hash_token` in the device settings (API-002) and `batch_already_stored` and `hash_chain_moved` codes, which the API no longer sends. A batch whose response was lost is uploaded again, and the server stores it twice (API-038).
 
-- On `batch_already_stored`, the daemon MUST drop the events whose `seq` is below the response's `first_seq` (every event, if its `seq` is 0), but only those it sent in an earlier attempt that may have been stored: one with no response, or a 5xx. A 4xx response means the batch was not stored, so it MUST NOT count. The daemon MUST retry the rest. If that drops nothing, the daemon MUST forget the `seq` of every waiting event, so the next attempt is stored without the check (and fails verification) rather than being refused forever.
-- On `hash_chain_moved`, the daemon MUST retry as after any other failure.
-
-The daemon MUST NOT hold hash uploads while it retries a batch, beyond the 200-event limit above.
+The daemon MUST read a state file written by a version before 0.2. Such a file holds events that were hashed and are waiting for a batch, in their encoded form, and events that were not yet hashed. The upgrade step from state version 2 to 3 (CORE-016) MUST put the others after the encoded ones in one queue, so the daemon uploads them in that order, and the daemon MUST ignore the fields of the hash chain (the sequence number, the token and the backoff). It MUST NOT write those fields again.
 
 The daemon MUST log the device out (CORE-009) when a batch upload is answered with HTTP 401 and `code` `invalid_session`, or with HTTP 404 and `code` `device_not_found` (API-003, API-038). It MUST NOT log out on a 401 or 404 with any other code, or with no `code` at all.
 
-> Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object
+> Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object. When a batch cannot be built, for example because a stored recipient key is unusable, the daemon SHOULD also refresh them, since no upload would otherwise bring new ones.
 
 The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.
 
 The daemon MUST save `feature_flags` from the device settings with the rest of the settings, and MUST treat every flag as off until settings have been fetched (see /api/SPEC.md API-061).
 
 The daemon MUST send its version, from `client/version.properties`, in the `X-Virtue-Version` header of every API request, and MUST save `announcement` from the device settings with the rest of the settings (API-068).
-
-The hash server token returned with the device settings is valid for 2 hours (see /api/SPEC.md API-002). The daemon SHOULD keep using it until shortly before it expires, and MUST NOT refresh it on a schedule shorter than the batch interval. If the hash server rejects the token as unauthorized, the daemon MUST fetch a new one before its next hash upload.
 
 ## CORE-006 Other events
 
@@ -199,11 +192,11 @@ status() -> {
   is_authenticated, is_running,
   monitoring_stopped, monitoring_stopped_at_ms,
   account_email, device_id, device_name, partner_count,
-  pending_hash_count, pending_batch_count, pending_request_count,
+  pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, capture_failing, last_batch_at_ms,
   headline, recent_errors,
-  api_base_url, web_app_url, remembered_server, hash_base_url, capture_interval_seconds, batch_window_seconds,
+  api_base_url, web_app_url, remembered_server, capture_interval_seconds, batch_window_seconds,
   announcement, protocol_version
 }
 ```
@@ -214,7 +207,7 @@ MUST return, without blocking on the loop:
 - `monitoring_stopped` / `monitoring_stopped_at_ms` — whether monitoring is stopped (CORE-033), and when the stop began. The time MUST be absent while monitoring is not stopped, and MAY be absent for a stop recorded by a client from before this rule.
 - `account_email`, `device_id`, `device_name` — the account and device this install is registered as, where known.
 - `partner_count` — the number of partners this device wraps batch keys for: the number of wrapping keys minus the owner's own key. MUST be absent when device settings have never been fetched, which is distinct from a count of zero.
-- `pending_hash_count` / `pending_batch_count` — the number of events waiting to be uploaded to the hash server, and the number waiting to go out in a batch. `pending_request_count` is retained as the coarser combined figure.
+- `pending_batch_count` — the number of events waiting to go out in a batch. `pending_request_count` is retained for clients that read it and MUST equal `pending_batch_count`.
 - `last_loop_at_ms` — the timestamp of the last completed tick (if any).
 - `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
 - `capture_failing` — see CORE-006.
@@ -224,7 +217,7 @@ MUST return, without blocking on the loop:
 - `api_base_url` — the API the current session uses (CORE-028), or the build's default when there is no session or it uses the default.
 - `web_app_url` — the web app URL the chosen server reported (CORE-028). MUST be absent when the session uses the build's default server or there is no session.
 - `remembered_server` — the server of the last successful login (CORE-008), kept across logout so a sign-in form can offer it again. MUST be absent when that login gave no `server`.
-- `hash_base_url`, `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
+- `capture_interval_seconds`, `batch_window_seconds` — the effective configuration this build is running with, for the diagnostics/advanced section of a client's status page.
 - `announcement` — the `DeviceAnnouncement` from the last device settings fetched (API-068), for the client to show (CLIENT-033). MUST be absent when those settings had none or have never been fetched.
 - `protocol_version` — the version of the CORE-030 requests and replies this core speaks. A status without it comes from a core older than CORE-030 and MUST be read as version 0.
 
@@ -246,7 +239,7 @@ MUST end a stop (CORE-033), so capture and tamper detection (CORE-002) resume, a
 
 `queue_upload(upload)`
 
-MUST enqueue the given event directly for hashing and batch upload, bypassing the daemon's own capture/lifecycle logic.
+MUST enqueue the given event directly for batch upload, bypassing the daemon's own capture/lifecycle logic.
 
 ### CORE-013 flush_batch_now
 
@@ -297,7 +290,7 @@ For a client's status page to be useful, the daemon MUST retain the following in
 - `last_screenshot_attempt_at_ms` — the time of the most recent tick at which a screenshot was due and acted on, whether it resulted in an upload, a skip, or a failure.
 - `last_screenshot_at_ms` — the time of the most recent screenshot that was actually captured and enqueued for upload.
 - `last_skip_reason` — why the most recent attempt did not produce a screenshot (see CORE-003's gates, plus capture failure). It MUST be cleared as soon as an attempt succeeds, so a stale reason cannot outlive the condition that caused it.
-- `recent_errors` — a bounded, newest-first ring of the most recent errors the daemon hit (capture, hash upload, batch upload, settings refresh, state persistence), each with the time it occurred, a short stable context identifier, and the error's message. The ring MUST be capped (20 entries) so state cannot grow without bound, and MUST survive a restart, since a client whose daemon has just crashed and restarted is exactly when this is worth reading.
+- `recent_errors` — a bounded, newest-first ring of the most recent errors the daemon hit (capture, batch upload, settings refresh, state persistence), each with the time it occurred, a short stable context identifier, and the error's message. The ring MUST be capped (20 entries) so state cannot grow without bound, and MUST survive a restart, since a client whose daemon has just crashed and restarted is exactly when this is worth reading.
 
 ## CORE-019 Repeated restart detection
 
@@ -376,9 +369,9 @@ A local failure's details SHOULD hold the underlying error.
 
 ## CORE-026 API error messages
 
-When the API or the hash server replies with a non-2xx status, the error reported to the caller (CORE-032) MUST be read from the body:
+When the API replies with a non-2xx status, the error reported to the caller (CORE-032) MUST be read from the body:
 
-- When the body is a JSON object with a non-empty string `code` and a non-empty string `message` or `error` (`message` first: the hash server sends it (HASH-002), the API sends `error` (API-075)), the error MUST carry that `code`, that text as its message, and the body's `details`, if any, as its details. The texts `Bad Request`, `Unauthorized` and `Not found`, which the API keeps only for released clients (API-075), MUST be replaced by the generic sentence below.
+- When the body is a JSON object with a non-empty string `code` and a non-empty string `message` or `error` (`message` first, then `error`, which is what the API sends (API-075)), the error MUST carry that `code`, that text as its message, and the body's `details`, if any, as its details. The texts `Bad Request`, `Unauthorized` and `Not found`, which the API keeps only for released clients (API-075), MUST be replaced by the generic sentence below.
 - Otherwise, as with a proxy's error page, the error MUST have the code `server_error` and a generic sentence for the status as its message: "The server had a problem. Try again later." for a 5xx status, and "The server could not complete this request. Try again later." for any other. Its details MUST be the body text, or the status code and its reason phrase (e.g. `HTTP 502 Bad Gateway`) when the body is missing or empty.
 
 Validation `details` MUST NOT be used as the message.

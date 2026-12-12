@@ -741,10 +741,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
                 .map(|ms| format_age(now_ms - ms))
                 .unwrap_or_else(|| "None yet".to_string()),
         );
-        row(
-            "waiting to upload",
-            &(status.pending_hash_count + status.pending_batch_count).to_string(),
-        );
+        row("waiting to upload", &status.pending_batch_count.to_string());
         let errors = status.recent_errors.len();
         row(
             "recent errors",
@@ -798,7 +795,6 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     );
 
     section("Queues");
-    row("waiting for hash", &status.pending_hash_count.to_string());
     row("waiting in batch", &status.pending_batch_count.to_string());
     row("last batch upload", &timestamp(status.last_batch_at_ms));
 
@@ -848,13 +844,6 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     section("Advanced");
     row("device id", status.device_id.as_deref().unwrap_or(&none));
     row("api url", &status.api_base_url);
-    row(
-        "hash base url",
-        status
-            .hash_base_url
-            .as_deref()
-            .unwrap_or(&style::dim("<default>")),
-    );
     row(
         "capture interval",
         &format!("{}s", status.capture_interval_seconds),

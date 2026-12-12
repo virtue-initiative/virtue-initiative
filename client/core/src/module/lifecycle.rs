@@ -432,16 +432,16 @@ mod tests {
 
     fn late_wakeup_alert_count(upload: &UploadState) -> usize {
         upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .filter(|e| matches!(e.event, UploadKind::ScreenshotMissed))
             .count()
     }
 
     fn has_user_start_event(upload: &UploadState) -> bool {
         upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .any(|e| matches!(e.event, UploadKind::UserStart))
     }
 
@@ -727,8 +727,8 @@ mod tests {
         let mut upload = upload_with_credentials();
         note_user_stop(&mut state, &mut upload, 1_000, "test");
         let entry = upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .find(|e| matches!(e.event, UploadKind::UserStop))
             .expect("expected a UserStop alert");
         assert!(entry.risk.unwrap() >= EXTRA_HIGH_RISK);
@@ -756,8 +756,8 @@ mod tests {
 
     fn system_event(upload: &UploadState, utc_ms: i64, login: bool) -> Option<f32> {
         upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .find_map(|e| match &e.event {
                 UploadKind::SystemLogin { utc_ms: seen } if login && *seen == utc_ms => e.risk,
                 UploadKind::SystemLogout { utc_ms: seen } if !login && *seen == utc_ms => e.risk,
@@ -779,7 +779,7 @@ mod tests {
 
         note_session_events(&mut state, &mut upload, SessionTimes::read(&hooks), 1_500);
 
-        assert!(upload.pending_hash_events.is_empty());
+        assert!(upload.pending_batch_events.is_empty());
         assert_eq!(state.last_seen_login_ms, Some(1_000));
         assert_eq!(state.last_seen_logout_ms, Some(2_000));
     }
@@ -830,11 +830,11 @@ mod tests {
         hooks.set_last_logout(Some(2_000));
 
         note_session_events(&mut state, &mut upload, SessionTimes::read(&hooks), 1_500);
-        let count_after_first = upload.pending_hash_events.len();
+        let count_after_first = upload.pending_batch_events.len();
         note_session_events(&mut state, &mut upload, SessionTimes::read(&hooks), 3_000);
 
         assert_eq!(
-            upload.pending_hash_events.len(),
+            upload.pending_batch_events.len(),
             count_after_first,
             "an unchanged login/logout time must not send a duplicate event"
         );
@@ -936,8 +936,8 @@ mod tests {
             Some("android_pause_button")
         );
         let stops = upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .filter(|e| matches!(e.event, UploadKind::UserStop))
             .count();
         assert_eq!(stops, 1);
@@ -947,8 +947,8 @@ mod tests {
 
     fn repeated_restarts_alert_count(upload: &UploadState) -> usize {
         upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .filter(|e| matches!(e.event, UploadKind::RepeatedRestarts { .. }))
             .count()
     }
@@ -977,8 +977,8 @@ mod tests {
         assert_eq!(repeated_restarts_alert_count(&upload), 1);
         assert!(state.restart_times.is_empty());
         let entry = upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .find(|e| matches!(e.event, UploadKind::RepeatedRestarts { .. }))
             .unwrap();
         assert!(entry.risk.unwrap() >= EXTRA_HIGH_RISK);
@@ -1090,7 +1090,7 @@ mod tests {
         };
         note_session_events(&mut state, &mut upload, at(10_000), 20_000);
         note_session_events(&mut state, &mut upload, at(11_000), 20_000);
-        assert!(upload.pending_hash_events.is_empty());
+        assert!(upload.pending_batch_events.is_empty());
 
         note_session_events(&mut state, &mut upload, at(11_001), 20_000);
         assert!(system_event(&upload, 11_001, true).is_some());

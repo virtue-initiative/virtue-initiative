@@ -37,7 +37,6 @@ pub struct MockApiState {
     /// there is no standalone notify method anymore, so this records what the
     /// batch carried rather than a separate API call.
     pub notify_calls: Vec<NotifyCall>,
-    pub hash_uploads: Vec<HashCall>,
     /// Every address `resolve_server` was asked about.
     pub resolve_server_calls: Vec<String>,
     /// The `api_base_url` each main-API call was sent to, with the method's
@@ -51,12 +50,10 @@ pub struct MockApiState {
     pub register_device_responses: VecDeque<CoreResult<RegisteredDevice>>,
     pub get_device_settings_responses: VecDeque<CoreResult<DeviceState>>,
     pub batch_responses: VecDeque<CoreResult<UploadedBatchResponse>>,
-    pub hash_responses: VecDeque<CoreResult<()>>,
 
     // --- default values used when the canned queue is empty ---
     pub default_device_id: String,
     pub default_refresh_token: String,
-    pub default_hash_token: String,
     pub default_device_settings: DeviceSettings,
     batch_id_counter: u64,
     /// When set, every successful call answers with the server's time:
@@ -106,15 +103,6 @@ pub struct BugReportCall {
     pub logs: Option<Vec<u8>>,
 }
 
-#[derive(Debug, Clone)]
-pub struct HashCall {
-    pub hash_base_url: Option<String>,
-    pub hash_jwt: String,
-    pub unix_time: u32,
-    pub seq: u32,
-    pub content_hash: [u8; 32],
-}
-
 impl Default for MockApiState {
     fn default() -> Self {
         Self {
@@ -123,7 +111,6 @@ impl Default for MockApiState {
             get_device_settings_calls: Vec::new(),
             batch_uploads: Vec::new(),
             notify_calls: Vec::new(),
-            hash_uploads: Vec::new(),
             resolve_server_calls: Vec::new(),
             api_base_urls: Vec::new(),
             bug_reports: Vec::new(),
@@ -133,11 +120,9 @@ impl Default for MockApiState {
             register_device_responses: VecDeque::new(),
             get_device_settings_responses: VecDeque::new(),
             batch_responses: VecDeque::new(),
-            hash_responses: VecDeque::new(),
 
             default_device_id: "mock-device".to_string(),
             default_refresh_token: "mock-refresh-token".to_string(),
-            default_hash_token: "mock-hash-token".to_string(),
             default_device_settings: DeviceSettings {
                 device_id: "mock-device".to_string(),
                 name: "mock device".to_string(),
@@ -148,7 +133,6 @@ impl Default for MockApiState {
                     pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string(),
                     xwing_pub_key_base64: None,
                 }],
-                hash_base_url: None,
                 feature_flags: Vec::new(),
                 announcement: None,
                 dns_filter_domain: None,
@@ -191,10 +175,6 @@ impl MockApiClient {
 
     pub fn program_batch(&self, response: CoreResult<UploadedBatchResponse>) {
         self.state().batch_responses.push_back(response);
-    }
-
-    pub fn program_hash(&self, response: CoreResult<()>) {
-        self.state().hash_responses.push_back(response);
     }
 
     /// From now on, every successful call reports the server's time as
@@ -300,7 +280,6 @@ impl ApiTransport for MockApiClient {
                     server: None,
                 },
                 settings: state.default_device_settings.clone(),
-                hash_token: state.default_hash_token.clone(),
             })
         };
         if response.is_ok() {
@@ -326,7 +305,6 @@ impl ApiTransport for MockApiClient {
         } else {
             Ok(DeviceState {
                 settings: state.default_device_settings.clone(),
-                hash_token: state.default_hash_token.clone(),
             })
         };
         if response.is_ok() {
@@ -356,7 +334,6 @@ impl ApiTransport for MockApiClient {
             Ok(UploadedBatchResponse {
                 id: format!("mock-batch-{}", state.batch_id_counter),
                 settings: state.default_device_settings.clone(),
-                hash_token: state.default_hash_token.clone(),
             })
         };
         // Notify only counts once the batch actually lands (mirrors what the
@@ -369,29 +346,6 @@ impl ApiTransport for MockApiClient {
                     payload: payload.clone(),
                 });
             }
-        }
-        response
-    }
-
-    fn upload_hash(
-        &self,
-        hash_base_url: Option<&str>,
-        hash_jwt: &str,
-        unix_time: u32,
-        seq: u32,
-        content_hash: &[u8; 32],
-    ) -> CoreResult<()> {
-        let mut state = self.state();
-        state.hash_uploads.push(HashCall {
-            hash_base_url: hash_base_url.map(String::from),
-            hash_jwt: hash_jwt.to_string(),
-            unix_time,
-            seq,
-            content_hash: *content_hash,
-        });
-        let response = state.hash_responses.pop_front().unwrap_or(Ok(()));
-        if response.is_ok() {
-            state.note_response();
         }
         response
     }

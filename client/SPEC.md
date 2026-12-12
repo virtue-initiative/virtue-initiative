@@ -94,10 +94,10 @@ Every app MUST show its build label. Every GUI MUST show the "What Virtue Monito
 Status Details MUST render the CORE-010 fields, grouped as:
 
 - Account: signed in, email, device name, partners.
-- Queues: waiting for hash, waiting in batch, last batch upload.
+- Queues: waiting in batch, last batch upload.
 - Capture: daemon state, last loop, last attempt, last screenshot, last skip reason.
 - Recent errors: each with its time, context and message, or a none marker.
-- Advanced: device id, API URL, hash base URL (`<default>` when unset), capture interval, batch window, and where the logs are (CLIENT-017).
+- Advanced: device id, API URL, capture interval, batch window, and where the logs are (CLIENT-017).
 
 Timestamps MUST be shown in local time followed by a relative age in parentheses, such as `2026-11-11 19:32:05 (5m ago)`. A summary row MAY shorten the time to the time of day, with the date added when it is not today, such as `7:32 PM (5m ago)`. The age MUST read `Ns ago` under a minute, `Nm ago` under an hour, `Nh Mm ago` under a day and `Nd Nh ago` from then on, rounded down and without a second unit of zero, or `in the future` for a timestamp ahead of now. Absent values MUST show `<none>`, or `<unknown>` for a setting or count the daemon has not reported (partners, API URL, capture interval, batch window). Summary rows shown above an Advanced section MUST instead use plain words, such as "None", "None yet" or "Unknown". Skip reasons MUST read "Screen unchanged since the last upload", "Screen locked or screensaver active" or "Capture failed".
 

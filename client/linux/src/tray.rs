@@ -159,7 +159,7 @@ fn tooltip_text(status: Option<&ServiceStatus>, bin: &str) -> String {
             format!("Monitoring paused. Run '{bin} daemon start' from a terminal to resume.")
         }
         Some(status) => {
-            let pending = status.pending_hash_count + status.pending_batch_count;
+            let pending = status.pending_batch_count;
             let queue = if pending == 0 {
                 "nothing queued".to_string()
             } else {

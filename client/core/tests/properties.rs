@@ -18,8 +18,7 @@ use proptest::prelude::*;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use virtue_core::crypto::{CryptoEngine, compute_event_hash, encode_batch_event};
+use virtue_core::crypto::{CryptoEngine, encode_batch_event};
 use virtue_core::model::{BatchRecipient, LogEntry, ScreenshotSkipReason, UploadKind};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -108,8 +107,7 @@ proptest! {
         let decoded: LogEntry = rmp_serde::from_slice(&bytes).expect("decode");
         prop_assert_eq!(as_json(&decoded), as_json(&entry));
 
-        // Re-encoding the decoded event gives the same bytes, so a consumer
-        // that hashes what it received sees what the producer hashed.
+        // Re-encoding the decoded event gives the same bytes.
         prop_assert_eq!(encode_batch_event(&decoded).expect("re-encode"), bytes.clone());
 
         // The map has only the keys the spec allows, with the spec's types.
@@ -121,33 +119,6 @@ proptest! {
         let typed: Typed = rmp_serde::from_slice(&bytes).expect("ts is an integer, type a string");
         prop_assert_eq!(typed.ts, entry.ts);
         prop_assert!(!typed.kind.is_empty());
-    }
-}
-
-// BATCH-006: the content hash is the SHA-256 of the encoded event bytes, as
-// they are, whatever those bytes are.
-proptest! {
-    #![proptest_config(config())]
-
-    // BATCH-006: the content hash is sha256 of the bytes.
-    #[test]
-    fn content_hash_is_sha256_of_the_bytes(bytes in prop::collection::vec(any::<u8>(), 0..2048)) {
-        let expected: [u8; 32] = Sha256::digest(&bytes).into();
-        prop_assert_eq!(compute_event_hash(&bytes), expected);
-    }
-
-    // BATCH-006: changing any byte of an event changes its hash.
-    #[test]
-    fn content_hash_of_an_encoded_event_covers_every_byte(
-        entry in log_entry(),
-        position in any::<prop::sample::Index>(),
-        flip in 1u8..=255,
-    ) {
-        let bytes = encode_batch_event(&entry).expect("encode");
-        let mut changed = bytes.clone();
-        let i = position.index(changed.len());
-        changed[i] ^= flip;
-        prop_assert_ne!(compute_event_hash(&bytes), compute_event_hash(&changed));
     }
 }
 

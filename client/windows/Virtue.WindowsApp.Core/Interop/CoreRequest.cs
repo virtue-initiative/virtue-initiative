@@ -180,7 +180,6 @@ public sealed class CoreServiceStatus
     public string? DeviceId { get; init; }
     public string? DeviceName { get; init; }
     public int? PartnerCount { get; init; }
-    public int PendingHashCount { get; init; }
     public int PendingBatchCount { get; init; }
     public int PendingRequestCount { get; init; }
     public long? LastLoopAtMs { get; init; }
@@ -192,7 +191,6 @@ public sealed class CoreServiceStatus
     public string? ApiBaseUrl { get; init; }
     public string? WebAppUrl { get; init; }
     public string? RememberedServer { get; init; }
-    public string? HashBaseUrl { get; init; }
     public long CaptureIntervalSeconds { get; init; }
     public long BatchWindowSeconds { get; init; }
     public AnnouncementPayload? Announcement { get; init; }
