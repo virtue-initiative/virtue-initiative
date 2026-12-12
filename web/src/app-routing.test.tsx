@@ -82,6 +82,7 @@ describe('Pages and navigation (WEB-002)', () => {
     [`/logs/${watchedId}/list`, "Bob's logs"],
     ['/settings', 'Settings'],
     ['/admin', 'Admin'],
+    ['/licenses', 'Third party licenses'],
   ];
 
   it.each(PAGES)('a signed-in user can open %s, headed "%s" (WEB-002)', async (path, heading) => {
@@ -228,6 +229,13 @@ describe('Session at startup (WEB-004)', () => {
 });
 
 describe('Signed-out access (WEB-005)', () => {
+  it('a signed-out visitor can open the third party licenses without being sent to log in (WEB-075)', async () => {
+    visit('/licenses');
+    render(<App />);
+    expect(await h1('Third party licenses')).toBeInTheDocument();
+    expect(location()).toBe('/licenses');
+  });
+
   it.each(['/login', '/signup', '/forgot-password', '/verify-email?token=abc'])(
     'a signed-out visitor can open %s (WEB-005)',
     async (path) => {

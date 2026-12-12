@@ -157,6 +157,17 @@ describe('Sidebar drawer and account menu (WEB-003)', () => {
     expect(logOut().closest('[inert]')).toBeNull();
   });
 
+  it('links to the third party licenses from the account menu (WEB-003, WEB-075)', async () => {
+    renderWithClient(<Sidebar />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: new RegExp(TEST_USER.name!) }));
+
+    expect(screen.getByRole('link', { name: 'Third party licenses' })).toHaveAttribute(
+      'href',
+      '/licenses',
+    );
+  });
+
   it('closes the account menu on Escape and returns focus to the account button (WEB-003)', async () => {
     renderWithClient(<Sidebar />);
     const user = userEvent.setup();

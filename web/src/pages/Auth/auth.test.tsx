@@ -31,6 +31,19 @@ function expectBothKeyPairs(body: Record<string, unknown>) {
   expect(body.encrypted_xwing_priv_key).toBeTruthy();
 }
 
+describe('Auth — links to the third party licenses (WEB-075)', () => {
+  it.each(['login', 'signup', 'forgot-password'] as const)(
+    'shows the link on the %s page',
+    (mode) => {
+      renderAuth(mode);
+      expect(screen.getByRole('link', { name: 'Third party licenses' })).toHaveAttribute(
+        'href',
+        '/licenses',
+      );
+    },
+  );
+});
+
 describe('Auth — login (WEB-029)', () => {
   it('renders email and password fields', () => {
     renderAuth('login');

@@ -81,6 +81,11 @@
   justify-content: center;
 }
 
+.auth-footer-links {
+  margin-top: 0.5rem;
+  font-size: var(--text-sm, 0.8125rem);
+}
+
 .auth-link {
   border: none;
   background: transparent;

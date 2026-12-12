@@ -9,6 +9,31 @@ import sitemap from '@astrojs/sitemap';
 import mermaid from 'astro-mermaid';
 
 import blogAssets from './blog-assets.mjs';
+import { thirdPartyNotices } from '@virtueinitiative/shared-web/notices';
+import { readFileSync } from 'node:fs';
+
+// LAND-014: every package in the files the site sends, and the Excalifont font that
+// security-flow.svg embeds.
+const notices = thirdPartyNotices({
+  title: 'virtueinitiative.org',
+  // khroma's package.json names no license, but its license file is the MIT License.
+  overrides: {
+    khroma: { license: 'MIT' },
+    // Neither the package nor its repository has a license file.
+    fastdom: {
+      text: readFileSync(new URL('./notices/fastdom-LICENSE.txt', import.meta.url), 'utf8'),
+    },
+  },
+  extras: [
+    {
+      name: 'Excalifont (embedded in the security diagram)',
+      license: 'OFL-1.1',
+      source:
+        'https://github.com/excalidraw/excalidraw/tree/master/packages/excalidraw/fonts/Excalifont',
+      text: readFileSync(new URL('./notices/Excalifont-OFL.txt', import.meta.url), 'utf8'),
+    },
+  ],
+});
 
 // Pages that exist but shouldn't be offered to search engines: the 404 page
 // and the post-checkout thank-you page.
@@ -85,6 +110,11 @@ export default defineConfig({
     }),
   ],
   vite: {
+    plugins: [
+      // Astro also runs a server build; only the one that writes what visitors download counts.
+      { ...notices.collect(), applyToEnvironment: (env) => env.name === 'client' },
+      { ...notices.emit(), applyToEnvironment: (env) => env.name === 'client' },
+    ],
     esbuild: {
       jsx: 'automatic',
       jsxImportSource: 'preact',
