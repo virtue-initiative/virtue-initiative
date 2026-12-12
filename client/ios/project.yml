@@ -45,6 +45,11 @@ targets:
       - name: Build Rust Bridge
         path: scripts/build-rust-for-xcode.sh
         basedOnDependencyAnalysis: false
+    # CLIENT-038: the app shows the notices file, so only the app has it.
+    postBuildScripts:
+      - name: Bundle Third Party Notices
+        script: '"$SRCROOT/scripts/bundle-notices.sh"'
+        basedOnDependencyAnalysis: false
   VirtueSafariWebExtension:
     type: app-extension
     platform: iOS

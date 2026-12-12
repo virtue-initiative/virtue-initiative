@@ -18,7 +18,7 @@ struct VirtueIOSApp: App {
 
 /// Home is the root. The menu and every screen under it are pushed.
 enum Route: Hashable {
-    case menu, setupSteps, statusDetails, whatVirtueMonitors, reportIssue
+    case menu, setupSteps, statusDetails, whatVirtueMonitors, reportIssue, licenses
 }
 
 struct ContentView: View {
@@ -48,6 +48,8 @@ struct ContentView: View {
                         ReportBugSheet(coordinator: coordinator) {
                             showReportSent = true
                         }
+                    case .licenses:
+                        LicensesView()
                     }
                 }
         }
@@ -418,6 +420,7 @@ private struct MenuView: View {
 
             Section {
                 NavigationLink("Report an Issue", value: Route.reportIssue)
+                NavigationLink("Licenses", value: Route.licenses)
                 if coordinator.loggedIn {
                     Button(
                         coordinator.isSigningOut ? "Signing Out…" : "Sign Out", role: .destructive,
@@ -470,6 +473,20 @@ private struct WhatVirtueMonitorsView: View {
         .background(VirtueBrand.bg)
         .navigationTitle("What Virtue Monitors")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Licenses
+
+/// The whole third party notices file (CLIENT-038), as selectable text.
+private struct LicensesView: View {
+    private let notices = ThirdPartyNotices.load() ?? ThirdPartyNotices.missingMessage
+
+    var body: some View {
+        NoticesTextView(text: notices)
+            .background(VirtueBrand.bg)
+            .navigationTitle("Licenses")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 

@@ -61,6 +61,11 @@ targets:
       - name: Build Rust Bridge
         path: scripts/build-rust-for-xcode.sh
         basedOnDependencyAnalysis: false
+    # CLIENT-038: the notices go in Resources after Swift packages resolve.
+    postBuildScripts:
+      - name: Bundle Third Party Notices
+        script: '"$SRCROOT/scripts/bundle-notices.sh"'
+        basedOnDependencyAnalysis: false
 schemes:
   VirtueMac:
     build:

@@ -5,7 +5,7 @@ import VirtueKit
 /// What the window's content area shows. Everything but Home is reached from
 /// the toolbar menu and has a back button (CLIENT-024).
 enum Screen {
-    case home, details, monitors, report
+    case home, details, monitors, report, licenses
 
     var title: String {
         switch self {
@@ -13,6 +13,7 @@ enum Screen {
         case .details: return "Status Details"
         case .monitors: return "What Virtue Monitors"
         case .report: return "Report an Issue"
+        case .licenses: return "Licenses"
         }
     }
 }
@@ -82,6 +83,8 @@ struct ContentView: View {
                 screen = .home
                 showReportSent = true
             }
+        case .licenses:
+            LicensesView()
         }
     }
 
@@ -184,6 +187,7 @@ struct ContentView: View {
         Button("Status Details") { screen = .details }
         Button("What Virtue Monitors") { screen = .monitors }
         Button("Report an Issue") { screen = .report }
+        Button("Licenses") { screen = .licenses }
         if updateController.isEnabled || coordinator.loggedIn {
             Divider()
         }
@@ -677,6 +681,17 @@ private struct WhatVirtueMonitorsView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+// MARK: - Licenses
+
+/// The whole third party notices file (CLIENT-038), as selectable text.
+private struct LicensesView: View {
+    private let notices = ThirdPartyNotices.load() ?? ThirdPartyNotices.missingMessage
+
+    var body: some View {
+        NoticesTextView(text: notices)
     }
 }
 

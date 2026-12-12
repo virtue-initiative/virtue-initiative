@@ -119,6 +119,7 @@
 				6093142DB77E2BD61D8F9512 /* Sources */,
 				90B93C00AA0958E74FF005AB /* Resources */,
 				2B69C3C39842AC04AAB3C8C1 /* Frameworks */,
+				A7C1E0D25B3F4986B1D0C3E4 /* Bundle Third Party Notices */,
 			);
 			buildRules = (
 			);
@@ -183,6 +184,25 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A7C1E0D25B3F4986B1D0C3E4 /* Bundle Third Party Notices */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle Third Party Notices";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/bundle-notices.sh\"";
+		};
 		6D77307B4718845A19E9E8CF /* Build Rust Bridge */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
