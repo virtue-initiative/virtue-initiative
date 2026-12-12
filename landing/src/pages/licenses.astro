@@ -4,18 +4,26 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 
 <SiteLayout
   pageTitle="Third party licenses"
-  description="The licenses of the software and fonts the Virtue Initiative website is built on."
+  description="The licenses of the software and fonts the Virtue Initiative website and web app are built on."
 >
   <section class="legal licenses">
     <h1>Third party licenses</h1>
     <p>
-      This website is built on software and fonts made by other people, and these are their
-      licenses.
+      The website and the web app are built on software and fonts made by other people, and these
+      are their licenses.
     </p>
-    <p id="licenses-status">
-      Without JavaScript, <a href="/third-party-licenses.txt">open the licenses file</a> directly.
+    <h2>Website</h2>
+    <p id="licenses-status-site">
+      Without JavaScript, <a href="/third-party-licenses.txt">open the website licenses file</a> directly.
     </p>
-    <pre id="licenses-text" tabindex="0" hidden></pre>
+    <pre id="licenses-text-site" tabindex="0" hidden></pre>
+    <h2>Web app</h2>
+    <p id="licenses-status-app">
+      Without JavaScript, <a href="/web-app-third-party-licenses.txt"
+        >open the web app licenses file</a
+      > directly.
+    </p>
+    <pre id="licenses-text-app" tabindex="0" hidden></pre>
   </section>
 </SiteLayout>
 
@@ -37,12 +45,11 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 </style>
 
 <script>
-  const status = document.getElementById('licenses-status');
-  const text = document.getElementById('licenses-text');
-
-  async function load() {
+  async function load(id: string, file: string) {
+    const status = document.getElementById(`licenses-status-${id}`);
+    const text = document.getElementById(`licenses-text-${id}`);
     try {
-      const response = await fetch('/third-party-licenses.txt');
+      const response = await fetch(file);
       // A dev server answers an unknown path with a page, which is not the file.
       const isText = response.headers.get('content-type')?.startsWith('text/plain');
       if (!response.ok || !isText) throw new Error(`Unexpected response ${response.status}`);
@@ -54,9 +61,9 @@ import SiteLayout from '../layouts/SiteLayout.astro';
     } catch {
       if (status) {
         status.replaceChildren(
-          "We couldn't load the licenses. ",
+          "We couldn't load these licenses. ",
           Object.assign(document.createElement('a'), {
-            href: '/third-party-licenses.txt',
+            href: file,
             textContent: 'Open the licenses file directly',
           }),
           '.',
@@ -65,5 +72,6 @@ import SiteLayout from '../layouts/SiteLayout.astro';
     }
   }
 
-  load();
+  load('site', '/third-party-licenses.txt');
+  load('app', '/web-app-third-party-licenses.txt');
 </script>
