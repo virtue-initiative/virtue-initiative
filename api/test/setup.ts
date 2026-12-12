@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS batches (
   device_id BLOB NOT NULL,
   start_time INTEGER NOT NULL,
   end_time INTEGER NOT NULL,
-  end_hash BLOB NOT NULL,
+  end_hash BLOB NOT NULL DEFAULT '',
   access_keys BLOB NOT NULL,
   version TEXT NOT NULL DEFAULT '',
   high_risk_count INTEGER NOT NULL DEFAULT 0,

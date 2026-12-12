@@ -11,12 +11,10 @@ import {
   signupAndGetCookie,
   uploadBatch,
 } from './helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -55,38 +53,57 @@ describe('Main device routes', () => {
     expect(body[0]).toMatchObject({ name: 'Work Laptop', platform: 'linux' });
   });
 
-  it("reports last_hash_at as milliseconds, converted from the hash server's unix-second last_received (API-029)", async () => {
-    const { cookie } = await signupAndGetCookie('carol@example.com');
+  it('reports last_batch_at as null until the device uploads a batch, then as its end_time (API-029)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('carol@example.com');
     const device = await createDeviceForUser(
       'carol@example.com',
       'password123',
       'Phone',
       'android',
     );
-    seedHashState(device.id, { hash: '0a'.repeat(32), seq: 3, last_received: 1_700_000_000 });
+    const lastBatchAt = async () =>
+      (
+        (await (
+          await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) })
+        ).json()) as Array<{
+          id: string;
+          last_batch_at: number | null;
+        }>
+      ).find((item) => item.id === device.id)?.last_batch_at;
+    expect(await lastBatchAt()).toBeNull();
 
-    const res = await SELF.fetch(`${BASE}/device`, {
-      headers: authHeaders(cookie),
-    });
+    const upload = (start_time: number, end_time: number) =>
+      uploadBatch(
+        device.refresh_token,
+        batchMetadataForm({ start_time, end_time, access_keys: { [userId]: btoa('owner-key') } }),
+      );
+    expect((await upload(1_000, 2_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(2_000);
 
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as Array<{ id: string; last_hash_at: number | null }>;
-    const found = body.find((item) => item.id === device.id);
-    expect(found?.last_hash_at).toBe(1_700_000_000_000);
+    expect((await upload(3_000, 4_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(4_000);
   });
 
-  it('derives status from last_hash_at, not from batches (API-029)', async () => {
-    const { cookie } = await signupAndGetCookie('dave@example.com');
+  it('derives status from the newest batch (API-029)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('dave@example.com');
     const recent = await createDeviceForUser('dave@example.com', 'password123', 'Laptop', 'linux');
     const stale = await createDeviceForUser('dave@example.com', 'password123', 'Phone', 'android');
     const silent = await createDeviceForUser('dave@example.com', 'password123', 'Tablet', 'ios');
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    seedHashState(recent.id, { hash: '0a'.repeat(32), seq: 1, last_received: nowSeconds - 600 });
-    seedHashState(stale.id, {
-      hash: '0b'.repeat(32),
-      seq: 1,
-      last_received: nowSeconds - 3 * 60 * 60,
-    });
+    const uploadEndingAt = async (device: { refresh_token: string }, end_time: number) =>
+      expect(
+        (
+          await uploadBatch(
+            device.refresh_token,
+            batchMetadataForm({
+              start_time: end_time - 3_600_000,
+              end_time,
+              access_keys: { [userId]: btoa('owner-key') },
+            }),
+          )
+        ).status,
+      ).toBe(200);
+    await uploadEndingAt(recent, Date.now() - 600_000);
+    await uploadEndingAt(stale, Date.now() - 3 * 60 * 60 * 1000);
 
     const res = await SELF.fetch(`${BASE}/device`, {
       headers: authHeaders(cookie),
@@ -96,13 +113,15 @@ describe('Main device routes', () => {
     const body = (await res.json()) as Array<{
       id: string;
       status: string;
-      last_hash_at: number | null;
+      last_batch_at: number | null;
     }>;
     const byId = new Map(body.map((item) => [item.id, item]));
     expect(byId.get(recent.id)?.status).toBe('online');
     expect(byId.get(stale.id)?.status).toBe('offline');
-    expect(byId.get(silent.id)).toMatchObject({ status: 'offline', last_hash_at: null });
-    expect(body[0]).not.toHaveProperty('last_upload_at');
+    expect(byId.get(silent.id)).toMatchObject({ status: 'offline', last_batch_at: null });
+    for (const removed of ['last_hash_at', 'pending_count', 'last_upload_at']) {
+      expect(body[0]).not.toHaveProperty(removed);
+    }
   });
 
   it('updates an owned device (API-030)', async () => {
@@ -411,7 +430,6 @@ describe('Main device routes', () => {
 
 describe('DeviceSettings dns_filter_domain', () => {
   async function batchDomain(device: { id: string; refresh_token: string }, userId: string) {
-    seedHashState(device.id, { hash: '5a'.repeat(32), seq: 1, last_received: 1_700_000_000 });
     const res = await uploadBatch(
       device.refresh_token,
       batchMetadataForm({

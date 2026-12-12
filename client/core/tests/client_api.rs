@@ -211,9 +211,9 @@ fn a_successful_login_uploads_the_pending_batch_with_the_old_session() {
     assert!(scenario.state().upload.pending_batch_events.is_empty());
 }
 
-// CORE-008: events still waiting for the hash server are discarded, not flushed.
+// CORE-008: every event still queued goes out in the flush before the new session starts.
 #[test]
-fn a_login_discards_events_not_yet_hashed() {
+fn a_login_flushes_every_queued_event() {
     let mut scenario = Scenario::authenticated();
     scenario.at_t(T0);
     scenario.queue_upload(dev("before the login"));
@@ -222,8 +222,8 @@ fn a_login_discards_events_not_yet_hashed() {
         .expect("login succeeds");
 
     let api = scenario.api.state();
-    assert!(api.hash_uploads.is_empty());
-    assert!(api.batch_uploads.is_empty());
+    assert_eq!(api.batch_uploads.len(), 1);
+    assert_eq!(api.batch_uploads[0].batch.total_count, 1);
     drop(api);
     assert!(queued_events(&scenario).is_empty());
 }
@@ -252,19 +252,16 @@ fn the_new_session_uploads_at_once_after_a_failed_flush() {
         .api
         .program_batch(Err(CoreError::CommandFailed("api unreachable".into())));
     scenario.with_state_mut(|s| {
-        s.upload.hash_backoff.current_backoff_ms = 20 * 60 * 1_000;
         s.upload.batch_backoff.current_backoff_ms = 20 * 60 * 1_000;
     });
     scenario
         .login("me@example.org", "secret", None)
         .expect("login succeeds");
-    let hashed_before = scenario.api.state().hash_uploads.len();
     let uploaded_before = scenario.api.state().batch_uploads.len();
 
     scenario.at_t(T0 + 60_000).tick();
 
     let api = scenario.api.state();
-    assert!(api.hash_uploads.len() > hashed_before);
     assert!(api.batch_uploads.len() > uploaded_before);
 }
 
@@ -278,11 +275,9 @@ fn dirty_state(scenario: &mut Scenario) {
         s.lifecycle.restart_times.push_back(T0);
         s.lifecycle.last_restart_alert_at_ms = Some(T0);
         s.screenshot.last_capture_at_ms = Some(T0);
-        s.upload.next_hash_seq = 7;
         s.upload.last_batch_at_ms = Some(T0);
         s.upload.force_flush = true;
         s.upload.bypass_lock = true;
-        s.upload.hash_backoff.current_backoff_ms = 60_000;
         s.upload.batch_backoff.current_backoff_ms = 60_000;
         s.capture_availability.recent_failures_ms.push(T0);
         s.heartbeat.last_heartbeat_ms = T0;
@@ -300,11 +295,9 @@ fn assert_old_state_is_gone(state: &DaemonState) {
     assert!(state.lifecycle.restart_times.is_empty());
     assert_eq!(state.lifecycle.last_restart_alert_at_ms, None);
     assert_eq!(state.screenshot.last_capture_at_ms, None);
-    assert_eq!(state.upload.next_hash_seq, 0);
     assert_eq!(state.upload.last_batch_at_ms, None);
     assert!(!state.upload.force_flush);
     assert!(!state.upload.bypass_lock);
-    assert_eq!(state.upload.hash_backoff.current_backoff_ms, 0);
     assert_eq!(state.upload.batch_backoff.current_backoff_ms, 0);
     assert!(state.capture_availability.recent_failures_ms.is_empty());
     assert_eq!(state.heartbeat.last_heartbeat_ms, 0);
@@ -319,7 +312,8 @@ fn a_login_starts_from_a_fresh_state() {
     let mut scenario = Scenario::authenticated();
     scenario
         .api
-        .program_hash(Err(CoreError::CommandFailed("hash server down".into())));
+        .program_batch(Err(CoreError::CommandFailed("server down".into())));
+    scenario.with_state_mut(|s| s.upload.last_batch_at_ms = None);
     scenario.at_t(T0).tick();
     assert!(!scenario.daemon.status().recent_errors.is_empty());
     dirty_state(&mut scenario);
@@ -755,7 +749,8 @@ fn logout_resets_the_whole_state() {
     let mut scenario = Scenario::authenticated();
     scenario
         .api
-        .program_hash(Err(CoreError::CommandFailed("hash server down".into())));
+        .program_batch(Err(CoreError::CommandFailed("server down".into())));
+    scenario.with_state_mut(|s| s.upload.last_batch_at_ms = None);
     scenario.at_t(T0).tick();
     assert!(!scenario.daemon.status().recent_errors.is_empty());
     dirty_state(&mut scenario);

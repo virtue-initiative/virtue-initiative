@@ -464,7 +464,6 @@ mod tests {
                 pub_key_base64: "CQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
                 xwing_pub_key_base64: None,
             }],
-            hash_base_url: None,
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,
@@ -521,7 +520,7 @@ mod tests {
         let plan = plan(&mut state, &mut upload, &hooks, 1_000, 300_000, &rng).unwrap();
         assert!(plan.is_none());
         assert!(state.next_screenshot_at_ms.is_some());
-        assert!(upload.pending_hash_events.iter().any(|e| matches!(
+        assert!(upload.pending_entries().into_iter().any(|e| matches!(
             e.event,
             UploadKind::ScreenshotSkipped {
                 reason: ScreenshotSkipReason::LockedOrScreensaver

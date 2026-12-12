@@ -9,17 +9,10 @@ import {
   signupAndGetCookie,
   uploadBatch,
 } from './helpers';
-import {
-  getHashState,
-  installHashServerMock,
-  onHashReset,
-  seedHashState,
-} from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -30,7 +23,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 async function setup(email = 'uploader@example.com') {
   const { cookie, userId } = await signupAndGetCookie(email);
   const device = await createDeviceForUser(email, 'password123', 'Laptop', 'linux');
-  seedHashState(device.id, { hash: '5a'.repeat(32), seq: 3, last_received: 1_700_000_000 });
   return { cookie, userId, device };
 }
 
@@ -126,13 +118,6 @@ describe('POST /d/batch metadata validation (API-038)', () => {
     ],
     ['a notification has no type', withField('notifications', [{ ts: 1, risk: 0.5 }])],
     ['a notification has no ts', withField('notifications', [{ type: 'system_event', risk: 0.5 }])],
-    ['start_seq is sent without end_seq', withField('start_seq', 4)],
-    ['end_seq is sent without start_seq', withField('end_seq', 4)],
-    ['start_seq is greater than end_seq', (m) => ({ ...m, start_seq: 5, end_seq: 4 })],
-    ['start_seq is 0', (m) => ({ ...m, start_seq: 0, end_seq: 4 })],
-    ['end_seq is not an integer', (m) => ({ ...m, start_seq: 1, end_seq: 4.5 })],
-    ['end_seq is past a u32', (m) => ({ ...m, start_seq: 1, end_seq: 2 ** 32 })],
-    ['start_seq is a string', (m) => ({ ...m, start_seq: '1', end_seq: 4 })],
     ['metadata is an array', () => []],
     ['metadata is null', () => null],
   ];
@@ -148,8 +133,6 @@ describe('POST /d/batch metadata validation (API-038)', () => {
       error: 'The request is not valid. Check what you entered and try again.',
     });
     await expectNothingStored();
-    // The hash state is only reset once a batch is stored.
-    expect(getHashState(device.id).seq).toBe(3);
   });
 
   it('accepts the smallest valid metadata: zero counts, no keys, no notifications (API-038)', async () => {
@@ -186,7 +169,6 @@ describe('POST /d/batch form fields (API-038)', () => {
 
     expect(res.status).toBe(400);
     await expectNothingStored();
-    expect(getHashState(device.id).seq).toBe(3);
   });
 
   it('answers 400 and stores nothing when the file is a text field, not an upload (API-038)', async () => {
@@ -245,7 +227,7 @@ describe('POST /d/batch authentication (API-038)', () => {
   it.each([
     ['an unknown token', (_s: Awaited<ReturnType<typeof setup>>) => 'Bearer not-a-real-token'],
     [
-      'the hash-server device JWT, which is a different token type',
+      'the placeholder hash token, which is not a session token',
       (s: Awaited<ReturnType<typeof setup>>) => `Bearer ${s.device.token}`,
     ],
     ['a web session token', (s: Awaited<ReturnType<typeof setup>>) => `Bearer ${s.cookie}`],
@@ -497,7 +479,6 @@ describe('POST /d/batch response (API-038)', () => {
       id: string;
       start_time: number;
       end_time: number;
-      end_hash: string;
       url: string;
       settings: {
         id: string;
@@ -510,45 +491,35 @@ describe('POST /d/batch response (API-038)', () => {
       };
     };
     expect(Object.keys(body).sort()).toEqual(
-      ['end_hash', 'end_time', 'id', 'settings', 'start_time', 'url'].sort(),
+      ['end_time', 'id', 'settings', 'start_time', 'url'].sort(),
     );
     expect(body.id).toMatch(UUID);
     expect(body).toMatchObject({
       start_time: 1_000,
       end_time: 2_000,
-      end_hash: '5a'.repeat(32),
       url: `${env.R2_URL}/user/${userId}/batches/${body.id}.enc`,
     });
     expect(body.settings).toMatchObject({
       id: device.id,
       name: 'Laptop',
       platform: 'linux',
-      hash_base_url: 'https://example.com',
+      hash_base_url: BASE,
+      hash_token: 'unused',
       feature_flags: expect.any(Array),
       dns_filter_domain: null,
     });
     expect(body.settings.wrapping_keys.map((key) => key.user_id)).toEqual([userId]);
     expect(body.settings.wrapping_keys[0]!.pub_key).toEqual(expect.any(String));
-    const claims = JSON.parse(
-      atob(body.settings.hash_token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')),
-    ) as {
-      sub: string;
-      type: string;
-    };
-    expect(claims).toMatchObject({ sub: device.id, type: 'device' });
-
     // The file is where the url says, and the owner's GET /data lists the same batch.
     const object = await SELF.fetch(body.url);
     expect(new Uint8Array(await object.arrayBuffer())).toEqual(file);
     const data = (await (
       await SELF.fetch(`${BASE}/data?since=0`, { headers: authHeaders(cookie) })
-    ).json()) as { batches: Array<{ id: string; url: string; end_hash: string }> };
-    expect(data.batches).toEqual([
-      expect.objectContaining({ id: body.id, url: body.url, end_hash: body.end_hash }),
-    ]);
+    ).json()) as { batches: Array<{ id: string; url: string }> };
+    expect(data.batches).toEqual([expect.objectContaining({ id: body.id, url: body.url })]);
   });
 
-  it('resets the device hash state after storing, so the next batch gets a new end_hash (API-038)', async () => {
+  it('stores a second batch as a new one, with its own object and url (API-038)', async () => {
     const { userId, device } = await setup();
     const upload = () =>
       uploadBatch(
@@ -560,132 +531,111 @@ describe('POST /d/batch response (API-038)', () => {
         }),
       );
 
-    const first = (await (await upload()).json()) as { id: string; end_hash: string; url: string };
-    expect(getHashState(device.id)).toMatchObject({ hash: '0'.repeat(64), seq: 0 });
-    const second = (await (await upload()).json()) as { id: string; end_hash: string; url: string };
+    const first = (await (await upload()).json()) as { id: string; url: string };
+    const second = (await (await upload()).json()) as { id: string; url: string };
 
-    expect(first.end_hash).toBe('5a'.repeat(32));
-    expect(second.end_hash).toBe('0'.repeat(64));
     expect(second.id).not.toBe(first.id);
     expect(second.url).not.toBe(first.url);
+    expect(await storedBatchCount()).toBe(2);
   });
 });
 
-describe('POST /d/batch hash chain check (API-038)', () => {
-  const CHAIN = 'ab'.repeat(32);
+// A client before 0.1.11 sends the hash chain's seqs, and posts a hash of every event to the
+// address it was given. Both only have to keep working, without checking anything (API-076).
+describe('POST /d/batch from a client before 0.1.11 (API-038)', () => {
+  it.each([
+    ['seqs that are valid', { start_seq: 4, end_seq: 9 }],
+    ['seqs that cannot be a chain', { start_seq: 9, end_seq: 4 }],
+    ['one seq alone', { end_seq: 4 }],
+    ['seqs of 0', { start_seq: 0, end_seq: 0 }],
+    ['a field it does not know', { end_hash: 'ab'.repeat(32), hash_token: 'x' }],
+  ])('stores the batch and answers 200 with %s (API-038)', async (_name, extra) => {
+    const { userId, device } = await setup();
 
-  function seqUpload(
-    device: { refresh_token: string },
-    userId: string,
-    start: number,
-    end: number,
-  ) {
-    return uploadBatch(
+    const res = await uploadBatch(
       device.refresh_token,
-      rawForm({ ...validMetadata(userId), start_seq: start, end_seq: end }),
-    );
-  }
-
-  it('stores a batch whose seqs match the chain and resets the chain (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: CHAIN, seq: 9, first_seq: 4, last_received: 1 });
-
-    const res = await seqUpload(device, userId, 4, 9);
-
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { end_hash: string }).end_hash).toBe(CHAIN);
-    expect(await storedBatchCount()).toBe(1);
-    expect(getHashState(device.id).seq).toBe(0);
-  });
-
-  it('answers batch_already_stored when the batch starts before the chain, and stores nothing (API-038)', async () => {
-    const { userId, device } = await setup();
-    // An earlier attempt stored seqs 1 to 40 and reset; the device then hashed 41 and 42.
-    seedHashState(device.id, { hash: CHAIN, seq: 42, first_seq: 41, last_received: 1 });
-
-    const res = await seqUpload(device, userId, 1, 42);
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({
-      code: 'batch_already_stored',
-      first_seq: 41,
-      seq: 42,
-    });
-    await expectNothingStored();
-    expect(getHashState(device.id)).toMatchObject({ hash: CHAIN, seq: 42 });
-  });
-
-  it('answers batch_already_stored with seq 0 when the chain is empty (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: '0'.repeat(64), seq: 0, first_seq: 0, last_received: 1 });
-
-    const res = await seqUpload(device, userId, 1, 40);
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'batch_already_stored', seq: 0 });
-    await expectNothingStored();
-  });
-
-  it('answers hash_chain_moved when the chain holds events after the batch, and stores nothing (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: CHAIN, seq: 12, first_seq: 1, last_received: 1 });
-
-    const res = await seqUpload(device, userId, 1, 10);
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'hash_chain_moved' });
-    await expectNothingStored();
-    expect(getHashState(device.id).seq).toBe(12);
-  });
-
-  it('deletes the stored batch when the chain moves before the reset (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: CHAIN, seq: 10, first_seq: 1, last_received: 1 });
-    // The device hashes seq 11 while the upload is between its read and its reset.
-    onHashReset((id) =>
-      seedHashState(id, { hash: 'cd'.repeat(32), seq: 11, first_seq: 1, last_received: 2 }),
+      rawForm({ ...validMetadata(userId), ...extra }),
     );
 
-    const res = await seqUpload(device, userId, 1, 10);
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'hash_chain_moved' });
-    await expectNothingStored();
-    expect(getHashState(device.id)).toMatchObject({ seq: 11, hash: 'cd'.repeat(32) });
-  });
-
-  it('stores a batch whose start is after the chain start, leaving verification to fail (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: CHAIN, seq: 10, first_seq: 2, last_received: 1 });
-
-    const res = await seqUpload(device, userId, 5, 10);
-
     expect(res.status).toBe(200);
+    const body = (await res.json()) as { settings: { hash_base_url: string; hash_token: string } };
+    // What such a client reads out of the response, which it needs to carry on.
+    expect(body.settings).toMatchObject({ hash_base_url: BASE, hash_token: 'unused' });
     expect(await storedBatchCount()).toBe(1);
   });
 
-  it('skips the start check when the hash server reports no first_seq (API-038)', async () => {
+  it('stores the same batch twice when the response was lost, rather than answering 409 (API-038)', async () => {
     const { userId, device } = await setup();
-    // A chain from before first_seq existed, or a hash server that predates it.
-    seedHashState(device.id, { hash: CHAIN, seq: 10, last_received: 1 });
-    expect((await seqUpload(device, userId, 1, 10)).status).toBe(200);
+    const metadata = { ...validMetadata(userId), start_seq: 1, end_seq: 40 };
 
-    seedHashState(device.id, { hash: CHAIN, seq: 10, first_seq: 0, last_received: 1 });
-    expect((await seqUpload(device, userId, 1, 10)).status).toBe(200);
+    expect((await uploadBatch(device.refresh_token, rawForm(metadata))).status).toBe(200);
+    expect((await uploadBatch(device.refresh_token, rawForm(metadata))).status).toBe(200);
+
     expect(await storedBatchCount()).toBe(2);
   });
+});
 
-  it('stores and resets unconditionally without seqs, whatever the chain holds (API-038)', async () => {
-    const { userId, device } = await setup();
-    seedHashState(device.id, { hash: CHAIN, seq: 12, first_seq: 11, last_received: 1 });
-    onHashReset((id) =>
-      seedHashState(id, { hash: 'cd'.repeat(32), seq: 13, first_seq: 11, last_received: 2 }),
-    );
+describe('POST /hash (API-076)', () => {
+  // The request a 0.1.10 client makes: [unix_time:u32 LE][seq:u32 LE][sha256:32 bytes] as
+  // application/octet-stream, to the hash_base_url it was given, with the version prefix.
+  function hash(headers: Record<string, string>, seq = 1, body: Uint8Array = new Uint8Array(40)) {
+    if (body.length >= 8) new DataView(body.buffer).setUint32(4, seq, true);
+    return SELF.fetch(`${BASE}/v0.1/hash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', ...headers },
+      body,
+    });
+  }
 
-    const res = await uploadBatch(device.refresh_token, rawForm(validMetadata(userId)));
+  it('answers 200 with an empty body to a hash from a 0.1.10 client, at the address its settings name (API-076)', async () => {
+    const { device } = await setup();
+    const settings = (await (
+      await SELF.fetch(`${BASE}/d/device`, {
+        headers: { Authorization: `Bearer ${device.refresh_token}` },
+      })
+    ).json()) as { hash_base_url: string; hash_token: string };
+
+    const res = await SELF.fetch(`${settings.hash_base_url}/v0.1/hash`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        Authorization: `Bearer ${settings.hash_token}`,
+      },
+      body: new Uint8Array(40),
+    });
 
     expect(res.status).toBe(200);
-    expect(await storedBatchCount()).toBe(1);
-    expect(getHashState(device.id).seq).toBe(0);
+    expect(await res.text()).toBe('');
+  });
+
+  it('answers 200 to every hash, so a client never retries or catches up a seq (API-076)', async () => {
+    const { device } = await setup();
+    const auth = { Authorization: `Bearer ${device.token}` };
+
+    // A repeated seq, one out of order and one far ahead would each be a 409 on the old server.
+    for (const seq of [1, 2, 2, 1, 4_000_000_000]) {
+      expect((await hash(auth, seq)).status).toBe(200);
+    }
+  });
+
+  it('answers 200 without a token, with a bad one, and with a malformed body (API-076)', async () => {
+    expect((await hash({})).status).toBe(200);
+    expect((await hash({ Authorization: 'Bearer not-a-token' })).status).toBe(200);
+    expect((await hash({}, 1, new Uint8Array(3))).status).toBe(200);
+    expect((await hash({}, 1, new Uint8Array(0))).status).toBe(200);
+  });
+
+  it('is not rate limited (API-076)', async () => {
+    for (let i = 0; i < 70; i++) {
+      expect((await hash({}, i + 1)).status).toBe(200);
+    }
+  });
+
+  it('stores nothing (API-076)', async () => {
+    const { device } = await setup();
+
+    await hash({ Authorization: `Bearer ${device.token}` });
+
+    await expectNothingStored();
   });
 });

@@ -215,14 +215,13 @@ try {
         DB.prepare(
           `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys,
                                 version, high_risk_count, medium_risk_count, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?)`,
         ).bind(
           blob(id.replace(/-/g, '')),
           blob(owner),
           blob(batch.device.idHex),
           batch.startTime,
           batch.endTime,
-          blob(built.endHashHex),
           encodeAccessKeys(built.accessKeys),
           CURRENT_API_VERSION,
           built.highRiskCount,

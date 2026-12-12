@@ -19,7 +19,6 @@ function log(id: string, type: string, ts: number, risk?: number, data = {}): Fe
     type,
     data,
     risk,
-    batch_status: 'verified',
     source: 'batch',
   };
 }

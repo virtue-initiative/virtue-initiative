@@ -28,7 +28,7 @@ Each platform folder has up to three docs:
   truth for behavior.
 - [`core/SPEC.md`](core/SPEC.md): what the core does (`CORE-` IDs).
 - [`core/architecture.md`](core/architecture.md): how the core is built.
-- [`../docs/overview.md`](../docs/overview.md): how the clients fit with the API, hash server
+- [`../docs/overview.md`](../docs/overview.md): how the clients fit with the API
   and web app.
 
 ## Pointing a build at a local API
@@ -77,5 +77,5 @@ their own platform, so always name the package: `cargo build -p virtue-core`, ne
 `cargo build`.
 
 - `scripts/`: versioning, release publishing and cross-platform build helpers.
-- `version.properties`: the version shared by the clients, API and hash server. After editing
+- `version.properties`: the version shared by the clients and API. After editing
   it, run `scripts/update-version.sh` to copy it into every file that hardcodes it.

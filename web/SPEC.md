@@ -120,17 +120,13 @@ Logs MUST keep loading when the app is open in several tabs, including when the 
 
 A cache written by an older or newer release whose layout does not match MUST be discarded and rebuilt, rather than making views fail. A brand-new cache, or one with extra tables or columns, MUST NOT be treated as mismatched.
 
-## WEB-016 Decryption and verification
+## WEB-016 Decryption
 
-The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+The app MUST decrypt batches as defined in BATCH-002 to BATCH-005, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+
+The app MUST NOT mark any event as verified or unverified. Versions before 0.1.11 checked each batch against a hash chain and marked its events "⚠ Unverified" when it did not match. That check is gone, so a device that deletes or edits its own events before it uploads them is not caught.
 
 > OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
-
-### WEB-017 Verified and unverified events
-
-Events from a batch whose hash chain does not match (BATCH-006) MUST still be shown, and MUST be marked "⚠ Unverified" in the list view and the detail dialog.
-
-> OPEN: the gallery marks an unverified event only with a red outline, the same outline used for High and Alert concern — should it also say "Unverified"?
 
 ### WEB-018 Batches that cannot be decrypted
 
@@ -243,7 +239,7 @@ The Devices page (`/`) MUST list the user's own devices, not those of people the
 
 ### WEB-035 Device card
 
-Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload**, **Last activity** (from `last_hash_at`, API-029) and **DNS check** (WEB-074), which MUST read "Off" when the check is off for the device, otherwise "Not set up" when the account has no DNS check domain (WEB-073), and otherwise "On".
+Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload** and **DNS check** (WEB-074), which MUST read "Off" when the check is off for the device, otherwise "Not set up" when the account has no DNS check domain (WEB-073), and otherwise "On".
 
 - **Last upload** MUST be the end time of the device's newest batch, taken from the log cache after syncing (WEB-013). It MUST show "Never" for a device with no batches, and "—" while unknown: before the cache answers, or when it has never synced and cannot now.
 - **View logs** MUST open Logs filtered to that device.
@@ -287,7 +283,7 @@ On narrow screens the same filters MUST be available from an **Edit search** but
 The line above the logs MUST show one of:
 
 - "Syncing logs…", or "Syncing logs… N/M blocks" once the number of batches to decrypt is known. Logs MUST appear as they are decrypted, without waiting for the sync to end.
-- "Logs synced" when the sync finished. If the person's devices have events waiting to upload, it MUST add " · N items pending upload", and, for a single device whose next upload can be estimated from the gap between its recent batches, " · expected <relative time>".
+- "Logs synced" when the sync finished.
 - An error, with a **Retry** button that syncs again, when the sync could not finish. The logs already cached MUST stay visible. The error MUST read "Couldn't reach the server. Showing saved logs." for a network failure or timeout, "Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry." when another tab holds the cache, and "Couldn't sync logs." otherwise.
 
 ### WEB-041 Log types
@@ -325,17 +321,17 @@ The gallery is the default view.
 
 - Screenshots MUST be laid out in rows that fill the width, each at its own aspect ratio, read from the image. An image whose size cannot be read MUST be laid out as 16:9. Rows aim for about 140 px high and MUST NOT shrink below 60% of that. A very wide image MUST get a row to itself. The last row MUST be as high as the average of the other rows, when there is more than one row.
 - Screenshot tiles with Medium concern or above MUST show the concern badge. Events without a screenshot MUST appear as cards with their icon, category, message and relative time.
-- A tile MUST outline events with High or Alert concern, or from an unverified batch.
+- A tile MUST outline events with High or Alert concern.
 
 ### WEB-043 List view
 
-`/list` shows one row per event, newest first: a thumbnail or icon, the category, the device, the concern badge, "⚠ Unverified" when applicable, the message and the relative time. The view switch MUST keep the current filters.
+`/list` shows one row per event, newest first: a thumbnail or icon, the category, the device, the concern badge, the message and the relative time. The view switch MUST keep the current filters.
 
 In both views a date label MUST show the date and time of the first visible event, and the page MUST stay responsive with thousands of events.
 
 ### WEB-044 Log detail dialog
 
-Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), "⚠ Unverified" when applicable, a link explaining concern scores, and either the screenshot or an enlarged icon.
+Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), a link explaining concern scores, and either the screenshot or an enlarged icon.
 
 - **Previous log** and **Next log** buttons, and the left and right arrow keys, MUST step through the events in the current view. At either end the button MUST be disabled but stay in place. The arrow keys MUST NOT step while the user is typing in a field or while **Advanced** is open.
 - Stepping to an event without a screenshot MUST NOT keep showing the previous screenshot.

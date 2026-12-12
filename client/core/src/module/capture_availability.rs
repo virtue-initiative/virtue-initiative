@@ -70,7 +70,7 @@ mod tests {
             note_failure(&mut state, 1_000);
         }
         tick(&mut state, &mut upload, 1_000);
-        assert!(upload.pending_hash_events.is_empty());
+        assert!(upload.pending_batch_events.is_empty());
     }
 
     #[test]
@@ -82,8 +82,8 @@ mod tests {
         }
         tick(&mut state, &mut upload, 1_000);
         let event = upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .find(|e| matches!(e.event, UploadKind::CaptureFailed))
             .expect("capture_failed event");
         assert_eq!(
@@ -108,6 +108,6 @@ mod tests {
         // a 5th (fresh) failure is evaluated.
         note_failure(&mut state, FAILURE_WINDOW_MS + 60_000);
         tick(&mut state, &mut upload, FAILURE_WINDOW_MS + 60_000);
-        assert!(upload.pending_hash_events.is_empty());
+        assert!(upload.pending_batch_events.is_empty());
     }
 }

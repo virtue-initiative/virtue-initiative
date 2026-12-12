@@ -155,7 +155,7 @@ export function LogsGallery({
                 return (
                   <div
                     key={item.id}
-                    class={`logs-gallery-item${item.batch_status === 'failed' ? ' logs-gallery-item--unverified' : ''}${riskLevel === 'low' ? '' : ` logs-gallery-item--risk-${riskLevel}`}`}
+                    class={`logs-gallery-item${riskLevel === 'low' ? '' : ` logs-gallery-item--risk-${riskLevel}`}`}
                     style={{
                       width: `${cellWidth}px`,
                       height: `${row.height}px`,

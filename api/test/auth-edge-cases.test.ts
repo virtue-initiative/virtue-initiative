@@ -31,12 +31,10 @@ import {
   requestPasswordResetToken,
   snapshot,
 } from './auth-helpers';
-import { installHashServerMock } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -132,7 +130,7 @@ describe('Authentication (API-003)', () => {
     const resetToken = await requestPasswordResetToken(EMAIL);
     const foreign = [
       device.refresh_token, // a device token
-      device.token, // the hash-server JWT
+      device.token, // the placeholder hash token
       resetToken, // an emailed token
     ];
     for (const token of foreign) {
@@ -159,7 +157,7 @@ describe('Authentication (API-003)', () => {
     },
   );
 
-  it('rejects device routes with a web token, a hash-server JWT or no token with 401 (API-003)', async () => {
+  it('rejects device routes with a web token, the placeholder hash token or no token with 401 (API-003)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL);
     for (const [method, path] of [

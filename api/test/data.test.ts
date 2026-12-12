@@ -10,7 +10,6 @@ import {
   signupAndGetCookie,
   uuidToBytes,
 } from './helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 import { decode } from '@msgpack/msgpack';
 import { CURRENT_API_VERSION } from '../src/lib/api-version';
 import { createBatch } from '../src/lib/db';
@@ -18,30 +17,11 @@ import { createBatch } from '../src/lib/db';
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
 
 describe('Data and device API routes', () => {
-  it('refuses a batch when the hash server returns a malformed hash (API-038)', async () => {
-    await signupAndGetCookie('badhash@example.com');
-    const device = await createDeviceForUser('badhash@example.com', 'password123', 'PC', 'linux');
-    seedHashState(device.id, { hash: 'abc', seq: 1, last_received: 1000 });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const res = await SELF.fetch(`${BASE}/d/batch`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${device.refresh_token}` },
-      body: batchMetadataForm({ start_time: 1_000, end_time: 2_000, access_keys: {} }),
-    });
-
-    expect(res.status).toBe(502);
-    const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM batches').first<{ n: number }>();
-    expect(count?.n).toBe(0);
-    error.mockRestore();
-  });
-
   it('does not store a batch for a device that no longer exists (API-038)', async () => {
     const { userId } = await signupAndGetCookie('gone@example.com');
     const result = await createBatch(env.DB, {
@@ -50,7 +30,6 @@ describe('Data and device API routes', () => {
       device_id: '00000000-0000-4000-8000-0000000000bb',
       start_time: 1_000,
       end_time: 2_000,
-      end_hash: new Uint8Array(32).buffer,
       access_keys: new Uint8Array(),
       version: CURRENT_API_VERSION,
       created_at: 2_000,
@@ -63,14 +42,13 @@ describe('Data and device API routes', () => {
     const { cookie, userId } = await signupAndGetCookie('corrupt@example.com');
     const device = await createDeviceForUser('corrupt@example.com', 'password123', 'PC', 'linux');
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, version, created_at)
-       VALUES (?, ?, ?, 1000, 2000, ?, ?, ?, 2000)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, version, created_at)
+       VALUES (?, ?, ?, 1000, 2000, ?, ?, 2000)`,
     )
       .bind(
         uuidToBytes('00000000-0000-4000-8000-0000000000cc'),
         uuidToBytes(userId),
         uuidToBytes(device.id),
-        new Uint8Array(32),
         new Uint8Array([0xc1]),
         CURRENT_API_VERSION,
       )
@@ -91,7 +69,6 @@ describe('Data and device API routes', () => {
   it('clamps batch times from a device clock running ahead, and logs a warning (API-038)', async () => {
     await signupAndGetCookie('skew@example.com');
     const device = await createDeviceForUser('skew@example.com', 'password123', 'Laptop', 'linux');
-    seedHashState(device.id, { hash: '07'.repeat(32), seq: 1, last_received: 1000 });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const before = Date.now();
     const twoDays = 2 * 24 * 60 * 60 * 1000;
@@ -138,10 +115,6 @@ describe('Data and device API routes', () => {
     expect(deviceInfo.hash_base_url).toBeTruthy();
     expect(deviceInfo.hash_token).toBeTruthy();
 
-    // Simulates the client having already uploaded a hash directly to the (mocked)
-    // hash server — the API itself never POSTs there, so there's no request to make.
-    seedHashState(device.id, { hash: '07'.repeat(32), seq: 1, last_received: 1000 });
-
     const form = batchMetadataForm({
       start_time: 1710000000000,
       end_time: 1710003600000,
@@ -155,28 +128,26 @@ describe('Data and device API routes', () => {
     expect(batchRes.status).toBe(200);
     const batch = (await batchRes.json()) as {
       id: string;
-      end_hash: string;
       url: string;
       start_time: number;
       end_time: number;
       settings: { hash_token: string };
     };
     expect(batch.id).toBeTruthy();
-    expect(batch.end_hash).toBe('07'.repeat(32));
     expect(batch.url).toContain('/user/');
     expect(batch.settings.hash_token).toBeTruthy();
 
     expect(batch.url).toBe(`${env.R2_URL}/user/${userId}/batches/${batch.id}.enc`);
 
-    // The row holds the hash as raw bytes and the access keys as msgpack pairs of
-    // [user id bytes, wrapped key bytes], and no url.
+    // The row holds the access keys as msgpack pairs of [user id bytes, wrapped key bytes],
+    // and no url. end_hash is an empty leftover that a later release drops.
     const storedBatch = await env.DB.prepare('SELECT * FROM batches WHERE id = ?')
       .bind(uuidToBytes(batch.id))
-      .first<{ access_keys: number[]; end_hash: number[]; version: string; url?: string }>();
+      .first<{ access_keys: number[]; version: string; url?: string }>();
     expect(decode(Uint8Array.from(storedBatch!.access_keys))).toEqual([
       [new Uint8Array(uuidToBytes(userId)), new Uint8Array(Buffer.from('owner-envelope'))],
     ]);
-    expect(Buffer.from(storedBatch!.end_hash).toString('hex')).toBe('07'.repeat(32));
+    expect(storedBatch).toHaveProperty('end_hash', '');
     expect(storedBatch!.version).toBe(CURRENT_API_VERSION);
     expect(storedBatch).not.toHaveProperty('url');
 
@@ -189,7 +160,6 @@ describe('Data and device API routes', () => {
         user_id: string;
         device_id: string;
         url: string;
-        end_hash: string;
         version: string;
         encrypted_key: string;
         created_at: number;
@@ -202,7 +172,6 @@ describe('Data and device API routes', () => {
       user_id: userId,
       device_id: device.id,
       url: batch.url,
-      end_hash: '07'.repeat(32),
       version: CURRENT_API_VERSION,
       encrypted_key: Buffer.from('owner-envelope').toString('base64'),
     });
@@ -284,8 +253,8 @@ describe('Data and device API routes', () => {
     const batchId = '00000000-0000-4000-8000-0000000000aa';
 
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, version, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, version, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes(batchId),
@@ -293,7 +262,6 @@ describe('Data and device API routes', () => {
         uuidToBytes(device.id),
         1_000,
         2_000,
-        new Uint8Array(32).fill(9),
         JSON.stringify({ [userId]: Buffer.from('legacy-envelope').toString('base64') }),
         'v0.1',
         3_000,
@@ -307,7 +275,6 @@ describe('Data and device API routes', () => {
       expect.objectContaining({
         id: batchId,
         url: `${env.R2_URL}/user/${userId}/batches/${batchId}.enc`,
-        end_hash: '09'.repeat(32),
         encrypted_key: Buffer.from('legacy-envelope').toString('base64'),
       }),
     ]);

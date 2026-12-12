@@ -20,7 +20,6 @@ import {
   Select,
 } from '@virtueinitiative/shared-web';
 import { cacheClient, type CacheQueryError } from '../../utils/cache/client';
-import { formatRelativeTimestamp } from '../../utils/time';
 
 function dateToBoundsStart(d: string): number {
   return new Date(d + 'T00:00:00').getTime();
@@ -172,39 +171,10 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
     ? (deviceList.find((d) => d.id === selectedDevice) ?? null)
     : null;
 
-  const [estimatedNextUpload, setEstimatedNextUpload] = useState<number | null>(null);
-
-  // Re-read when a sync finishes or new logs arrive, since either may mean a newer batch.
-  useEffect(() => {
-    if (!userId || !activeTargetUserId || !selectedDevice) {
-      setEstimatedNextUpload(null);
-      return;
-    }
-    cacheClient
-      ?.getDeviceBatchEndTimes(userId, activeTargetUserId, selectedDevice)
-      .then((endTimes) => {
-        if (endTimes.length < 2) {
-          setEstimatedNextUpload(null);
-          return;
-        }
-        const intervals = endTimes.slice(1).map((t, i) => t - endTimes[i]);
-        intervals.sort((a, b) => a - b);
-        const median = intervals[Math.floor(intervals.length / 2)];
-        if (median > 0) {
-          setEstimatedNextUpload(endTimes[endTimes.length - 1] + median);
-        }
-      })
-      .catch(() => {});
-  }, [userId, activeTargetUserId, selectedDevice, logResult.complete, logResult.logs.length]);
-
   const activeDevices = useMemo(
     () => deviceList.filter((d) => d.owner === (activeTargetUserId ?? '')),
     [deviceList, activeTargetUserId],
   );
-
-  const pendingCount = selectedDeviceInfo
-    ? selectedDeviceInfo.pending_count
-    : activeDevices.reduce((sum, d) => sum + d.pending_count, 0);
 
   useEffect(() => {
     if (sidebarLoading) return;
@@ -419,14 +389,6 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
               <Button variant="outline" size="sm" type="button" onClick={retrySync}>
                 Retry
               </Button>
-            )}
-            {!logsLoading && !logResult.error && pendingCount > 0 && (
-              <>
-                {` · ${pendingCount} item${pendingCount !== 1 ? 's' : ''} pending upload`}
-                {selectedDeviceInfo && estimatedNextUpload && estimatedNextUpload > Date.now()
-                  ? ` · expected ${formatRelativeTimestamp(estimatedNextUpload)}`
-                  : null}
-              </>
             )}
             <DecryptionStatsButton
               viewerId={userId ?? ''}

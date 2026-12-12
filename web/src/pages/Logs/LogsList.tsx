@@ -129,9 +129,6 @@ export function LogsList({
                     {getRiskLevel(item.risk) === 'medium' && (
                       <span class="logs-verify-badge logs-verify-badge--moderate">Med</span>
                     )}
-                    {item.batch_status === 'failed' && (
-                      <span class="logs-verify-badge logs-verify-badge--failed">⚠ Unverified</span>
-                    )}
                   </div>
                   <div class="logs-vrow-sub">
                     <span class="logs-vrow-message">

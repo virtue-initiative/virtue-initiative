@@ -310,8 +310,6 @@ function DeviceCard({
         <dd>{device.platform}</dd>
         <dt>Last upload</dt>
         <dd>{lastUpload === undefined ? '—' : formatRelativeTimestamp(lastUpload)}</dd>
-        <dt>Last activity</dt>
-        <dd>{formatRelativeTimestamp(device.last_hash_at)}</dd>
         <dt>DNS check</dt>
         <dd>{device.dns_filter_disabled ? 'Off' : accountDomain ? 'On' : 'Not set up'}</dd>
       </dl>

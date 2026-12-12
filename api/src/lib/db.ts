@@ -696,15 +696,21 @@ export async function listDevicesForOwners(db: D1Database, ownerIds: string[]) {
     name: string;
     platform: string;
     dns_filter_disabled: number;
+    last_batch_at: number | null;
     created_at: number;
     deleted_at: number | null;
   }>(
     db
       .prepare(
-        // No batches here (API-029): a device's last upload is derived by the web
-        // app from the batches /data already sends it, and status comes from the
-        // hash server's last_received (hashGetMany in lib/hash-server.ts).
-        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled, d.created_at, d.deleted_at
+        // No batch list here (API-029): last_batch_at is the end_time of the device's most
+        // recently stored batch. batches has no index on device_id (it cost a write per
+        // batch), so the subquery walks the owner's primary key range, newest first, and
+        // stops at the device's first row.
+        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled,
+                (SELECT b.end_time FROM batches b
+                 WHERE b.user_id = d.owner AND b.device_id = d.id
+                 ORDER BY b.created_at DESC LIMIT 1) AS last_batch_at,
+                d.created_at, d.deleted_at
          FROM devices d
          WHERE d.owner IN (${placeholders(ownerIds.length)})
          ORDER BY d.created_at DESC`,
@@ -722,7 +728,6 @@ export async function createBatch(
     device_id: string;
     start_time: number;
     end_time: number;
-    end_hash: ArrayBuffer;
     access_keys: Uint8Array;
     version: string;
     high_risk_count?: number;
@@ -739,7 +744,7 @@ export async function createBatch(
          id, user_id, device_id, start_time, end_time, end_hash, access_keys,
          version, high_risk_count, medium_risk_count, created_at
        )
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM devices WHERE id = ?)`,
     )
     .bind(
@@ -748,7 +753,6 @@ export async function createBatch(
       deviceIdBytes,
       input.start_time,
       input.end_time,
-      input.end_hash,
       input.access_keys,
       input.version,
       input.high_risk_count ?? 0,
@@ -756,17 +760,6 @@ export async function createBatch(
       input.created_at,
       deviceIdBytes,
     )
-    .run();
-}
-
-/** Deletes one batch row by its full primary key. */
-export async function deleteBatch(
-  db: D1Database,
-  input: { id: string; user_id: string; created_at: number },
-) {
-  return db
-    .prepare('DELETE FROM batches WHERE user_id = ? AND created_at = ? AND id = ?')
-    .bind(uuidToBytes(input.user_id), input.created_at, uuidToBytes(input.id))
     .run();
 }
 
@@ -778,7 +771,7 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
   const params: SqlValue[] = ownerIds.map(uuidToBytes);
   // D1 returns a BLOB as an array of numbers, which for every batch's wrapped keys can
   // exhaust the Worker's memory, so access_keys is read as one hex string.
-  let query = `SELECT id, user_id, device_id, start_time, end_time, end_hash,
+  let query = `SELECT id, user_id, device_id, start_time, end_time,
                  CASE typeof(access_keys) WHEN 'blob' THEN hex(access_keys) ELSE access_keys END
                    AS access_keys,
                  version, created_at
@@ -798,8 +791,6 @@ export async function listBatches(db: D1Database, ownerIds: string[], filters: {
     device_id: string;
     start_time: number;
     end_time: number;
-    // A BLOB.
-    end_hash: unknown;
     // The msgpack BLOB in hex, or JSON text on rows from before it became msgpack.
     access_keys: string;
     version: string;

@@ -2,7 +2,6 @@ import { env, SELF } from 'cloudflare:test';
 import { clearMockEmailDeliveries, listMockEmailDeliveries } from '../src/lib/email';
 import { clearAnnouncementCache } from '../src/lib/announcements';
 import { clearFeatureFlagCache } from '../src/lib/feature-flags';
-import { resetHashServerMock } from './hash-server-mock';
 
 export const BASE = 'http://localhost';
 
@@ -330,7 +329,6 @@ export function answerWebsiteCheck(url: string, init?: RequestInit): Promise<Res
 
 export async function clearDB(): Promise<void> {
   clearMockEmailDeliveries();
-  resetHashServerMock();
   websites.clear();
   websiteChecks.length = 0;
   clearFeatureFlagCache();

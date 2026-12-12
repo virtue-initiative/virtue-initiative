@@ -605,9 +605,6 @@ export function LogDetailDialog({
           <>
             {stepButtons}
             {riskBadge}
-            {item.batch_status === 'failed' && (
-              <span class="logs-verify-badge logs-verify-badge--failed">⚠ Unverified</span>
-            )}
             <a
               class="logs-detail-help-link"
               href={CONCERN_HELP_URL}

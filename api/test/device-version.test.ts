@@ -8,12 +8,10 @@ import {
   signupAndGetCookie,
   uuidToBytes,
 } from './helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -58,7 +56,6 @@ function uploadBatch(
   ownerId: string,
   version?: string,
 ) {
-  seedHashState(device.id, { hash: '5a'.repeat(32), seq: 3, last_received: 1_700_000_000 });
   return SELF.fetch(`${BASE}/d/batch`, {
     method: 'POST',
     headers: {

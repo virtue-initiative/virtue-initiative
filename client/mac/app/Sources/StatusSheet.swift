@@ -125,7 +125,7 @@ struct StatusDetailsView: View {
             }
             RowDivider()
             if let status {
-                let waiting = (status.pendingHashCount ?? 0) + (status.pendingBatchCount ?? 0)
+                let waiting = status.pendingBatchCount ?? 0
                 StatusRow(
                     kind: coordinator.loggedIn ? .good : .neutral, label: "Waiting to upload",
                     value: "\(waiting)")
@@ -227,12 +227,10 @@ struct StatusDetailsView: View {
             ("Last upload", coordinator.formatStatusTimestamp(status?.lastBatchAtMs)),
             ("Device ID", coordinator.deviceId),
             ("API URL", status?.apiBaseUrl ?? "<unknown>"),
-            ("Hash base URL", status?.hashBaseUrl ?? "<default>"),
             ("Capture interval", status?.captureIntervalSeconds.map { "\($0)s" } ?? "<unknown>"),
             ("Batch window", status?.batchWindowSeconds.map { "\($0)s" } ?? "<unknown>"),
             ("Build", coordinator.buildLabel),
             ("Background service state", daemonStatusLabel),
-            ("Waiting for hash", String(status?.pendingHashCount ?? 0)),
             ("Waiting in batch", String(status?.pendingBatchCount ?? 0)),
             ("Pending requests", String(coordinator.pendingRequestCount)),
             ("Last loop", coordinator.formatStatusTimestamp(status?.lastLoopAtMs)),

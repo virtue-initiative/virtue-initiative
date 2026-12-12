@@ -34,12 +34,10 @@ import {
   requestSignupToken,
   signupBody,
 } from './auth-helpers';
-import { installHashServerMock } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);

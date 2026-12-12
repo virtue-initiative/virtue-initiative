@@ -1,7 +1,7 @@
 import { Aes256Gcm, CipherSuite, HkdfSha256 } from '@hpke/core';
 import { DhkemX25519HkdfSha256 } from '@hpke/dhkem-x25519';
 import { XWing } from '@hpke/hybridkem-x-wing';
-import { argon2id, createSHA256, type IHasher } from 'hash-wasm';
+import { argon2id } from 'hash-wasm';
 import type { HashParams, KeySuite } from './api';
 
 const textEncoder = new TextEncoder();
@@ -234,62 +234,4 @@ export async function decompressGzip(data: Uint8Array): Promise<Uint8Array> {
     offset += chunk.length;
   }
   return result;
-}
-
-export type BatchVerification = 'verified' | 'failed' | 'unknown';
-
-// Lazily-created synchronous SHA-256 hasher (hash-wasm). We use this instead of the async
-// crypto.subtle.digest for the hash chain because verifyBatch issues two digests per event,
-// chained sequentially — thousands of awaited subtle calls dominated the decrypt pipeline.
-// A synchronous WASM hasher computes the whole chain inline with zero promise/dispatch
-// overhead. Output bytes are identical (plain SHA-256), so the cross-component hash-chain
-// contract is unchanged.
-let sha256HasherPromise: Promise<IHasher> | null = null;
-function getSha256Hasher(): Promise<IHasher> {
-  if (!sha256HasherPromise) sha256HasherPromise = createSHA256();
-  return sha256HasherPromise;
-}
-
-/**
- * Verify the hash chain for a batch.
- *
- * Every item advances the chain:
- *   new_state = sha256(current_state || sha256(raw_event_msgpack_bytes))
- *
- * If the final state matches end_chain_hash the batch is verified.
- * Returns 'unknown' when the server has no state tracking (both hashes are zeros).
- */
-export async function verifyBatch(
-  events: Array<ArrayBufferLike | ArrayBufferView>,
-  startChainHash: string,
-  endChainHash: string,
-): Promise<BatchVerification> {
-  const hasher = await getSha256Hasher();
-
-  // Convert startChainHash hex to bytes
-  let state = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) {
-    state[i] = parseInt(startChainHash.slice(i * 2, i * 2 + 2), 16);
-  }
-
-  const buf = new Uint8Array(64);
-  for (const event of events) {
-    // contentHash = sha256(event)
-    hasher.init();
-    hasher.update(toUint8Array(event));
-    const contentHash = hasher.digest('binary');
-
-    // state = sha256(state || contentHash). Copy both into buf before re-using the hasher
-    // so we never read a digest buffer the next hasher call might overwrite.
-    buf.set(state, 0);
-    buf.set(contentHash, 32);
-    hasher.init();
-    hasher.update(buf);
-    state = hasher.digest('binary').slice();
-  }
-
-  const computedHex = Array.from(state)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return computedHex === endChainHash ? 'verified' : 'failed';
 }

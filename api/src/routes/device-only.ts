@@ -9,7 +9,6 @@ import {
   createBatch,
   createDevice,
   createSessionRecord,
-  deleteBatch,
   deleteDeviceSessionsByDeviceId,
   findDeviceById,
   findUserById,
@@ -22,12 +21,11 @@ import { encodeAccessKeys } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
 import { sendEmail } from '../lib/email';
 import { renderDeviceLoggedOutTemplate } from '../lib/email/templates';
-import { hashGet, hashReset, hashResetAt } from '../lib/hash-server';
-import { decodeHex, encodeBase64 } from '../lib/encoding';
+import { encodeBase64 } from '../lib/encoding';
 import { announcementForDevice, validVersion } from '../lib/announcements';
 import { enabledFeatureFlags } from '../lib/feature-flags';
 import { jsonField } from '../lib/form-validation';
-import { generateToken } from '../lib/jwt';
+import { getRequestApiBaseUrl } from '../lib/base-path';
 import { deleteObject, putObject } from '../lib/r2';
 import { notifyPartnersAboutRiskLog, riskToSeverity } from '../lib/tamper';
 import { generateOpaqueToken, hashOpaqueToken } from '../lib/tokens';
@@ -39,8 +37,8 @@ import { apiError, deviceNotFound } from '../lib/errors';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-// API-002: outlives the hourly batch upload, which mints the next one.
-const HASH_TOKEN_TTL_SECONDS = 2 * 60 * 60;
+// API-002: clients before 0.1.11 need a non-empty hash_token, and ignore what it says.
+const HASH_TOKEN_PLACEHOLDER = 'unused';
 const DEVICE_REFRESH_TOKEN_TTL_SECONDS = 1000 * 365 * 24 * 60 * 60;
 
 const registerDeviceSchema = z.object({
@@ -65,25 +63,15 @@ const eventCountsSchema = z.object({
   screenshot: z.number().int().nonnegative(),
 });
 
-// HASH-006: seq is a u32 on the hash server, and 0 is never accepted.
-const hashSeqSchema = z.number().int().positive().max(0xffff_ffff);
-
-const batchMetadataSchema = z
-  .object({
-    start_time: z.number().int().nonnegative(),
-    end_time: z.number().int().nonnegative(),
-    start_seq: hashSeqSchema.optional(),
-    end_seq: hashSeqSchema.optional(),
-    access_keys: z.record(z.uuid(), z.base64()),
-    event_counts: eventCountsSchema,
-    notifications: z.array(notifyEntrySchema).optional().default([]),
-  })
-  .refine((m) => (m.start_seq === undefined) === (m.end_seq === undefined), {
-    message: 'start_seq and end_seq must be sent together',
-  })
-  .refine((m) => m.start_seq === undefined || m.start_seq <= m.end_seq!, {
-    message: 'start_seq must not be greater than end_seq',
-  });
+// API-038: clients before 0.1.11 also send start_seq and end_seq. Like any other unknown
+// field they are dropped here, never read.
+const batchMetadataSchema = z.object({
+  start_time: z.number().int().nonnegative(),
+  end_time: z.number().int().nonnegative(),
+  access_keys: z.record(z.uuid(), z.base64()),
+  event_counts: eventCountsSchema,
+  notifications: z.array(notifyEntrySchema).optional().default([]),
+});
 
 const uploadBatchSchema = z.object({
   metadata: jsonField(batchMetadataSchema, 'metadata'),
@@ -134,8 +122,8 @@ async function createDeviceSession(
 
 /**
  * Builds the DeviceSettings embedded in POST /d/device, GET /d/device, and POST /d/batch
- * responses — the one canonical place a device's wrapping keys, a fresh hash-server
- * token (DeviceSettings.hash_token) and its announcement are assembled.
+ * responses — the one canonical place a device's wrapping keys and its announcement
+ * are assembled, along with the address and token clients before 0.1.11 still read (API-002).
  */
 async function buildDeviceSettings(
   c: Context<{ Bindings: Env; Variables: Variables }>,
@@ -148,15 +136,9 @@ async function buildDeviceSettings(
   },
   version: string | null,
 ) {
-  const hashBaseUrl = c.env.HASH_SERVER_URL?.trim();
-  if (!hashBaseUrl) {
-    return null; // caller returns the existing 500
-  }
-
   const { recipients, ownerFlagOverrides, ownerDnsFilterDomain } =
     await listBatchAccessRecipientsForOwner(c.env.DB, device.owner);
-  const [hashToken, featureFlags, announcement] = await Promise.all([
-    generateToken('device', device.id, c.env.JWT_PRIVATE_KEY, HASH_TOKEN_TTL_SECONDS),
+  const [featureFlags, announcement] = await Promise.all([
     // API-061: a device gets its owner's flags, so all their devices agree.
     enabledFeatureFlags(c.env.DB, device.owner, ownerFlagOverrides),
     // API-068: the device's version comes from the request, not the database.
@@ -174,8 +156,9 @@ async function buildDeviceSettings(
       pub_key: encodeBase64(recipient.pub_key!),
       ...(recipient.xwing_pub_key ? { xwing_pub_key: encodeBase64(recipient.xwing_pub_key) } : {}),
     })),
-    hash_base_url: hashBaseUrl,
-    hash_token: hashToken,
+    // API-076: this API's own address, where POST /hash accepts what those clients send.
+    hash_base_url: getRequestApiBaseUrl(c.req.url, c.env.API_BASE_PATH),
+    hash_token: HASH_TOKEN_PLACEHOLDER,
     feature_flags: featureFlags,
     announcement,
   };
@@ -216,21 +199,11 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
     { id, owner, name, platform, dns_filter_disabled: 0 },
     version,
   );
-  if (!settings) {
-    return apiError(c, {
-      code: 'hash_server_not_configured',
-      error: 'The server is not set up correctly. Try again later.',
-      status: 500,
-    });
-  }
-
   return c.json({ token: refreshToken, settings }, 200);
 });
 
 /**
- * GET /d/device - Refresh settings and mint a fresh hash-server token for the
- * authenticated device. Used by the client as the manual/periodic refresh path
- * when its cached hash token goes stale without a batch upload in between.
+ * GET /d/device - Refresh settings for the authenticated device.
  */
 deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), async (c) => {
   const device = await findDeviceById(c.env.DB, c.get('sub'));
@@ -245,26 +218,18 @@ deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), asyn
   await recordClientVersion(c, device, version);
 
   const settings = await buildDeviceSettings(c, device, version);
-  if (!settings) {
-    return apiError(c, {
-      code: 'hash_server_not_configured',
-      error: 'The server is not set up correctly. Try again later.',
-      status: 500,
-    });
-  }
-
   return c.json(settings);
 });
 
 /**
  * POST /d/logout - Revoke the authenticated device's session and soft-delete it.
  *
- * Clears the device's hash-chain state as a best-effort cleanup; batches/screenshots
- * and the device row itself are untouched (that's the manual hard-delete flow).
+ * Batches/screenshots and the device row itself are untouched (that's the manual
+ * hard-delete flow).
  *
  * A logout takes the device out of monitoring, so the owner and their accepted
- * watchers are emailed about it (API-037). Both the hash reset and the emails are
- * best-effort: the logout itself is already committed.
+ * watchers are emailed about it (API-037). The emails are best-effort: the logout
+ * itself is already committed.
  */
 deviceOnly.post('/logout', authenticateDeviceSession(), async (c) => {
   const deviceId = c.get('sub');
@@ -274,12 +239,6 @@ deviceOnly.post('/logout', authenticateDeviceSession(), async (c) => {
 
   await deleteDeviceSessionsByDeviceId(c.env.DB, deviceId);
   await markDeviceDeleted(c.env.DB, deviceId, now);
-
-  try {
-    await hashReset(c.env, deviceId);
-  } catch {
-    // Non-fatal — logout/soft-delete already committed; hash state is best-effort.
-  }
 
   if (device) {
     try {
@@ -352,12 +311,6 @@ async function notifyAboutDeviceLogout(
   }
 }
 
-const hashChainMoved = {
-  code: 'hash_chain_moved',
-  error: 'The device hashed more events after this batch was built. Send a new batch to continue.',
-  status: 409,
-} as const;
-
 /**
  * POST /d/batch - Upload an encrypted batch blob for the authenticated device.
  *
@@ -378,8 +331,7 @@ deviceOnly.post(
     }
 
     const { metadata, file } = c.req.valid('form');
-    const { start_time, end_time, start_seq, end_seq, access_keys, event_counts, notifications } =
-      metadata;
+    const { start_time, end_time, access_keys, event_counts, notifications } = metadata;
 
     const createdAt = Date.now();
     // API-038: the times come from the device clock, and a batch is uploaded after the
@@ -398,37 +350,6 @@ deviceOnly.post(
       );
     }
 
-    const hashState = await hashGet(c.env, device.id);
-    const endHash = hashState.hash;
-    // end_hash is stored as its 32 raw bytes, and decodeHex would silently truncate a
-    // malformed value, so hold the hash server to its 64-hex-character contract.
-    if (!/^[0-9a-f]{64}$/i.test(endHash)) {
-      console.error(`[batch] hash server returned a malformed hash for device ${device.id}`);
-      return apiError(c, {
-        code: 'invalid_hash',
-        error: 'The hash server returned an invalid hash. Try again later.',
-        status: 502,
-      });
-    }
-    // API-038: with the batch's seqs, check it against the chain the hash server holds.
-    const checkSeqs = start_seq !== undefined && end_seq !== undefined;
-    if (checkSeqs) {
-      const firstSeq = hashState.first_seq ?? 0;
-      if (hashState.seq === 0 || (firstSeq !== 0 && firstSeq > start_seq)) {
-        // An earlier attempt stored this batch's first events and reset the chain,
-        // and the device never got that response.
-        return apiError(c, {
-          code: 'batch_already_stored',
-          error:
-            'This batch begins with events that were already stored. Send a new batch to continue.',
-          status: 409,
-          fields: { first_seq: firstSeq, seq: hashState.seq },
-        });
-      }
-      if (hashState.seq > end_seq) {
-        return apiError(c, hashChainMoved);
-      }
-    }
     const batchId = uuidv4();
     const stored = { id: batchId, user_id: device.owner, version: CURRENT_API_VERSION };
     const { key, url } = batchObject(c.env, stored);
@@ -439,7 +360,6 @@ deviceOnly.post(
       device_id: device.id,
       start_time: startTime,
       end_time: endTime,
-      end_hash: decodeHex(endHash),
       access_keys: encodeAccessKeys(access_keys),
       high_risk_count: event_counts.high,
       medium_risk_count: event_counts.medium,
@@ -449,15 +369,6 @@ deviceOnly.post(
       // The device was deleted while this upload was in flight.
       await deleteObject(c.env, key);
       return deviceNotFound(c);
-    }
-    if (!checkSeqs) {
-      await hashReset(c.env, device.id);
-    } else if (!(await hashResetAt(c.env, device.id, hashState.seq))) {
-      // API-038: the device hashed more while this was stored, so end_hash no longer
-      // ends the chain. Only a retry holding those events can be stored.
-      await deleteBatch(c.env.DB, { ...stored, created_at: createdAt });
-      await deleteObject(c.env, key);
-      return apiError(c, hashChainMoved);
     }
 
     for (const notification of notifications) {
@@ -488,18 +399,8 @@ deviceOnly.post(
     await recordClientVersion(c, device, version);
 
     const settings = await buildDeviceSettings(c, device, version);
-    if (!settings) {
-      return apiError(c, {
-        code: 'hash_server_not_configured',
-        error: 'The server is not set up correctly. Try again later.',
-        status: 500,
-      });
-    }
 
-    return c.json(
-      { id: batchId, start_time: startTime, end_time: endTime, end_hash: endHash, url, settings },
-      200,
-    );
+    return c.json({ id: batchId, start_time: startTime, end_time: endTime, url, settings }, 200);
   },
 );
 

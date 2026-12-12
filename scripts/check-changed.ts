@@ -83,15 +83,6 @@ const AREAS: Area[] = [
     steps: bunChecks('shared-web', ['format:check']),
   },
   {
-    name: 'hash-server',
-    matches: under('hash-server/', 'batch-format/'),
-    steps: [
-      { cwd: 'hash-server', cmd: 'cargo fmt --all -- --check' },
-      { cwd: 'hash-server', cmd: 'cargo clippy --all-targets -- -D warnings' },
-      { cwd: 'hash-server', cmd: 'cargo test' },
-    ],
-  },
-  {
     // Linux CI runs for any Rust change in client/, and it is the baseline for core changes.
     name: 'client-linux',
     matches: (f) =>

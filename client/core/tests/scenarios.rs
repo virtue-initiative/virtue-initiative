@@ -7,6 +7,9 @@
 //! Run with:
 //!   cargo test -p virtue-core --features testing --test scenarios
 
+mod common;
+
+use common::upload_total;
 use virtue_core::module::upload::Upload;
 use virtue_core::testing::Scenario;
 use virtue_core::{CoreError, Reply, Request, StatusSkipReason, UploadKind};
@@ -39,10 +42,7 @@ fn fresh_unauthenticated_service_loops_cleanly_with_no_uploads() {
 fn screenshot_taken_immediately_on_first_loop() {
     let mut scenario = Scenario::authenticated();
     scenario.at_t(0).tick();
-    let has_upload = {
-        let s = scenario.api.state();
-        !s.batch_uploads.is_empty() || !s.hash_uploads.is_empty()
-    };
+    let has_upload = upload_total(&scenario) > 0;
     assert!(
         has_upload,
         "expected at least one upload after first authenticated tick"
@@ -54,17 +54,11 @@ fn screenshot_taken_immediately_on_first_loop() {
 fn screenshot_not_retaken_before_interval_elapses() {
     let mut scenario = Scenario::authenticated();
     scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(60_000));
-    let uploads_before = {
-        let s = scenario.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_before = upload_total(&scenario);
 
     scenario.at_t(30_000).tick();
 
-    let uploads_after = {
-        let s = scenario.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_after = upload_total(&scenario);
     assert_eq!(
         uploads_after, uploads_before,
         "no new uploads expected before the drawn screenshot time"
@@ -82,10 +76,7 @@ fn screenshot_retaken_after_interval() {
 
     scenario.at_t(60_001).tick();
 
-    let has_upload = {
-        let s = scenario.api.state();
-        !s.batch_uploads.is_empty() || !s.hash_uploads.is_empty()
-    };
+    let has_upload = upload_total(&scenario) > 0;
     assert!(has_upload, "expected screenshot upload once due");
 }
 
@@ -149,10 +140,7 @@ fn late_wakeup_over_two_minutes_triggers_alert() {
         scenario.state().lifecycle.late_wakeups.is_empty(),
         "expected the late wakeups array to be cleared after alerting"
     );
-    let has_upload = {
-        let s = scenario.api.state();
-        !s.hash_uploads.is_empty() || !s.batch_uploads.is_empty()
-    };
+    let has_upload = upload_total(&scenario) > 0;
     assert!(
         has_upload,
         "late-wakeup alert should be recorded via the upload pipeline"
@@ -213,8 +201,8 @@ fn has_pending_repeated_restarts_event(scenario: &Scenario) -> bool {
     scenario
         .state()
         .upload
-        .pending_hash_events
-        .iter()
+        .pending_entries()
+        .into_iter()
         .any(|e| matches!(e.event, UploadKind::RepeatedRestarts { .. }))
 }
 
@@ -367,9 +355,9 @@ fn four_capture_failures_below_threshold_no_upload() {
         force_screenshot_due(&mut scenario);
         scenario.at_t((i + 1) * 1_000).tick();
     }
-    let state = scenario.api.state();
-    assert!(
-        state.hash_uploads.is_empty() && state.batch_uploads.is_empty(),
+    assert_eq!(
+        upload_total(&scenario),
+        0,
         "4 failures < threshold, no upload expected"
     );
 }
@@ -387,9 +375,8 @@ fn five_capture_failures_triggers_upload() {
         force_screenshot_due(&mut scenario);
         scenario.at_t((i + 1) * 1_000).tick();
     }
-    let state = scenario.api.state();
     assert!(
-        !state.hash_uploads.is_empty() || !state.batch_uploads.is_empty(),
+        upload_total(&scenario) > 0,
         "5 failures == threshold should trigger an upload"
     );
 }
@@ -406,17 +393,11 @@ fn forced_capture_uploads_immediately_bypassing_interval_and_dedup() {
     scenario.with_state_mut(|s| {
         s.screenshot.next_screenshot_at_ms = Some(1_000_000_000);
     });
-    let uploads_before = {
-        let s = scenario.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_before = upload_total(&scenario);
 
     scenario.at_t(1_000).force_capture_now().tick();
 
-    let uploads_after = {
-        let s = scenario.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_after = upload_total(&scenario);
     assert!(
         uploads_after > uploads_before,
         "forced capture should upload even though the interval hasn't elapsed"
@@ -483,8 +464,8 @@ fn low_risk_upload_queued_until_batch_interval() {
     });
     scenario.at_t(30_000).tick();
     assert!(
-        !scenario.api.state().hash_uploads.is_empty(),
-        "hash should upload promptly for low-risk events"
+        !scenario.state().upload.pending_batch_events.is_empty(),
+        "a low-risk event should be queued for the next batch"
     );
     assert_eq!(
         scenario.api.state().batch_uploads.len(),
@@ -560,15 +541,9 @@ fn screenshot_state_survives_restart() {
     // Second service loads the persisted state and should not take a new
     // screenshot at t=30_000 because the drawn time (60_000) hasn't arrived.
     let mut scenario2 = Scenario::authenticated_with_state_dir(state_dir);
-    let uploads_before = {
-        let s = scenario2.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_before = upload_total(&scenario2);
     scenario2.at_t(30_000).tick();
-    let uploads_after = {
-        let s = scenario2.api.state();
-        s.batch_uploads.len() + s.hash_uploads.len()
-    };
+    let uploads_after = upload_total(&scenario2);
 
     // scenario1 must stay alive until scenario2 is done so the state_dir isn't deleted.
     drop(scenario1);
@@ -691,21 +666,22 @@ fn status_reports_recent_upload_errors_and_they_survive_a_restart() {
     let mut scenario = Scenario::authenticated();
     scenario
         .api
-        .program_hash(Err(CoreError::CommandFailed("hash server down".into())));
+        .program_batch(Err(CoreError::CommandFailed("server down".into())));
+    scenario.with_state_mut(|s| s.upload.last_batch_at_ms = None);
     scenario.at_t(1_000).tick();
 
     let status = scenario.status();
     let error = status
         .recent_errors
         .first()
-        .expect("a failed hash upload should be recorded");
-    assert_eq!(error.context, "hash_upload");
+        .expect("a failed batch upload should be recorded");
+    assert_eq!(error.context, "batch_upload");
     assert!(
-        error.message.contains("hash server down"),
+        error.message.contains("server down"),
         "unexpected message: {}",
         error.message
     );
-    assert!(status.pending_hash_count > 0);
+    assert!(status.pending_batch_count > 0);
 
     // The ring is persisted, so a daemon that has just restarted can still
     // explain why it is behind (CORE-018).
@@ -718,7 +694,7 @@ fn status_reports_recent_upload_errors_and_they_survive_a_restart() {
             .recent_errors
             .first()
             .map(|e| e.context.clone()),
-        Some("hash_upload".to_string())
+        Some("batch_upload".to_string())
     );
 }
 

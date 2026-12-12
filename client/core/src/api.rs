@@ -19,8 +19,7 @@ use crate::model::{
 
 /// The whole codebase shares one version, tracked in `version.properties` (this crate's
 /// grandparent directory). This is that version's `/vX`/`/vX.Y` URL-prefix form
-/// (API-005, HASH-004) — the same value is used
-/// for both the main API and the standalone hash server. Kept in sync by
+/// (API-005). Kept in sync by
 /// `scripts/update-version.sh`, which is the only thing that should ever edit this line.
 const API_VERSION: &str = "v0.1";
 
@@ -33,20 +32,17 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct UploadedBatchResponse {
     pub id: String,
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct RegisteredDevice {
     pub credentials: DeviceCredentials,
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct DeviceState {
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
 /// Request body for `POST /bug-report` (API-042), sent by the core's
@@ -122,8 +118,8 @@ pub fn redact_secrets(text: &str) -> String {
 
 /// Raw wire shape of `DeviceSettings` embedded in `POST /d/device`, `GET /d/device`,
 /// and `POST /d/batch` responses. Differs from the public `DeviceSettings` only in
-/// its `id`/`device_id` field name and the extra `hash_token` (the JWT hash-server
-/// token, pulled out separately by each caller below).
+/// its `id`/`device_id` field name. The server's `hash_base_url` and `hash_token` are
+/// ignored: they are only there for clients before 0.1.11 (API-002).
 #[derive(Deserialize)]
 struct DeviceRecipientResponse {
     user_id: String,
@@ -139,9 +135,6 @@ struct DeviceSettingsResponse {
     platform: String,
     #[serde(default)]
     wrapping_keys: Vec<DeviceRecipientResponse>,
-    #[serde(default)]
-    hash_base_url: Option<String>,
-    hash_token: String,
     #[serde(default)]
     feature_flags: Vec<String>,
     #[serde(default)]
@@ -165,7 +158,6 @@ impl From<DeviceSettingsResponse> for DeviceSettings {
                     xwing_pub_key_base64: key.xwing_pub_key,
                 })
                 .collect(),
-            hash_base_url: response.hash_base_url,
             feature_flags: response.feature_flags,
             announcement: response.announcement,
             // CORE-029: a blank domain means no check.
@@ -202,17 +194,6 @@ pub trait ApiTransport: Send + Sync {
         device_refresh_token: &str,
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse>;
-    /// `unix_time` and `seq` are the wire-format prefix HASH-006
-    /// requires ahead of the 32-byte content hash: `seq` MUST be strictly greater
-    /// than the last `seq` accepted for this device (rejected with 409 otherwise).
-    fn upload_hash(
-        &self,
-        hash_base_url: Option<&str>,
-        hash_jwt: &str,
-        unix_time: u32,
-        seq: u32,
-        content_hash: &[u8; 32],
-    ) -> CoreResult<()>;
     /// The server's time now, from the `Date` header of the latest response
     /// plus the time since it arrived, or `None` when no response has carried
     /// one since the last call. Each response's time is returned once, so a
@@ -389,7 +370,6 @@ impl ApiTransport for HttpApiClient {
                 })?,
         )?;
 
-        let hash_token = response.settings.hash_token.clone();
         let settings: DeviceSettings = response.settings.into();
         Ok(RegisteredDevice {
             credentials: DeviceCredentials {
@@ -399,7 +379,6 @@ impl ApiTransport for HttpApiClient {
                 server: None,
             },
             settings,
-            hash_token,
         })
     }
 
@@ -412,10 +391,8 @@ impl ApiTransport for HttpApiClient {
             self.get(api_base_url, "/d/device", Some(device_refresh_token))
                 .call()?,
         )?;
-        let hash_token = response.hash_token.clone();
         Ok(DeviceState {
             settings: response.into(),
-            hash_token,
         })
     }
 
@@ -437,10 +414,6 @@ impl ApiTransport for HttpApiClient {
         struct BatchMetadata<'a> {
             start_time: i64,
             end_time: i64,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            start_seq: Option<u32>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            end_seq: Option<u32>,
             access_keys: std::collections::BTreeMap<&'a str, &'a str>,
             event_counts: EventCounts,
             notifications: &'a [NotifyPayload],
@@ -455,8 +428,6 @@ impl ApiTransport for HttpApiClient {
         let metadata = serde_json::to_string(&BatchMetadata {
             start_time: batch.start_time_ms,
             end_time: batch.end_time_ms,
-            start_seq: batch.start_seq,
-            end_seq: batch.end_seq,
             access_keys: batch
                 .access_keys
                 .iter()
@@ -477,40 +448,11 @@ impl ApiTransport for HttpApiClient {
             .post(api_base_url, "/d/batch", Some(device_refresh_token))
             .content_type(format!("multipart/form-data; boundary={boundary}"))
             .send(&body)?;
-        if response.status() == StatusCode::CONFLICT {
-            self.note_server_time(&response);
-            let mut response = response;
-            let body = response.body_mut().read_to_string().ok();
-            return Err(batch_conflict_error(body.as_deref()));
-        }
         let response: UploadBatchResponse = self.expect_json(response)?;
-        let hash_token = response.settings.hash_token.clone();
         Ok(UploadedBatchResponse {
             id: response.id,
             settings: response.settings.into(),
-            hash_token,
         })
-    }
-
-    fn upload_hash(
-        &self,
-        hash_base_url: Option<&str>,
-        hash_jwt: &str,
-        unix_time: u32,
-        seq: u32,
-        content_hash: &[u8; 32],
-    ) -> CoreResult<()> {
-        // HASH-006: [unix_time:u32 LE][seq:u32 LE][sha hash:32 bytes].
-        let mut body = Vec::with_capacity(40);
-        body.extend_from_slice(&unix_time.to_le_bytes());
-        body.extend_from_slice(&seq.to_le_bytes());
-        body.extend_from_slice(content_hash);
-
-        let response = self
-            .post(hash_base_url, "/hash", Some(hash_jwt))
-            .content_type("application/octet-stream")
-            .send(&body)?;
-        self.expect_success(response)
     }
 
     fn take_server_time_ms(&self) -> Option<i64> {
@@ -795,24 +737,6 @@ fn multipart_boundary() -> String {
     boundary
 }
 
-/// API-038: a 409 from `POST /d/batch` is `batch_already_stored`, which says
-/// where the hash chain now starts, or else an ordinary failure to retry.
-fn batch_conflict_error(body: Option<&str>) -> CoreError {
-    #[derive(Deserialize)]
-    struct AlreadyStored {
-        code: String,
-        first_seq: u32,
-        seq: u32,
-    }
-    match body.and_then(|body| serde_json::from_str::<AlreadyStored>(body).ok()) {
-        Some(stored) if stored.code == "batch_already_stored" => CoreError::BatchAlreadyStored {
-            first_seq: stored.first_seq,
-            seq: stored.seq,
-        },
-        _ => server_error(StatusCode::CONFLICT, body),
-    }
-}
-
 /// The `error` texts the API keeps only because released clients match them
 /// (API-075). They are not sentences, so CORE-026 replaces them.
 const NOT_SENTENCES: [&str; 3] = ["Bad Request", "Unauthorized", "Not found"];
@@ -1025,38 +949,6 @@ mod tests {
         );
     }
 
-    // API-038: a batch_already_stored 409 says where the hash chain now starts.
-    #[test]
-    fn batch_conflict_error_reads_batch_already_stored() {
-        let err = batch_conflict_error(Some(
-            r#"{"error":"stored","code":"batch_already_stored","first_seq":41,"seq":42}"#,
-        ));
-        assert!(matches!(
-            err,
-            CoreError::BatchAlreadyStored {
-                first_seq: 41,
-                seq: 42
-            }
-        ));
-    }
-
-    // API-038: any other 409 from the batch upload is an ordinary failure.
-    #[test]
-    fn batch_conflict_error_treats_other_conflicts_as_failures() {
-        for body in [
-            Some(r#"{"error":"moved","code":"hash_chain_moved"}"#),
-            Some(r#"{"error":"odd","code":"batch_already_stored"}"#),
-            Some("not json"),
-            None,
-        ] {
-            let err = batch_conflict_error(body);
-            assert!(
-                matches!(err, CoreError::HttpStatus { status: 409, .. }),
-                "{body:?}"
-            );
-        }
-    }
-
     /// The code, message and details of a non-2xx reply with `body`.
     fn read_error(status: u16, body: Option<&str>) -> (String, String, Option<String>) {
         let err = server_error(StatusCode::from_u16(status).unwrap(), body);
@@ -1064,7 +956,7 @@ mod tests {
     }
 
     // CORE-026: a body with a code and a sentence passes both through, from
-    // the API (`error`) or the hash server (`message`), with its details.
+    // the API (`error`) or another server (`message`), with its details.
     #[test]
     fn a_server_error_passes_its_code_and_sentence_through() {
         let cases = [

@@ -22,7 +22,7 @@ seed *args:
 cow-cache cmd="status":
     ./scripts/cow-cache.sh {{cmd}}
 
-# Start api, web, landing, and the standalone hash-server together.
+# Start api, web, landing and donate together.
 [group('dev')]
 dev domain="":
     ./scripts/launch.sh {{domain}}
@@ -207,12 +207,6 @@ licenses-check:
 [working-directory: 'client']
 mutants-core *args:
     cargo mutants -p virtue-core --config core/.cargo/mutants.toml --timeout 300 --in-place {{args}}
-
-# Mutate the hash server (hash-server/.cargo/mutants.toml; edits in place, start clean).
-[group('mutants')]
-[working-directory: 'hash-server']
-mutants-hash *args:
-    cargo mutants --timeout 120 --in-place {{args}}
 
 # Mutate the web crypto, batch materializer and cache sync (web/stryker.config.json; edits in place, start clean).
 [group('mutants')]

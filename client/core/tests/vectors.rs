@@ -1,8 +1,7 @@
 //! Golden test vectors for the cross-language contracts in `batch-format/SPEC.md`.
 //!
 //! The JSON files in `batch-format/vectors/` are shared with the TypeScript
-//! tests in `web/src/utils/api/vectors.test.ts` (and, for the hash chain, with
-//! `hash-server/tests/vectors.rs`). Every case is checked against the
+//! tests in `web/src/utils/api/vectors.test.ts`. Every case is checked against the
 //! production Rust functions here. The ignored `generate_vectors` test writes
 //! the files using those same functions, so it needs `--features testing` to
 //! reach the production batch builder.
@@ -35,10 +34,7 @@ use hpke::rand_core::{Infallible, TryCryptoRng, TryRng};
 use hpke::{Deserializable, OpModeR, Serializable, setup_receiver};
 use serde_bytes::{ByteBuf, Bytes};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
-use virtue_core::crypto::{
-    CryptoEngine, compute_event_hash, derive_password_auth, encode_batch_event,
-};
+use virtue_core::crypto::{CryptoEngine, derive_password_auth, encode_batch_event};
 use virtue_core::model::{BatchRecipient, HashParams, LogEntry};
 #[cfg(feature = "testing")]
 use virtue_core::module::upload::BatchBuilderForTests;
@@ -110,27 +106,6 @@ fn expand_hex(v: &Value) -> Value {
 
 fn log_entry(event: &Value) -> LogEntry {
     serde_json::from_value(expand_hex(event)).expect("vector event is a valid LogEntry")
-}
-
-fn sha256(parts: &[&[u8]]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    for part in parts {
-        hasher.update(part);
-    }
-    hasher.finalize().into()
-}
-
-/// Test-side reference of the BATCH-006 chain (core itself only sends content
-/// hashes; the rolling state lives in the hash server).
-fn chain(start: [u8; 32], content_hashes: &[[u8; 32]]) -> Vec<[u8; 32]> {
-    let mut state = start;
-    content_hashes
-        .iter()
-        .map(|h| {
-            state = sha256(&[&state, h]);
-            state
-        })
-        .collect()
 }
 
 fn private_key(bytes: &[u8]) -> <X25519HkdfSha256 as KemTrait>::PrivateKey {
@@ -282,7 +257,7 @@ fn hash_params(v: &Value) -> HashParams {
 // and those bytes decode back to the same event.
 #[test]
 fn event_encoding_matches_vectors() {
-    let file = load("event-hash.json");
+    let file = load("event-encoding.json");
     let mut checked = 0;
     for case in cases(&file) {
         let name = s(case, "name");
@@ -302,66 +277,10 @@ fn event_encoding_matches_vectors() {
     assert!(checked >= 10, "expected many event cases, got {checked}");
 }
 
-// BATCH-006: content hash is sha256 of the encoded event bytes, as received.
-#[test]
-fn event_content_hash_matches_vectors() {
-    let file = load("event-hash.json");
-    for case in cases(&file) {
-        let name = s(case, "name");
-        let bytes = hex_dec(s(case, "encoded_hex"));
-        let expected = s(case, "content_hash_hex");
-        assert_eq!(
-            hex_enc(&compute_event_hash(&bytes)),
-            expected,
-            "case {name}"
-        );
-        let first_state = hex_enc(&sha256(&[&[0u8; 32], &hex_dec(expected)]));
-        assert_eq!(s(case, "state_from_zero_hex"), first_state, "case {name}");
-    }
-}
-
-// BATCH-006: rolling state vectors are self-consistent with core's content
-// hash. (The server-side computation is checked in hash-server/tests/vectors.rs.)
-#[test]
-fn rolling_hash_vectors_are_consistent_with_content_hash() {
-    let file = load("rolling-hash.json");
-    for case in cases(&file) {
-        let name = s(case, "name");
-        let start: [u8; 32] = hex_dec(s(case, "start_state_hex")).try_into().unwrap();
-        let content_hashes: Vec<[u8; 32]> = hex_list(case, "content_hashes_hex")
-            .into_iter()
-            .map(|h| h.try_into().unwrap())
-            .collect();
-        if let Some(events) = case.get("events_hex") {
-            let derived: Vec<String> = events
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|e| hex_enc(&compute_event_hash(&hex_dec(e.as_str().unwrap()))))
-                .collect();
-            let expected: Vec<String> = content_hashes.iter().map(|h| hex_enc(h)).collect();
-            assert_eq!(derived, expected, "content hashes of {name}");
-        }
-        let states: Vec<String> = chain(start, &content_hashes)
-            .iter()
-            .map(|h| hex_enc(h))
-            .collect();
-        let expected: Vec<String> = case["states_hex"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|x| x.as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(states, expected, "states of {name}");
-        let end = states.last().cloned().unwrap_or_else(|| hex_enc(&start));
-        assert_eq!(s(case, "end_state_hex"), end, "end state of {name}");
-    }
-}
-
-// BATCH-002, BATCH-004, BATCH-005, BATCH-006: consume every batch blob the
+// BATCH-002, BATCH-004, BATCH-005: consume every batch blob the
 // vectors hold, whichever implementation produced it.
 #[test]
-fn batch_blobs_decode_and_verify() {
+fn batch_blobs_decode() {
     let file = load("batch.json");
     for case in cases(&file) {
         let name = s(case, "name");
@@ -387,22 +306,6 @@ fn batch_blobs_decode_and_verify() {
         let events = open_blob(&batch_key, &blob);
         let expected = hex_list(case, "encoded_events_hex");
         assert_eq!(events, expected, "events of {name}");
-
-        // BATCH-006: hashes and end state.
-        let hashes: Vec<[u8; 32]> = events.iter().map(|e| compute_event_hash(e)).collect();
-        assert_eq!(
-            hashes.iter().map(|h| hex_enc(h)).collect::<Vec<_>>(),
-            hex_list(case, "content_hashes_hex")
-                .iter()
-                .map(|h| hex_enc(h))
-                .collect::<Vec<_>>(),
-            "content hashes of {name}"
-        );
-        let end = chain([0u8; 32], &hashes)
-            .last()
-            .copied()
-            .unwrap_or([0u8; 32]);
-        assert_eq!(hex_enc(&end), s(case, "end_hash_hex"), "end hash of {name}");
 
         // Canonically encoded events are what the Rust producer emits.
         if case["encoding"] == "canonical" {
@@ -618,7 +521,7 @@ fn seq_bytes(range: std::ops::RangeInclusive<u8>) -> Vec<u8> {
     range.collect()
 }
 
-/// Named events used for the event-hash vectors and to build batches.
+/// Named events used for the event encoding vectors and to build batches.
 fn named_events() -> Vec<(&'static str, Value)> {
     let all_byte_values = seq_bytes(0..=255);
     let mut v: Vec<(&'static str, Value)> = vec![
@@ -777,11 +680,6 @@ fn batch_json(
     blob: &[u8],
 ) -> Value {
     let recipient = recipient_for(sk);
-    let hashes: Vec<[u8; 32]> = encoded.iter().map(|e| compute_event_hash(e)).collect();
-    let end = chain([0u8; 32], &hashes)
-        .last()
-        .copied()
-        .unwrap_or([0u8; 32]);
     json!({
         "name": name,
         "note": note,
@@ -789,8 +687,6 @@ fn batch_json(
         "encoding": encoding,
         "events": events,
         "encoded_events_hex": encoded.iter().map(|e| hex_enc(e)).collect::<Vec<_>>(),
-        "content_hashes_hex": hashes.iter().map(|h| hex_enc(h)).collect::<Vec<_>>(),
-        "end_hash_hex": hex_enc(&end),
         "recipient_private_key_hex": hex_enc(sk),
         "recipient_public_key_base64": recipient.pub_key_base64,
         "access_key_base64": access_key,
@@ -877,10 +773,10 @@ fn batch_cases() -> Vec<Value> {
     ));
 
     // The producer rejects an empty batch (BATCH-002) but the consumer must
-    // still verify one: the end hash of zero events is the zero state.
+    // still accept one.
     out.push(hand_built_batch(
         "empty_event_list",
-        "Hand-assembled: BatchBuilder refuses to build this, a consumer must still accept it. The end hash is the 32 zero bytes.",
+        "Hand-assembled: BatchBuilder refuses to build this, a consumer must still accept it.",
         "canonical",
         vec![],
         vec![],
@@ -917,7 +813,7 @@ fn batch_cases() -> Vec<Value> {
         &KEY_A,
     ));
 
-    // 200 events is the producer limit (BATCH-002, BATCH-006).
+    // 200 events is the producer limit (BATCH-002).
     let many: Vec<Value> = (0..200)
         .map(|i| {
             let mut e = json!({"ts": 1700000000000_i64 + i * 1000, "type": "heartbeat"});
@@ -984,128 +880,17 @@ fn batch_cases() -> Vec<Value> {
     out
 }
 
-fn event_hash_cases() -> Vec<Value> {
-    let mut out: Vec<Value> = named_events()
+fn event_cases() -> Vec<Value> {
+    named_events()
         .into_iter()
         .map(|(name, event)| {
-            let encoded = engine_event_bytes(&event);
-            let hash = compute_event_hash(&encoded);
             json!({
                 "name": name,
                 "event": event,
-                "encoded_hex": hex_enc(&encoded),
-                "content_hash_hex": hex_enc(&hash),
-                "state_from_zero_hex": hex_enc(&sha256(&[&[0u8; 32], &hash])),
+                "encoded_hex": hex_enc(&engine_event_bytes(&event)),
             })
         })
-        .collect();
-    // Raw byte strings: the hash covers whatever bytes arrive, whether or not
-    // they are a valid event (BATCH-006).
-    for (name, bytes) in [
-        ("raw_empty_input", Vec::new()),
-        ("raw_abc", b"abc".to_vec()),
-        ("raw_non_msgpack_bytes", vec![0xff, 0x00, 0xc1, 0x80]),
-        ("raw_1000_zero_bytes", vec![0u8; 1000]),
-    ] {
-        let hash = compute_event_hash(&bytes);
-        out.push(json!({
-            "name": name,
-            "encoded_hex": hex_enc(&bytes),
-            "content_hash_hex": hex_enc(&hash),
-            "state_from_zero_hex": hex_enc(&sha256(&[&[0u8; 32], &hash])),
-        }));
-    }
-    out
-}
-
-fn rolling_case(
-    name: &str,
-    start: [u8; 32],
-    events: Option<Vec<Vec<u8>>>,
-    content_hashes: Vec<[u8; 32]>,
-) -> Value {
-    let states = chain(start, &content_hashes);
-    let mut case = json!({
-        "name": name,
-        "start_state_hex": hex_enc(&start),
-        "content_hashes_hex": content_hashes.iter().map(|h| hex_enc(h)).collect::<Vec<_>>(),
-        "states_hex": states.iter().map(|h| hex_enc(h)).collect::<Vec<_>>(),
-        "end_state_hex": hex_enc(&states.last().copied().unwrap_or(start)),
-    });
-    if let Some(events) = events {
-        case["events_hex"] = json!(events.iter().map(|e| hex_enc(e)).collect::<Vec<_>>());
-    }
-    case
-}
-
-fn rolling_cases() -> Vec<Value> {
-    let zero = [0u8; 32];
-    let named = named_events();
-    let encoded: Vec<Vec<u8>> = named.iter().map(|(_, e)| engine_event_bytes(e)).collect();
-    let hashes =
-        |e: &[Vec<u8>]| -> Vec<[u8; 32]> { e.iter().map(|b| compute_event_hash(b)).collect() };
-
-    let mut out = vec![
-        rolling_case("empty_chain_stays_zero", zero, Some(vec![]), vec![]),
-        rolling_case(
-            "single_event",
-            zero,
-            Some(encoded[..1].to_vec()),
-            hashes(&encoded[..1]),
-        ),
-        rolling_case(
-            "three_events",
-            zero,
-            Some(encoded[5..8].to_vec()),
-            hashes(&encoded[5..8]),
-        ),
-        rolling_case(
-            "every_known_event_type",
-            zero,
-            Some(encoded.clone()),
-            hashes(&encoded),
-        ),
-        rolling_case("all_zero_content_hash", zero, None, vec![[0u8; 32]]),
-        rolling_case(
-            "all_ff_content_hashes",
-            zero,
-            None,
-            vec![[0xff; 32], [0xff; 32]],
-        ),
-        // Order matters: the same two events in the other order give another state.
-        rolling_case(
-            "order_a_b",
-            zero,
-            Some(vec![encoded[0].clone(), encoded[1].clone()]),
-            vec![
-                compute_event_hash(&encoded[0]),
-                compute_event_hash(&encoded[1]),
-            ],
-        ),
-        rolling_case(
-            "order_b_a",
-            zero,
-            Some(vec![encoded[1].clone(), encoded[0].clone()]),
-            vec![
-                compute_event_hash(&encoded[1]),
-                compute_event_hash(&encoded[0]),
-            ],
-        ),
-        rolling_case(
-            "non_zero_start_state",
-            [0x5a; 32],
-            Some(encoded[2..3].to_vec()),
-            hashes(&encoded[2..3]),
-        ),
-    ];
-    let two_hundred: Vec<Vec<u8>> = (0u32..200).map(|i| i.to_be_bytes().to_vec()).collect();
-    out.push(rolling_case(
-        "two_hundred_events",
-        zero,
-        Some(two_hundred.clone()),
-        hashes(&two_hundred),
-    ));
-    out
+        .collect()
 }
 
 fn hpke_cases(existing_other: Vec<Value>) -> Vec<Value> {
@@ -1346,18 +1131,13 @@ fn write_vector(file: &str, description: &str, cases: Vec<Value>) {
 #[ignore = "generator: run with --ignored to regenerate batch-format/vectors"]
 fn generate_vectors() {
     write_vector(
-        "event-hash.json",
-        "Event encoding and content hash (BATCH-003, BATCH-004, BATCH-006). `event` is the logical event; bytes inside it are {\"$hex\": ...}. `encoded_hex` is the msgpack the Rust producer emits for it (lowercase hex). `content_hash_hex` = sha256(encoded bytes). `state_from_zero_hex` = sha256(32 zero bytes || content hash), the chain state after this one event. Cases without `event` are raw byte strings. Floats in `risk`, `skin_detection` and `nsfw_detection` are stored as msgpack float32; a consumer sees the float32 value widened to a double.",
-        event_hash_cases(),
-    );
-    write_vector(
-        "rolling-hash.json",
-        "Hash chain (BATCH-006, HASH-006). state = sha256(state || content_hash), starting from `start_state_hex`. `states_hex[i]` is the state after the first i+1 hashes. `events_hex`, when present, are encoded events whose sha256 are `content_hashes_hex`. All values are lowercase hex. Cases with a non-zero start state apply to consumers that take a start hash, not to the hash server, which always starts from zero.",
-        rolling_cases(),
+        "event-encoding.json",
+        "Event encoding (BATCH-003, BATCH-004). `event` is the logical event; bytes inside it are {\"$hex\": ...}. `encoded_hex` is the msgpack the Rust producer emits for it (lowercase hex). Floats in `risk`, `skin_detection` and `nsfw_detection` are stored as msgpack float32; a consumer sees the float32 value widened to a double.",
+        event_cases(),
     );
     write_vector(
         "batch.json",
-        "Encrypted batches (BATCH-002 to BATCH-006). Each case fixes a batch blob and how to open it. `producer` says which implementation made the bytes (`rust` or `ts-seed`). `recipient_private_key_hex` opens `access_key_base64` (standard Base64 of enc || ciphertext) to `batch_key_hex`, which decrypts `blob_hex` (lowercase hex of nonce[12] || ciphertext+tag) to gzip(msgpack([bin, ...])). The array elements are `encoded_events_hex`; `content_hashes_hex` and `end_hash_hex` follow BATCH-006 from a zero start. `events` is the logical content after decoding (bytes as {\"$hex\": ...}). `encoding` is `canonical` (the Rust producer's exact bytes), `legacy_int_arrays` (BATCH-004 legacy form) or `future_type` (BATCH-003 unknown type).",
+        "Encrypted batches (BATCH-002 to BATCH-005). Each case fixes a batch blob and how to open it. `producer` says which implementation made the bytes (`rust` or `ts-seed`). `recipient_private_key_hex` opens `access_key_base64` (standard Base64 of enc || ciphertext) to `batch_key_hex`, which decrypts `blob_hex` (lowercase hex of nonce[12] || ciphertext+tag) to gzip(msgpack([bin, ...])). The array elements are `encoded_events_hex`. `events` is the logical content after decoding (bytes as {\"$hex\": ...}). `encoding` is `canonical` (the Rust producer's exact bytes), `legacy_int_arrays` (BATCH-004 legacy form) or `future_type` (BATCH-003 unknown type).",
         {
             let mut cases = batch_cases();
             cases.extend(preserved_cases("batch.json"));

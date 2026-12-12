@@ -13,9 +13,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `Base64`: base64-encoded binary
 - `SHA256`: lowercase hex-encoded SHA-256 digest
 - `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate`.
-- `HashServerToken`: EdDSA JWT (`Ed25519`) with `type: "device"` and `sub = device id`; minted by `POST /d/device`, `GET /d/device`, and `POST /d/batch`. It MUST be valid for 2 hours, so that a device uploading a batch every hour does not need `GET /d/device` in between
+- `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
-- `ServerToken`: EdDSA JWT (`Ed25519`) with `type: "server"` and `sub = device id`
 
 **HashParams**
 
@@ -68,8 +67,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "name": "My Laptop",
   "platform": "linux",
   "dns_filter_disabled": false,
-  "last_hash_at": DateTime | null,
-  "pending_count": Number,
+  "last_batch_at": DateTime | null,
   "status": "online" | "offline" | "logged_out"
 }
 ```
@@ -83,7 +81,6 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "device_id": UUID,
   "start_time": DateTime,
   "end_time": DateTime,
-  "end_hash": SHA256,
   "version": "v0.1" | "v1" | "...",
   "url": "https://.../user/.../batches/...enc",
   "encrypted_key": Base64,
@@ -127,7 +124,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
     }
   ],
   "hash_base_url": "https://..." | null,
-  "hash_token": HashServerToken,
+  "hash_token": HashServerToken, // always "unused" (API-076)
   "feature_flags": ["flag_key", ...],
   "announcement": DeviceAnnouncement | null
 }
@@ -823,9 +820,9 @@ The server MUST hard-delete the entry regardless of its current `deleted_at` and
 
 The client MUST be authenticated with a **Web Token**.
 
-The server SHOULD fetch the count from the hash server and the last updated from the hash server.
+The server MUST set each device's `last_batch_at` to the `end_time` of the batch the server stored most recently for the device, or `null` when it has none. A batch is deleted 30 days after it is received (API-038), so a device silent for longer has none.
 
-The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_hash_at` is within the last 2 hours, and `offline` otherwise, including when the hash server cannot be reached. The server SHOULD NOT read batches to build this response. A client that needs a device's last upload SHOULD derive it from the batches returned by `GET /data` (API-033).
+The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_batch_at` is within the last 2 hours, and `offline` otherwise. A device uploads a batch about once an hour while it is monitoring, so this window tolerates one missed upload.
 
 The server SHOULD return **HTTP 200** plus a list of all the devices that a user can view. Each device MUST include its `dns_filter_disabled` (see API-030).
 
@@ -923,7 +920,7 @@ The client MUST be authenticated with a **Device Token**.
 
 If the device no longer exists, the server MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
 
-The server SHOULD create a fresh JWT hash server token (see the hash server spec) and return **HTTP 200** with
+The server MUST return **HTTP 200** with
 
 ```js
 DeviceSettings;
@@ -935,7 +932,7 @@ A client fetches its settings first thing whenever it starts (CORE-005), so this
 
 The client MUST be authenticated with a **Device Token**.
 
-The server MUST revoke the device token and soft-delete the device. It also resets the device hash state.
+The server MUST revoke the device token and soft-delete the device.
 
 Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
@@ -950,8 +947,8 @@ The client MUST send a multipart form request:
     {
       "start_time": DateTime,
       "end_time": DateTime,
-      "start_seq": positive int | undefined,
-      "end_seq": positive int | undefined,
+      "start_seq": positive int | undefined, // ignored (API-038)
+      "end_seq": positive int | undefined, // ignored (API-038)
       "access_keys`: {
         "<user_id UUID>": Base64 // hpke_key
       },
@@ -976,20 +973,11 @@ The client MUST send a multipart form request:
 
 The server MUST upload the file to object storage and store the metadata in the database.
 
-The server MUST take `end_hash` from the hash server's current hash for the device (see `hash-server/SPEC.md`). If that is not 64 hexadecimal characters, the server MUST respond **HTTP 502** and MUST NOT store the batch. After storing the batch the server MUST reset the device's hash state. If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
+If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
 
-The client SHOULD send `start_seq` and `end_seq`, the hash server `seq` (HASH-006) of the batch's first and last event, and MUST send both or neither, with `start_seq` no greater than `end_seq`. They let the server tell a batch it already stored, whose response the device did not get, from a new one. When they are sent, the server MUST check them against the device's hash state before storing the batch, treating a `first_seq` the hash server does not report as 0:
+The batch row's `end_hash` column no longer holds anything. The server MUST write an empty value there until a later release drops the column.
 
-- If the hash state's `seq` is 0, or its `first_seq` is not 0 and is greater than `start_seq`, the batch begins with events the server already stored and reset. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `batch_already_stored` and the hash state's `first_seq` and `seq`.
-- If the hash state's `seq` is greater than `end_seq`, the device hashed events after it built this batch, which happens only while an earlier attempt is still in flight. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `hash_chain_moved`.
-- Otherwise the server MUST store the batch, and MUST then reset the hash state only if its `seq` is still the one it read (HASH-008). If it is not, the server MUST delete the batch and its object and respond **HTTP 409** with `code` `hash_chain_moved`, because the stored `end_hash` no longer ends the chain.
-
-```js
-// HTTP 409
-{ "error": string, "code": "batch_already_stored", "first_seq": int, "seq": int }
-```
-
-Without `start_seq` and `end_seq`, the server MUST store the batch and reset the hash state unconditionally, as for clients that predate them.
+The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.1.11 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
 
 For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
 
@@ -1008,11 +996,18 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
   "id": UUID,
   "start_time": DateTime,
   "end_time": DateTime,
-  "end_hash": SHA256,
   "url": "https://.../user/.../batches/...enc",
   "settings": DeviceSettings
 }
 ```
+
+### API-076 `POST /hash`
+
+This endpoint exists only for clients before version 0.1.11, which send a hash of every event to the address in `hash_base_url` (the DeviceSettings in API-002) before they put the event in a batch, and stall if the request fails. The server MUST answer every `POST /hash` with **HTTP 200** and an empty body, whatever the request carries, including a missing or expired bearer token, and MUST NOT read, check or store anything from it. It MUST NOT answer 401, 409 or any error, because a client treats those as a reason to retry and refresh its token, and a 409 as a sequence to catch up. It MUST NOT be rate limited.
+
+The server MUST set `hash_base_url` to the address the request reached it at, which is its origin plus the base path when the request used one, so that a client of a self-hosted server sends its hashes there and not to the one built into the client. Versions 0.1.11 and later send nothing to this endpoint and ignore `hash_base_url` and `hash_token`.
+
+The server MAY remove this endpoint, `hash_base_url` and `hash_token` once no client older than 0.1.11 is in use.
 
 ## API-039 Other
 
@@ -1364,6 +1359,6 @@ An error response MUST carry:
 
 A failed email and password check MUST use `code` `invalid_credentials`.
 
-An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs, such as `first_seq` and `seq` on a `batch_already_stored` conflict (API-038). Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
+An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs. Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
 
-Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.
+Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.

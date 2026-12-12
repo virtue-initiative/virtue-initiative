@@ -125,7 +125,7 @@ apply_shared_env() {
 # Web setup
 setdir "api"
 cp .dev.vars.example .dev.vars
-apply_shared_env "JWT_PRIVATE_KEY JWT_PUBLIC_KEY APP_URL LANDING_URL APP_NAME API_BASE_PATH R2_URL HASH_SERVER_URL EMAIL_DELIVERY_MODE BUG_REPORT_EMAIL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION"
+apply_shared_env "APP_URL LANDING_URL APP_NAME API_BASE_PATH R2_URL EMAIL_DELIVERY_MODE BUG_REPORT_EMAIL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION"
 yes | bun run db:migrate:local
 # Sample accounts, devices and a week of activity (see scripts/seed/index.ts).
 # Absolute path: `setdir "api"` left us in api/. The seeder resolves api/ from

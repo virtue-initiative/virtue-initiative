@@ -8,18 +8,16 @@ import {
   listEmailDeliveries,
   signupAndGetCookie,
 } from './helpers';
-import { getHashState, installHashServerMock, seedHashState } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
 
 describe('POST /d/logout (API-037)', () => {
-  it('revokes the device session, soft-deletes the device, and resets its hash state', async () => {
+  it('revokes the device session, soft-deletes the device', async () => {
     const { cookie } = await signupAndGetCookie('logout@example.com');
     const device = await createDeviceForUser(
       'logout@example.com',
@@ -27,10 +25,6 @@ describe('POST /d/logout (API-037)', () => {
       'Laptop',
       'linux',
     );
-
-    // Simulates the client having already uploaded a hash directly to the (mocked)
-    // hash server — the API itself never POSTs there, so there's no request to make.
-    seedHashState(device.id, { hash: '09'.repeat(32), seq: 1, last_received: 500 });
 
     const logoutRes = await SELF.fetch(`${BASE}/d/logout`, {
       method: 'POST',
@@ -51,8 +45,6 @@ describe('POST /d/logout (API-037)', () => {
     expect(list.find((item) => item.id === device.id)).toMatchObject({
       status: 'logged_out',
     });
-
-    expect(getHashState(device.id)).toMatchObject({ seq: 0, hash: '0'.repeat(64) });
   });
 
   it('emails the owner and accepted partners that the device logged out', async () => {

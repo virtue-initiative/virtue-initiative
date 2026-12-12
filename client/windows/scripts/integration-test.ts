@@ -1,13 +1,10 @@
 #!/usr/bin/env bun
-// Device -> api/hash-server integration smoke test (Windows).
+// Device -> api integration smoke test (Windows).
 //
-// Boots the api worker locally alongside a real standalone hash-server
-// process (see hash-server/SPEC.md and scripts/launch.sh, which starts it
-// the same way for local dev), seeds the deterministic dev account, builds
+// Boots the api worker locally, seeds the deterministic dev account, builds
 // and runs a small `virtue-windows-ci-runner` binary that drives the real
 // `virtue_windows` monitoring code in-process, then asserts that a
-// device/batch landed in D1 and that the hash server actually ingested a
-// hash for it.
+// device/batch landed in D1.
 //
 // Unlike Linux (`virtue login` CLI) and macOS (a daemon binary + an
 // IPC-socket login helper), the Windows client has no standalone daemon
@@ -18,7 +15,7 @@
 // sequence: Initialize -> StartMonitoring -> Login). `ci-runner.rs`
 // reproduces that sequence directly against the `virtue-windows` library,
 // then blocks for a fixed run window so the monitor's background thread can
-// actually capture/hash/batch/upload before the process exits (which would
+// actually capture/batch/upload before the process exits (which would
 // otherwise kill that thread immediately), and exits on its own once that
 // window elapses -- there's no separate daemon process to start, log in to,
 // and kill.
@@ -43,7 +40,6 @@ import {
   fail,
   log,
   pickFreePort,
-  readDevVar,
   requireCommands,
   run,
   runIntegrationTest,
@@ -51,10 +47,9 @@ import {
   setupApiDevEnvironment,
   spawnLogged,
   startApiDevServer,
-  startHashServer,
   rmSyncRetry,
   stopProcess,
-  verifyDeviceHashBatch,
+  verifyDeviceBatch,
   waitForHttpReady,
 } from '../../scripts/integration-test-lib.ts';
 
@@ -62,7 +57,6 @@ const SCRIPT_DIR = import.meta.dir;
 const ROOT = join(SCRIPT_DIR, '../../..');
 const CLIENT_DIR = join(ROOT, 'client');
 const API_DIR = join(ROOT, 'api');
-const HASH_SERVER_DIR = join(ROOT, 'hash-server');
 
 // capture_interval_seconds has a 15s floor enforced by client/core/src/config.rs.
 const CAPTURE_INTERVAL_SECONDS = 15;
@@ -78,7 +72,6 @@ requireCommands(['bun', 'cargo']);
 
 const logDir = mkdtempSync(join(tmpdir(), 'virtue-windows-ci-log-'));
 const apiLog = join(logDir, 'api.log');
-const hashLog = join(logDir, 'hash-server.log');
 const runnerLog = join(logDir, 'runner.log');
 
 // Isolated PROGRAMDATA for the client under test only -- NOT set for the
@@ -98,13 +91,11 @@ const clientEnv: Record<string, string> = {
 delete clientEnv.VIRTUE_WINDOWS_BASE_DIR;
 
 let apiProc: Subprocess | undefined;
-let hashProc: Subprocess | undefined;
 let runnerProc: Subprocess | undefined;
 
 async function cleanup(): Promise<void> {
   await stopProcess(runnerProc);
   await stopProcess(apiProc);
-  await stopProcess(hashProc);
   await rmSyncRetry(tmpProgramData);
   await rmSyncRetry(logDir);
 }
@@ -112,8 +103,6 @@ async function cleanup(): Promise<void> {
 async function dumpLogs(): Promise<void> {
   console.log('=== api log ===');
   if (existsSync(apiLog)) console.log(await Bun.file(apiLog).text());
-  console.log('=== hash server log ===');
-  if (existsSync(hashLog)) console.log(await Bun.file(hashLog).text());
   console.log('=== runner log ===');
   if (existsSync(runnerLog)) console.log(await Bun.file(runnerLog).text());
 }
@@ -127,22 +116,11 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
 
 async function main(): Promise<void> {
   const apiPort = await pickFreePort();
-  const hashPort = await pickFreePort();
   const apiBaseUrl = `http://localhost:${apiPort}`;
-  const hashBaseUrl = `http://localhost:${hashPort}`;
 
   await setupApiDevEnvironment(API_DIR);
-  const jwtPublicKeyPem = readDevVar(API_DIR, 'JWT_PUBLIC_KEY');
 
-  hashProc = startHashServer(
-    HASH_SERVER_DIR,
-    hashPort,
-    jwtPublicKeyPem,
-    join(logDir, 'hash-server.sqlite'),
-    hashLog,
-  );
-  apiProc = startApiDevServer(API_DIR, apiPort, hashBaseUrl, apiLog);
-  await waitForHttpReady(`${hashBaseUrl}/`, 'hash server');
+  apiProc = startApiDevServer(API_DIR, apiPort, apiLog);
   await waitForHttpReady(`${apiBaseUrl}/`, 'api dev server');
 
   seedDevUser(ROOT);
@@ -195,8 +173,7 @@ async function main(): Promise<void> {
   const exitCode = await runnerProc.exited;
   if (exitCode !== 0) fail(`virtue-windows-ci-runner exited with code ${exitCode}`);
 
-  const jwtPrivateKeyPem = readDevVar(API_DIR, 'JWT_PRIVATE_KEY');
-  await verifyDeviceHashBatch(API_DIR, HASH_SERVER_DIR, hashBaseUrl, jwtPrivateKeyPem, DEVICE_NAME);
+  await verifyDeviceBatch(API_DIR, DEVICE_NAME);
 }
 
 await runIntegrationTest(main, dumpLogs);

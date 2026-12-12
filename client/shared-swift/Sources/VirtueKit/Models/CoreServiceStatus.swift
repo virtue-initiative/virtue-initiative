@@ -83,7 +83,6 @@ public struct CoreServiceStatus: Decodable {
     public let deviceId: String?
     public let deviceName: String?
     public let partnerCount: Int?
-    public let pendingHashCount: Int?
     public let pendingBatchCount: Int?
     public let pendingRequestCount: Int
     public let lastLoopAtMs: Int64?
@@ -101,7 +100,6 @@ public struct CoreServiceStatus: Decodable {
     /// The server of the last sign-in, kept across sign-out to offer at the
     /// next one. Nil for the default server (CLIENT-034).
     public let rememberedServer: String?
-    public let hashBaseUrl: String?
     public let captureIntervalSeconds: Int64?
     public let batchWindowSeconds: Int64?
     public let announcement: CoreAnnouncement?
@@ -119,7 +117,6 @@ public struct CoreServiceStatus: Decodable {
         case deviceId = "device_id"
         case deviceName = "device_name"
         case partnerCount = "partner_count"
-        case pendingHashCount = "pending_hash_count"
         case pendingBatchCount = "pending_batch_count"
         case pendingRequestCount = "pending_request_count"
         case lastLoopAtMs = "last_loop_at_ms"
@@ -132,7 +129,6 @@ public struct CoreServiceStatus: Decodable {
         case apiBaseUrl = "api_base_url"
         case webAppUrl = "web_app_url"
         case rememberedServer = "remembered_server"
-        case hashBaseUrl = "hash_base_url"
         case captureIntervalSeconds = "capture_interval_seconds"
         case batchWindowSeconds = "batch_window_seconds"
         case announcement

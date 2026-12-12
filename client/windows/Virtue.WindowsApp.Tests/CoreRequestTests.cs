@@ -58,9 +58,8 @@ public sealed class CoreRequestTests
         Assert.Equal("paused", status.Headline);
         Assert.Equal("Ada's laptop", status.DeviceName);
         Assert.Equal(2, status.PartnerCount);
-        Assert.Equal(1, status.PendingHashCount);
         Assert.Equal(3, status.PendingBatchCount);
-        Assert.Equal(4, status.PendingRequestCount);
+        Assert.Equal(3, status.PendingRequestCount);
         Assert.Equal(1765000000000, status.LastLoopAtMs);
         Assert.Equal(1765000001000, status.LastScreenshotAttemptAtMs);
         Assert.Equal(1765000002000, status.LastScreenshotAtMs);
@@ -70,7 +69,6 @@ public sealed class CoreRequestTests
         Assert.Equal("https://api.example.org", status.ApiBaseUrl);
         Assert.Equal("https://app.example.org", status.WebAppUrl);
         Assert.Equal("virtue.example.org", status.RememberedServer);
-        Assert.Equal("https://hash.example.org", status.HashBaseUrl);
         Assert.Equal(300, status.CaptureIntervalSeconds);
         Assert.Equal(3600, status.BatchWindowSeconds);
         Assert.Equal(

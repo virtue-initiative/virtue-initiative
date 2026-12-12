@@ -34,7 +34,7 @@ use virtue_text_detection::ScreenshotOCR;
 /// Bump whenever `DaemonState`'s shape needs a breaking change that
 /// `#[serde(default)]` alone can't absorb, and add the step from the old
 /// version to [`DaemonState::upgrade`] (CORE-016).
-pub const DAEMON_STATE_VERSION: u32 = 2;
+pub const DAEMON_STATE_VERSION: u32 = 3;
 
 /// The source the 1 → 2 upgrade step gives a stop saved without one
 /// (CORE-033).
@@ -221,6 +221,9 @@ impl DaemonState {
                         lifecycle.stopped_source = Some(LEGACY_STOP_SOURCE.to_string());
                     }
                 }
+                // 2 → 3: the hash server is gone, so events a state from before
+                // 0.1.11 had not yet encoded join the encoded queue (CORE-005).
+                2 => self.upload.migrate_legacy_queue(),
                 version => unreachable!("no upgrade step from daemon state version {version}"),
             }
             self.version += 1;
@@ -395,7 +398,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             Ok(result) => {
                 self.with_locked_state(|working| {
                     working.upload.settings = Some(result.settings);
-                    working.upload.hash_token_cache = Some((result.hash_token, now_ms));
                 });
             }
             Err(err) => {
@@ -1137,7 +1139,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         });
     }
 
-    /// Best-effort final flush on `Stop`: force any queued hash/batch items
+    /// Best-effort final flush on `Stop`: force any queued events
     /// out immediately rather than leaving them to wait out a wakeup that
     /// will never come. Shared by `run_forever` and `tick_once`.
     fn run_stopping_flush(&self, now_ms: i64) {
@@ -1258,7 +1260,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
 
     /// One full sequential pass over `working` — lifecycle check, screenshot
     /// plan/capture/commit, capture-availability, heartbeat, DNS filter check,
-    /// hash retries, batch upload — with no in-process locking anywhere in here
+    /// batch upload — with no in-process locking anywhere in here
     /// (`working` is the copy `with_locked_state` re-read under the file lock,
     /// not the shared snapshot). Returns `(screen_active, should_logout)`;
     /// the caller applies the logout (never this function, to avoid
@@ -1373,7 +1375,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         heartbeat::tick(&mut working.heartbeat, &mut working.upload, now_ms);
     }
 
-    /// Hash retries, the batch upload and the clock sync, which run whether
+    /// The batch upload and the clock sync, which run whether
     /// or not monitoring is stopped (CORE-033). Returns
     /// `(screen_active, should_logout)`.
     fn run_upload_phases(
@@ -1382,15 +1384,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         now_ms: i64,
         screen_active: bool,
     ) -> (bool, bool) {
-        // Hash results are committed before the batch is planned so an event
-        // hashed this tick is eligible for the same tick's batch upload.
-        let hash_plan = upload::plan_hash_retries(&mut working.upload, now_ms, screen_active);
-        let hash_outcome = hash_plan.map(|plan| upload::execute_hash_retries(plan, &self.api));
-        if let Some(outcome) = hash_outcome {
-            errors::record_all(&mut working.errors, now_ms, outcome.errors.clone());
-            upload::commit_hash_retries(&mut working.upload, outcome, now_ms);
-        }
-
         let batch_interval_ms = self.config.batch_interval.as_millis() as i64;
         let batch_plan =
             upload::plan_batch(&working.upload, now_ms, batch_interval_ms, screen_active);
@@ -1413,7 +1406,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     /// Picks the next wakeup time (CORE-020): the earliest of the next
     /// scheduled screenshot draw, the next heartbeat, the next DNS filter
     /// check (CORE-029), and the next time
-    /// pending hash/batch uploads can make progress — never earlier than
+    /// the pending batch upload can make progress — never earlier than
     /// `now_ms`. Uploads held by the screen-lock gate (or missing
     /// credentials/settings) contribute nothing, since no timer clears
     /// those; counting them as due now would spin the loop until they did.
@@ -1442,7 +1435,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                     None => dns_filter::next_check_at_ms(&state.dns_filter, &state.upload),
                 }
             },
-            upload::next_hash_attempt_at_ms(&state.upload, screen_active),
             upload::next_batch_attempt_at_ms(&state.upload, batch_interval_ms, screen_active),
         ]
         .into_iter()
@@ -1487,11 +1479,7 @@ fn shift_times(state: &mut DaemonState, delta_ms: i64) {
     state.last_tick_at_ms.as_mut().map(shift);
     state.screenshot.next_screenshot_at_ms.as_mut().map(shift);
     state.upload.last_batch_at_ms.as_mut().map(shift);
-    shift(&mut state.upload.hash_backoff.next_attempt_at_ms);
     shift(&mut state.upload.batch_backoff.next_attempt_at_ms);
-    if let Some((_, fetched_at_ms)) = state.upload.hash_token_cache.as_mut() {
-        shift(fetched_at_ms);
-    }
     shift(&mut state.heartbeat.last_heartbeat_ms);
     shift(&mut state.dns_filter.next_check_at_ms);
     state

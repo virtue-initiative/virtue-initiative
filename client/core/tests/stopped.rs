@@ -108,7 +108,6 @@ fn a_user_stop_that_failed_to_upload_is_retried_while_stopped() {
     tick_hourly(&mut scenario, T0, 2);
 
     assert_eq!(scenario.status().pending_batch_count, 0);
-    assert_eq!(scenario.status().pending_hash_count, 0);
     assert!(scenario.status().monitoring_stopped);
 }
 

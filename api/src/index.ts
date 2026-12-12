@@ -11,6 +11,7 @@ import deviceOnly from './routes/device-only';
 import devEmails from './routes/dev-emails';
 import devices from './routes/devices';
 import emailWebhooks from './routes/email-webhooks';
+import hashStub from './routes/hash-stub';
 import lockedPasswords from './routes/locked-password';
 import newsletter from './routes/newsletter';
 import partners from './routes/partners';
@@ -87,6 +88,7 @@ app.route('/device', devices);
 app.route('/locked-password', lockedPasswords);
 app.route('/data', data);
 app.route('/d', deviceOnly);
+app.route('/hash', hashStub);
 app.route('/admin', admin);
 app.route('/dev', devEmails);
 

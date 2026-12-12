@@ -8,7 +8,6 @@ import {
   importUserPrivateKey,
   privateKeyMatchesPublicKey,
   unwrapBatchKey,
-  verifyBatch,
 } from './crypto';
 
 async function makeAesKey(usage: 'encrypt' | 'decrypt' | 'both' = 'both') {
@@ -87,49 +86,6 @@ describe('privateKeyMatchesPublicKey (WEB-061)', () => {
 
     expect(await privateKeyMatchesPublicKey(privateKey, mine.publicKey)).toBe(true);
     expect(await privateKeyMatchesPublicKey(privateKey, other.publicKey)).toBe(false);
-  });
-});
-
-describe('verifyBatch (BATCH-006, WEB-017)', () => {
-  const zeros = '0'.repeat(64);
-
-  it('returns "verified" when both hashes are zeros and events list is empty', async () => {
-    const result = await verifyBatch([], zeros, zeros);
-    expect(result).toBe('verified');
-  });
-
-  it('returns "verified" for an empty event list with matching hash chain', async () => {
-    // Compute expected end hash for empty list starting from a known state
-    const startHex = 'a'.repeat(64);
-    // For empty events, end hash should equal start hash
-    const result = await verifyBatch([], startHex, startHex);
-    expect(result).toBe('verified');
-  });
-
-  it('returns "failed" when end hash does not match', async () => {
-    const startHex = 'a'.repeat(64);
-    const wrongEnd = 'b'.repeat(64);
-    const result = await verifyBatch([], startHex, wrongEnd);
-    expect(result).toBe('failed');
-  });
-
-  it('advances hash chain correctly for one event', async () => {
-    const startHex = '00'.repeat(32);
-    const event = new Uint8Array([0x01, 0x02, 0x03]);
-
-    // Compute expected end state manually
-    const startBytes = new Uint8Array(32);
-    const contentHash = new Uint8Array(await crypto.subtle.digest('SHA-256', event));
-    const buf = new Uint8Array(64);
-    buf.set(startBytes, 0);
-    buf.set(contentHash, 32);
-    const expectedState = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-    const expectedHex = Array.from(expectedState)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-
-    const result = await verifyBatch([event], startHex, expectedHex);
-    expect(result).toBe('verified');
   });
 });
 

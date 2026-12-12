@@ -1099,7 +1099,6 @@ class MainActivity : AppCompatActivity() {
 
         // Screenshots
         val lastShot = lastScreenshotMs(json)
-        val pendingHash = json.optInt("pending_hash_count", 0)
         val pendingBatch = json.optInt("pending_batch_count", 0)
         content.addView(sectionLabel(getString(R.string.details_group_screenshots)))
         content.addView(detailGroup(listOf(
@@ -1108,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.details_last_screenshot),
                 if (lastShot > 0) StatusTimestamp.short(lastShot) else getString(R.string.details_none),
             ),
-            DetailRow(null, getString(R.string.details_waiting_upload), (pendingHash + pendingBatch).toString()),
+            DetailRow(null, getString(R.string.details_waiting_upload), pendingBatch.toString()),
         )))
 
         // Problems: the newest error, if any. Core never clears these, so an old
@@ -1151,20 +1150,17 @@ class MainActivity : AppCompatActivity() {
             VirtueAccessibilityService.isConnected() -> "Connected (not running)"
             else -> "Not enabled"
         }
-        val hashBaseUrl = optText("hash_base_url", "<default>")
         val logFile = java.io.File(filesDir, "core-data/logs").listFiles()?.maxByOrNull { it.lastModified() }
 
         val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
             DetailRow(null, "Device ID", optText("device_id", StatusTimestamp.NONE)),
             DetailRow(null, "API URL", optText("api_base_url", "<unknown>")),
-            DetailRow(null, "Hash base URL", hashBaseUrl),
             DetailRow(null, "Capture interval", optSeconds("capture_interval_seconds")),
             DetailRow(null, "Batch window", optSeconds("batch_window_seconds")),
             DetailRow(null, "Build", BuildConfig.VIRTUE_BUILD_LABEL),
             DetailRow(null, "Accessibility service", a11yStatus),
             DetailRow(null, "Monitor state", monitorState),
-            DetailRow(null, "Waiting for hash", pendingHash.toString()),
             DetailRow(null, "Waiting in batch", pendingBatch.toString()),
             DetailRow(null, "Pending requests", json.optInt("pending_request_count", 0).toString()),
             DetailRow(null, "Last batch upload", optTime("last_batch_at_ms")),

@@ -4,13 +4,13 @@ Shared Rust library used by all platform clients. **Read `architecture.md` befor
 
 ## Design rule
 
-Platform crates provide only raw screen data and OS hooks. `core` owns everything else: the daemon loop, persistence, retrying, hashing, batch construction, compression, encryption, and upload.
+Platform crates provide only raw screen data and OS hooks. `core` owns everything else: the daemon loop, persistence, retrying, batch construction, compression, encryption, and upload.
 
 ## Most dangerous files to edit
 
 These files implement the client side of cross-component contracts shared with the TypeScript web app. Changing them incorrectly causes silent data corruption or decryption failures:
 
-- `src/crypto.rs` — AES-256-GCM encryption, HPKE key wrapping, content hash computation
+- `src/crypto.rs` — AES-256-GCM encryption, HPKE key wrapping, event encoding
 - `src/module/upload/batch.rs` — msgpack + gzip batch payload construction
 
 See `../../docs/contracts.md` for the exact wire formats and constraints.

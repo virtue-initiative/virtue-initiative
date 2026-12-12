@@ -21,7 +21,6 @@ vi.mock('../../utils/cache/client', () => ({
     resetCache: () => resetCache(),
     deleteDeviceData: vi.fn(() => Promise.resolve()),
     getEventImage: vi.fn(() => Promise.resolve(null)),
-    getDeviceBatchEndTimes: vi.fn(() => Promise.resolve([])),
     getDecryptionStats: vi.fn(),
   },
   logCacheQuery: vi.fn(),

@@ -36,13 +36,11 @@ vi.mock('@sqlite.org/sqlite-wasm', async () => {
 const API = `http://localhost:8787/${CURRENT_API_VERSION}`;
 const BLOBS = 'https://blobs.test';
 const VIEWER = TEST_USER.id;
-const ZERO_STATE = '0'.repeat(64);
 
 type VectorCase = {
   name: string;
   blob_hex: string;
   access_key_base64: string;
-  end_hash_hex: string;
   recipient_private_key_hex: string;
   events: { ts: number; type: string; risk?: number }[];
 };
@@ -66,7 +64,6 @@ type ServedBatch = {
   id: string;
   device_id?: string;
   key: VectorCase;
-  endHash?: string;
   blob?: Uint8Array | 'network-error' | 'timeout' | number;
   access_key?: string;
 };
@@ -80,7 +77,6 @@ function batchRow(b: ServedBatch, index: number) {
     device_id: b.device_id ?? 'device-1',
     start_time: Date.now() - 3_600_000,
     end_time: Date.now() - 1_800_000,
-    end_hash: b.endHash ?? b.key.end_hash_hex,
     version: 'v0.1',
     url: `${BLOBS}/${b.id}`,
     encrypted_key: b.access_key ?? b.key.access_key_base64,
@@ -251,53 +247,6 @@ describe('batch decryption (WEB-016)', () => {
   });
 });
 
-describe('verified and unverified events (WEB-017)', () => {
-  it('marks events from a batch whose hash chain matches as verified (WEB-017)', async () => {
-    const c = KEY_A();
-    served = [{ id: 'b-1', key: c }];
-    await startSession(await keyFor(c));
-    const { logs } = await syncAndRead();
-    expect(logs).toHaveLength(c.events.length);
-    expect(logs.every((l) => l.batch_status === 'verified')).toBe(true);
-  });
-
-  it('still returns events from a batch with a mismatched end hash, marked failed (WEB-017)', async () => {
-    const c = KEY_A();
-    served = [{ id: 'b-1', key: c, endHash: '1'.repeat(64) }];
-    await startSession(await keyFor(c));
-    const { logs } = await syncAndRead();
-    expect(logs).toHaveLength(c.events.length);
-    expect(logs.every((l) => l.batch_status === 'failed')).toBe(true);
-  });
-
-  it('marks only the tampered batch, not its neighbours (WEB-017)', async () => {
-    const good = vector('single_event_no_risk_no_data');
-    const bad = vector('unicode_strings');
-    served = [
-      { id: 'b-good', device_id: 'device-1', key: good },
-      { id: 'b-bad', device_id: 'device-2', key: bad, endHash: ZERO_STATE },
-    ];
-    await startSession(await keyFor(good));
-    const { logs } = await syncAndRead();
-    expect(logs.filter((l) => l.device_id === 'device-1').map((l) => l.batch_status)).toEqual([
-      'verified',
-    ]);
-    expect(logs.filter((l) => l.device_id === 'device-2')).toHaveLength(bad.events.length);
-    expect(
-      logs.filter((l) => l.device_id === 'device-2').every((l) => l.batch_status === 'failed'),
-    ).toBe(true);
-  });
-
-  it('keeps the unverified mark after the events are read back from the cache (WEB-017)', async () => {
-    const c = KEY_A();
-    served = [{ id: 'b-1', key: c, endHash: '2'.repeat(64) }];
-    await startSession(await keyFor(c));
-    await syncAndRead();
-    const again = await syncAndRead();
-    expect(again.logs.every((l) => l.batch_status === 'failed')).toBe(true);
-  });
-});
-
 describe('batches that cannot be decrypted (WEB-018)', () => {
   it('records a batch sealed to another key as failed, with its error, and shows none of its events (WEB-018)', async () => {
     const mine = KEY_A();
@@ -465,7 +414,7 @@ describe('X-Wing batches (BATCH-005, WEB-016)', () => {
     return { id, device_id: 'device-2', key: source, access_key: wrapped.toBase64() };
   }
 
-  it('decrypts and verifies batches of both suites in one sync (BATCH-005, WEB-016)', async () => {
+  it('decrypts batches of both suites in one sync (BATCH-005, WEB-016)', async () => {
     const xwing = await generateUserKeyPair('xwing');
     served = [{ id: 'old', key: source }, await rewrapped('new', xwing.publicKey)];
 
@@ -474,7 +423,6 @@ describe('X-Wing batches (BATCH-005, WEB-016)', () => {
 
     expect(await stats()).toMatchObject({ decryptedBatches: 2, failedBatches: 0 });
     expect(logs).toHaveLength(2 * source.events.length);
-    expect(logs.every((l) => l.batch_status === 'verified')).toBe(true);
   });
 
   it('fails a wrapped key of any other length (BATCH-005)', async () => {

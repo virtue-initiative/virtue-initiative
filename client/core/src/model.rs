@@ -257,12 +257,6 @@ pub struct LogEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchUpload {
-    /// The hash server `seq` of the batch's first and last event, when every
-    /// event has one (API-038). Set by `plan_batch`, not the builder.
-    #[serde(default)]
-    pub start_seq: Option<u32>,
-    #[serde(default)]
-    pub end_seq: Option<u32>,
     pub start_time_ms: i64,
     pub end_time_ms: i64,
     #[serde(with = "serde_bytes")]
@@ -339,8 +333,6 @@ pub struct DeviceSettings {
     /// have a public key) followed by all accepted partners.
     #[serde(default)]
     pub wrapping_keys: Vec<BatchRecipient>,
-    #[serde(default)]
-    pub hash_base_url: Option<String>,
     /// Keys of the feature flags enabled for the device's owner (API-061). A key
     /// not listed is off, as is every flag before settings are first fetched.
     #[serde(default)]
@@ -473,8 +465,6 @@ pub struct ServiceStatus {
     #[serde(default)]
     pub partner_count: Option<usize>,
     #[serde(default)]
-    pub pending_hash_count: usize,
-    #[serde(default)]
     pub pending_batch_count: usize,
     pub pending_request_count: usize,
     pub last_loop_at_ms: Option<i64>,
@@ -503,8 +493,6 @@ pub struct ServiceStatus {
     /// The server to offer at the next sign-in (CORE-010).
     #[serde(default)]
     pub remembered_server: Option<String>,
-    #[serde(default)]
-    pub hash_base_url: Option<String>,
     #[serde(default)]
     pub capture_interval_seconds: u64,
     #[serde(default)]

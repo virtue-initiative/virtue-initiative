@@ -447,9 +447,9 @@ function PartnerDeviceRow({ device, onOpen }: { device: Device; onOpen: () => vo
       </button>
       <span
         class="partner-device-activity"
-        title={`Last seen: ${formatRelativeTimestamp(device.last_hash_at)}`}
+        title={`Last seen: ${formatRelativeTimestamp(device.last_batch_at)}`}
       >
-        ({formatCompactRelativeTimestamp(device.last_hash_at)})
+        ({formatCompactRelativeTimestamp(device.last_batch_at)})
       </span>
       <DeviceStatusBadge status={device.status} class="partner-device-status" />
     </div>
