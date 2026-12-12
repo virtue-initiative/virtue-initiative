@@ -16,7 +16,8 @@
 // (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries;
 // client/windows/scripts/build-msix.ps1 adds the NuGet packages and the .NET runtime).
 import { spawnSync } from 'child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -69,17 +70,27 @@ function rustLicenses(app: App): AboutLicense[] {
   for (const { manifest, targets } of app.crates) {
     const args = ['about', 'generate', '--format', 'json', '--fail', '--locked'];
     args.push('-c', join(CLIENT, 'about.toml'), '-m', join(CLIENT, manifest));
+    // cargo-about refuses redirected output in PowerShell, so it writes to a file with -o.
+    const outDir = mkdtempSync(join(tmpdir(), 'cargo-about-'));
+    const outFile = join(outDir, 'licenses.json');
+    args.push('-o', outFile);
     for (const target of targets) args.push('--target', target);
     const run = spawnSync('cargo', args, {
       cwd: CLIENT,
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['ignore', 'inherit', 'inherit'],
     });
+    let json = '';
+    try {
+      if (run.status === 0) json = readFileSync(outFile, 'utf8');
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
     if (run.status !== 0) {
       throw new Error(`cargo about failed for ${manifest} (see above)`);
     }
-    for (const license of JSON.parse(run.stdout).licenses as AboutLicense[]) {
+    for (const license of JSON.parse(json).licenses as AboutLicense[]) {
       const key = `${license.id}\n${license.text.trim()}`;
       const entry = byText.get(key) ?? { license, crates: new Map() };
       for (const { crate } of license.used_by) {
