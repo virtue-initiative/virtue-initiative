@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
         Details,
         Monitors,
         Report,
+        Licenses,
     }
 
     private enum StatusKind
@@ -164,6 +165,9 @@ public sealed partial class MainWindow : Window
     private readonly Button _openLogFolderButton = CreateSecondaryButton("Open log folder");
     private readonly ScrollViewer _monitorsView = new();
     private readonly ScrollViewer _reportView = new();
+    private readonly Grid _licensesView = new();
+    private readonly ItemsRepeater _licensesList = new();
+    private bool _licensesLoaded;
     private readonly TextBox _reportMessageBox = new();
     private readonly TextBox _reportEmailBox = new();
     private readonly CheckBox _reportLogsCheckBox = new();
@@ -273,6 +277,7 @@ public sealed partial class MainWindow : Window
         _screenHost.Children.Add(BuildDetails());
         _screenHost.Children.Add(BuildMonitors());
         _screenHost.Children.Add(BuildReport());
+        _screenHost.Children.Add(BuildLicenses());
         Grid.SetRow(_screenHost, 1);
         body.Children.Add(_screenHost);
 
@@ -626,6 +631,10 @@ public sealed partial class MainWindow : Window
         report.Click += (_, _) => Navigate(Screen.Report);
         menu.Items.Add(report);
 
+        var licenses = CreateMenuItem("Licenses", "\uE7C3");
+        licenses.Click += (_, _) => Navigate(Screen.Licenses);
+        menu.Items.Add(licenses);
+
         var updates = CreateMenuItem("Check for updates", "");
         updates.Click += (_, _) =>
         {
@@ -681,6 +690,37 @@ public sealed partial class MainWindow : Window
         _monitorsView.Content = CreateColumn(CreateCard(card));
         _monitorsView.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         return _monitorsView;
+    }
+
+    // The third party notices (CLIENT-038), as read-only, selectable text. The
+    // file is too long for one text box to draw all of it, so it goes in a
+    // virtualized list of blocks, filled on first open.
+    private UIElement BuildLicenses()
+    {
+        _licensesList.Layout = new StackLayout();
+        _licensesList.ItemTemplate = (DataTemplate)XamlReader.Load(
+            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+            "<TextBlock Text='{Binding}' IsTextSelectionEnabled='True' TextWrapping='Wrap' " +
+            "FontFamily='Consolas' FontSize='13' />" +
+            "</DataTemplate>");
+        var scroll = new ScrollViewer
+        {
+            Content = _licensesList,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(0, 0, 12, 0),
+        };
+        AutomationProperties.SetName(scroll, "Licenses");
+        _licensesView.Children.Add(new Border
+        {
+            Child = scroll,
+            Margin = new Thickness(16, 12, 16, 16),
+            Padding = new Thickness(12),
+            Background = SurfaceBrush,
+            BorderBrush = BorderBrushToken,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+        });
+        return _licensesView;
     }
 
     private UIElement BuildReport()
@@ -832,6 +872,7 @@ public sealed partial class MainWindow : Window
         _detailsView.Visibility = VisibleIf(screen == Screen.Details);
         _monitorsView.Visibility = VisibleIf(screen == Screen.Monitors);
         _reportView.Visibility = VisibleIf(screen == Screen.Report);
+        _licensesView.Visibility = VisibleIf(screen == Screen.Licenses);
 
         _brandLink.Visibility = VisibleIf(screen == Screen.Home);
         _backTitle.Visibility = VisibleIf(screen != Screen.Home);
@@ -840,6 +881,7 @@ public sealed partial class MainWindow : Window
             Screen.Details => "Status details",
             Screen.Monitors => "What Virtue monitors",
             Screen.Report => "Report an issue",
+            Screen.Licenses => "Licenses",
             _ => string.Empty,
         };
 
@@ -850,6 +892,13 @@ public sealed partial class MainWindow : Window
                 UpdateDetails();
                 _detailsView.ChangeView(null, 0, null, true);
                 _ = ViewModel.RefreshAsync();
+                break;
+            case Screen.Licenses:
+                if (!_licensesLoaded)
+                {
+                    _licensesList.ItemsSource = ThirdPartyNotices.Blocks(ThirdPartyNotices.Load(AppContext.BaseDirectory));
+                    _licensesLoaded = true;
+                }
                 break;
             case Screen.Report:
                 // Keep an unsent draft (CLIENT-027); start fresh after a send.

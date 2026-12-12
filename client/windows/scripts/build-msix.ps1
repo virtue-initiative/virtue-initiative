@@ -715,6 +715,12 @@ try {
         throw "dotnet restore for WinUI tests failed with exit code $LASTEXITCODE"
     }
 
+    # The third party notices (CLIENT-038): the Rust part is written by
+    # `just notices windows` before this script runs (CI and remote-windows-build.sh
+    # do), and the project's NuGet packages are added here, after the restore. The
+    # project packages the result.
+    & (Join-Path $PSScriptRoot "build-notices.ps1")
+
     if (-not $SkipBuild) {
         if ($Clean) {
             & $cargo clean --target $Target
@@ -822,6 +828,7 @@ try {
         Remove-Item -Force $OutFile
     }
     Copy-Item -Force $package.FullName $OutFile
+    & (Join-Path $PSScriptRoot "check-notices.ps1") -Package $OutFile
     if ($null -ne $signingCertificate -and $signingCertificate.RequiresCertificateBootstrap) {
         Copy-Item -Force $signingCertificate.CerPath $CertificateFile
     }

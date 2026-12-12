@@ -16,7 +16,8 @@
 // Material that is not a Rust crate is added by the platform's packaging
 // (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries;
 // client/mac/scripts/bundle-notices.sh, an Xcode build phase, appends Sparkle's
-// LICENSE, and client/ios/scripts/bundle-notices.sh bundles the iOS file).
+// LICENSE, client/ios/scripts/bundle-notices.sh bundles the iOS file, and
+// client/windows/scripts/build-msix.ps1 adds the NuGet packages and the .NET runtime).
 // The Android build passes `--android <dir>` instead, so this script adds the
 // Android libraries itself (see androidSections below).
 import { spawnSync } from 'child_process';

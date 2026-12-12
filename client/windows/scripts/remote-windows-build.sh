@@ -228,6 +228,16 @@ if [[ $SKIP_SYNC -eq 0 ]]; then
   scp -q "$ARCHIVE_PATH" "$BUILD_HOST:$REMOTE_ARCHIVE_NAME"
 fi
 
+# The package carries the third party notices (CLIENT-038). Their Rust part comes from
+# scripts/notices.ts, which the VM has no copy of or the tools for (bun, cargo-about), so
+# it is written here and sent on. build-msix.ps1 adds the NuGet part.
+REMOTE_NOTICES_NAME="virtue-notices-$WORKTREE_KEY.txt"
+if [[ "$MODE" == "msix" ]]; then
+  require_cmd bun
+  (cd "$REPO_ROOT" && bun scripts/notices.ts windows --out "$TMP_DIR/notices")
+  scp -q "$TMP_DIR/notices/windows/THIRD_PARTY_NOTICES.txt" "$BUILD_HOST:$REMOTE_NOTICES_NAME"
+fi
+
 CLEAN_BOOL='$false'
 if [[ $CLEAN -eq 1 ]]; then
   CLEAN_BOOL='$true'
@@ -291,6 +301,12 @@ if (-not \$skipSync) {
 
 if (-not (Test-Path \$clientDir)) {
     throw "Missing client workspace at \$clientDir"
+}
+
+if (\$mode -eq "msix") {
+    \$noticesDir = Join-Path \$clientDir "target-notices\\windows"
+    New-Item -ItemType Directory -Force -Path \$noticesDir | Out-Null
+    Copy-Item -Force (Join-Path \$HOME "$(ps_quote "$REMOTE_NOTICES_NAME")") (Join-Path \$noticesDir "THIRD_PARTY_NOTICES.txt")
 }
 
 Push-Location \$clientDir

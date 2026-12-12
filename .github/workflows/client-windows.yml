@@ -28,6 +28,9 @@ jobs:
       integration: true
       paths: |
         client/windows/**
+        client/about.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-windows.yml
 
   client-windows:
@@ -119,6 +122,18 @@ jobs:
       - name: Install dependencies
         run: bun install
 
+      # The MSIX packages the third party notices (CLIENT-038). This writes their
+      # Rust part and fails on a license that isn't allowed or can't be found;
+      # build-msix.ps1 adds the NuGet packages and the .NET runtime. Pinned like
+      # client-linux.yml's.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Generate third party notices (Windows)
+        run: bun scripts/notices.ts windows
+
       - name: Run device -> api/hash integration test
         run: bun client/windows/scripts/integration-test.ts
 
@@ -129,6 +144,12 @@ jobs:
       - name: Build Windows MSIX (debug)
         if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
         run: ./windows/scripts/build-msix.ps1 -Profile Debug -SkipTests
+        working-directory: client
+
+      - name: Check the MSIX packages the notices (debug)
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
+        shell: pwsh
+        run: ./windows/scripts/check-notices.ps1 -Package (Get-ChildItem windows/dist/*.msix).FullName
         working-directory: client
 
       - name: Resolve version info
@@ -145,6 +166,12 @@ jobs:
       - name: Build Windows MSIX (release)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
         run: ./windows/scripts/build-msix.ps1 -Profile Release -Version "${{ steps.version.outputs.build_label }}" -SkipTests
+        working-directory: client
+
+      - name: Check the MSIX packages the notices (release)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        shell: pwsh
+        run: ./windows/scripts/check-notices.ps1 -Package "windows/dist/virtue-windows-${{ steps.version.outputs.build_label }}.msix"
         working-directory: client
 
       - name: Repack Windows setup bundle
