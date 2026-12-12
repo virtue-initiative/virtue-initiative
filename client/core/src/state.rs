@@ -15,27 +15,27 @@ use sha2::Sha256;
 
 use crate::error::CoreResult;
 
-// CORE-034: the state file is encrypted with AES-256-GCM under a key built
-// into the binary. This stops casual edits, not someone who reads the source.
+// CORE-034: the state file is encrypted with AES-256-GCM under a key set at
+// build time. This stops casual edits of the file, not someone who has the key.
 const MAGIC: &[u8; 5] = b"VSTAT";
 const FORMAT_VERSION: u8 = 1;
 const NONCE_LEN: usize = 12;
 const HEADER_LEN: usize = MAGIC.len() + 1;
 
-// The key is never written out whole: it is derived with HKDF from the XOR of
-// two blobs, so `strings` finds no 32-byte key in the binary.
-const KEY_A: [u8; 32] = [
-    0x11, 0xb7, 0xac, 0x24, 0x42, 0x28, 0x7e, 0x6f, 0xac, 0x76, 0x4b, 0x20, 0x93, 0xfa, 0x0e, 0x69,
-    0x85, 0x69, 0x31, 0xb5, 0x38, 0x60, 0x26, 0x3a, 0xd4, 0x2b, 0xe4, 0xf8, 0x44, 0x73, 0x03, 0x96,
-];
-const KEY_B: [u8; 32] = [
-    0xd4, 0x6e, 0x15, 0x4f, 0xed, 0x8a, 0xe4, 0x1c, 0x89, 0x65, 0x0f, 0xfc, 0xcc, 0x9d, 0xdc, 0xc0,
-    0x16, 0x96, 0xbb, 0xc1, 0x72, 0xbf, 0xce, 0x51, 0xea, 0x72, 0xcd, 0xf1, 0x2c, 0xee, 0x90, 0x41,
-];
+// The key comes from the build (`VIRTUE_STATE_KEY`, else the development key;
+// see `state_key_build.rs`). It is never written out whole: `KEY_A` and `KEY_B`
+// are two blobs whose XOR is the key, so `strings` finds no 32-byte key in the
+// binary. `black_box` stops the compiler folding the XOR back into one constant.
+include!(concat!(env!("OUT_DIR"), "/state_key.rs"));
 
 fn state_key() -> [u8; 32] {
+    let (a, b) = std::hint::black_box((KEY_A, KEY_B));
+    derive_key(&a, &b)
+}
+
+fn derive_key(a: &[u8; 32], b: &[u8; 32]) -> [u8; 32] {
     let mut ikm = [0u8; 32];
-    for (out, (a, b)) in ikm.iter_mut().zip(KEY_A.iter().zip(KEY_B.iter())) {
+    for (out, (a, b)) in ikm.iter_mut().zip(a.iter().zip(b.iter())) {
         *out = a ^ b;
     }
     let mut key = [0u8; 32];
@@ -46,7 +46,11 @@ fn state_key() -> [u8; 32] {
 }
 
 fn encrypt_state_bytes(plain: &[u8]) -> CoreResult<Vec<u8>> {
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&state_key()));
+    encrypt_with_key(&state_key(), plain)
+}
+
+fn encrypt_with_key(key: &[u8; 32], plain: &[u8]) -> CoreResult<Vec<u8>> {
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
     let mut nonce = [0u8; NONCE_LEN];
     OsRng
         .try_fill_bytes(&mut nonce)
@@ -89,6 +93,10 @@ impl std::fmt::Display for Unreadable {
 /// before encryption existed (read once, then rewritten encrypted by the next
 /// `store_state`).
 fn decode_state<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Unreadable> {
+    decode_with_key(&state_key(), bytes)
+}
+
+fn decode_with_key<T: DeserializeOwned>(key: &[u8; 32], bytes: &[u8]) -> Result<T, Unreadable> {
     if !bytes.starts_with(MAGIC) {
         return serde_json::from_slice(bytes).map_err(Unreadable::Json);
     }
@@ -97,7 +105,7 @@ fn decode_state<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, Unreadable> {
     }
     let (header, rest) = bytes.split_at(HEADER_LEN);
     let (nonce, ct) = rest.split_at(NONCE_LEN);
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&state_key()));
+    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(key));
     let plain = cipher
         .decrypt(
             Nonce::from_slice(nonce),
@@ -206,6 +214,11 @@ pub fn lock_state(path: &Path) -> CoreResult<StateLock> {
     file.lock_exclusive()?;
     Ok(StateLock { _file: file })
 }
+
+// The build-time half of the key handling (`build.rs` includes the same file).
+#[cfg(test)]
+#[path = "../state_key_build.rs"]
+mod state_key_build;
 
 #[cfg(test)]
 mod tests {
@@ -379,5 +392,89 @@ mod tests {
         });
         assert!(!has_backup, "a valid state file must not produce a backup");
         let _ = std::fs::remove_file(&path);
+    }
+
+    use super::state_key_build;
+
+    const THROWAWAY_HEX: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    // CORE-034
+    #[test]
+    fn build_parses_a_64_digit_hex_key_and_rejects_anything_else() {
+        let key = state_key_build::parse_key_hex(THROWAWAY_HEX).unwrap();
+        assert_eq!(key[0], 0x00);
+        assert_eq!(key[1], 0x11);
+        assert_eq!(key[15], 0xff);
+        assert_eq!(key[31], 0xff);
+        assert!(state_key_build::parse_key_hex(&format!("{THROWAWAY_HEX}\n")).is_ok());
+        for bad in [
+            "",
+            "abcd1234ab",
+            &THROWAWAY_HEX[..62],
+            &format!("{THROWAWAY_HEX}00"),
+        ] {
+            assert!(state_key_build::parse_key_hex(bad).is_err(), "{bad:?}");
+        }
+        let not_hex = "zz".repeat(32);
+        assert!(state_key_build::parse_key_hex(&not_hex).is_err());
+    }
+
+    // CORE-034
+    #[test]
+    fn build_errors_do_not_contain_the_value() {
+        let secretish = format!("{}q", &THROWAWAY_HEX[..40]);
+        let err = state_key_build::parse_key_hex(&secretish).unwrap_err();
+        assert!(!err.contains(&secretish[..8]));
+        let err = state_key_build::blobs_source(Some(&"zz".repeat(32)), &[0; 32]).unwrap_err();
+        assert!(!err.contains("zz"));
+    }
+
+    // CORE-034
+    #[test]
+    fn build_splits_the_key_so_neither_blob_is_the_key() {
+        let key = state_key_build::parse_key_hex(THROWAWAY_HEX).unwrap();
+        let mask = [0x5au8; 32];
+        let (a, b) = state_key_build::split_key(&key, &mask);
+        assert_ne!(a, key);
+        assert_ne!(b, key);
+        let joined: Vec<u8> = a.iter().zip(&b).map(|(x, y)| x ^ y).collect();
+        assert_eq!(joined, key);
+        let source = state_key_build::render_blobs(&a, &b);
+        assert!(!source.contains(THROWAWAY_HEX));
+    }
+
+    // CORE-034
+    #[test]
+    fn build_without_a_key_uses_the_development_key() {
+        let expected =
+            state_key_build::render_blobs(&state_key_build::DEV_KEY_A, &state_key_build::DEV_KEY_B);
+        assert_eq!(
+            state_key_build::blobs_source(None, &[7; 32]).unwrap(),
+            expected
+        );
+        assert_eq!(
+            state_key_build::blobs_source(Some("  "), &[7; 32]).unwrap(),
+            expected
+        );
+    }
+
+    // CORE-034, CORE-017: a file written under one key reads as unreadable
+    // under another, which signs the device out.
+    #[test]
+    fn state_written_under_another_key_is_unreadable() {
+        let key = state_key_build::parse_key_hex(THROWAWAY_HEX).unwrap();
+        let (a, b) = state_key_build::split_key(&key, &[0x33; 32]);
+        let other = derive_key(&a, &b);
+        assert_ne!(other, state_key());
+
+        let json = serde_json::to_vec(&Sample { value: 8 }).unwrap();
+        let theirs = encrypt_with_key(&other, &json).unwrap();
+        assert!(decode_with_key::<Sample>(&other, &theirs).is_ok());
+        assert!(decode_state::<Sample>(&theirs).is_err());
+
+        let path = temp_path("other-key.json");
+        std::fs::write(&path, &theirs).unwrap();
+        assert_eq!(load_state::<Sample>(&path).unwrap(), Sample::default());
+        assert_eq!(take_backup_and_cleanup(&path), theirs);
     }
 }

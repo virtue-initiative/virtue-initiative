@@ -41,6 +41,10 @@ apart in its own way:
 - **iOS:** `staging` goes to an opt-in TestFlight group and `main` to the public beta group
   (`client/ios/RELEASING.md`).
 
+## The state file key
+
+Every client build takes the key that encrypts its state file from the repo secret `VIRTUE_STATE_KEY` (CORE-034; details in [`ci-checks.md`](ci-checks.md)). Staging and release builds share it, so a user who moves between them stays signed in. Never change it: a new key signs every device out on the next update. Andrew keeps a backup copy.
+
 ## Versions
 
 Every app shares one version, kept in `client/version.properties`: `VERSION`, plus the build

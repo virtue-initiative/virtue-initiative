@@ -43,9 +43,19 @@ jobs:
     # than iOS 27. `macos-latest` (macOS 26) still defaults to Xcode 26 and has
     # no Xcode 27, so use GitHub's Xcode 27 image until `macos-latest` has it.
     runs-on: xcode-27
+    # CORE-034: the key the state file is encrypted under, for every cargo build in
+    # this job (Gradle, Xcode and the .deb container pass it on). Empty on fork PRs,
+    # which build with the development key; the check below enforces it on pushes.
+    env:
+      VIRTUE_STATE_KEY: ${{ secrets.VIRTUE_STATE_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Require the state file key on distributed builds
+        uses: ./.github/actions/require-state-key
+        with:
+          key: ${{ secrets.VIRTUE_STATE_KEY }}
 
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache
