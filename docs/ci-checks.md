@@ -230,21 +230,23 @@ Windows only. Requires `bun`, `cargo` on `PATH`.
 
 ### Android client CI (`.github/workflows/client-android.yml`)
 
-Run these on a machine with JDK 17, the Android SDK, NDK `26.1.10909125`, and the Rust Android targets installed (see `client/android/README.md`).
+Run these on a machine with JDK 17, the Android SDK, NDK `26.1.10909125`, the Rust Android targets, Bun and `cargo-about` installed (see `client/android/README.md`).
 
 From `client/android/`:
 
 ```bash
 ./gradlew --no-daemon -PrustProfile=debug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./scripts/check-notices.sh app/build/outputs/apk/debug/*.apk
 ```
 
 Notes:
 
-- CI also installs `cargo-ndk`.
-- Pushes to `staging` and `main` run this instead, to build the signed release APK and the app bundle for Google Play:
+- CI also installs `cargo-ndk`, and `cargo-about` 0.9.3 and Bun, which the build uses to write the third party notices into the app's assets (CLIENT-038). The build fails on an Android library whose license isn't allowed or can't be found. `check-notices.sh` checks that the APK packages the file.
+- Pushes to `staging` and `main` run this instead, to build the signed release APK and the app bundle for Google Play, and check both for the notices:
 
 ```bash
 ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
+./scripts/check-notices.sh app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
 ```
 
 ### iOS client CI (`.github/workflows/client-ios.yml`)

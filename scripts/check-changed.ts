@@ -152,11 +152,18 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-android',
-    matches: under('client/android/'),
+    // The build writes the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/android/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       {
         cwd: 'client/android',
         cmd: './gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug',
+      },
+      {
+        cwd: 'client/android',
+        cmd: './scripts/check-notices.sh app/build/outputs/apk/debug/app-debug.apk',
       },
     ],
     unavailable: () =>

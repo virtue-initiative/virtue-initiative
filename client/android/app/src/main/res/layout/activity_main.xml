@@ -32,4 +32,20 @@
             android:paddingEnd="20dp"
             android:paddingBottom="24dp" />
     </androidx.core.widget.NestedScrollView>
+
+    <!-- Licenses (CLIENT-030): the notices file is about 2 MB, so a list lays
+         out only the part on screen. -->
+    <ListView
+        android:id="@+id/licenses"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:divider="@null"
+        android:fastScrollEnabled="true"
+        android:listSelector="@android:color/transparent"
+        android:paddingTop="8dp"
+        android:paddingBottom="24dp"
+        android:scrollbarStyle="outsideOverlay"
+        android:visibility="gone" />
 </LinearLayout>
