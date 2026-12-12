@@ -10,11 +10,10 @@ use jni::objects::{Global, JByteArray, JClass, JString, JValue};
 use jni::sys::jstring;
 use jni::{jni_sig, jni_str, Env, EnvUnowned, JavaVM};
 use once_cell::sync::OnceCell;
-use serde::de::DeserializeOwned;
 use virtue_core::api::HttpApiClient;
 use virtue_core::{
-    Config, CoreError, CoreResult, Daemon, DeviceSettings, ErrorCode, LifecycleHooks, Reply,
-    ReportHooks, Screenshot, ScreenshotHooks,
+    Config, CoreError, CoreResult, Daemon, ErrorCode, LifecycleHooks, Reply, ReportHooks,
+    Screenshot, ScreenshotHooks,
 };
 use virtue_text_detection::OcrError;
 
@@ -335,7 +334,6 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeInit<
             .with_context(|| format!("failed to create config dir {config_dir}"))?;
         fs::create_dir_all(&data_dir)
             .with_context(|| format!("failed to create data dir {data_dir}"))?;
-        sanitize_state_dir(Path::new(&data_dir))?;
 
         if CORE.get().is_none() {
             init_logging(Path::new(&data_dir));
@@ -580,30 +578,6 @@ fn build_core_config(state_dir: &Path) -> Config {
         Duration::from_secs(virtue_core::default_capture_interval_seconds()),
         Duration::from_secs(virtue_core::default_batch_window_seconds()),
     )
-}
-
-fn sanitize_state_dir(root: &Path) -> Result<()> {
-    sanitize_json_file::<Option<DeviceSettings>>(root, "device_settings.json")?;
-    Ok(())
-}
-
-fn sanitize_json_file<T: DeserializeOwned>(root: &Path, name: &str) -> Result<()> {
-    let path = root.join(name);
-    if !path.exists() {
-        return Ok(());
-    }
-
-    let bytes = fs::read(&path).with_context(|| format!("failed reading {}", path.display()))?;
-    if bytes.is_empty() {
-        return Ok(());
-    }
-
-    if serde_json::from_slice::<T>(&bytes).is_ok() {
-        return Ok(());
-    }
-
-    fs::remove_file(&path).with_context(|| format!("failed removing {}", path.display()))?;
-    Ok(())
 }
 
 fn core() -> Result<&'static AndroidCore> {
