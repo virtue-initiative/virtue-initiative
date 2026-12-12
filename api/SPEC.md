@@ -13,7 +13,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `Base64`: base64-encoded binary
 - `SHA256`: lowercase hex-encoded SHA-256 digest
 - `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate`.
-- `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.2 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
+- `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
 
 **HashParams**
@@ -975,7 +975,9 @@ The server MUST upload the file to object storage and store the metadata in the 
 
 If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
 
-The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.2 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
+The batch row's `end_hash` column no longer holds anything. The server MUST write an empty value there until a later release drops the column.
+
+The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.1.11 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
 
 For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
 
@@ -1001,11 +1003,11 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
 
 ### API-076 `POST /hash`
 
-This endpoint exists only for clients before version 0.2, which send a hash of every event to the address in `hash_base_url` (the DeviceSettings in API-002) before they put the event in a batch, and stall if the request fails. The server MUST answer every `POST /hash` with **HTTP 200** and an empty body, whatever the request carries, including a missing or expired bearer token, and MUST NOT read, check or store anything from it. It MUST NOT answer 401, 409 or any error, because a client treats those as a reason to retry and refresh its token, and a 409 as a sequence to catch up. It MUST NOT be rate limited.
+This endpoint exists only for clients before version 0.1.11, which send a hash of every event to the address in `hash_base_url` (the DeviceSettings in API-002) before they put the event in a batch, and stall if the request fails. The server MUST answer every `POST /hash` with **HTTP 200** and an empty body, whatever the request carries, including a missing or expired bearer token, and MUST NOT read, check or store anything from it. It MUST NOT answer 401, 409 or any error, because a client treats those as a reason to retry and refresh its token, and a 409 as a sequence to catch up. It MUST NOT be rate limited.
 
-The server MUST set `hash_base_url` to the address the request reached it at, which is its origin plus the base path when the request used one, so that a client of a self-hosted server sends its hashes there and not to the one built into the client. Versions 0.2 and later send nothing to this endpoint and ignore `hash_base_url` and `hash_token`.
+The server MUST set `hash_base_url` to the address the request reached it at, which is its origin plus the base path when the request used one, so that a client of a self-hosted server sends its hashes there and not to the one built into the client. Versions 0.1.11 and later send nothing to this endpoint and ignore `hash_base_url` and `hash_token`.
 
-The server MAY remove this endpoint, `hash_base_url` and `hash_token` once no client older than 0.2 is in use.
+The server MAY remove this endpoint, `hash_base_url` and `hash_token` once no client older than 0.1.11 is in use.
 
 ## API-039 Other
 

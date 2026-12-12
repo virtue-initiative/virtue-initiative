@@ -124,7 +124,7 @@ A cache written by an older or newer release whose layout does not match MUST be
 
 The app MUST decrypt batches as defined in BATCH-002 to BATCH-005, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
 
-The app MUST NOT mark any event as verified or unverified. Versions before 0.2 checked each batch against a hash chain and marked its events "⚠ Unverified" when it did not match. That check is gone, so a device that deletes or edits its own events before it uploads them is not caught.
+The app MUST NOT mark any event as verified or unverified. Versions before 0.1.11 checked each batch against a hash chain and marked its events "⚠ Unverified" when it did not match. That check is gone, so a device that deletes or edits its own events before it uploads them is not caught.
 
 > OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
 

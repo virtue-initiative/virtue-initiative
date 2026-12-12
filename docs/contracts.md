@@ -57,7 +57,7 @@ move a key between the two.
 
 ## Retired contracts
 
-Versions before 0.2 also agreed on a per-event content hash and a rolling hash state, which the
+Versions before 0.1.11 also agreed on a per-event content hash and a rolling hash state, which the
 hash server and the web app used to check a batch (BATCH-006, retired). Nothing reads them now,
 so there is no contract to keep. The encoded event bytes are still what BATCH-003 and BATCH-004
 describe, and the vectors still pin them.

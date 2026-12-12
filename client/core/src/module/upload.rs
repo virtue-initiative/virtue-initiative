@@ -62,7 +62,7 @@ pub struct PendingBatchEvent {
     pub is_screenshot: bool,
     /// Alert-email metadata, set when the event's risk is at the `EXTRA_HIGH_RISK` level (see `is_extra_high_risk`) at
     /// enqueue time. Rides with this event into the batch it's uploaded in — never
-    /// sent standalone. (State files from before 0.2 also hold a `seq` here, which
+    /// sent standalone. (State files from before 0.1.11 also hold a `seq` here, which
     /// is ignored.)
     #[serde(default)]
     pub notify: Option<NotifyPayload>,
@@ -140,7 +140,7 @@ impl RetryBackoff {
 pub struct UploadState {
     /// Encoded events waiting for the next batch, oldest first (CORE-005).
     pub pending_batch_events: Vec<PendingBatchEvent>,
-    /// Only read from a state file written before 0.2, which queued events
+    /// Only read from a state file written before 0.1.11, which queued events
     /// here until the hash server had them. `migrate_legacy_queue` moves them
     /// into `pending_batch_events`, so this is empty afterwards (CORE-005).
     #[serde(rename = "pending_hash_events")]
@@ -170,7 +170,7 @@ impl UploadState {
             .collect()
     }
 
-    /// Moves the events a state file from before 0.2 had not yet encoded to
+    /// Moves the events a state file from before 0.1.11 had not yet encoded to
     /// the end of the encoded queue, which already holds the older ones. An
     /// event that cannot be encoded is dropped, as it would be at enqueue.
     /// Called once, right after the state is loaded.
@@ -578,7 +578,7 @@ mod tests {
         assert!(!state.pending_batch_events[0].encoded.is_empty());
     }
 
-    // CORE-005: a state file from before 0.2 loads, keeps its queued events
+    // CORE-005: a state file from before 0.1.11 loads, keeps its queued events
     // in order (encoded ones first) and ignores the hash-server fields.
     #[test]
     fn state_from_before_0_2_keeps_its_queued_events_in_order() {

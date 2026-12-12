@@ -140,14 +140,14 @@ describe('Data and device API routes', () => {
     expect(batch.url).toBe(`${env.R2_URL}/user/${userId}/batches/${batch.id}.enc`);
 
     // The row holds the access keys as msgpack pairs of [user id bytes, wrapped key bytes],
-    // and no url and no hash.
+    // and no url. end_hash is an empty leftover that a later release drops.
     const storedBatch = await env.DB.prepare('SELECT * FROM batches WHERE id = ?')
       .bind(uuidToBytes(batch.id))
       .first<{ access_keys: number[]; version: string; url?: string }>();
     expect(decode(Uint8Array.from(storedBatch!.access_keys))).toEqual([
       [new Uint8Array(uuidToBytes(userId)), new Uint8Array(Buffer.from('owner-envelope'))],
     ]);
-    expect(storedBatch).not.toHaveProperty('end_hash');
+    expect(storedBatch).toHaveProperty('end_hash', '');
     expect(storedBatch!.version).toBe(CURRENT_API_VERSION);
     expect(storedBatch).not.toHaveProperty('url');
 

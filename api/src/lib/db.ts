@@ -735,10 +735,10 @@ export async function createBatch(
       // batches.device_id has no foreign key, so the insert checks the device still
       // exists itself; otherwise a device deleted mid-upload would leave an orphan row.
       `INSERT INTO batches (
-         id, user_id, device_id, start_time, end_time, access_keys,
+         id, user_id, device_id, start_time, end_time, end_hash, access_keys,
          version, high_risk_count, medium_risk_count, created_at
        )
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       SELECT ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM devices WHERE id = ?)`,
     )
     .bind(

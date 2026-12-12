@@ -349,7 +349,7 @@ fn recipients_saved_by_an_older_client_load_and_get_x25519() {
     assert_eq!(access_key_sizes(&second), [("old-owner".to_string(), 80)]);
 }
 
-// CORE-005, CORE-016: a state file written before 0.2, with its hash chain fields,
+// CORE-005, CORE-016: a state file written before 0.1.11, with its hash chain fields,
 // loads, uploads its queued events in order and does not write those fields again.
 #[test]
 fn a_state_file_from_before_0_2_uploads_its_queued_events_and_drops_the_hash_fields() {

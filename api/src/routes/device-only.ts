@@ -38,7 +38,7 @@ import { apiError, deviceNotFound } from '../lib/errors';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-// API-002: clients before 0.2 need a non-empty hash_token, and ignore what it says.
+// API-002: clients before 0.1.11 need a non-empty hash_token, and ignore what it says.
 const HASH_TOKEN_PLACEHOLDER = 'unused';
 const DEVICE_REFRESH_TOKEN_TTL_SECONDS = 1000 * 365 * 24 * 60 * 60;
 
@@ -64,7 +64,7 @@ const eventCountsSchema = z.object({
   screenshot: z.number().int().nonnegative(),
 });
 
-// API-038: clients before 0.2 also send start_seq and end_seq. Like any other unknown
+// API-038: clients before 0.1.11 also send start_seq and end_seq. Like any other unknown
 // field they are dropped here, never read.
 const batchMetadataSchema = z.object({
   start_time: z.number().int().nonnegative(),
@@ -124,7 +124,7 @@ async function createDeviceSession(
 /**
  * Builds the DeviceSettings embedded in POST /d/device, GET /d/device, and POST /d/batch
  * responses — the one canonical place a device's wrapping keys and its announcement
- * are assembled, along with the address and token clients before 0.2 still read (API-002).
+ * are assembled, along with the address and token clients before 0.1.11 still read (API-002).
  */
 async function buildDeviceSettings(
   c: Context<{ Bindings: Env; Variables: Variables }>,

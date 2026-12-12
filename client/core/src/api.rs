@@ -119,7 +119,7 @@ pub fn redact_secrets(text: &str) -> String {
 /// Raw wire shape of `DeviceSettings` embedded in `POST /d/device`, `GET /d/device`,
 /// and `POST /d/batch` responses. Differs from the public `DeviceSettings` only in
 /// its `id`/`device_id` field name. The server's `hash_base_url` and `hash_token` are
-/// ignored: they are only there for clients before 0.2 (API-002).
+/// ignored: they are only there for clients before 0.1.11 (API-002).
 #[derive(Deserialize)]
 struct DeviceRecipientResponse {
     user_id: String,

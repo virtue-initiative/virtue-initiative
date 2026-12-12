@@ -222,7 +222,7 @@ impl DaemonState {
                     }
                 }
                 // 2 → 3: the hash server is gone, so events a state from before
-                // 0.2 had not yet encoded join the encoded queue (CORE-005).
+                // 0.1.11 had not yet encoded join the encoded queue (CORE-005).
                 2 => self.upload.migrate_legacy_queue(),
                 version => unreachable!("no upgrade step from daemon state version {version}"),
             }

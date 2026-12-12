@@ -535,9 +535,9 @@ attempt.
 `UploadState.pending_batch_events`, so a batch is just the oldest events in that queue, up to
 `MAX_BATCH_ITEMS_PER_UPLOAD`. There is no hash step and the core sends nothing to the hash
 server, which no longer exists (CORE-005). The API still sends `hash_base_url` and `hash_token`
-in the device settings, for clients before 0.2, and `api.rs` ignores both.
+in the device settings, for clients before 0.1.11, and `api.rs` ignores both.
 
-A state file from before 0.2 also has `pending_hash_events` (events not yet hashed, kept as
+A state file from before 0.1.11 also has `pending_hash_events` (events not yet hashed, kept as
 `LogEntry` values) and the hash chain fields `next_hash_seq`, `unconfirmed_through_seq`,
 `hash_backoff` and `hash_token_cache`, plus a `seq` on each queued event. Serde ignores the
 fields it no longer has, and `pending_hash_events` is read into `UploadState.legacy_pending_events`

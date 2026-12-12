@@ -13,7 +13,7 @@ Every credential is an **opaque session refresh token**, looked up in the `user_
 
 ¹ The web refresh token is also accepted as `Bearer <token>` (used by the cache worker).
 
-There is no access-token exchange: opaque refresh tokens authenticate their routes directly. There are no JWTs: the `hash_token` in `DeviceSettings` is the fixed string `unused`, which only clients before 0.2 read (API-002, API-076).
+There is no access-token exchange: opaque refresh tokens authenticate their routes directly. There are no JWTs: the `hash_token` in `DeviceSettings` is the fixed string `unused`, which only clients before 0.1.11 read (API-002, API-076).
 
 ## Validation pattern
 
@@ -39,7 +39,7 @@ HTTP status codes: 400 bad request, 401 unauthorized, 403 forbidden, 404 not fou
 
 - `src/routes/`: one file per route group. `device-only.ts` is the `/d/*` device API; `data.ts` serves batches with access control.
 - `src/lib/db.ts`: every D1 query.
-- `src/routes/hash-stub.ts`: `POST /hash`, which answers 200 to clients before 0.2 and checks nothing (API-076). Delete it, with `hash_base_url` and `hash_token`, when none are left.
+- `src/routes/hash-stub.ts`: `POST /hash`, which answers 200 to clients before 0.1.11 and checks nothing (API-076). Delete it, with `hash_base_url` and `hash_token`, when none are left.
 - `src/lib/credentials.ts`: `verifyUserCredentials`, shared by `POST /login` and `POST /d/device`.
 - `src/lib/batch-url.ts`: derives a batch's R2 key and URL from its version, owner and id (API-038). Nothing stores the URL.
 - `src/middleware/`: auth (`auth.ts`), admin gate, rate limiting and Zod validation.

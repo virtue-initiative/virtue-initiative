@@ -540,9 +540,9 @@ describe('POST /d/batch response (API-038)', () => {
   });
 });
 
-// A client before 0.2 sends the hash chain's seqs, and posts a hash of every event to the
+// A client before 0.1.11 sends the hash chain's seqs, and posts a hash of every event to the
 // address it was given. Both only have to keep working, without checking anything (API-076).
-describe('POST /d/batch from a client before 0.2 (API-038)', () => {
+describe('POST /d/batch from a client before 0.1.11 (API-038)', () => {
   it.each([
     ['seqs that are valid', { start_seq: 4, end_seq: 9 }],
     ['seqs that cannot be a chain', { start_seq: 9, end_seq: 4 }],
