@@ -54,7 +54,7 @@ A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` a
 
 ### WEB-006 Expired or invalid session
 
-When any request, including the log sync (WEB-040), is answered with HTTP 401 (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail.
+When any request, including the log sync (WEB-040), is answered with `code` `invalid_session` (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail. It MUST NOT end the session on a 401 with any other code, such as `invalid_credentials`.
 
 > OPEN: the login page does not say why the user was sent there — should it show "Your session is invalid or expired. Please log in again."?
 
@@ -80,7 +80,7 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 
 ### WEB-010 Error messages
 
-- When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. Where the app words a message itself, it MUST choose it by the error's `code` and MUST NOT match on the text: `unauthorized` MUST read "Your session is invalid or expired. Please log in again." and `not_found` "Requested resource was not found."
+- When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. The app MUST NOT match on the text of `error`.
 - When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
 - When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
 - Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.

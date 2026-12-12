@@ -19,14 +19,18 @@ function post(path: string, body: string, headers: Record<string, string> = {}) 
 const INVALID_REQUEST = 'The request is not valid. Check what you entered and try again.';
 
 describe('Error responses (API-075)', () => {
-  it('keeps the strings released clients match for unknown routes and sessions (API-075)', async () => {
+  it('answers unknown routes and missing sessions with full sentences (API-075, API-003)', async () => {
     const missing = await SELF.fetch(`${BASE}/nope`);
     expect(missing.status).toBe(404);
-    expect(await missing.json()).toEqual(expected('not_found', 'Not found'));
+    expect(await missing.json()).toEqual(
+      expected('not_found', "We couldn't find that. It may have been deleted."),
+    );
 
     const anonymous = await SELF.fetch(`${BASE}/user`);
     expect(anonymous.status).toBe(401);
-    expect(await anonymous.json()).toEqual(expected('unauthorized', 'Unauthorized'));
+    expect(await anonymous.json()).toEqual(
+      expected('invalid_session', 'Your session has expired or is no longer valid. Log in again.'),
+    );
   });
 
   it('carries developer details on validation failures and bad JSON (API-075, API-004)', async () => {

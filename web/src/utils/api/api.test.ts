@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, describeError } from './api';
+import { api, describeError, setUnauthorizedHandler } from './api';
 
 describe('describeError (WEB-010)', () => {
   it('returns the message from a normal Error', () => {
@@ -46,16 +46,42 @@ describe('API error messages (WEB-010)', () => {
     expect(err.code).toBe('invalid_request');
   });
 
-  it('words unauthorized and not_found by code, not by text', async () => {
-    expect((await replyWith(401, { code: 'unauthorized', error: 'Unauthorized' })).message).toBe(
-      'Your session is invalid or expired. Please log in again.',
+  it("shows the server's session and not-found sentences as is (WEB-010)", async () => {
+    const session = 'Your session has expired or is no longer valid. Log in again.';
+    expect((await replyWith(401, { code: 'invalid_session', error: session })).message).toBe(
+      session,
     );
-    expect((await replyWith(404, { code: 'not_found', error: 'Not found' })).message).toBe(
-      'Requested resource was not found.',
+    const missing = "We couldn't find that. It may have been deleted.";
+    expect((await replyWith(404, { code: 'not_found', error: missing })).message).toBe(missing);
+  });
+});
+
+describe('API session end (WEB-006)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setUnauthorizedHandler(null);
+  });
+
+  async function replyWith(status: number, body: unknown) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(body), { status })),
     );
-    // Text alone no longer changes the message.
-    expect((await replyWith(404, { code: 'user_not_found', error: 'Not found' })).message).toBe(
-      'Not found',
-    );
+    await api.getLoginMaterial('a@example.com').catch(() => undefined);
+  }
+
+  it('ends the session on code invalid_session (WEB-006)', async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    await replyWith(401, { code: 'invalid_session', error: 'Log in again.' });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not end the session on a 401 with another code or none (WEB-006)', async () => {
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    await replyWith(401, { code: 'invalid_credentials', error: 'Wrong email or password.' });
+    await replyWith(401, { error: 'Unauthorized' });
+    expect(handler).not.toHaveBeenCalled();
   });
 });

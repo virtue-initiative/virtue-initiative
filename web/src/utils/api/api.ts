@@ -105,11 +105,8 @@ export function reportUnauthorized() {
   unauthorizedHandler?.();
 }
 
-// WEB-010: the app's own wording for codes whose server text is not a sentence.
-const MESSAGES_BY_CODE: Record<string, string> = {
-  unauthorized: 'Your session is invalid or expired. Please log in again.',
-  not_found: 'Requested resource was not found.',
-};
+/** WEB-006: the code the API gives a missing, invalid or expired session (API-003). */
+export const INVALID_SESSION_CODE = 'invalid_session';
 
 export function describeError(err: unknown, fallback: string): string | null {
   if (err && typeof err === 'object' && 'toastHandled' in err) {
@@ -153,21 +150,18 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    if (res.status === 401) {
-      unauthorizedHandler?.();
-    }
-
     const body = (await res.json().catch(() => ({}))) as {
       code?: unknown;
       error?: unknown;
       details?: unknown;
     };
     const code = typeof body.code === 'string' ? body.code : undefined;
-    // WEB-010: show the server's sentence; reword only by code, never by text.
-    let message =
-      (code && MESSAGES_BY_CODE[code]) ||
-      (typeof body.error === 'string' && body.error) ||
-      res.statusText;
+    // WEB-006: end the session on the API's code, not on any 401.
+    if (code === INVALID_SESSION_CODE) {
+      unauthorizedHandler?.();
+    }
+    // WEB-010: show the server's sentence as is.
+    let message = (typeof body.error === 'string' && body.error) || res.statusText;
     // WEB-071
     if (res.status >= 500) {
       message = SERVER_ERROR_MESSAGE;
