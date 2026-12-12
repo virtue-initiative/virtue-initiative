@@ -642,17 +642,16 @@ class MainActivity : AppCompatActivity() {
         showSignUp()
         showDeviceAction()
 
+        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
+        button.isEnabled = !Session.signingIn
+        loginButton = button
+        content.addView(button.topMargin(16))
         val error = text("", 14f, R.color.bad).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.topMargin(12) as TextView
         loginErrorView = error
         content.addView(error)
         showLoginError(Session.loginError)
-
-        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
-        button.isEnabled = !Session.signingIn
-        loginButton = button
-        content.addView(button.topMargin(16))
         content.addView(signUp.topMargin(8))
     }
 
