@@ -29,6 +29,9 @@ jobs:
       paths: |
         client/mac/**
         client/shared-swift/**
+        client/about.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-macos.yml
 
   client-macos:
@@ -122,6 +125,13 @@ jobs:
         with:
           bun-version: latest
 
+      # The app build writes the third party notices with Bun and cargo-about
+      # (CLIENT-038). Pinned like client-linux.yml's.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
       - name: Cache Bun dependencies
         uses: actions/cache@v4
         with:
@@ -209,6 +219,10 @@ jobs:
           ASC_KEY_ID: ${{ env.MACOS_SIGNING_READY == '1' && secrets.IOS_ASC_KEY_ID || '' }}
           ASC_ISSUER_ID: ${{ env.MACOS_SIGNING_READY == '1' && secrets.IOS_ASC_ISSUER_ID || '' }}
           # ASC_API_KEY_PATH comes from the "Prepare notarization API key" step via GITHUB_ENV
+
+      - name: Check the app bundles the notices
+        run: ./mac/scripts/check-notices.sh target/macos/Virtue.app
+        working-directory: client
 
       - name: Clean up CI keychain
         if: always() && env.MACOS_SIGNING_READY == '1'

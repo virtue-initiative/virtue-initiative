@@ -192,6 +192,16 @@ if [[ -z "${VIRTUE_MAC_RUST_PREBUILT:-}" ]]; then
     VIRTUE_BUILD_LABEL="$BUILD_LABEL" cargo build $CARGO_PROFILE_FLAG --target "$target" -p virtue-mac -p virtue-mac-ffi
   done
 fi
+
+# The notices for the Rust crates (CLIENT-038), which the "Bundle Third Party
+# Notices" build phase puts in the app with Sparkle's license. remote-apple-build.sh
+# writes them on Linux along with the Rust it prebuilds.
+if [[ -z "${VIRTUE_MAC_RUST_PREBUILT:-}" ]]; then
+  command -v bun >/dev/null || { echo "bun is needed to write the third party notices." >&2; exit 1; }
+  cargo about --version >/dev/null 2>&1 ||
+    { echo "cargo-about is needed to write the third party notices (cargo install --locked cargo-about --features cli)." >&2; exit 1; }
+  bun "${CLIENT_ROOT}/../scripts/notices.ts" macos
+fi
 UNIVERSAL_DAEMON_DIR="target/macos-universal-daemon"
 mkdir -p "$UNIVERSAL_DAEMON_DIR"
 if [[ "${#DAEMON_TARGETS[@]}" -eq 1 ]]; then
