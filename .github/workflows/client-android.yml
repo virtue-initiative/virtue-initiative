@@ -27,6 +27,9 @@ jobs:
     with:
       paths: |
         client/android/**
+        client/about.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-android.yml
 
   client-android:
@@ -105,6 +108,18 @@ jobs:
         if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
+      # The build writes the third party notices with both (CLIENT-038).
+      # Pinned like client-linux.yml's.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Test Android version codes
         shell: bash
         run: ./client/scripts/version-test.sh
@@ -129,6 +144,10 @@ jobs:
         if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
         run: ./gradlew --no-daemon -PrustProfile=debug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
         working-directory: client/android
+
+      - name: Check the APK packages the notices (debug)
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
+        run: ./client/android/scripts/check-notices.sh client/android/app/build/outputs/apk/debug/*.apk
 
       - name: Decode Android signing keystore
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
@@ -160,6 +179,13 @@ jobs:
           VIRTUE_ANDROID_BUILD_VERSION_CODE: ${{ steps.version.outputs.android_version_code }}
         run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
         working-directory: client/android
+
+      - name: Check the APK and bundle package the notices (release)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        run: |
+          ./client/android/scripts/check-notices.sh \
+            client/android/app/build/outputs/apk/release/*.apk \
+            client/android/app/build/outputs/bundle/release/*.aab
 
       - name: Package Android artifact
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')

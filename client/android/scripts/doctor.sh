@@ -24,6 +24,8 @@ require_bin sdkmanager
 require_bin avdmanager
 require_bin adb
 require_bin emulator
+require_bin bun
+cargo about --version >/dev/null 2>&1 && echo "ok: cargo-about" || echo "missing: cargo-about"
 
 echo
 echo "== Versions =="

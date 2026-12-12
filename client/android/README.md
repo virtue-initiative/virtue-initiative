@@ -18,7 +18,8 @@ in `client/SPEC.md` (CLIENT-030 and CLIENT-037).
 ## One-time setup
 
 You need JDK 17, the Android SDK in `~/Android/Sdk` (or set `ANDROID_SDK_ROOT`), Rust with the
-Android targets, and `cargo-ndk`. Install the SDK pieces the project expects (`compileSdk` and
+Android targets, `cargo-ndk`, and Bun and `cargo-about` for the third party notices
+(`cargo install --locked cargo-about --features cli`). Install the SDK pieces the project expects (`compileSdk` and
 `targetSdk` 36, NDK `26.1.10909125`):
 
 ```bash
@@ -53,6 +54,16 @@ in the background.
 
 After installing, turn on the "Virtue Screen Monitor" Accessibility service when the app asks.
 It won't show the sign-in form until the service is on.
+
+## Third party notices
+
+Every build packages `THIRD_PARTY_NOTICES.txt` into the app's assets, and the Licenses screen shows it
+(CLIENT-038). The `thirdPartyNotices` task in `app/build.gradle.kts` writes it with
+`scripts/notices.ts`: the Rust crates from cargo-about, the release build's Android libraries
+from the AboutLibraries plugin, and the open source notices Google ships inside the ML Kit and
+Play services AARs. The build fails on a license that isn't allowed. The allowlist is in
+`app/build.gradle.kts` (`aboutLibraries`) and matches `client/about.toml`. Google's own terms are
+allowed only for the Google libraries named there. The task reruns only when its inputs change.
 
 ## Google Play rules
 
