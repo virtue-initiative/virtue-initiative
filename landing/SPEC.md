@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap, the issue report form and the Android update feed are specified so far. Other pages of the site have no sections here yet.
+Only the roadmap, the issue report form, the Android update feed and the help pages' contact box are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -76,3 +76,7 @@ Android builds up to 0.1.10 update themselves from `https://virtueinitiative.org
 - The feed MUST be `{"version", "url", "sha256"}` for the newest stable release: its tag (dot-separated numbers), the `https` download URL of its `virtue-android-*.apk` asset, and the SHA-256 of that file.
 - When any of these is unknown the feed MUST be `{}`, which offers no update, and the site build MUST NOT fail.
 - Stable releases MUST keep publishing that APK to GitHub Releases, with the package name `org.virtueinitiative.virtue`, the same signing key, a higher version code than any earlier release, and a minimum Android version of 11.
+
+## LAND-013 Help contact
+
+Every help page MUST end with a "Still need help?" box that offers "Report an issue" (LAND-011) and writes out the support address, help@virtueinitiative.org, as a `mailto:` link. The box MUST NOT offer a button that only opens a `mailto:` link, since a browser with no email app does nothing when one is clicked. It MUST instead offer "Copy email address", which copies the address to the clipboard and then reads "Copied." for a few seconds. When the copy fails, the button MUST say so and name the address.
