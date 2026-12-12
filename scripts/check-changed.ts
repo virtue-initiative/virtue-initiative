@@ -116,12 +116,17 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-mac',
-    matches: under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/'),
+    // The app build writes the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-mac --all-targets -- -D warnings' },
       { cwd: 'client', cmd: 'cargo test -p virtue-text-detection' },
       { cwd: 'client/shared-swift', cmd: 'swift test' },
+      { cwd: 'client', cmd: './mac/scripts/build-app.sh --arch arm64 --profile debug' },
+      { cwd: 'client', cmd: './mac/scripts/check-notices.sh target/macos/Virtue.app' },
     ],
     unavailable: onlyOn('darwin', 'macOS', 'from Linux, `just mac-remote` builds it on the Mac'),
   },
@@ -141,11 +146,17 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-ios',
-    matches: under('client/ios/', 'client/shared-swift/'),
+    matches: (f) =>
+      under('client/ios/', 'client/shared-swift/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       {
         cwd: 'client/ios',
         cmd: './scripts/build-ios.sh --destination "generic/platform=iOS Simulator" --derived-data .derived-data-ci-ios',
+      },
+      {
+        cwd: 'client/ios',
+        cmd: './scripts/check-notices.sh .derived-data-ci-ios/Build/Products/Debug-iphonesimulator/VirtueIOS.app',
       },
     ],
     unavailable: onlyOn('darwin', 'macOS', 'from Linux, `just ios-remote` builds it on the Mac'),

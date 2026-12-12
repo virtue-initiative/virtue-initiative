@@ -13,7 +13,9 @@
 // script. Needs `cargo about` (cargo install --locked cargo-about --features cli).
 //
 // Material that is not a Rust crate is added by the platform's packaging
-// (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries).
+// (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries;
+// client/mac/scripts/bundle-notices.sh, an Xcode build phase, appends Sparkle's
+// LICENSE, and client/ios/scripts/bundle-notices.sh bundles the iOS file).
 import { spawnSync } from 'child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';

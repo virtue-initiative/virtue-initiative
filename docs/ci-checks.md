@@ -179,11 +179,12 @@ cargo test --target aarch64-apple-darwin -p virtue-core --features testing --tes
 cargo test --target aarch64-apple-darwin -p virtue-text-detection
 (cd shared-swift && swift test)
 ./mac/scripts/build-dmg.sh --profile debug --arch arm64
+./mac/scripts/check-notices.sh target/macos/Virtue.app
 ```
 
 Notes:
 
-- `build-dmg.sh` validates the app bundle and DMG packaging path.
+- `build-dmg.sh` validates the app bundle and DMG packaging path. The build also needs Bun and `cargo-about` 0.9.3, which write the third party notices that a build phase bundles with Sparkle's license (CLIENT-038). `check-notices.sh` checks the app contains the file.
 - Pushes to `staging` and `main` add `--release` to the cargo commands and run `build-dmg.sh` with no flags, which builds the release app for both architectures.
 
 ### macOS client integration test (`.github/workflows/client-macos.yml`, integration test step)
@@ -261,10 +262,12 @@ From `client/ios/`:
 
 ```bash
 ./scripts/build-ios.sh --destination "generic/platform=iOS" --derived-data .derived-data-ci-ios --code-signing-allowed NO
+./scripts/check-notices.sh .derived-data-ci-ios/Build/Products/*-iphoneos/VirtueIOS.app
 ```
 
 Notes:
 
+- The build also needs Bun and `cargo-about` 0.9.3, which write the third party notices that a build phase bundles (CLIENT-038). `check-notices.sh` checks the app contains the file.
 - CI's PR-time smoke test is the unsigned device build above.
 - Pushes to `staging` and `main` add `--configuration Release`, then package the app and upload it to TestFlight with `client/ios/scripts/build-and-upload-testflight.sh`.
 

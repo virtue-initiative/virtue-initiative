@@ -137,6 +137,16 @@ if [[ "$CODE_SIGNING_ALLOWED" == "YES" && -z "$TEAM_ID" ]] && is_simulator; then
   )
 fi
 
+# The notices for the Rust crates (CLIENT-038), which the "Bundle Third Party
+# Notices" build phase puts in the app. remote-apple-build.sh writes them on
+# Linux along with the Rust it prebuilds.
+if [[ -z "${VIRTUE_IOS_RUST_PREBUILT:-}" ]]; then
+  command -v bun >/dev/null || { echo "bun is needed to write the third party notices." >&2; exit 1; }
+  cargo about --version >/dev/null 2>&1 ||
+    { echo "cargo-about is needed to write the third party notices (cargo install --locked cargo-about --features cli)." >&2; exit 1; }
+  bun "${CLIENT_ROOT}/../scripts/notices.ts" ios
+fi
+
 xcodebuild "${ARGS[@]}" build
 
 echo "Build complete"
