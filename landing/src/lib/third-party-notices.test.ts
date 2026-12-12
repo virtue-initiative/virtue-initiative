@@ -1,0 +1,47 @@
+// @vitest-environment node
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+
+// LAND-014: the build writes the notices file and the page, so this runs the real site build
+// into a temporary folder and reads what it wrote.
+describe('third party notices (LAND-014)', () => {
+  // Inside the project, because Astro moves files from its own folders into the output.
+  const cache = join(process.cwd(), 'node_modules', '.cache');
+  mkdirSync(cache, { recursive: true });
+  const outDir = mkdtempSync(join(cache, 'notices-build-'));
+  afterAll(() => rmSync(outDir, { recursive: true, force: true }));
+
+  const read = (file: string) => readFileSync(join(outDir, file), 'utf8');
+
+  it('builds the notices file, the page, the footer link and the sitemap entry', () => {
+    const run = spawnSync('bunx', ['astro', 'build', '--outDir', outDir], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    expect(run.stderr + run.stdout).toContain('Complete!');
+    expect(run.status).toBe(0);
+
+    const notices = read('third-party-licenses.txt');
+    // A package in the client bundle, and one that is only a transitive dependency of mermaid.
+    expect(notices).toMatch(/^preact \d+\.\d+\.\d+\nLicense: MIT$/m);
+    expect(notices).toMatch(/^mermaid /m);
+    expect(notices).toMatch(/^d3-array /m);
+    expect(notices).toContain('Permission is hereby granted, free of charge');
+    // The font embedded in security-flow.svg, with its license.
+    expect(notices).toMatch(/^Excalifont .*\nLicense: OFL-1.1$/m);
+    expect(notices).toContain('SIL OPEN FONT LICENSE Version 1.1');
+    expect(notices).toContain('Copyright (c) 2024 by Excalidraw');
+    // Not shipped: build tools, server-only packages and the project's own packages.
+    expect(notices).not.toMatch(/^(astro|vite|vitest|typescript|preact-render-to-string) /m);
+    expect(notices).not.toMatch(/^@virtueinitiative\//m);
+
+    const page = read('licenses.html');
+    expect(page).toMatch(/<h1[^>]*>Third party licenses<\/h1>/);
+    expect(page).toContain('href="/third-party-licenses.txt"');
+    expect(read('index.html')).toMatch(/<a href="\/licenses">Third party licenses<\/a>/);
+    expect(read('sitemap-0.xml')).toContain('https://virtueinitiative.org/licenses');
+  }, 300_000);
+});

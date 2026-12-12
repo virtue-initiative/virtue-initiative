@@ -1,0 +1,35 @@
+.licenses {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 4rem;
+}
+
+.licenses-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.licenses-intro {
+  margin: 0.75rem 0 1.5rem;
+  color: var(--text-muted);
+}
+
+.licenses-status {
+  color: var(--text-muted);
+}
+
+.licenses-text {
+  margin: 0;
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  overflow-x: auto;
+  background: var(--bg-subtle, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-sm, 0.8125rem);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

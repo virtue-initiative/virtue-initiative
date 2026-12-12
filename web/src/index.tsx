@@ -24,6 +24,7 @@ import { InviteAccept } from './pages/InviteAccept/index';
 import { Settings } from './pages/Settings/index';
 import { Admin } from './pages/Admin/index';
 import { VerifyEmail } from './pages/VerifyEmail/index';
+import { Licenses } from './pages/Licenses/index';
 import { NotFound } from './pages/_404';
 import { ToastProvider, useToast } from '@virtueinitiative/shared-web';
 import { initToast } from './utils/toast';
@@ -117,6 +118,7 @@ function AppShell() {
             <Route path="/signup" component={() => <Auth mode="signup" />} />
             <Route path="/forgot-password" component={() => <Auth mode="forgot-password" />} />
             <Route path="/verify-email" component={VerifyEmail} />
+            <Route path="/licenses" component={Licenses} />
             <Route default component={RedirectToLogin} />
           </Router>
         </>
@@ -147,6 +149,7 @@ function AppShell() {
               <Route path="/admin" component={Admin} />
               <Route path="/verify-email" component={VerifyEmail} />
               <Route path="/invite-accept" component={InviteAccept} />
+              <Route path="/licenses" component={Licenses} />
               {import.meta.env.DEV && (
                 <Route path="/dev/components" component={DevComponentsPage} />
               )}

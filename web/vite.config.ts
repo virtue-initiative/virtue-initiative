@@ -2,6 +2,7 @@
 import { readFileSync } from 'fs';
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from 'vite';
 import preact from '@preact/preset-vite';
+import { thirdPartyNotices } from '@virtueinitiative/shared-web/notices';
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -18,6 +19,17 @@ export default defineConfig(({ mode }) => {
       ? { cert: readFileSync(env.VIRTUE_DEV_TLS_CERT), key: readFileSync(env.VIRTUE_DEV_TLS_KEY) }
       : undefined;
 
+  // WEB-075: every package in the files the build writes, including the cache worker.
+  const notices = thirdPartyNotices({
+    title: 'Virtue web app',
+    // The npm package leaves out its LICENSE.md.
+    overrides: {
+      '@sqlite.org/sqlite-wasm': {
+        text: readFileSync(new URL('./notices/sqlite-wasm-LICENSE.md', import.meta.url), 'utf8'),
+      },
+    },
+  });
+
   return {
     define:
       mode === 'test'
@@ -26,6 +38,8 @@ export default defineConfig(({ mode }) => {
           }
         : undefined,
     plugins: [
+      notices.collect(),
+      notices.emit(),
       // Keep non-production deployments (staging, feature branches) out of search
       // engines by injecting a robots meta tag into the prerendered <head>.
       mode !== 'production' && {
@@ -85,6 +99,7 @@ export default defineConfig(({ mode }) => {
     // is only supported with the ES module worker format (default is 'iife').
     worker: {
       format: 'es',
+      plugins: () => [notices.collect()],
     },
     optimizeDeps: {
       exclude: ['@virtueinitiative/shared-web', '@sqlite.org/sqlite-wasm'],

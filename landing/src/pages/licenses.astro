@@ -1,0 +1,69 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout
+  pageTitle="Third party licenses"
+  description="The licenses of the software and fonts the Virtue Initiative website is built on."
+>
+  <section class="legal licenses">
+    <h1>Third party licenses</h1>
+    <p>
+      This website is built on software and fonts made by other people, and these are their
+      licenses.
+    </p>
+    <p id="licenses-status">
+      Without JavaScript, <a href="/third-party-licenses.txt">open the licenses file</a> directly.
+    </p>
+    <pre id="licenses-text" tabindex="0" hidden></pre>
+  </section>
+</SiteLayout>
+
+<style>
+  .licenses pre {
+    margin-top: 1.25rem;
+    padding: 1rem 1.25rem;
+    overflow-x: auto;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>
+
+<script>
+  const status = document.getElementById('licenses-status');
+  const text = document.getElementById('licenses-text');
+
+  async function load() {
+    try {
+      const response = await fetch('/third-party-licenses.txt');
+      // A dev server answers an unknown path with a page, which is not the file.
+      const isText = response.headers.get('content-type')?.startsWith('text/plain');
+      if (!response.ok || !isText) throw new Error(`Unexpected response ${response.status}`);
+      if (text) {
+        text.textContent = await response.text();
+        text.hidden = false;
+      }
+      status?.remove();
+    } catch {
+      if (status) {
+        status.replaceChildren(
+          "We couldn't load the licenses. ",
+          Object.assign(document.createElement('a'), {
+            href: '/third-party-licenses.txt',
+            textContent: 'Open the licenses file directly',
+          }),
+          '.',
+        );
+      }
+    }
+  }
+
+  load();
+</script>

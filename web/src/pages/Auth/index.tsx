@@ -489,6 +489,11 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </a>
           )}
         </div>
+        <div class="auth-links auth-footer-links">
+          <a class="auth-link" href="/licenses">
+            Third party licenses
+          </a>
+        </div>
 
         <Dialog dialogRef={signupVerificationDialogRef}>
           <DialogHeader>Check your email</DialogHeader>

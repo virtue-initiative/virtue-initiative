@@ -10,17 +10,18 @@ This spec defines what a user can see and do. Sections WEB-002 to WEB-027 apply 
 
 A signed-in user MUST be able to reach these pages:
 
-| Path                                                         | Page                         |
-| ------------------------------------------------------------ | ---------------------------- |
-| `/`                                                          | Devices (WEB-034)            |
-| `/partners`                                                  | Partners (WEB-049)           |
-| `/passwords`                                                 | Passwords (WEB-054)          |
-| `/report`, `/report/:userId`                                 | Report (WEB-045)             |
-| `/logs`, `/logs/list`, `/logs/:userId`, `/logs/:userId/list` | Logs (WEB-038)               |
-| `/settings`                                                  | Settings (WEB-058)           |
-| `/admin`                                                     | Admin (WEB-065)              |
-| `/invite-accept?partner_token=…`                             | Invite acceptance (WEB-053)  |
-| `/verify-email?token=…`                                      | Email verification (WEB-033) |
+| Path                                                         | Page                           |
+| ------------------------------------------------------------ | ------------------------------ |
+| `/`                                                          | Devices (WEB-034)              |
+| `/partners`                                                  | Partners (WEB-049)             |
+| `/passwords`                                                 | Passwords (WEB-054)            |
+| `/report`, `/report/:userId`                                 | Report (WEB-045)               |
+| `/logs`, `/logs/list`, `/logs/:userId`, `/logs/:userId/list` | Logs (WEB-038)                 |
+| `/settings`                                                  | Settings (WEB-058)             |
+| `/admin`                                                     | Admin (WEB-065)                |
+| `/invite-accept?partner_token=…`                             | Invite acceptance (WEB-053)    |
+| `/verify-email?token=…`                                      | Email verification (WEB-033)   |
+| `/licenses`                                                  | Third party licenses (WEB-075) |
 
 Each page MUST have a heading naming it, and the browser tab title MUST name it too: "<page> - The Virtue Initiative", for example "Partners - The Virtue Initiative". `/logs/gallery` and `/logs/:userId/gallery` MUST keep working as aliases of the gallery view, so old links still open. Any other path MUST show the 404 page (WEB-070).
 
@@ -33,7 +34,7 @@ Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse i
 - **Devices**, **Partners** and **Passwords** links MUST show a count when it is above zero: the user's own devices, accepted partners in both directions, and locked passwords that are not deleted.
 - Clicking **Devices** or **Partners** MUST refresh that page's data (WEB-012), even when already on it.
 - **Reports** MUST list "My report" and one "<name>'s report" per accepted watched person. **Logs** MUST list "My logs" and one "<name>'s logs" per accepted watched person. `<name>` is the person's name, or their email when they have none. The link for the current page MUST be marked active.
-- The account button MUST show the user's name, else their email, else "Account". It MUST open a menu with **Settings**, **Help** (opens the help site in a new tab), **Report an issue** (WEB-064) and **Log out** (WEB-007). The menu MUST close on Escape, and its items MUST NOT be reachable by keyboard while it is closed. The avatar's initials MUST be whole characters, so a name ending in an emoji never shows half of one.
+- The account button MUST show the user's name, else their email, else "Account". It MUST open a menu with **Settings**, **Help** (opens the help site in a new tab), **Third party licenses** (WEB-075), **Report an issue** (WEB-064) and **Log out** (WEB-007). The menu MUST close on Escape, and its items MUST NOT be reachable by keyboard while it is closed. The avatar's initials MUST be whole characters, so a name ending in an emoji never shows half of one.
 - There MUST NOT be a link to Admin (WEB-026).
 
 ## WEB-004 Session and authentication
@@ -44,7 +45,7 @@ A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or rese
 
 ### WEB-005 Signed-out access and return-to
 
-A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` and `/verify-email`. Any other path MUST redirect to `/login?to=<path and query>`.
+A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password`, `/verify-email` and `/licenses` (WEB-075). Any other path MUST redirect to `/login?to=<path and query>`.
 
 - After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`. It MUST use `to` exactly as the query gives it, and only when it is a path on this site (a single leading `/`); any other `to` MUST be treated as `/`.
 - Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`. A sign-up request MUST pass `to` to the server so that the emailed link returns there (API-009).
@@ -528,3 +529,12 @@ The section MUST list every announcement (API-069), newest first, with its messa
 ## WEB-070 Page not found
 
 An unknown path MUST show "Page not found" with an explanation and buttons to the dashboard and Settings.
+
+## WEB-075 Third party licenses
+
+The app MUST give users the license notices for the third party material it sends their browser, so that every copy carries the copyright and license text those licenses require.
+
+- Every build MUST write `third-party-licenses.txt` at the root of the build output. It MUST list every npm package that has code in the JavaScript the build writes, including the cache worker, with its name, version, license and the full license text, and any bundled fonts and other assets. Packages used only to build or test the app MUST be left out, and so MUST the project's own packages.
+- The build MUST fail when a package in the file has no license, a license outside the allowed list, or no license text. The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, OFL-1.1 and CC0-1.0; for a package that offers a choice (`MIT OR GPL-3.0`) one allowed option is enough. A package whose own files leave out its license or its text MAY be fixed by naming it in the build config with the missing piece.
+- `/licenses`, headed "Third party licenses", MUST be open to signed-in and signed-out users. It MUST say in one sentence what the notices are, show the contents of `third-party-licenses.txt` as preformatted text and, if the file can't be loaded, say so and link to the file.
+- The account menu (WEB-003) and the log in, sign up and forgot password pages MUST link to it with the text "Third party licenses".
