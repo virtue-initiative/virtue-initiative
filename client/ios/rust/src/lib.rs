@@ -8,12 +8,11 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
 use once_cell::sync::OnceCell;
-use serde::de::DeserializeOwned;
 use virtue_core::api::HttpApiClient;
 use virtue_core::module::status;
 use virtue_core::{
-    Config, CoreError, CoreResult, Daemon, DaemonState, DeviceSettings, ErrorCode, LifecycleHooks,
-    Reply, ReportHooks, Request, SavedState, Screenshot, ScreenshotHooks, ServiceStatus,
+    Config, CoreError, CoreResult, Daemon, DaemonState, ErrorCode, LifecycleHooks, Reply,
+    ReportHooks, Request, SavedState, Screenshot, ScreenshotHooks, ServiceStatus,
 };
 
 static CORE: OnceCell<IosCore> = OnceCell::new();
@@ -246,7 +245,6 @@ pub extern "C" fn virtue_ios_native_init(
             .with_context(|| format!("failed to create config dir {config_dir}"))?;
         fs::create_dir_all(&data_dir)
             .with_context(|| format!("failed to create data dir {data_dir}"))?;
-        sanitize_state_dir(Path::new(&data_dir))?;
 
         if CORE.get().is_none() {
             init_logging(Path::new(&data_dir));
@@ -426,30 +424,6 @@ fn build_core_config(state_dir: &Path) -> Config {
     )
 }
 
-fn sanitize_state_dir(root: &Path) -> Result<()> {
-    sanitize_json_file::<Option<DeviceSettings>>(root, "device_settings.json")?;
-    Ok(())
-}
-
-fn sanitize_json_file<T: DeserializeOwned>(root: &Path, name: &str) -> Result<()> {
-    let path = root.join(name);
-    if !path.exists() {
-        return Ok(());
-    }
-
-    let bytes = fs::read(&path).with_context(|| format!("failed reading {}", path.display()))?;
-    if bytes.is_empty() {
-        return Ok(());
-    }
-
-    if serde_json::from_slice::<T>(&bytes).is_ok() {
-        return Ok(());
-    }
-
-    fs::remove_file(&path).with_context(|| format!("failed removing {}", path.display()))?;
-    Ok(())
-}
-
 fn core() -> Result<&'static IosCore> {
     CORE.get().ok_or_else(|| anyhow!("core not initialized"))
 }
@@ -475,6 +449,7 @@ fn into_c_result(result: Result<()>) -> *mut c_char {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use virtue_core::DeviceSettings;
 
     // CLIENT-017: setting up logging twice in one process does not fail or panic.
     #[test]

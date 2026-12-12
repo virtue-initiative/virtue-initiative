@@ -758,22 +758,26 @@ class MainActivity : AppCompatActivity() {
                         if (!connected) launch { NativeBridge.nativeRunDaemonLoop() }
                         val error = NativeBridge.logout()
                         if (!connected) NativeBridge.nativeStopDaemon()
-                        if (error != null) {
-                            // Native logout failed (e.g. corrupted auth file) — delete directly
-                            android.util.Log.w("MainActivity", "logout failed ($error), deleting auth file directly")
-                            runCatching {
-                                app.filesDir.resolve("core-data/auth.json").delete()
-                            }
-                        }
-                    }
-                    VirtueAccessibilityService.stopLoop()
-                    ScreenshotService.stop(app)
-                    Session.passwordDraft = ""
-                    Session.activity?.apply {
-                        lastHomeKey = null
-                        emailDraft = ""
-                        configureToolbar()
-                        refreshUi()
+                        error
+                    }.let { error ->
+                        finishSignOut(
+                            error,
+                            signedOut = {
+                                VirtueAccessibilityService.stopLoop()
+                                ScreenshotService.stop(app)
+                                Session.passwordDraft = ""
+                                Session.activity?.apply {
+                                    lastHomeKey = null
+                                    emailDraft = ""
+                                    configureToolbar()
+                                    refreshUi()
+                                }
+                            },
+                            showError = { message ->
+                                android.util.Log.w("MainActivity", "sign out failed: $message")
+                                Session.activity?.showSignOutError(message)
+                            },
+                        )
                     }
                 }
             }
@@ -818,6 +822,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .show()
+    }
+
+    /** Shows the core's message as it is (CLIENT-005). */
+    private fun showSignOutError(error: String) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.dialog_sign_out_failed_title))
+            .setMessage(error)
+            .setPositiveButton(getString(R.string.a11y_warning_button_ok), null)
             .show()
     }
 
