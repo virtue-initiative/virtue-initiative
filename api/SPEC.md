@@ -820,7 +820,7 @@ The server MUST hard-delete the entry regardless of its current `deleted_at` and
 
 The client MUST be authenticated with a **Web Token**.
 
-The server MUST set each device's `last_batch_at` to the time it received the device's most recent stored batch, or `null` when it has none. A batch is deleted 30 days after it is received (API-038), so a device silent for longer has none.
+The server MUST set each device's `last_batch_at` to the `end_time` of the batch the server stored most recently for the device, or `null` when it has none. A batch is deleted 30 days after it is received (API-038), so a device silent for longer has none.
 
 The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_batch_at` is within the last 2 hours, and `offline` otherwise. A device uploads a batch about once an hour while it is monitoring, so this window tolerates one missed upload.
 

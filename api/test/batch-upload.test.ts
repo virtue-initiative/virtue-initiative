@@ -631,15 +631,11 @@ describe('POST /hash (API-076)', () => {
     }
   });
 
-  it('stores nothing and changes no device (API-076)', async () => {
+  it('stores nothing (API-076)', async () => {
     const { device } = await setup();
 
     await hash({ Authorization: `Bearer ${device.token}` });
 
     await expectNothingStored();
-    const row = await env.DB.prepare('SELECT last_batch_at FROM devices').first<{
-      last_batch_at: number | null;
-    }>();
-    expect(row!.last_batch_at).toBeNull();
   });
 });

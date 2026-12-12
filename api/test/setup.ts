@@ -31,7 +31,6 @@ CREATE TABLE IF NOT EXISTS devices (
   created_at INTEGER NOT NULL,
   deleted_at INTEGER,
   app_version TEXT,
-  last_batch_at INTEGER,
   FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner);

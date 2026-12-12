@@ -10,7 +10,6 @@ import {
   markUserEmailVerified,
   signupAndGetCookie,
   uploadBatch,
-  uuidToBytes,
 } from './helpers';
 
 beforeAll(() => {
@@ -54,7 +53,7 @@ describe('Main device routes', () => {
     expect(body[0]).toMatchObject({ name: 'Work Laptop', platform: 'linux' });
   });
 
-  it('reports last_batch_at as null until the device uploads a batch, then as when it was received (API-029)', async () => {
+  it('reports last_batch_at as null until the device uploads a batch, then as its end_time (API-029)', async () => {
     const { cookie, userId } = await signupAndGetCookie('carol@example.com');
     const device = await createDeviceForUser(
       'carol@example.com',
@@ -73,34 +72,38 @@ describe('Main device routes', () => {
       ).find((item) => item.id === device.id)?.last_batch_at;
     expect(await lastBatchAt()).toBeNull();
 
-    const before = Date.now();
-    const res = await uploadBatch(
-      device.refresh_token,
-      batchMetadataForm({
-        start_time: 1_000,
-        end_time: 2_000,
-        access_keys: { [userId]: btoa('owner-key') },
-      }),
-    );
-    expect(res.status).toBe(200);
+    const upload = (start_time: number, end_time: number) =>
+      uploadBatch(
+        device.refresh_token,
+        batchMetadataForm({ start_time, end_time, access_keys: { [userId]: btoa('owner-key') } }),
+      );
+    expect((await upload(1_000, 2_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(2_000);
 
-    // The batch's own times, which a device clock can get wrong, do not matter.
-    const received = (await lastBatchAt())!;
-    expect(received).toBeGreaterThanOrEqual(before);
-    expect(received).toBeLessThanOrEqual(Date.now());
+    expect((await upload(3_000, 4_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(4_000);
   });
 
-  it('derives status from last_batch_at (API-029)', async () => {
-    const { cookie } = await signupAndGetCookie('dave@example.com');
+  it('derives status from the newest batch (API-029)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('dave@example.com');
     const recent = await createDeviceForUser('dave@example.com', 'password123', 'Laptop', 'linux');
     const stale = await createDeviceForUser('dave@example.com', 'password123', 'Phone', 'android');
     const silent = await createDeviceForUser('dave@example.com', 'password123', 'Tablet', 'ios');
-    const setLastBatchAt = (id: string, at: number) =>
-      env.DB.prepare('UPDATE devices SET last_batch_at = ? WHERE id = ?')
-        .bind(at, uuidToBytes(id))
-        .run();
-    await setLastBatchAt(recent.id, Date.now() - 600_000);
-    await setLastBatchAt(stale.id, Date.now() - 3 * 60 * 60 * 1000);
+    const uploadEndingAt = async (device: { refresh_token: string }, end_time: number) =>
+      expect(
+        (
+          await uploadBatch(
+            device.refresh_token,
+            batchMetadataForm({
+              start_time: end_time - 3_600_000,
+              end_time,
+              access_keys: { [userId]: btoa('owner-key') },
+            }),
+          )
+        ).status,
+      ).toBe(200);
+    await uploadEndingAt(recent, Date.now() - 600_000);
+    await uploadEndingAt(stale, Date.now() - 3 * 60 * 60 * 1000);
 
     const res = await SELF.fetch(`${BASE}/device`, {
       headers: authHeaders(cookie),

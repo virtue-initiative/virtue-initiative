@@ -702,8 +702,14 @@ export async function listDevicesForOwners(db: D1Database, ownerIds: string[]) {
   }>(
     db
       .prepare(
-        // No batches here (API-029): last_batch_at is kept on the device row.
-        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled, d.last_batch_at,
+        // No batch list here (API-029): last_batch_at is the end_time of the device's most
+        // recently stored batch. batches has no index on device_id (it cost a write per
+        // batch), so the subquery walks the owner's primary key range, newest first, and
+        // stops at the device's first row.
+        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled,
+                (SELECT b.end_time FROM batches b
+                 WHERE b.user_id = d.owner AND b.device_id = d.id
+                 ORDER BY b.created_at DESC LIMIT 1) AS last_batch_at,
                 d.created_at, d.deleted_at
          FROM devices d
          WHERE d.owner IN (${placeholders(ownerIds.length)})
@@ -754,14 +760,6 @@ export async function createBatch(
       input.created_at,
       deviceIdBytes,
     )
-    .run();
-}
-
-/** Records that a device uploaded a batch at `at`, which API-029 reads as its last sign of life. */
-export async function setDeviceLastBatchAt(db: D1Database, deviceId: string, at: number) {
-  await db
-    .prepare('UPDATE devices SET last_batch_at = ? WHERE id = ?')
-    .bind(at, uuidToBytes(deviceId))
     .run();
 }
 

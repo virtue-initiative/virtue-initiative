@@ -16,7 +16,6 @@ import {
   listBatchAccessRecipientsForOwner,
   markDeviceDeleted,
   setDeviceAppVersion,
-  setDeviceLastBatchAt,
 } from '../lib/db';
 import { encodeAccessKeys } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
@@ -370,13 +369,6 @@ deviceOnly.post(
       // The device was deleted while this upload was in flight.
       await deleteObject(c.env, key);
       return deviceNotFound(c);
-    }
-
-    // API-029: best-effort, since the batch is already stored and the next one sets it.
-    try {
-      await setDeviceLastBatchAt(c.env.DB, device.id, createdAt);
-    } catch (err) {
-      console.error(`[batch] failed to record last batch time for device ${device.id}`, err);
     }
 
     for (const notification of notifications) {

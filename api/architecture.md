@@ -56,8 +56,7 @@ schema in `test/setup.ts`, so a migration needs the same change made there too.
 `POST /d/batch` (API-038) is the busiest route and touches every store, so it is worth following
 once. The device sends a multipart form with the encrypted file and a JSON `metadata` part. The
 handler writes the file to R2 and the row to D1. If the device was deleted while the upload was
-in flight, it deletes the file again and answers 404. Next it records the time on the device row
-(`last_batch_at`, which is what the device list calls its last sign of life) and sends an alert
+in flight, it deletes the file again and answers 404. Next it sends an alert
 email to the owner's partners for each entry in `notifications`. Last, it answers with the batch
 and a fresh copy of the device's settings, which is how a device picks up a new partner.
 
