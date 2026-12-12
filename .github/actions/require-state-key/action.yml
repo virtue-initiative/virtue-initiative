@@ -2,8 +2,8 @@ name: Require the state file key
 description: >-
   Fails a push to staging or main when the VIRTUE_STATE_KEY secret is missing or
   is not 64 hex characters, so no distributed app is built with the development
-  key (CORE-034). Pull requests, including from forks, are not checked: they
-  get no secret and build with the development key. Never prints the value.
+  key (CORE-034). Pull requests are not checked: one from a fork gets no
+  secrets and builds with the development key. Never prints the value.
 
 inputs:
   key:
