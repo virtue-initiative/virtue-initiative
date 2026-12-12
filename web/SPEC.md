@@ -528,3 +528,11 @@ The section MUST list every announcement (API-069), newest first, with its messa
 ## WEB-070 Page not found
 
 An unknown path MUST show "Page not found" with an explanation and buttons to the dashboard and Settings.
+
+## WEB-075 Third party licenses
+
+The app MUST give users the license notices for the third party material it sends their browser, so that every copy carries the copyright and license text those licenses require.
+
+- Every build MUST write `third-party-licenses.txt` at the root of the build output. It MUST list every npm package that has code in the JavaScript the build writes, including the cache worker, with its name, version, license and the full license text, and any bundled fonts and other assets. Packages used only to build or test the app MUST be left out, and so MUST the project's own packages.
+- The build MUST fail when a package in the file has no license, a license outside the allowed list, or no license text. The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, OFL-1.1 and CC0-1.0; for a package that offers a choice (`MIT OR GPL-3.0`) one allowed option is enough. A package whose own files leave out its license or its text MAY be fixed by naming it in the build config with the missing piece.
+- The app MUST NOT have a page for these notices. The website's licenses page (LAND-014) shows them next to its own.
