@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "nuget-license": {
+      "version": "3.0.1",
+      "commands": ["nuget-license"],
+      "rollForward": false
+    }
+  }
+}

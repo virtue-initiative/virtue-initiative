@@ -16,7 +16,9 @@ CLIENT-029).
 - `Virtue.WindowsApp.Core/`: interop, tray controller, view model and policies, kept free of
   WinRT so they can be unit-tested.
 - `Virtue.WindowsApp.Tests/`: tests for `Virtue.WindowsApp.Core`.
-- `scripts/build-msix.ps1`: builds and packages the MSIX on Windows.
+- `scripts/build-msix.ps1`: builds and packages the MSIX on Windows. It needs the Rust part of the
+  third party notices (`just notices windows`, CLIENT-038) and adds the NuGet part itself
+  (`scripts/build-notices.ps1`); `scripts/check-notices.ps1` checks an MSIX has the file.
 - `scripts/remote-windows-build.sh`: runs the build in the VM from Linux.
 
 ## Build from Linux (the usual way)

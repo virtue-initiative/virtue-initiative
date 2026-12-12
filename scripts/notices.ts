@@ -13,7 +13,8 @@
 // script. Needs `cargo about` (cargo install --locked cargo-about --features cli).
 //
 // Material that is not a Rust crate is added by the platform's packaging
-// (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries).
+// (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries;
+// client/windows/scripts/build-msix.ps1 adds the NuGet packages and the .NET runtime).
 import { spawnSync } from 'child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';

@@ -127,7 +127,10 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-windows',
-    matches: under('client/windows/', 'client/core/'),
+    // The MSIX packages the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/windows/', 'client/core/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-windows --all-targets -- -D warnings' },
