@@ -9,6 +9,10 @@ RELEASE=0
 [ "${1:-}" = "--release" ] && RELEASE=1
 
 [ -x "$GRADLEW" ] || die "gradlew not found at $GRADLEW"
+# The build writes the third party notices (CLIENT-038) with both.
+need bun
+cargo about --version >/dev/null 2>&1 ||
+  die "missing tool: cargo-about (cargo install --locked cargo-about --features cli)"
 v="$(variant_suffix)"
 step "Building app ($v) + Rust JNI core"
 gradle ":app:assemble${v}"

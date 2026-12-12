@@ -69,7 +69,7 @@ private object Session {
 class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
 
-    private enum class Screen { HOME, SETUP_STEPS, STATUS_DETAILS, MONITORS, REPORT }
+    private enum class Screen { HOME, SETUP_STEPS, STATUS_DETAILS, MONITORS, REPORT, LICENSES }
 
     private var screen = Screen.HOME
     private var lastHomeKey: String? = null
@@ -253,6 +253,7 @@ class MainActivity : AppCompatActivity() {
                 Screen.SETUP_STEPS -> getString(R.string.menu_setup_steps)
                 Screen.STATUS_DETAILS -> getString(R.string.btn_status_details)
                 Screen.MONITORS -> getString(R.string.menu_what_virtue_monitors)
+                Screen.LICENSES -> getString(R.string.menu_licenses)
                 else -> getString(R.string.btn_report_bug)
             }
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
@@ -276,6 +277,7 @@ class MainActivity : AppCompatActivity() {
             R.id.menu_status_details -> showScreen(Screen.STATUS_DETAILS)
             R.id.menu_what_virtue_monitors -> showScreen(Screen.MONITORS)
             R.id.menu_report_issue -> showScreen(Screen.REPORT)
+            R.id.menu_licenses -> showScreen(Screen.LICENSES)
             R.id.menu_sign_out -> logout()
             // Deletion is in the web app's Settings, and Google Play requires
             // a way to reach it from the app (CLIENT-037).
@@ -320,7 +322,7 @@ class MainActivity : AppCompatActivity() {
     // ---- Rendering --------------------------------------------------------
 
     private fun refreshUi() {
-        if (screen == Screen.REPORT || screen == Screen.MONITORS) return
+        if (screen == Screen.REPORT || screen == Screen.MONITORS || screen == Screen.LICENSES) return
         val y = binding.scroll.scrollY
         render()
         if (y > 0) binding.scroll.post { binding.scroll.scrollTo(0, y) }
@@ -330,12 +332,16 @@ class MainActivity : AppCompatActivity() {
         if (screen != Screen.HOME) lastHomeKey = null
         detailsMessageView = null
         testButton = null
+        // Licenses has its own list in place of the scrolling content.
+        binding.scroll.visibility = if (screen == Screen.LICENSES) View.GONE else View.VISIBLE
+        binding.licenses.visibility = if (screen == Screen.LICENSES) View.VISIBLE else View.GONE
         when (screen) {
             Screen.HOME -> renderHome()
             Screen.SETUP_STEPS -> renderSetupSteps()
             Screen.STATUS_DETAILS -> renderStatusDetails()
             Screen.MONITORS -> renderMonitors()
             Screen.REPORT -> renderReport()
+            Screen.LICENSES -> renderLicenses()
         }
     }
 
@@ -974,6 +980,29 @@ class MainActivity : AppCompatActivity() {
         addView(text(text, 16f, R.color.ink_2).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+    }
+
+    // ---- Licenses ---------------------------------------------------------
+
+    /** The third party notices (CLIENT-038), read once per activity off the main thread. */
+    private fun renderLicenses() {
+        val list = binding.licenses
+        if (list.adapter != null) {
+            list.setSelection(0)
+            return
+        }
+        lifecycleScope.launch {
+            val chunks = withContext(Dispatchers.IO) {
+                runCatching { noticeChunks(assets.open(NOTICES_ASSET).bufferedReader().use { it.readText() }) }
+                    .onFailure { android.util.Log.e("MainActivity", "could not read $NOTICES_ASSET", it) }
+                    .getOrElse { listOf(getString(R.string.msg_licenses_failed)) }
+            }
+            // Selecting text needs focus. ListView blocks it for its items, and
+            // setItemsCanFocus(true) alone doesn't lift that.
+            list.itemsCanFocus = true
+            list.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            list.adapter = NoticesAdapter(this@MainActivity, chunks)
+        }
     }
 
     // ---- Status Details ---------------------------------------------------
