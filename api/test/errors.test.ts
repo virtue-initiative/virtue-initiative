@@ -1,6 +1,7 @@
 import { createExecutionContext, env, SELF } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
+import { deviceNotFound } from '../src/lib/errors';
 
 const BASE = 'https://api.example.com';
 
@@ -30,6 +31,19 @@ describe('Error responses (API-075)', () => {
     expect(anonymous.status).toBe(401);
     expect(await anonymous.json()).toEqual(
       expected('invalid_session', 'Your session has expired or is no longer valid. Log in again.'),
+    );
+  });
+
+  it('answers a device that no longer exists with device_not_found (API-036, API-038)', async () => {
+    const reply = deviceNotFound({
+      json: (body: unknown, status?: unknown) => Response.json(body, { status: status as number }),
+    } as never);
+    expect(reply.status).toBe(404);
+    expect(await reply.json()).toEqual(
+      expected(
+        'device_not_found',
+        'This device was removed from the account. Log in again to keep monitoring.',
+      ),
     );
   });
 

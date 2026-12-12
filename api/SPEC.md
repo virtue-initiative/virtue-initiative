@@ -921,6 +921,8 @@ On success, it must return **HTTP 200** with
 
 The client MUST be authenticated with a **Device Token**.
 
+If the device no longer exists, the server MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
+
 The server SHOULD create a fresh JWT hash server token (see the hash server spec) and return **HTTP 200** with
 
 ```js
@@ -974,7 +976,7 @@ The client MUST send a multipart form request:
 
 The server MUST upload the file to object storage and store the metadata in the database.
 
-The server MUST take `end_hash` from the hash server's current hash for the device (see `hash-server/SPEC.md`). If that is not 64 hexadecimal characters, the server MUST respond **HTTP 502** and MUST NOT store the batch. After storing the batch the server MUST reset the device's hash state. If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404**.
+The server MUST take `end_hash` from the hash server's current hash for the device (see `hash-server/SPEC.md`). If that is not 64 hexadecimal characters, the server MUST respond **HTTP 502** and MUST NOT store the batch. After storing the batch the server MUST reset the device's hash state. If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
 
 The client SHOULD send `start_seq` and `end_seq`, the hash server `seq` (HASH-006) of the batch's first and last event, and MUST send both or neither, with `start_seq` no greater than `end_seq`. They let the server tell a batch it already stored, whose response the device did not get, from a new one. When they are sent, the server MUST check them against the device's hash state before storing the batch, treating a `first_seq` the hash server does not report as 0:
 
@@ -1364,4 +1366,4 @@ A failed email and password check MUST use `code` `invalid_credentials`.
 
 An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs, such as `first_seq` and `seq` on a `batch_already_stored` conflict (API-038). Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
 
-Codes already read by clients MUST keep their names: `invalid_session` (API-003), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.
+Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), `batch_already_stored` and `hash_chain_moved` (API-038), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.

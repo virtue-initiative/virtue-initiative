@@ -49,6 +49,15 @@ export function invalidSession(c: ErrorContext) {
   });
 }
 
+/** API-075, API-036, API-038: the device behind a valid session no longer exists. */
+export function deviceNotFound(c: ErrorContext) {
+  return apiError(c, {
+    code: 'device_not_found',
+    error: 'This device was removed from the account. Log in again to keep monitoring.',
+    status: 404,
+  });
+}
+
 /** API-075: an authenticated caller without permission. */
 export function forbidden(c: ErrorContext) {
   return apiError(c, {
