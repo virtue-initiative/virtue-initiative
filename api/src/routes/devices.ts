@@ -12,7 +12,6 @@ import {
 } from '../lib/db';
 import { batchObject } from '../lib/batch-url';
 import { notifyWatchersAboutDnsFilterCheck } from '../lib/dns-filter-alerts';
-import { hashGetMany } from '../lib/hash-server';
 import { sendEmail } from '../lib/email';
 import { renderDeviceDeletedTemplate } from '../lib/email/templates';
 import { deleteObject } from '../lib/r2';
@@ -27,43 +26,21 @@ devices.get('/', authenticateWebSession(), async (c) => {
   const ownerIds = await listVisibleOwnerIds(c.env.DB, c.get('sub'));
   const rows = await listDevicesForOwners(c.env.DB, ownerIds);
 
-  let hashInfo = new Map<string, { hash: string; seq: number; last_received: number }>();
-  try {
-    hashInfo = await hashGetMany(
-      c.env,
-      rows.map((device) => device.id),
-    );
-  } catch {
-    // Hash server unreachable — fall back to unknown (zero) state for every device
-    // below rather than failing the whole listing.
-  }
-
   return c.json(
-    rows.map((device) => {
-      const hi = hashInfo.get(device.id);
-      // hash-server's last_received is unix *seconds* (hash-server/SPEC.md's
-      // unix_time is a u32, so it can only be seconds); last_hash_at is a
-      // DateTime (millisecond Unix timestamp) per SPEC.md, like every other
-      // timestamp this API returns. The hash server reports 0 for a device it
-      // has never heard from.
-      const lastHashAt = hi?.last_received ? hi.last_received * 1000 : null;
-      return {
-        id: device.id,
-        owner: device.owner,
-        name: device.name,
-        platform: device.platform,
-        dns_filter_disabled: device.dns_filter_disabled === 1,
-        last_hash_at: lastHashAt,
-        pending_count: hi ? hi.seq : 0,
-        // API-029: a device posts a hash on every capture, so last_hash_at is
-        // its most recent sign of life.
-        status: device.deleted_at
-          ? 'logged_out'
-          : lastHashAt && Date.now() - lastHashAt < ONLINE_WINDOW_MS
-            ? 'online'
-            : 'offline',
-      };
-    }),
+    rows.map((device) => ({
+      id: device.id,
+      owner: device.owner,
+      name: device.name,
+      platform: device.platform,
+      dns_filter_disabled: device.dns_filter_disabled === 1,
+      last_batch_at: device.last_batch_at,
+      // API-029: a device uploads a batch about every hour while it is monitoring.
+      status: device.deleted_at
+        ? 'logged_out'
+        : device.last_batch_at && Date.now() - device.last_batch_at < ONLINE_WINDOW_MS
+          ? 'online'
+          : 'offline',
+    })),
   );
 });
 

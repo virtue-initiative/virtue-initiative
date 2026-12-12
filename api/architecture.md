@@ -32,14 +32,11 @@ The API keeps its state in three places. One D1 database holds every row the API
 writes, a second holds the newsletter list it shares with `api-donate/`, and R2 holds the
 encrypted batch files.
 
-| Where          | What                                                                                                                                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1 `DB`        | `users` (with the public keys and encrypted private keys), `user_sessions`, `devices`, `device_sessions`, `partners`, `batches` (one row per batch, with its wrapped keys and end hash), `email_tokens`, `email_bounces`, `locked_passwords`, `feature_flags`, `admins` and `analytics_snapshots` |
-| D1 `DONATE_DB` | The newsletter list, shared with `api-donate/`                                                                                                                                                                                                                                                    |
-| R2 `BUCKET`    | The encrypted batch files, and nothing else. A batch's key and URL come from its version, owner and id (`src/lib/batch-url.ts`)                                                                                                                                                                   |
-
-The hash server holds one more piece of state, each device's running hash. The API reads and
-resets it there (`src/lib/hash-server.ts`).
+| Where          | What                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1 `DB`        | `users` (with the public keys and encrypted private keys), `user_sessions`, `devices`, `device_sessions`, `partners`, `batches` (one row per batch, with its wrapped keys), `email_tokens`, `email_bounces`, `locked_passwords`, `feature_flags`, `admins` and `analytics_snapshots` |
+| D1 `DONATE_DB` | The newsletter list, shared with `api-donate/`                                                                                                                                                                                                                                       |
+| R2 `BUCKET`    | The encrypted batch files, and nothing else. A batch's key and URL come from its version, owner and id (`src/lib/batch-url.ts`)                                                                                                                                                      |
 
 > Note: the API **cannot** decrypt a batch. What it can see about one is who uploaded it and
 > when, which device it came from, how many events, screenshots and high and medium risk events it
@@ -58,13 +55,11 @@ schema in `test/setup.ts`, so a migration needs the same change made there too.
 
 `POST /d/batch` (API-038) is the busiest route and touches every store, so it is worth following
 once. The device sends a multipart form with the encrypted file and a JSON `metadata` part. The
-handler first asks the hash server for the device's current hash, using a 60-second `server` JWT,
-and answers 502 if the reply is malformed. It then writes the file to R2
-and the row to D1. If the device was deleted while the upload was in flight, it deletes the file
-again and answers 404. Next it resets the device's hash on the hash server, so the next batch's
-chain starts fresh, and sends an alert email to the owner's partners for each entry in
-`notifications`. Last, it answers with the batch and a fresh copy of the device's settings, which
-is how a device picks up a new partner or a new hash token.
+handler writes the file to R2 and the row to D1. If the device was deleted while the upload was
+in flight, it deletes the file again and answers 404. Next it records the time on the device row
+(`last_batch_at`, which is what the device list calls its last sign of life) and sends an alert
+email to the owner's partners for each entry in `notifications`. Last, it answers with the batch
+and a fresh copy of the device's settings, which is how a device picks up a new partner.
 
 ## Scheduled jobs
 
@@ -107,8 +102,7 @@ and the digests. A few rules apply to all of them:
 | Auth, rate limits, validation, admin | `src/middleware/`                                    |
 | Every D1 query                       | `src/lib/db.ts`                                      |
 | Password hashing and fake salts      | `src/lib/password.ts`                                |
-| Tokens and JWTs                      | `src/lib/tokens.ts`, `src/lib/jwt.ts`                |
-| The hash server client               | `src/lib/hash-server.ts`                             |
+| Tokens                               | `src/lib/tokens.ts`                                  |
 | Digests and their timing             | `src/lib/scheduler.ts`, `src/lib/digest-schedule.ts` |
 | Email sending and templates          | `src/lib/email.ts`, `src/lib/email/templates.ts`     |
 | Feature flags                        | `src/lib/feature-flags.ts`                           |

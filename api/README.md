@@ -13,8 +13,8 @@ A screenshot accountability system API built on Cloudflare Workers.
 
 ## Development
 
-`./scripts/launch.sh` from the repo root runs the API with the web app, landing site and hash
-server, and `./scripts/setup.sh` has already copied `.dev.vars` and run the local migrations
+`./scripts/launch.sh` from the repo root runs the API with the web app and landing site,
+and `./scripts/setup.sh` has already copied `.dev.vars` and run the local migrations
 (see [`docs/development.md`](../docs/development.md)). To run only the API, from `api/`:
 
 ```bash
@@ -37,26 +37,11 @@ DEV_IP=0.0.0.0 bun run dev -- --port 8787
 ```
 
 From a libvirt VM on the default network it is then at `http://<HOST_IP>:8787`, and from the
-Android emulator at `http://10.0.2.2:8787`. When serving clients that way, set
-`HASH_SERVER_URL=http://127.0.0.1:<hash port>` in `api/.dev.vars` so the API's own calls to the
-hash server stay on the host.
-
+Android emulator at `http://10.0.2.2:8787`.
 Checks: `just api-typecheck`, `just api-test` (see [`TESTING.md`](TESTING.md)), and
 `bun run format:check`. [`AGENTS.md`](AGENTS.md) lists the conventions that are easy to break.
 
 ## Deployment
-
-Generate a signing keypair once:
-
-```bash
-openssl genpkey -algorithm ed25519 -out jwt-private.pem
-openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
-```
-
-Set `JWT_PRIVATE_KEY` and `JWT_PUBLIC_KEY` in local `.dev.vars`, and in deployed
-environments upload at least the private key with `bunx wrangler secret put <NAME> --name <worker>`.
-The public key can be shared with any other server that needs to verify tokens,
-such as the hash server.
 
 Upload `LOGIN_SALT_SECRET` to each deployed environment before deploying, using
 a long random value such as `openssl rand -base64 32`. Rotate it only after a

@@ -73,8 +73,8 @@ async function insertBatch(input: {
   createdAt?: number;
 }) {
   await env.DB.prepare(
-    `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, high_risk_count, medium_risk_count, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, high_risk_count, medium_risk_count, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       uuidToBytes(input.id),
@@ -82,7 +82,6 @@ async function insertBatch(input: {
       uuidToBytes(input.deviceId),
       input.start,
       input.end,
-      'hash',
       EMPTY_ACCESS_KEYS,
       input.high ?? 0,
       input.medium ?? 0,
@@ -174,8 +173,8 @@ describe('Notification scheduler (API-057)', () => {
       .run();
 
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, high_risk_count, medium_risk_count, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, high_risk_count, medium_risk_count, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes(DAILY_BATCH_ID),
@@ -183,7 +182,6 @@ describe('Notification scheduler (API-057)', () => {
         uuidToBytes(device.id),
         withinWindowBatchStart,
         withinWindowBatchEnd,
-        'hash-1',
         EMPTY_ACCESS_KEYS,
         1,
         0,
@@ -192,8 +190,8 @@ describe('Notification scheduler (API-057)', () => {
       .run();
 
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes(OLD_DAILY_BATCH_ID),
@@ -201,7 +199,6 @@ describe('Notification scheduler (API-057)', () => {
         uuidToBytes(device.id),
         oldBatchStart,
         oldBatchEnd,
-        'hash-old',
         EMPTY_ACCESS_KEYS,
         oldBatchEnd,
       )
@@ -294,8 +291,8 @@ describe('Notification scheduler (API-057)', () => {
     );
 
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes('00000000-0000-4000-8000-000000000011'),
@@ -303,15 +300,14 @@ describe('Notification scheduler (API-057)', () => {
         uuidToBytes(ownerOneDevice.id),
         previousDayStart,
         previousDayMid,
-        'hash-multi-1',
         EMPTY_ACCESS_KEYS,
         previousDayMid,
       )
       .run();
 
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes('00000000-0000-4000-8000-000000000012'),
@@ -319,7 +315,6 @@ describe('Notification scheduler (API-057)', () => {
         uuidToBytes(ownerTwoDevice.id),
         previousDayStart,
         previousDayMid,
-        'hash-multi-2',
         EMPTY_ACCESS_KEYS,
         previousDayMid,
       )
@@ -388,8 +383,8 @@ describe('Notification scheduler (API-057)', () => {
       'linux',
     );
     await env.DB.prepare(
-      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         uuidToBytes(WEEKLY_BATCH_ID),
@@ -397,7 +392,6 @@ describe('Notification scheduler (API-057)', () => {
         uuidToBytes(device.id),
         previousWeekStart,
         sundayMid,
-        'hash-twice',
         EMPTY_ACCESS_KEYS,
         sundayMid,
       )

@@ -20,13 +20,11 @@ import {
   xwingKeysFor,
 } from './helpers';
 import { postPasswordReset } from './auth-helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 import { CURRENT_HASH_PARAMS, verifyPasswordAuth } from '../src/lib/password';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -668,10 +666,6 @@ describe('Auth routes', () => {
   it('requires matching email confirmation and permanently deletes the account with cascaded D1 cleanup (API-021)', async () => {
     const { cookie, userId } = await signupAndGetCookie('delete-me@example.com', 'pw', 'Delete Me');
     const device = await createDeviceForUser('delete-me@example.com', 'pw', 'Phone', 'ios');
-
-    // Simulates the client having already uploaded a hash directly to the (mocked)
-    // hash server — the API itself never POSTs there, so there's no request to make.
-    seedHashState(device.id, { hash: '09'.repeat(32), seq: 1, last_received: 500 });
 
     const form = batchMetadataForm({
       start_time: 1710000000000,

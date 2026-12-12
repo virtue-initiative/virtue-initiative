@@ -24,7 +24,6 @@ bindings (JWT keys, Turnstile secret, SNS topics) are set in `vitest.config.ts`.
   `signupAndGetCookie`, `createDeviceForUser`, `batchMetadataForm`, and email helpers
   (`EMAIL_DELIVERY_MODE=log` records deliveries instead of sending them).
 - Outbound HTTP is intercepted with `fetchMock` from `cloudflare:test`.
-  `test/hash-server-mock.ts` is a test double for the hash server, and `test/setup.ts`
-  stubs Turnstile's siteverify.
+  `test/setup.ts` stubs Turnstile's siteverify.
 - The `scheduled` handler is called directly with `createExecutionContext` and
   `waitOnExecutionContext` (see `analytics.test.ts`).

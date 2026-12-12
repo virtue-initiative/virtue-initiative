@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS devices (
   created_at INTEGER NOT NULL,
   deleted_at INTEGER,
   app_version TEXT,
+  last_batch_at INTEGER,
   FOREIGN KEY (owner) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner);
@@ -41,7 +42,6 @@ CREATE TABLE IF NOT EXISTS batches (
   device_id BLOB NOT NULL,
   start_time INTEGER NOT NULL,
   end_time INTEGER NOT NULL,
-  end_hash BLOB NOT NULL,
   access_keys BLOB NOT NULL,
   version TEXT NOT NULL DEFAULT '',
   high_risk_count INTEGER NOT NULL DEFAULT 0,

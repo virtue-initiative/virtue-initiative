@@ -10,8 +10,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RETENTION_MS = 30 * DAY_MS;
 const EMPTY_ACCESS_KEYS = JSON.stringify({ keys: {} });
 
-const INSERT_BATCH_SQL = `INSERT INTO batches (id, user_id, device_id, start_time, end_time, end_hash, access_keys, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+const INSERT_BATCH_SQL = `INSERT INTO batches (id, user_id, device_id, start_time, end_time, access_keys, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`;
 
 async function insertBatch(id: string, userId: string, deviceId: string, createdAt: number) {
   await env.DB.prepare(INSERT_BATCH_SQL)
@@ -21,7 +21,6 @@ async function insertBatch(id: string, userId: string, deviceId: string, created
       uuidToBytes(deviceId),
       createdAt,
       createdAt,
-      `hash-${id}`,
       EMPTY_ACCESS_KEYS,
       createdAt,
     )
@@ -41,7 +40,6 @@ async function insertBatches(
       uuidToBytes(row.deviceId),
       row.createdAt,
       row.createdAt,
-      `hash-${row.id}`,
       EMPTY_ACCESS_KEYS,
       row.createdAt,
     ),
