@@ -698,9 +698,12 @@ fn a_rejected_device_keeps_the_remembered_server() {
     scenario
         .login_to_server("me@example.org", "secret", "virtue.example.org")
         .expect("login succeeds");
-    scenario
-        .api
-        .program_batch(Err(CoreError::http_status(401, "gone")));
+    scenario.api.program_batch(Err(CoreError::HttpStatus {
+        status: 401,
+        code: Some("invalid_session".to_string()),
+        message: "Gone.".to_string(),
+        details: None,
+    }));
     scenario.queue_upload(dev("rejected"));
     scenario.at_t(T0).flush_batch_now().tick();
 
@@ -764,14 +767,18 @@ fn logout_resets_the_whole_state() {
     assert_eq!(state.auth.account_email, None);
 }
 
-// CORE-009: a device the server no longer knows is logged out locally, and the reason stays visible.
+// CORE-009, CORE-005: a device the server no longer knows is logged out locally, and the reason
+// stays visible.
 #[test]
 fn a_device_the_server_rejects_is_logged_out() {
-    for status in [401, 404] {
+    for (status, code) in [(401, "invalid_session"), (404, "device_not_found")] {
         let mut scenario = Scenario::authenticated();
-        scenario
-            .api
-            .program_batch(Err(CoreError::http_status(status, "gone")));
+        scenario.api.program_batch(Err(CoreError::HttpStatus {
+            status,
+            code: Some(code.to_string()),
+            message: "Gone.".to_string(),
+            details: None,
+        }));
         scenario.at_t(T0).tick();
 
         let state = scenario.state();
@@ -787,6 +794,35 @@ fn a_device_the_server_rejects_is_logged_out() {
                 .recent_errors
                 .iter()
                 .any(|e| e.message.contains("logging out"))
+        );
+    }
+}
+
+// CORE-005: a 401 or 404 logs the device out only for its own code.
+#[test]
+fn only_the_session_codes_log_a_device_out() {
+    let coded = |status: u16, code: &str| CoreError::HttpStatus {
+        status,
+        code: Some(code.to_string()),
+        message: "Sentence.".to_string(),
+        details: None,
+    };
+    for (err, logged_out) in [
+        (coded(401, "invalid_session"), true),
+        (coded(404, "device_not_found"), true),
+        (coded(401, "some_other_code"), false),
+        (coded(404, "not_found"), false),
+        (coded(401, "invalid_credentials"), false),
+        (CoreError::http_status(401, "no code"), false),
+        (CoreError::http_status(404, "no code"), false),
+    ] {
+        let mut scenario = Scenario::authenticated();
+        scenario.api.program_batch(Err(err));
+        scenario.at_t(T0).tick();
+        assert_eq!(
+            scenario.state().auth.device_credentials.is_none(),
+            logged_out,
+            "logged out: {logged_out}"
         );
     }
 }

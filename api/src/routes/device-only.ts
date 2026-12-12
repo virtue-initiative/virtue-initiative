@@ -35,7 +35,7 @@ import { Env, Variables } from '../types/bindings';
 import { verifyUserCredentials } from '../lib/credentials';
 import { fillNewsletterLocation, requestLocation } from '../lib/newsletter';
 import { unverifiedLoginResponse } from '../lib/email-verification';
-import { apiError, notFound } from '../lib/errors';
+import { apiError, deviceNotFound } from '../lib/errors';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -236,7 +236,7 @@ deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), asyn
   const device = await findDeviceById(c.env.DB, c.get('sub'));
 
   if (!device) {
-    return notFound(c);
+    return deviceNotFound(c);
   }
 
   // API-036: a client fetches its settings when it starts, so an update
@@ -374,7 +374,7 @@ deviceOnly.post(
     const device = await findDeviceById(c.env.DB, c.get('sub'));
 
     if (!device) {
-      return notFound(c);
+      return deviceNotFound(c);
     }
 
     const { metadata, file } = c.req.valid('form');
@@ -448,7 +448,7 @@ deviceOnly.post(
     if (inserted.meta.changes === 0) {
       // The device was deleted while this upload was in flight.
       await deleteObject(c.env, key);
-      return notFound(c);
+      return deviceNotFound(c);
     }
     if (!checkSeqs) {
       await hashReset(c.env, device.id);

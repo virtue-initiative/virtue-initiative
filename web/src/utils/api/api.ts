@@ -105,46 +105,8 @@ export function reportUnauthorized() {
   unauthorizedHandler?.();
 }
 
-function firstValidationMessage(details: unknown): string | null {
-  if (!details) {
-    return null;
-  }
-
-  if (Array.isArray(details)) {
-    for (const item of details) {
-      if (typeof item === 'string' && item.trim()) {
-        return item;
-      }
-      const nested = firstValidationMessage(item);
-      if (nested) {
-        return nested;
-      }
-    }
-    return null;
-  }
-
-  if (typeof details === 'object') {
-    const record = details as Record<string, unknown>;
-
-    if (Array.isArray(record.errors)) {
-      const topError = record.errors.find(
-        (error): error is string => typeof error === 'string' && error.trim().length > 0,
-      );
-      if (topError) {
-        return topError;
-      }
-    }
-
-    for (const value of Object.values(record)) {
-      const nested = firstValidationMessage(value);
-      if (nested) {
-        return nested;
-      }
-    }
-  }
-
-  return null;
-}
+/** WEB-006: the code the API gives a missing, invalid or expired session (API-003). */
+export const INVALID_SESSION_CODE = 'invalid_session';
 
 export function describeError(err: unknown, fallback: string): string | null {
   if (err && typeof err === 'object' && 'toastHandled' in err) {
@@ -188,26 +150,18 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
-    if (res.status === 401) {
-      unauthorizedHandler?.();
-    }
-
     const body = (await res.json().catch(() => ({}))) as {
+      code?: unknown;
       error?: unknown;
       details?: unknown;
     };
-    let message = typeof body.error === 'string' ? body.error : res.statusText;
-
-    if (message === 'Bad Request') {
-      const validationMessage = firstValidationMessage(body.details);
-      message = validationMessage
-        ? `Invalid request: ${validationMessage}`
-        : 'Invalid request data';
-    } else if (message === 'Unauthorized') {
-      message = 'Your session is invalid or expired. Please log in again.';
-    } else if (message === 'Not found') {
-      message = 'Requested resource was not found.';
+    const code = typeof body.code === 'string' ? body.code : undefined;
+    // WEB-006: end the session on the API's code, not on any 401.
+    if (code === INVALID_SESSION_CODE) {
+      unauthorizedHandler?.();
     }
+    // WEB-010: show the server's sentence as is.
+    let message = (typeof body.error === 'string' && body.error) || res.statusText;
     // WEB-071
     if (res.status >= 500) {
       message = SERVER_ERROR_MESSAGE;
@@ -215,6 +169,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 
     throw Object.assign(new Error(message), {
       status: res.status,
+      code,
       details: body.details,
     });
   }

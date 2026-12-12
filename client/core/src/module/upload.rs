@@ -716,7 +716,7 @@ pub fn execute_batch<A: ApiTransport>(plan: BatchPlan, api: &A) -> BatchOutcome 
                 response,
             }
         }
-        Err(err) if err.is_not_found() || err.is_unauthorized() => {
+        Err(err) if err.ends_session() => {
             log_warning(
                 "batch upload: device deregistered or unauth, logging out",
                 Some(&err),

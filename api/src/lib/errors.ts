@@ -35,19 +35,26 @@ export function apiError(c: ErrorContext, options: ApiErrorOptions) {
 export function notFound(c: ErrorContext) {
   return apiError(c, {
     code: 'not_found',
-    // Released web clients match this exact string (API-075).
-    error: 'Not found',
+    error: "We couldn't find that. It may have been deleted.",
     status: 404,
   });
 }
 
-/** API-075: a missing or invalid session. */
-export function unauthorized(c: ErrorContext) {
+/** API-075, API-003: a missing, invalid, expired or wrong-type session token. */
+export function invalidSession(c: ErrorContext) {
   return apiError(c, {
-    code: 'unauthorized',
-    // Released web clients match this exact string (API-075).
-    error: 'Unauthorized',
+    code: 'invalid_session',
+    error: 'Your session has expired or is no longer valid. Log in again.',
     status: 401,
+  });
+}
+
+/** API-075, API-036, API-038: the device behind a valid session no longer exists. */
+export function deviceNotFound(c: ErrorContext) {
+  return apiError(c, {
+    code: 'device_not_found',
+    error: 'This device was removed from the account. Log in again to keep monitoring.',
+    status: 404,
   });
 }
 

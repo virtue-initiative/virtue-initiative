@@ -121,6 +121,8 @@ The daemon MUST keep the hash server `seq` of each hashed event, and MUST send a
 
 The daemon MUST NOT hold hash uploads while it retries a batch, beyond the 200-event limit above.
 
+The daemon MUST log the device out (CORE-009) when a batch upload is answered with HTTP 401 and `code` `invalid_session`, or with HTTP 404 and `code` `device_not_found` (API-003, API-038). It MUST NOT log out on a 401 or 404 with any other code, or with no `code` at all.
+
 > Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object
 
 The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.

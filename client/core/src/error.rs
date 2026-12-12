@@ -258,8 +258,19 @@ impl CoreError {
         matches!(self, Self::HttpStatus { status: 401, .. })
     }
 
-    pub fn is_not_found(&self) -> bool {
-        matches!(self, Self::HttpStatus { status: 404, .. })
+    /// CORE-005: whether a reply from the API says this device's session is gone.
+    /// Only the code that says so counts: `invalid_session` on a 401, `device_not_found`
+    /// on a 404. A 401 or 404 with any other code, or with none, does not.
+    pub fn ends_session(&self) -> bool {
+        match self {
+            Self::HttpStatus {
+                status: 401, code, ..
+            } => code.as_deref() == Some("invalid_session"),
+            Self::HttpStatus {
+                status: 404, code, ..
+            } => code.as_deref() == Some("device_not_found"),
+            _ => false,
+        }
     }
 
     pub fn is_bad_request(&self) -> bool {

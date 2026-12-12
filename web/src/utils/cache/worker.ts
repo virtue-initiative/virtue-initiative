@@ -709,6 +709,16 @@ function reportUnauthorized() {
   (self as unknown as DedicatedWorkerGlobalScope).postMessage({ type: 'unauthorized' });
 }
 
+/** WEB-006: tell the page when a reply says the session is gone (code `invalid_session`). */
+async function checkSession(res: Response) {
+  if (res.status !== 401) return;
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { code?: unknown } | null;
+  if (body?.code === 'invalid_session') reportUnauthorized();
+}
+
 async function fetchData(params?: { since?: number }): Promise<DataPage> {
   const qs = new URLSearchParams();
   // /data only accepts an integer. Flooring can re-fetch the newest batch, which the merge
@@ -719,7 +729,7 @@ async function fetchData(params?: { since?: number }): Promise<DataPage> {
     credentials: 'include',
     signal: AbortSignal.timeout(DATA_FETCH_TIMEOUT_MS),
   });
-  if (res.status === 401) reportUnauthorized();
+  await checkSession(res);
   if (!res.ok) throw new Error(`getData failed: ${res.status}`);
   return res.json() as Promise<DataPage>;
 }
@@ -743,7 +753,7 @@ async function fetchDeviceOwners(): Promise<Map<string, string>> {
       credentials: 'include',
       signal: AbortSignal.timeout(DATA_FETCH_TIMEOUT_MS),
     });
-    if (res.status === 401) reportUnauthorized();
+    await checkSession(res);
     if (!res.ok) throw new Error(`getDevices failed: ${res.status}`);
     const devices = (await res.json()) as Array<{ id: string; owner: string }>;
     return new Map(devices.map((device) => [device.id, device.owner]));
