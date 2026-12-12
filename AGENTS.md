@@ -71,7 +71,7 @@ Read these before touching crypto, batch, or auth code:
 
 ## What not to change without full cross-component review
 
-The list is in "What not to change without a review across components" in [`docs/contracts.md`](docs/contracts.md): the nonce layout, the msgpack schema, the Argon2id parameters and HKDF labels, the JWT `type` values and the hash chain input.
+The list is in "What not to change without a review across components" in [`docs/contracts.md`](docs/contracts.md): the nonce layout, the msgpack schema, the Argon2id parameters and HKDF labels.
 
 ## Copy style
 

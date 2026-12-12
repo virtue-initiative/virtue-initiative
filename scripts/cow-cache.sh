@@ -4,7 +4,7 @@
 # A base build of origin/staging lives in a directory on a reflink-capable
 # filesystem: a plain directory on btrfs or XFS, or on ext4 a loop-mounted XFS
 # image. Each worktree's
-# client/target and hash-server/target become symlinks to its own reflinked
+# client/target becomes a symlink to its own reflinked
 # copy of that base, so a new worktree starts with every dependency already
 # compiled and only rebuilds the workspace's own crates. The copy is instant
 # and takes no extra disk until files diverge.
@@ -55,9 +55,8 @@ BASE="$COW/base"
 TREES="$COW/worktrees"
 LOCK="$COW/.lock"
 
-# Cargo projects whose target dir is shared. `client` is the Rust workspace;
-# hash-server is standalone.
-COMPONENTS="client hash-server"
+# Cargo projects whose target dir is shared. `client` is the Rust workspace.
+COMPONENTS="client"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -133,10 +132,6 @@ cmd_init() {
 build_component() {
     local name="$1" src="$2" target="$3"
     case "$name" in
-        hash-server)
-            (cd "$src/hash-server" && CARGO_TARGET_DIR="$target" cargo build \
-                && CARGO_TARGET_DIR="$target" cargo test --no-run)
-            ;;
         client)
             local pkgs="-p virtue-core"
             if pkg-config --exists lept tesseract 2> /dev/null; then
@@ -189,7 +184,7 @@ cmd_warm() {
     local next="$BASE.new"
     rm -rf "$next"
     mkdir -p "$next/src"
-    git -C "$ROOT" archive "$rev" client hash-server | tar -x -C "$next/src"
+    git -C "$ROOT" archive "$rev" client | tar -x -C "$next/src"
 
     # A component that fails to build still keeps whatever dependencies did
     # compile, so worktrees get a partial head start rather than none.

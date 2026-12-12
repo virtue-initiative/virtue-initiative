@@ -31,7 +31,6 @@ repeat them.
 | `API`    | [`api/SPEC.md`](../api/SPEC.md)                   | The main API                             |
 | `DONATE` | [`api-donate/SPEC.md`](../api-donate/SPEC.md)     | The donations Worker                     |
 | `WEB`    | [`web/SPEC.md`](../web/SPEC.md)                   | What users see and do in the web app     |
-| `HASH`   | [`hash-server/SPEC.md`](../hash-server/SPEC.md)   | The hash server                          |
 | `CORE`   | [`client/core/SPEC.md`](../client/core/SPEC.md)   | The shared Rust client core              |
 | `CLIENT` | [`client/SPEC.md`](../client/SPEC.md)             | What users see and do in the client apps |
 | `BATCH`  | [`batch-format/SPEC.md`](../batch-format/SPEC.md) | The encrypted batch wire format          |
@@ -46,7 +45,6 @@ repeat them.
 | `web/`         | [README](../web/README.md), [architecture](../web/architecture.md), [AGENTS](../web/AGENTS.md)                                                                          |
 | `landing/`     | [README](../landing/README.md)                                                                                                                                          |
 | `shared-web/`  | [README](../shared-web/README.md), [design guidelines](../shared-web/DESIGN-GUIDELINES.md)                                                                              |
-| `hash-server/` | [README](../hash-server/README.md)                                                                                                                                      |
 | `client/`      | [README](../client/README.md), [AGENTS](../client/AGENTS.md); then each platform's README                                                                               |
 | `client/core/` | [architecture](../client/core/architecture.md), [AGENTS](../client/core/AGENTS.md), [tampering](../client/core/tampering.md), [models](../client/core/models/README.md) |
 

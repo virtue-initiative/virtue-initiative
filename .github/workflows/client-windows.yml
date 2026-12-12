@@ -62,7 +62,6 @@ jobs:
           key: windows-explicit-target-v1
           workspaces: |
             client -> target
-            hash-server -> target
 
       - name: Determine build profile
         id: profile
@@ -95,10 +94,6 @@ jobs:
       - name: Rust tests (Windows client)
         run: cargo test --target x86_64-pc-windows-msvc ${{ steps.profile.outputs.cargo_release_flag }} -p virtue-windows
         working-directory: client
-
-      - name: Build hash server
-        run: cargo build
-        working-directory: hash-server
 
       # cf needs Node 24.22 or later, and the integration test runs the API with it.
       - name: Setup Node
@@ -134,7 +129,7 @@ jobs:
       - name: Generate third party notices (Windows)
         run: bun scripts/notices.ts windows
 
-      - name: Run device -> api/hash integration test
+      - name: Run device -> api integration test
         run: bun client/windows/scripts/integration-test.ts
 
       - name: Test WinUI core library

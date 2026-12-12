@@ -12,13 +12,12 @@ store and pipeline details for each app are in its own `RELEASING.md` (`client/m
 A push to `staging` or `main` deploys or publishes everything that changed, with no further step,
 so merging is the release action. Each merge sets off this:
 
-| Part          | A push to `staging`                                              | A push to `main`                                           |
-| ------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| `api`, `web`  | The staging Workers (`deploy.yml`)                               | The production Workers                                     |
-| `api-donate`  | **Production**, since it has no separate release                 | Production                                                 |
-| `landing`     | **Both** the production and staging sites (`deploy-landing.yml`) | Both sites                                                 |
-| `hash-server` | `staging-virtue-hash` (`deploy-hash-server.yml`, HASH-018)       | `virtue-hash`                                              |
-| Client apps   | Dev builds, tagged `<VERSION>-dev`, that talk to the staging API | Stable builds, tagged `<VERSION>`, that talk to production |
+| Part         | A push to `staging`                                              | A push to `main`                                           |
+| ------------ | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| `api`, `web` | The staging Workers (`deploy.yml`)                               | The production Workers                                     |
+| `api-donate` | **Production**, since it has no separate release                 | Production                                                 |
+| `landing`    | **Both** the production and staging sites (`deploy-landing.yml`) | Both sites                                                 |
+| Client apps  | Dev builds, tagged `<VERSION>-dev`, that talk to the staging API | Stable builds, tagged `<VERSION>`, that talk to production |
 
 Watch the two bold cells: a change to `api-donate/` or to the help pages goes live in production
 as soon as it lands on `staging`.

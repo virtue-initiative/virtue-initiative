@@ -19,7 +19,7 @@ on:
         type: string
       integration:
         description: >-
-          Also match what the device -> api/hash-server integration test needs
+          Also match what the device -> api integration test needs
           (INTEGRATION_PATHS below).
         required: false
         default: false
@@ -51,13 +51,12 @@ jobs:
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           PLATFORM_PATHS: ${{ inputs.paths }}
           INTEGRATION: ${{ inputs.integration }}
-          # The integration test starts api and hash-server and seeds accounts
+          # The integration test starts api and seeds accounts
           # with scripts/seed, which imports api, shared-web and the web app's
           # crypto (the password auth derivation the client must match).
           INTEGRATION_PATHS: |
             api/**
             shared-web/**
-            hash-server/**
             scripts/seed/**
             web/src/utils/api/**
             package.json

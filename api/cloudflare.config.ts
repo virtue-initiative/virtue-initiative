@@ -40,8 +40,6 @@ const MODES = {
 const ACCOUNT_ID = '5bf62eb0ef0229b690dfeb2513b5bd54';
 
 const SHARED_VARS = {
-  JWT_ACCESS_EXPIRY: '15m',
-  JWT_REFRESH_EXPIRY: '7d',
   API_BASE_PATH: '/api',
   APP_NAME: 'Virtue Initiative',
   AWS_SES_REGION: 'us-east-1',

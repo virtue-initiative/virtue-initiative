@@ -89,16 +89,6 @@ bun run format:check
 
 Also rerun the dependent checks in both `web/` and `landing/`, since that is where breakage will surface.
 
-## Hash server (`.github/workflows/hash-server.yml`)
-
-From `hash-server/`:
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
-
 ## Spec and doc checks (`.github/workflows/spec-check.yml`)
 
 From the repo root:
@@ -161,7 +151,7 @@ Notes:
 
 ### Linux client integration test (`.github/workflows/client-linux.yml`, integration test step)
 
-End-to-end smoke test: starts the API against a fresh local D1 database, runs the real `virtue-linux` daemon under Xvfb, signs in as the seeded dev account and checks that hashes and batches land in the database. See `client/linux/README.md`.
+End-to-end smoke test: starts the API against a fresh local D1 database, runs the real `virtue-linux` daemon under Xvfb, signs in as the seeded dev account and checks that a device and its batches land in the database. See `client/linux/README.md`.
 
 ```bash
 bun client/linux/scripts/integration-test.ts

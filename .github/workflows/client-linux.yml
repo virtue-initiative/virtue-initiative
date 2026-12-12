@@ -68,7 +68,6 @@ jobs:
         with:
           workspaces: |
             client -> target
-            hash-server -> target
 
       # Pinned, like the Swift formatter, so a new release can't change what
       # passes. Prebuilt binaries, so this takes seconds.
@@ -107,10 +106,6 @@ jobs:
         run: cargo test -p virtue-linux
         working-directory: client
 
-      - name: Build hash server
-        run: cargo build
-        working-directory: hash-server
-
       # cf needs Node 24.22 or later, and the integration test runs the API with it.
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -145,7 +140,7 @@ jobs:
           name: third-party-notices
           path: client/target-notices/
 
-      - name: Run device -> api/hash integration test
+      - name: Run device -> api integration test
         run: bun client/linux/scripts/integration-test.ts
 
       # build-deb-docker.sh deliberately builds with its own CARGO_HOME and

@@ -4,8 +4,7 @@
 // Boots the api worker locally, seeds the deterministic dev account, builds
 // and runs the real virtue-mac daemon binary directly (no launchd, no
 // packaged .app), logs it in over its IPC socket, waits for a real
-// screenshot/hash/batch cycle, then asserts that a device/batch landed in D1
-// and that the hash server actually ingested a hash for it.
+// screenshot/batch cycle, then asserts that a device/batch landed in D1.
 //
 // Screen Recording permission: CI runners don't have it granted, and macOS's
 // TCC framework has no scriptable/headless way to grant it (unlike Linux's
@@ -16,7 +15,7 @@
 // of shelling out to `screencapture`. That's compiled in only when this
 // script explicitly requests it -- never by build-app.sh/build-dmg.sh -- so
 // it can't end up in a shipped build, and it still exercises the real
-// capture -> classify -> upload -> hash -> batch pipeline end to end -- it
+// capture -> classify -> upload -> batch pipeline end to end -- it
 // just doesn't cover the Screen Recording permission-gating logic itself
 // (CGPreflightScreenCaptureAccess / CaptureFailed), which stays untested by
 // this job.

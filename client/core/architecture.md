@@ -5,7 +5,7 @@ Shared Rust library used by all platform clients.
 ## Design rule
 
 Platform crates provide only raw screen data and OS hooks. `core` owns
-everything else: the daemon loop, persistence, retrying, hashing, batch
+everything else: the daemon loop, persistence, retrying, batch
 construction, compression, encryption, and upload semantics.
 
 ## The boundary with the apps
@@ -77,7 +77,7 @@ itself. The core's codes and messages now cover that, so moving Windows onto
 - `src/module/`: one file per module (see "The modules" below).
 - `src/platform.rs`: the `ScreenshotHooks`, `LifecycleHooks` and `PlatformHooks` traits.
 - `src/api.rs`: the `ApiTransport` trait and `HttpApiClient`.
-- `src/crypto.rs`: AES-256-GCM, HPKE key wrapping and hashing.
+- `src/crypto.rs`: AES-256-GCM, HPKE key wrapping and event encoding.
 - `src/request.rs`: `Request`, `Reply`, `Daemon::handle` and `SavedState`, the API every app uses.
 - `src/ipc.rs`: the Unix-socket transport for Linux and macOS.
 - `src/state.rs`: loading and storing `event_state.json`.
@@ -107,16 +107,11 @@ run_forever loop:
         heartbeat::tick                                             // phase 2c, 3
       dns_filter::plan, start dns_filter::execute on its own thread,
         dns_filter::commit for checks that finished                 // CORE-029
-      upload::plan_hash_retries                                     // phase 4a
-      upload::execute_hash_retries (network)                        // phase 5a
-      upload::commit_hash_retries, upload::plan_batch               // phase 5c, 4b
-      upload::execute_batch (network)                               // phase 5b
-      upload::commit_batch                                          // phase 5d
+      upload::plan_batch                                            // phase 4
+      upload::execute_batch (network)                               // phase 5a
+      upload::commit_batch                                          // phase 5b
     compute_next_wakeup, persist, state.lock() = working)           // phase 6, 7
 ```
-
-Hash results are committed _before_ the batch is planned so an event hashed
-this tick is eligible for the same tick's batch upload.
 
 The DNS filter check is the one network step that runs off the loop, because a
 lookup through the OS resolver has no timeout. `start_dns_check` hands
@@ -231,7 +226,7 @@ thread) can drive the daemon synchronously.
 | `auth`                 | nothing (writes into the `DaemonState` passed in)            | `login()`, `logout()`                                                                                                                                                                                                                                               |
 | `lifecycle`            | `LifecycleState` (`late_wakeups: VecDeque<i64>`)             | `tick()`, `note_user_stop()`                                                                                                                                                                                                                                        |
 | `screenshot`           | `ScreenshotState`                                            | `plan()`, `capture_and_process()`, `commit()`                                                                                                                                                                                                                       |
-| `upload`               | `UploadState`                                                | `enqueue()`, `plan_hash_retries()`/`execute_hash_retries()`/`commit_hash_retries()`, `plan_batch()`/`execute_batch()`/`commit_batch()`                                                                                                                              |
+| `upload`               | `UploadState`                                                | `enqueue()`, `plan_batch()`/`execute_batch()`/`commit_batch()`                                                                                                                                                                                                      |
 | `capture_availability` | `CaptureAvailabilityState`                                   | `note_failure()`, `tick()`                                                                                                                                                                                                                                          |
 | `heartbeat`            | `HeartbeatState`                                             | `tick()` (reads `upload.device_credentials` for auth — no separate flag)                                                                                                                                                                                            |
 | `dns_filter`           | `DnsFilterState`                                             | `plan()`/`execute()`/`commit()`, `next_check_at_ms()` — CORE-029; lookups and TLS handshakes go through the injectable `DnsProbe` (`SystemDnsProbe` by default, `Daemon::with_dns_probe`), run off the loop by a `DnsCheckRunner` (`Daemon::with_dns_check_runner`) |
@@ -416,8 +411,7 @@ compiling it, this one loading path covers every platform.
 | ------------------ | -------- | ------------------------------------------------------------------------------------------------ |
 | `event_state.json` | `Daemon` | Serialised `DaemonState` (screenshot schedule, upload queues, lifecycle late-wakeup array, auth) |
 
-Permanent hash-upload failures (400 responses) are logged with
-`tracing::error!` in `upload::commit_hash_retries`. Every platform keeps
+Every platform keeps
 durable `tracing` logs (Linux -> stdout/journald; Mac/Windows/Android/iOS ->
 daily rotating file, see `src/logging.rs`).
 
@@ -508,7 +502,7 @@ summarize tamper activity in partner digest emails without ever decrypting the b
 ## Notify flow
 
 High-risk events (`lifecycle::is_extra_high_risk(risk)`, i.e. a risk that rounds to 90% or more, matching the web app's rating) have no
-notify queue of their own. When `execute_hash_retries` successfully hashes an event, it
+notify queue of their own. When `enqueue` encodes an event, it
 checks whether that event was high-risk and, if so, attaches a `NotifyPayload
 { ts, type, risk, title?, details? }` to the `PendingBatchEvent.notify` field. The
 notify payload then rides with that event into whichever batch carries it:
@@ -522,58 +516,37 @@ specifically, `bypass_lock` too (bypassing the screen-lock gate) — see
 
 ## Upload gating and backoff
 
-`UploadState` carries two persisted `RetryBackoff { next_attempt_at_ms,
-current_backoff_ms }` values (`hash_backoff`, `batch_backoff` — doubling from
+`UploadState` carries one persisted `RetryBackoff { next_attempt_at_ms,
+current_backoff_ms }` (`batch_backoff` — doubling from
 1s up to a 20-minute cap, small jitter) so backoff survives a daemon restart.
-`plan_hash_retries`/`plan_batch`
-each require `screen_active || state.bypass_lock` before attempting network
-I/O; `plan_batch` additionally requires `post_login_proof_batches_remaining >
+`plan_batch` requires `screen_active || state.bypass_lock` before attempting network
+I/O, and additionally requires `post_login_proof_batches_remaining >
 0 || interval elapsed || state.force_flush || queue >= MAX_BATCH_ITEMS`.
-A batch always takes every hashed event (BATCH-006), so `plan_hash_retries`
-stops hashing once `MAX_BATCH_ITEMS_PER_UPLOAD` hashed events are waiting,
-and resumes after that batch lands.
+A batch takes the oldest `MAX_BATCH_ITEMS_PER_UPLOAD` events (BATCH-002), and the rest wait
+for the next one, which is due at once while that many are still queued.
 `Daemon::flush_batch_now()` (and the daemon's own shutdown-time flush) call
-`upload::request_immediate_flush`, which sets both flags **and** resets both
-backoffs to "ready now", so an explicit action skips the cooldown for one
+`upload::request_immediate_flush`, which sets both flags **and** resets the
+backoff to "ready now", so an explicit action skips the cooldown for one
 attempt.
 
-## Hash chain
+## Events and the state file
 
-Per-event content hashes are uploaded to `POST /hash` independently of batches:
+`upload::enqueue` encodes each event as it is queued (`encode_batch_event`) and appends it to
+`UploadState.pending_batch_events`, so a batch is just the oldest events in that queue, up to
+`MAX_BATCH_ITEMS_PER_UPLOAD`. There is no hash step and the core sends nothing to the hash
+server, which no longer exists (CORE-005). The API still sends `hash_base_url` and `hash_token`
+in the device settings, for clients before 0.2, and `api.rs` ignores both.
 
-```
-content_hash = sha256(encoded_event_bytes)
-new_state    = sha256(current_state[32] || content_hash[32])
-```
+A state file from before 0.2 also has `pending_hash_events` (events not yet hashed, kept as
+`LogEntry` values) and the hash chain fields `next_hash_seq`, `unconfirmed_through_seq`,
+`hash_backoff` and `hash_token_cache`, plus a `seq` on each queued event. Serde ignores the
+fields it no longer has, and `pending_hash_events` is read into `UploadState.legacy_pending_events`
+for one step: `DaemonState::upgrade` takes it from version 2 to 3 by calling
+`UploadState::migrate_legacy_queue`, which encodes those events onto the end of
+`pending_batch_events` (CORE-016).
 
-`POST /hash` itself requires a `HashServerToken`, minted by `POST /d/device`, `GET
-/d/device`, and `POST /d/batch`. On the wire the token rides as `settings.hash_token` (part of the embedded
-`DeviceSettings`, not a sibling field); `api.rs` pulls it out into the separate
-`hash_token` field on `RegisteredDevice`/`DeviceState`/`UploadedBatchResponse`.
-`UploadState.hash_token_cache: Option<(String, i64)>` (the token and the UTC ms
-it was fetched, persisted) is refreshed from whichever of those
-responses arrived most recently and only triggers a `GET /d/device` call
-(inside `execute_hash_retries`, unlocked) when that cache goes stale (110
-minutes, against the token's 2 hour lifetime) without a batch having refreshed it in the meantime,
-or when the hash server answered 401, which clears the cache (a wall clock set back can make an
-expired token look fresh). `Daemon::new`
-also performs one such refresh at startup if already authenticated (CORE-005's
-"refreshed on process startup" requirement).
-
-Each `PendingBatchEvent` keeps the `seq` it was hashed under, and `plan_batch`
-sends the first and last as `start_seq`/`end_seq` (API-038) when every event
-has one. The API stores a batch only if those match the hash server's chain,
-which is how a lost `POST /d/batch` response is handled without holding
-hashing. Say an attempt is stored, the chain reset, and the response lost.
-`commit_batch` records the attempt's `end_seq` in
-`UploadState.unconfirmed_through_seq`, and hashing carries on into the new
-chain. The retry holds the old events plus the new ones, so the API answers
-`batch_already_stored` with the chain's `first_seq`, and
-`drop_stored_events` drops the front events below it, never past
-`unconfirmed_through_seq`. If that would drop nothing, it clears every
-waiting event's `seq` so the next attempt goes up unchecked, rather than
-being refused forever. `hash_chain_moved` (the device hashed more while an
-earlier attempt was still in flight) is retried like any failure.
+A batch that fails to build, usually because a stored recipient key is unusable, also fetches the
+device settings (`execute_batch`), since no upload would otherwise bring the server's fresh keys.
 
 ## Testing
 

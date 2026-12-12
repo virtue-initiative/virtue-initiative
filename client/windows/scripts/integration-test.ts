@@ -4,8 +4,7 @@
 // Boots the api worker locally, seeds the deterministic dev account, builds
 // and runs a small `virtue-windows-ci-runner` binary that drives the real
 // `virtue_windows` monitoring code in-process, then asserts that a
-// device/batch landed in D1 and that the hash server actually ingested a
-// hash for it.
+// device/batch landed in D1.
 //
 // Unlike Linux (`virtue login` CLI) and macOS (a daemon binary + an
 // IPC-socket login helper), the Windows client has no standalone daemon
@@ -16,7 +15,7 @@
 // sequence: Initialize -> StartMonitoring -> Login). `ci-runner.rs`
 // reproduces that sequence directly against the `virtue-windows` library,
 // then blocks for a fixed run window so the monitor's background thread can
-// actually capture/hash/batch/upload before the process exits (which would
+// actually capture/batch/upload before the process exits (which would
 // otherwise kill that thread immediately), and exits on its own once that
 // window elapses -- there's no separate daemon process to start, log in to,
 // and kill.

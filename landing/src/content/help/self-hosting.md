@@ -19,8 +19,8 @@ without building your own.
   the same machine.
 - `APP_URL` set to the address of your web app. The apps read it from the
   API, and use it for the Partners link once you are signed in.
-- The hash server and web app the API points to. The apps get the hash
-  server's address from the API, so there is nothing else to enter.
+- The web app the API points to. The apps get its address from the API, so
+  there is nothing else to enter.
 
 See the [API README](https://github.com/virtue-initiative/virtue-initiative/blob/main/api/README.md)
 for how to deploy the API.
