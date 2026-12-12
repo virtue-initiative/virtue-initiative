@@ -401,8 +401,15 @@ fn a_state_file_from_before_0_2_uploads_its_queued_events_and_drops_the_hash_fie
     assert_eq!(api.batch_uploads[0].batch.total_count, 2);
     drop(api);
     assert!(second.state().upload.pending_batch_events.is_empty());
-    let saved = std::fs::read_to_string(second.state_dir_path().join("event_state.json"))
-        .expect("the state file");
+    // The file is encrypted (CORE-034), so read it back through the core.
+    let saved = virtue_core::read_state::<serde_json::Value>(
+        &second.state_dir_path().join("event_state.json"),
+    )
+    .to_string();
+    assert!(
+        saved.contains("pending_batch_events"),
+        "the state file was read"
+    );
     for field in [
         "next_hash_seq",
         "hash_backoff",
