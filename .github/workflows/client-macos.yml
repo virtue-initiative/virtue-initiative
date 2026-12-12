@@ -40,9 +40,19 @@ jobs:
     # Not `run == 'true'`: if the changes job fails, run the build (fail open).
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-latest
+    # CORE-034: the key the state file is encrypted under, for every cargo build in
+    # this job (Gradle, Xcode and the .deb container pass it on). Empty on fork PRs,
+    # which build with the development key; the check below enforces it on pushes.
+    env:
+      VIRTUE_STATE_KEY: ${{ secrets.VIRTUE_STATE_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Require the state file key on distributed builds
+        uses: ./.github/actions/require-state-key
+        with:
+          key: ${{ secrets.VIRTUE_STATE_KEY }}
 
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache

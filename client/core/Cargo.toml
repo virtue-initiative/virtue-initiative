@@ -19,6 +19,7 @@ required-features = ["testing"]
 
 [build-dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+getrandom = "0.3"
 
 
 [dependencies]

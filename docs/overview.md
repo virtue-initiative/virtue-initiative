@@ -42,8 +42,9 @@ change them here when the project's direction changes.
   decisions shouldn't be shaped by it. The help pages may point people to tools they can use
   to restrict themselves.
 - **Parental controls**, or monitoring anyone who hasn't agreed to it. The app is for adults.
-- **Defeating expert tampering.** Dual booting, building a custom binary, editing the client's
-  state files or similar are out of scope for now. `client/core/tampering.md` lists what the
+- **Defeating expert tampering.** Dual booting, building a custom binary, reading the client's
+  source to forge its state file (the file is encrypted with a key built into the binary,
+  which stops casual edits but not that) or similar are out of scope for now. `client/core/tampering.md` lists what the
   current model can't catch.
 - **Rare edge cases.** Handle an edge case, including an old OS version or an unusual
   platform setup, only if it is likely to significantly affect more than 1% of users. Below

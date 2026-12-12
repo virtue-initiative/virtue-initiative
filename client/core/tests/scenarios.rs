@@ -557,7 +557,7 @@ fn screenshot_state_survives_restart() {
 /// The `version` recorded in a scenario's saved state file.
 fn saved_version(scenario: &Scenario) -> u64 {
     let saved: serde_json::Value =
-        serde_json::from_str(&scenario.read_file("event_state.json")).unwrap();
+        virtue_core::read_state(&scenario.state_dir_path().join("event_state.json"));
     saved["version"].as_u64().unwrap()
 }
 
@@ -569,10 +569,9 @@ fn state_dir_saved_at_version(version: u64) -> (Scenario, std::path::PathBuf) {
     scenario.at_t(0).tick();
     let state_dir = scenario.state_dir_path().to_path_buf();
     let path = state_dir.join("event_state.json");
-    let mut saved: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut saved: serde_json::Value = virtue_core::read_state(&path);
     saved["version"] = version.into();
-    std::fs::write(&path, saved.to_string()).unwrap();
+    virtue_core::store_state(&path, &saved).unwrap();
     (scenario, state_dir)
 }
 

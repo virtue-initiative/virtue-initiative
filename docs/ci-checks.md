@@ -124,6 +124,12 @@ The Rust workspace lives in `client/` (see `client/README.md`). Several members 
 
 If you touch shared Rust code in `client/core/`, run the checks for every platform you can validate, because platform crates depend on it.
 
+### The state file key (`VIRTUE_STATE_KEY`)
+
+The client core encrypts its state file under a key it takes at build time from the `VIRTUE_STATE_KEY` environment variable (CORE-034, `client/core/build.rs`). Without it, a build uses a development key from the source, which is fine for local and fork builds (a release-profile build prints a cargo warning). Each of the five client workflows sets it from the repo secret `VIRTUE_STATE_KEY` at job level, so it reaches cargo directly (Linux, Windows), through Gradle (Android), through `xcodebuild` and its script phases (macOS, iOS), and into the `.deb` container, where `build-deb-docker.sh` passes it with `-e VIRTUE_STATE_KEY`. On a push to `staging` or `main`, the action `.github/actions/require-state-key` fails the job when the secret is missing or is not 64 hex characters. Pull requests are not checked: one from a branch of this repo builds with the secret, and one from a fork gets no secrets and builds with the development key.
+
+The secret is 64 hex characters (32 bytes). Staging and release builds must use the same one, and it must never change: a build with another key cannot read the state file a build with the old key wrote, so changing it signs every device out on update. Andrew keeps a backup copy.
+
 ### Linux client CI (`.github/workflows/client-linux.yml`)
 
 From `client/`:
