@@ -78,6 +78,8 @@
     <string name="menu_more_options">More options</string>
     <string name="menu_setup_steps">Setup steps</string>
     <string name="menu_what_virtue_monitors">What Virtue monitors</string>
+    <string name="menu_licenses">Licenses</string>
+    <string name="msg_licenses_failed">The licenses could not be loaded. Reinstall Virtue to restore them.</string>
     <string name="menu_delete_account">Delete account</string>
     <string name="menu_build">Build %1$s</string>
     <string name="nav_back">Back</string>
