@@ -256,6 +256,7 @@ mac-remote *args:
 # Build the Windows MSIX package (Windows only). Run `client/windows/scripts/build-msix.ps1 -?` for all params.
 [group('windows')]
 windows-build profile="Debug":
+    bun scripts/notices.ts windows
     pwsh ./client/windows/scripts/build-msix.ps1 -Profile {{profile}}
 
 # Run the Windows client's test suite (Windows only).
