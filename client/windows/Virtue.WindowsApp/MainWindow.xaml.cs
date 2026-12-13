@@ -140,7 +140,7 @@ public sealed partial class MainWindow : Window
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
     private readonly TextBox _serverAddressTextBox = new();
-    private readonly Button _signInAdvancedToggle = new();
+    private readonly AccordionButton _signInAdvancedToggle = new();
     private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private HyperlinkButton? _signUpLink;
     private readonly Button _signInButton = CreatePrimaryButton("Sign in");
@@ -160,7 +160,7 @@ public sealed partial class MainWindow : Window
     private readonly RowGroup _accountGroup = new();
     private readonly RowGroup _problemsGroup = new();
     private readonly RowGroup _advancedGroup = new();
-    private readonly Button _advancedToggle = new();
+    private readonly AccordionButton _advancedToggle = new();
     private readonly FontIcon _advancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private readonly Button _openLogFolderButton = CreateSecondaryButton("Open log folder");
     private readonly ScrollViewer _monitorsView = new();
@@ -453,10 +453,10 @@ public sealed partial class MainWindow : Window
         // CLIENT-034: the server is chosen here and nowhere else, so it can
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
-        // Styled like the Advanced toggle in Status Details.
         var advancedLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         advancedLabel.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
         advancedLabel.Children.Add(_signInAdvancedChevron);
+        AutomationProperties.SetName(_signInAdvancedToggle, "Advanced");
         _signInAdvancedToggle.Content = advancedLabel;
         _signInAdvancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_signInAdvancedToggle);
@@ -793,6 +793,7 @@ public sealed partial class MainWindow : Window
         var toggleContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         toggleContent.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
         toggleContent.Children.Add(_advancedChevron);
+        AutomationProperties.SetName(_advancedToggle, "Advanced");
         _advancedToggle.Content = toggleContent;
         _advancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_advancedToggle);
@@ -1116,9 +1117,9 @@ public sealed partial class MainWindow : Window
 
         var advanced = ViewModel.AdvancedExpanded;
         _serverAddressTextBox.Visibility = VisibleIf(advanced);
-        // Segoe Fluent Icons ChevronUp and ChevronDown, as in Status Details.
-        _signInAdvancedChevron.Glyph = advanced ? "\uE70E" : "\uE70D";
-        AutomationProperties.SetName(_signInAdvancedToggle, advanced ? "Hide advanced" : "Show advanced");
+        // CLIENT-039: right when collapsed, down when expanded, as in Status Details.
+        _signInAdvancedChevron.Glyph = Accordion.Glyph(advanced);
+        _signInAdvancedToggle.Expanded = advanced;
 
         if (_signUpLink is not null)
         {
@@ -1243,8 +1244,8 @@ public sealed partial class MainWindow : Window
     private void SetAdvancedOpen(bool open)
     {
         _showAdvanced = open;
-        _advancedChevron.Glyph = open ? "" : "";
-        AutomationProperties.SetName(_advancedToggle, open ? "Hide advanced" : "Show advanced");
+        _advancedChevron.Glyph = Accordion.Glyph(open);
+        _advancedToggle.Expanded = open;
         _advancedGroup.Root.Visibility = VisibleIf(open);
     }
 

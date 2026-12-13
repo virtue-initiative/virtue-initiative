@@ -134,7 +134,7 @@ A batch that fails to decrypt, decompress or decode MUST be recorded as failed w
 
 > OPEN: an event inside a decrypted batch that is not a byte string, or not valid msgpack, is treated as a network-style failure and retried on every sync, rather than failing the batch permanently as BATCH-002 requires — should it count as a permanent failure?
 
-**Decryption stats**, opened from the info button on the Logs status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
+**Decryption stats**, opened from the info button on the Logs status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link (the expander follows CLIENT-039: label, then an arrow in the label's color that points right when collapsed and down when expanded) to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
 
 ### WEB-019 Device status
 

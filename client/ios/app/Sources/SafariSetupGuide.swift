@@ -134,10 +134,16 @@ struct SafariSetupGuide: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     StepBadge(number: step.rawValue + 1, done: done, current: step == current)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(step.title)
-                            .font(.body.weight(step == current ? .semibold : .regular))
-                            .foregroundStyle(VirtueBrand.text)
-                            .multilineTextAlignment(.leading)
+                        // CLIENT-039: the arrow follows the label, in its color.
+                        HStack(spacing: 6) {
+                            Text(step.title)
+                                .font(.body.weight(step == current ? .semibold : .regular))
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                        }
+                        .foregroundStyle(VirtueBrand.text)
                         if let status = progress.statusLine(step) {
                             Text(status)
                                 .font(.footnote)
@@ -146,13 +152,11 @@ struct SafariSetupGuide: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.footnote)
-                        .foregroundStyle(VirtueBrand.textMuted)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint(expanded ? "Collapses the step" : "Expands the step")
 
             if expanded {

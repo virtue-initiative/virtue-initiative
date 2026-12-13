@@ -335,6 +335,15 @@ Every app MUST ship the license notices for the third party material it distribu
 - When a check started by Check for Updates, from either menu, finds no update, the app MUST show an alert "No updates found" / "This is the latest version of Virtue."; when it fails, an alert "Update check failed" with the error. When it finds an update, the app MUST install and relaunch as usual, and the relaunched app MUST then show "Virtue updated" / "Virtue is now on the latest version, <version>.", or "Update didn't install" / "Virtue couldn't install version <version>. It will try again at the next update check." when it is not running that version. Check for Updates MUST never end without one of these alerts. Scheduled checks MUST NOT show alerts.
 - Check for Updates MUST be disabled while a check or install is already running.
 
+## CLIENT-039 Expandable sections
+
+Every expandable section in an app with a window or screen (such as "Advanced" on the sign-in form and in Status Details, or a step in Setup Steps) MUST look and behave the same way.
+
+- The label MUST come first and the arrow after it, in the same color as the label.
+- A collapsed section MUST show an arrow pointing right and an expanded one an arrow pointing down.
+- Tapping or clicking the label, the arrow or the space between them MUST toggle the section.
+- A screen reader MUST be told whether the section is expanded or collapsed, and MUST be able to toggle it.
+
 ## CLIENT-027 Windows: resident app, tray and window
 
 - Only one instance MUST run. A second launch MUST hand off to the running instance, which shows its window unless the launch was quiet. A launch is quiet when it comes from the startup task or carries `--restarted-by-watchdog`, unless the update window flag is set (CLIENT-029).

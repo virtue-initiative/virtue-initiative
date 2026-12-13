@@ -2,6 +2,7 @@ package org.virtueinitiative.virtue
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -26,6 +27,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -1215,10 +1218,13 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
+        // CLIENT-039: label first, then an arrow in the label's color that points
+        // right when collapsed and down when open.
         val chevron = ImageView(this).apply {
             setImageResource(R.drawable.ic_expand_more)
+            imageTintList = ColorStateList.valueOf(color(R.color.ink_3))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            rotation = if (isOpen) 180f else 0f
+            rotation = if (isOpen) 0f else -90f
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1226,17 +1232,44 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(56)
             isClickable = true
             isFocusable = true
-            contentDescription = getString(R.string.details_advanced)
             addView(text(getString(R.string.details_advanced), 14f, R.color.ink_3, bold = true).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
             })
             addView(chevron)
+            fun describe() {
+                ViewCompat.setStateDescription(
+                    this,
+                    getString(if (isOpen) R.string.state_expanded else R.string.state_collapsed),
+                )
+            }
+            describe()
             setOnClickListener {
                 isOpen = !isOpen
                 body.visibility = if (isOpen) View.VISIBLE else View.GONE
-                chevron.rotation = if (isOpen) 180f else 0f
+                chevron.rotation = if (isOpen) 0f else -90f
+                describe()
                 onToggle(isOpen)
             }
+            ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(
+                        if (isOpen) AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_COLLAPSE
+                        else AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_EXPAND
+                    )
+                }
+
+                override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                    if (action == AccessibilityNodeInfoCompat.ACTION_EXPAND ||
+                        action == AccessibilityNodeInfoCompat.ACTION_COLLAPSE
+                    ) {
+                        return host.performClick()
+                    }
+                    return super.performAccessibilityAction(host, action, args)
+                }
+            })
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
