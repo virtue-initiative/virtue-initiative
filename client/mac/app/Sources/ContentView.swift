@@ -475,8 +475,8 @@ private struct SignInForm: View {
             } label: {
                 Text("Advanced")
                     .font(.system(size: 13))
-                    .foregroundStyle(VirtueBrand.textMuted)
             }
+            .disclosureGroupStyle(AccordionStyle())
 
             Button(coordinator.isSigningIn ? "Logging In…" : "Log In", action: coordinator.login)
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))

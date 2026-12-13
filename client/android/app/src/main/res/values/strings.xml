@@ -132,6 +132,8 @@
     <string name="details_group_screenshots">Screenshots</string>
     <string name="details_group_problems">Problems</string>
     <string name="details_advanced">Advanced</string>
+    <string name="state_expanded">Expanded</string>
+    <string name="state_collapsed">Collapsed</string>
     <string name="details_account">Account</string>
     <string name="details_signed_in">Signed in</string>
     <string name="details_signed_out">Signed out</string>

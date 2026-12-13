@@ -239,9 +239,8 @@ private struct SignInForm: View {
                 } label: {
                     Text("Advanced")
                         .font(.subheadline)
-                        .foregroundStyle(VirtueBrand.textMuted)
                 }
-                .tint(VirtueBrand.textMuted)
+                .disclosureGroupStyle(AccordionStyle())
             }
 
             Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
@@ -659,7 +658,7 @@ private struct StatusDetailsView: View {
 
     private var advancedSection: some View {
         Section {
-            DisclosureGroup("Advanced") {
+            DisclosureGroup {
                 DetailRow(label: "Device ID", value: coordinator.deviceId)
                 DetailRow(
                     label: "API URL", value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
@@ -715,7 +714,11 @@ private struct StatusDetailsView: View {
                 )
                 .font(.footnote)
                 .foregroundStyle(VirtueBrand.textMuted)
+            } label: {
+                Text("Advanced")
+                    .font(.subheadline)
             }
+            .disclosureGroupStyle(AccordionStyle())
             .listRowBackground(VirtueBrand.surface)
         }
     }
