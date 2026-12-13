@@ -612,7 +612,7 @@ class MainActivity : AppCompatActivity() {
         )
         val signUp = linkText(getString(R.string.btn_sign_up)) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_WEB_APP_URL/signup")))
-        }
+        }.apply { gravity = Gravity.CENTER }
         // A custom server's accounts are made on its own website.
         fun showSignUp() {
             signUp.visibility = if (serverDraft.isNullOrBlank()) View.VISIBLE else View.GONE
