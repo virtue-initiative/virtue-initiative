@@ -484,18 +484,6 @@ private struct SignInForm: View {
                 .disabled(coordinator.isSigningIn)
                 .padding(.top, 4)
 
-            // A custom server's accounts are made on its own website.
-            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
-                Link(
-                    "Don't have an account? Sign up",
-                    destination: WebAppLink.url("/signup", webAppUrl: nil)
-                )
-                .font(.system(size: 13))
-                .foregroundStyle(VirtueBrand.link)
-                .pointingHandCursor()
-                .frame(maxWidth: .infinity)
-            }
-
             // A daemon that failed to start would fail the login too, so say
             // why up front (CLIENT-024).
             ForEach(
@@ -506,6 +494,18 @@ private struct SignInForm: View {
                     .font(.system(size: 13))
                     .foregroundStyle(VirtueBrand.bad)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // A custom server's accounts are made on its own website.
+            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
+                Link(
+                    "Don't have an account? Sign up",
+                    destination: WebAppLink.url("/signup", webAppUrl: nil)
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(VirtueBrand.link)
+                .pointingHandCursor()
+                .frame(maxWidth: .infinity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

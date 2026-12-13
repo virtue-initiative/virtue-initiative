@@ -612,7 +612,7 @@ class MainActivity : AppCompatActivity() {
         )
         val signUp = linkText(getString(R.string.btn_sign_up)) {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_WEB_APP_URL/signup")))
-        }
+        }.apply { gravity = Gravity.CENTER }
         // A custom server's accounts are made on its own website.
         fun showSignUp() {
             signUp.visibility = if (serverDraft.isNullOrBlank()) View.VISIBLE else View.GONE
@@ -642,17 +642,16 @@ class MainActivity : AppCompatActivity() {
         showSignUp()
         showDeviceAction()
 
+        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
+        button.isEnabled = !Session.signingIn
+        loginButton = button
+        content.addView(button.topMargin(16))
         val error = text("", 14f, R.color.bad).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.topMargin(12) as TextView
         loginErrorView = error
         content.addView(error)
         showLoginError(Session.loginError)
-
-        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
-        button.isEnabled = !Session.signingIn
-        loginButton = button
-        content.addView(button.topMargin(16))
         content.addView(signUp.topMargin(8))
     }
 

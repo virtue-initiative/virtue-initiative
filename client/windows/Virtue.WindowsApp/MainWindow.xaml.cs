@@ -135,7 +135,7 @@ public sealed partial class MainWindow : Window
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
-    private readonly InfoBar _signInError = CreateErrorBar();
+    private readonly TextBlock _signInError = CreateSignInError();
     private readonly TextBox _emailTextBox = new();
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
@@ -490,12 +490,13 @@ public sealed partial class MainWindow : Window
         _signInButton.Margin = new Thickness(0, 4, 0, 0);
         _signInButton.Click += async (_, _) => await ViewModel.LoginAsync();
         _signInPanel.Children.Add(_signInButton);
+        // CLIENT-004: the error sits directly below the button, as plain red text.
+        _signInPanel.Children.Add(_signInError);
 
         var signUpLink = CreateLink("Don't have an account? Sign up", SignUpNavigateUrl);
         signUpLink.HorizontalAlignment = HorizontalAlignment.Center;
         _signUpLink = signUpLink;
         _signInPanel.Children.Add(signUpLink);
-        _signInPanel.Children.Add(_signInError);
         return _signInPanel;
     }
 
@@ -1095,7 +1096,7 @@ public sealed partial class MainWindow : Window
         _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send report";
 
         var error = _errorScreen == _screen ? ViewModel.ErrorText : null;
-        SetError(_signInError, _screen == Screen.Home && signedOut ? error : null);
+        SetSignInError(_screen == Screen.Home && signedOut ? error : null);
         SetError(_homeError, _screen == Screen.Home && !signedOut ? error : null);
         SetError(_detailsError, _screen == Screen.Details ? error : null);
         SetError(_reportError, _screen == Screen.Report ? _reportValidationError ?? error : null);
@@ -1962,6 +1963,26 @@ public sealed partial class MainWindow : Window
             IsOpen = false,
             Visibility = Visibility.Collapsed,
         };
+
+    private static TextBlock CreateSignInError()
+    {
+        var text = new TextBlock
+        {
+            Foreground = BadBrush,
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+        };
+        AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
+        return text;
+    }
+
+    private void SetSignInError(string? message)
+    {
+        var open = !string.IsNullOrWhiteSpace(message);
+        _signInError.Text = message ?? string.Empty;
+        _signInError.Visibility = VisibleIf(open);
+    }
 
     private static void SetError(InfoBar bar, string? message)
     {
