@@ -70,8 +70,9 @@ keys stay in the browser. Each entry carries the reader's X25519 key, and their 
 they have one, and the device wraps each batch key for X-Wing where there is one and for X25519
 otherwise (BATCH-005). Client apps from before X-Wing wrap for X25519 only.
 
-Every sign-in registers a new device, even on a machine that was signed in before (CORE-008,
-decision [0004](decisions/0004-every-sign-in-is-a-new-device.md)). Signing out with
+A sign-in registers a new device, unless the install sends the id of a device the account
+already owns, which the server then restores (API-035, CORE-035, decision
+[0005](decisions/0005-sign-back-in-as-the-same-device.md)). Signing out with
 `POST /d/logout` (API-037) revokes the token, deactivates the device and emails the owner and
 their partners.
 

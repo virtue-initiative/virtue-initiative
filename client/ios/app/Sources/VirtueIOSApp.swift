@@ -102,7 +102,7 @@ struct ContentView: View {
             }
         } message: {
             Text(
-                "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Logging in again will create a new device."
+                "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
             )
         }
     }

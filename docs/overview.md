@@ -24,10 +24,10 @@ change them here when the project's direction changes.
   foolproof guarantee.
 - **Resist tampering by people who aren't computer experts.** Stopping, signing out, pausing or
   revoking a permission should be reported to partners. Some things can't be reliably
-  detected, uninstalling above all, so the design makes them visible instead: every sign-in
-  registers a new device (CORE-008, decision
-  [0004](decisions/0004-every-sign-in-is-a-new-device.md)), so partners see an old device go quiet and a new one
-  appear, rather than a seamless continuation.
+  detected, uninstalling above all, so the design makes them visible instead: a device that
+  signs back in is restored under its old id (API-035, decision
+  [0005](decisions/0005-sign-back-in-as-the-same-device.md)), so partners get an email saying how
+  long it was away and see the gap, rather than a seamless continuation.
 - **Respect the monitored person's privacy.** Screenshots are blurred and their text blacked
   out on the device, and the servers can't read anything (decision
   [0001](decisions/0001-servers-never-read-content.md)). Privacy and seeing enough to be

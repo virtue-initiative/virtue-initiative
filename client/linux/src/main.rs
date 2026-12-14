@@ -370,7 +370,7 @@ fn login(
 fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
     print_warning(
         "signing out will deactivate this device and stop monitoring. Anyone monitoring you may \
-         be alerted. Logging in again will create a new device.",
+         be alerted. Signing back in restores this device and alerts them again.",
     );
 
     if !yes && !prompt_yes_no("Continue logout?", false)? {

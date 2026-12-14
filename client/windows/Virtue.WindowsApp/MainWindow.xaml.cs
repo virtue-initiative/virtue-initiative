@@ -1474,8 +1474,8 @@ public sealed partial class MainWindow : Window
     {
         return await ConfirmAsync(
             "Sign out of Virtue?",
-            "Signing out will deactivate this device and stop monitoring. Logging in again will create a new device.",
-            "Anyone monitoring you may be alerted.",
+            "Signing out will deactivate this device and stop monitoring. Signing back in restores this device.",
+            "Anyone monitoring you may be alerted, and alerted again when you sign back in.",
             "Sign out");
     }
 
