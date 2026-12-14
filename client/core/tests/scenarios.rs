@@ -752,3 +752,99 @@ fn due_batch_held_by_screen_lock_does_not_schedule_an_immediate_wakeup() {
         state.next_wakeup_at_ms
     );
 }
+
+// ── Signing back in as the same device ───────────────────────────────────────
+
+fn sent_device_ids(scenario: &Scenario) -> Vec<Option<String>> {
+    scenario
+        .api
+        .state()
+        .register_device_calls
+        .iter()
+        .map(|call| call.device_id.clone())
+        .collect()
+}
+
+// CORE-035, CORE-008: after a logout the next login sends the id the last one
+// got, and the server's answer keeps that id.
+#[test]
+fn login_after_logout_reuses_the_device_id() {
+    let mut scenario = Scenario::new();
+    scenario.login("me@example.org", "secret", None).unwrap();
+    scenario.logout().unwrap();
+    let id = scenario.login("me@example.org", "secret", None).unwrap();
+
+    assert_eq!(
+        sent_device_ids(&scenario),
+        vec![None, Some("mock-device".to_string())]
+    );
+    assert_eq!(id, "mock-device");
+}
+
+// CORE-035, CORE-017: a state file that cannot be read signs the device out,
+// but the remembered id survives and the next login sends it.
+#[test]
+fn login_after_an_unreadable_state_file_reuses_the_device_id() {
+    let mut scenario = Scenario::new();
+    scenario.login("me@example.org", "secret", None).unwrap();
+    let dir = scenario.state_dir_path().to_path_buf();
+    std::fs::write(dir.join("event_state.json"), b"VSTAT-not-a-real-file").unwrap();
+
+    let mut restarted = Scenario::authenticated_with_state_dir(dir);
+    assert!(!restarted.status().is_authenticated);
+    restarted.login("me@example.org", "secret", None).unwrap();
+
+    assert_eq!(
+        sent_device_ids(&restarted),
+        vec![Some("mock-device".to_string())]
+    );
+}
+
+// CORE-035: a first login on an install that remembers nothing sends no id,
+// and neither does a login that failed before it.
+#[test]
+fn a_failed_login_remembers_nothing() {
+    let mut scenario = Scenario::new();
+    scenario
+        .api
+        .program_register_device(Err(CoreError::CommandFailed("wrong password".into())));
+    assert!(scenario.login("me@example.org", "bad", None).is_err());
+    scenario.login("me@example.org", "secret", None).unwrap();
+
+    assert_eq!(sent_device_ids(&scenario), vec![None, None]);
+}
+
+// CORE-035: an id is only sent to the server it was remembered for.
+#[test]
+fn a_different_server_is_not_sent_the_remembered_id() {
+    let mut scenario = Scenario::new();
+    scenario.login("me@example.org", "secret", None).unwrap();
+    scenario.logout().unwrap();
+    scenario
+        .api
+        .program_resolve_server(Ok(virtue_core::model::ChosenServer {
+            api_base_url: "https://virtue.example.org/api".into(),
+            web_app_url: None,
+        }));
+    scenario
+        .login_to_server("me@example.org", "secret", "virtue.example.org")
+        .unwrap();
+    assert_eq!(sent_device_ids(&scenario), vec![None, None]);
+
+    // The file holds one device, the latest: it now names the other server's,
+    // so the default server is sent none.
+    scenario.logout().unwrap();
+    scenario.login("me@example.org", "secret", None).unwrap();
+    assert_eq!(sent_device_ids(&scenario), vec![None, None, None]);
+}
+
+// CORE-035, CORE-009: logout does not touch the remembered id file.
+#[test]
+fn logout_leaves_the_remembered_device_file() {
+    let mut scenario = Scenario::new();
+    scenario.login("me@example.org", "secret", None).unwrap();
+    let file = scenario.state_dir_path().join("event_state.device");
+    let before = std::fs::read(&file).expect("login remembers the device");
+    scenario.logout().unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}

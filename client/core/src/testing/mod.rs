@@ -65,6 +65,7 @@ mod tests {
             "test-device",
             "test-platform",
             None,
+            None,
         )
         .unwrap();
         assert_eq!(inspector.state().register_device_calls.len(), 1);

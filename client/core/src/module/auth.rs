@@ -1,8 +1,48 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
 use crate::api::ApiTransport;
 use crate::daemon::DaemonState;
 use crate::error::CoreResult;
 use crate::module::screenshot;
 use crate::module::upload::{self, POST_LOGIN_PROOF_BATCH_COUNT, UploadState};
+
+/// The device id this install last signed in as, and the server it belongs to
+/// (CORE-035). Kept in its own file beside the state file so a logout and an
+/// unreadable state file both leave it alone. It is not a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RememberedDevice {
+    pub device_id: String,
+    /// The API base URL the id belongs to, or `None` for the build's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_base_url: Option<String>,
+}
+
+/// Where the remembered device lives for a given state file.
+pub fn remembered_device_path(state_path: &Path) -> PathBuf {
+    state_path.with_extension("device")
+}
+
+/// A missing or unparseable file reads as nothing remembered.
+pub fn read_remembered_device(state_path: &Path) -> Option<RememberedDevice> {
+    let bytes = std::fs::read(remembered_device_path(state_path)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Best-effort: a failure is logged and never fails the login.
+pub fn write_remembered_device(state_path: &Path, device: &RememberedDevice) {
+    let path = remembered_device_path(state_path);
+    let tmp = path.with_extension("device.tmp");
+    let result = serde_json::to_vec(device)
+        .map_err(std::io::Error::other)
+        .and_then(|bytes| std::fs::write(&tmp, bytes))
+        .and_then(|()| std::fs::rename(&tmp, &path));
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&tmp);
+        tracing::warn!(path = %path.display(), error = %err, "could not remember the device id");
+    }
+}
 
 /// Logs in. The new device is registered first, so that a failed login
 /// changes nothing (CORE-008). Then tries once to deliver the pending batch
@@ -21,6 +61,7 @@ pub fn login<A: ApiTransport>(
     device_name_override: Option<&str>,
     server: Option<&str>,
     app_transaction_id: Option<&str>,
+    remembered: Option<&RememberedDevice>,
     now_ms: i64,
 ) -> CoreResult<String> {
     let resolved_name = device_name_override
@@ -34,6 +75,10 @@ pub fn login<A: ApiTransport>(
         .map(|address| api.resolve_server(address))
         .transpose()?;
     let api_base_url = server.as_ref().map(|s| s.api_base_url.as_str());
+    // CORE-035: the remembered id is only sent to the server it belongs to.
+    let device_id = remembered
+        .filter(|r| r.api_base_url.as_deref() == api_base_url)
+        .map(|r| r.device_id.as_str());
     let mut registered = api.register_device(
         api_base_url,
         email,
@@ -41,6 +86,7 @@ pub fn login<A: ApiTransport>(
         resolved_name,
         platform_name,
         app_transaction_id,
+        device_id,
     )?;
     registered.credentials.server = server;
 
@@ -88,7 +134,7 @@ mod tests {
 
     fn login_as(state: &mut DaemonState, api: &MockApiClient, email: &str) -> CoreResult<String> {
         login(
-            state, api, "d", "p", email, "secret", None, None, None, 1_000,
+            state, api, "d", "p", email, "secret", None, None, None, None, 1_000,
         )
     }
 
@@ -141,6 +187,7 @@ mod tests {
             Some("  My Laptop  "),
             None,
             None,
+            None,
             1_000,
         );
         assert_eq!(api.state().register_device_calls[0].name, "My Laptop");
@@ -161,6 +208,7 @@ mod tests {
             None,
             None,
             Some("2000000123456789"),
+            None,
             1_000,
         );
         assert_eq!(
@@ -226,6 +274,7 @@ mod tests {
             None,
             Some("virtue.example.org"),
             None,
+            None,
             1_000,
         )
         .unwrap();
@@ -269,6 +318,7 @@ mod tests {
             None,
             Some("nowhere.example.org"),
             None,
+            None,
             2_000,
         );
         assert_eq!(
@@ -298,6 +348,7 @@ mod tests {
             "secret",
             None,
             Some("https://virtue.example.org"),
+            None,
             None,
             1_000,
         )

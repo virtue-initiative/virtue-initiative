@@ -177,6 +177,9 @@ pub trait ApiTransport: Send + Sync {
     fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()>;
     /// `app_transaction_id` is the App Store app transaction ID, which only
     /// an App Store client has (API-035).
+    /// `device_id` is the device this install was last signed in as, for the
+    /// server to restore (API-035, CORE-035).
+    #[allow(clippy::too_many_arguments)]
     fn register_device(
         &self,
         api_base_url: Option<&str>,
@@ -185,6 +188,7 @@ pub trait ApiTransport: Send + Sync {
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
+        device_id: Option<&str>,
     ) -> CoreResult<RegisteredDevice>;
     fn get_device_settings(
         &self,
@@ -334,6 +338,7 @@ impl ApiTransport for HttpApiClient {
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
+        device_id: Option<&str>,
     ) -> CoreResult<RegisteredDevice> {
         #[derive(Deserialize)]
         struct LoginMaterialResponse {
@@ -349,6 +354,8 @@ impl ApiTransport for HttpApiClient {
             platform: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             app_transaction_id: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            device_id: Option<&'a str>,
         }
 
         #[derive(Deserialize)]
@@ -374,6 +381,7 @@ impl ApiTransport for HttpApiClient {
                     name,
                     platform,
                     app_transaction_id,
+                    device_id,
                 })?,
         )?;
 
