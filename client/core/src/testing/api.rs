@@ -78,6 +78,8 @@ pub struct RegisterDeviceCall {
     pub name: String,
     pub platform: String,
     pub app_transaction_id: Option<String>,
+    /// The remembered device id the login sent (CORE-035), if any.
+    pub device_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -261,6 +263,7 @@ impl ApiTransport for MockApiClient {
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
+        device_id: Option<&str>,
     ) -> CoreResult<RegisteredDevice> {
         let mut state = self.state();
         state
@@ -272,13 +275,17 @@ impl ApiTransport for MockApiClient {
             name: name.to_string(),
             platform: platform.to_string(),
             app_transaction_id: app_transaction_id.map(str::to_string),
+            device_id: device_id.map(String::from),
         });
         let response = if let Some(canned) = state.register_device_responses.pop_front() {
             canned
         } else {
             Ok(RegisteredDevice {
                 credentials: DeviceCredentials {
-                    device_id: state.default_device_id.clone(),
+                    // Like the server, restore the device it was asked to (API-035).
+                    device_id: device_id
+                        .map(String::from)
+                        .unwrap_or_else(|| state.default_device_id.clone()),
                     refresh_token: state.default_refresh_token.clone(),
                     server: None,
                 },

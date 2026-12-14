@@ -54,7 +54,7 @@ The sign-in form MUST take an email, a password and an optional device name, and
 
 ## CLIENT-005 Signing out and monitoring while signed out
 
-Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Logging in again will create a new device. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted." on its own line.) Confirming MUST call CORE-009, which also drops the account email.
+Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted, and alerted again when you sign back in." on its own line, and leaves out the alert sentences from the main text.) Confirming MUST call CORE-009, which also drops the account email.
 
 While signed out, no screenshots are taken (CORE-009):
 

@@ -600,7 +600,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     ) -> CoreResult<String> {
         // CORE-008: a blank server means the build's default.
         let server = server.filter(|s| !s.trim().is_empty());
-        auth::login(
+        // CORE-035: the id this install signed in as before, if any.
+        let remembered = auth::read_remembered_device(&self.state_path);
+        let device_id = auth::login(
             state,
             &self.api,
             &self.config.device_name,
@@ -610,8 +612,22 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             device_name_override,
             server,
             app_transaction_id,
+            remembered.as_ref(),
             now_ms,
-        )
+        )?;
+        auth::write_remembered_device(
+            &self.state_path,
+            &auth::RememberedDevice {
+                device_id: device_id.clone(),
+                api_base_url: state
+                    .auth
+                    .device_credentials
+                    .as_ref()
+                    .and_then(|c| c.api_base_url())
+                    .map(String::from),
+            },
+        );
+        Ok(device_id)
     }
 
     fn apply_logout(&self, state: &mut DaemonState) {

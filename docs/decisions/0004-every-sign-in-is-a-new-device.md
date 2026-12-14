@@ -1,6 +1,6 @@
 # 0004: Every sign-in is a new device
 
-**Status:** Accepted
+**Status:** Superseded by 0005
 
 ## Context
 

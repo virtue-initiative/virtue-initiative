@@ -28,6 +28,7 @@ export const emailKinds = [
   'partner_removed',
   'device_deleted',
   'device_logout',
+  'device_signed_back_in',
   'tamper_alert',
   'locked_password_accessed',
   'dns_filter_check_changed',
