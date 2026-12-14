@@ -275,8 +275,27 @@ describe('scheduled handler (API-051)', () => {
     await fire('5 * * * *');
     expect(await snapshotCount()).toBe(0);
 
-    await fire('20 0 * * *');
+    await fire('59 23 * * *');
     expect(await snapshotCount()).toBe(1);
+  });
+
+  it('replaces a refresh stored earlier that day with the 23:59 snapshot (API-051, API-053)', async () => {
+    const refreshAt = Date.UTC(2026, 8, 18, 9, 0, 0);
+    const cronAt = Date.UTC(2026, 8, 18, 23, 59, 0);
+    await snapshotAnalytics(env, refreshAt); // what a refresh stores
+
+    const ctx = createExecutionContext();
+    worker.scheduled(
+      { cron: '59 23 * * *', scheduledTime: cronAt, noRetry() {} } as ScheduledController,
+      env,
+      ctx,
+    );
+    await waitOnExecutionContext(ctx);
+
+    const rows = await env.DB.prepare('SELECT day, created_at FROM analytics_snapshots')
+      .all<{ day: string; created_at: number }>()
+      .then((r) => r.results);
+    expect(rows).toEqual([{ day: '2026-09-18', created_at: cronAt }]);
   });
 
   it('has a branch for every cron in cloudflare.config.ts', async () => {

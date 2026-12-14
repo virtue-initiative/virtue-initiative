@@ -1171,7 +1171,7 @@ Admin routes expose aggregate analytics and read-only database access to a small
 
 Admin status MUST come from the `admins` table (one row per admin `user_id`) and MUST NOT be settable through any API route; operators grant it directly in the database. Every route in this group requires a **Web Token**. The server MUST respond **HTTP 403** to any authenticated caller who is not an admin.
 
-The server MUST compute an `AnalyticsMetrics` snapshot once per UTC day on a schedule and store it keyed by that day. Recomputing on the same day (API-053) MUST replace that day's row rather than add a second one.
+The server MUST compute an `AnalyticsMetrics` snapshot once per UTC day on a schedule and store it keyed by that day. The scheduled run MUST happen at the end of the day (23:59 UTC), with every trailing window ending at its scheduled time, and the day key MUST be the UTC day of that scheduled time even if the run starts late. It MUST replace any row already stored for that day, including one stored by a refresh (API-053), so every finished day's row covers the same trailing windows ending at 23:59 UTC.
 
 Metric definitions:
 
@@ -1197,7 +1197,7 @@ The server MUST return the stored snapshots for the most recent `days` days, new
 
 ### API-053 `POST /admin/analytics/refresh`
 
-The server MUST compute the metrics now, store them as today's snapshot (replacing any existing row for today), and respond **HTTP 200** with the resulting `AnalyticsSnapshot`.
+The server MUST compute the metrics now, store them as today's snapshot (replacing any existing row for today), and respond **HTTP 200** with the resulting `AnalyticsSnapshot`. That row lasts only until the day's scheduled snapshot (API-051) replaces it.
 
 ### API-054 `GET /admin/query/presets`
 

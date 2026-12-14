@@ -143,8 +143,8 @@ export default {
     switch (controller.cron) {
       case DAILY_CRON:
         // Batch cleanup visits every user, so it runs once a day rather than hourly (see
-        // lib/retention.ts). The snapshot (API-051, one per UTC day) waits for it, so its
-        // batch counts don't depend on how far a concurrent delete has got.
+        // lib/retention.ts). The snapshot (API-051, at the end of each UTC day) waits for
+        // it, so its batch counts don't depend on how far a concurrent delete has got.
         ctx.waitUntil(
           pruneExpiredBatches(env, controller.scheduledTime)
             .catch((err) => console.error('[cron] batch cleanup failed', err))
