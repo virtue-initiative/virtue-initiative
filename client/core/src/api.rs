@@ -11,7 +11,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::config::Config;
 use crate::crypto::derive_password_auth;
-use crate::error::{CoreError, CoreResult};
+use crate::error::{CoreError, CoreResult, ErrorCode, is_unreachable, server_message};
 use crate::model::{
     BatchUpload, ChosenServer, DeviceAnnouncement, DeviceCredentials, DeviceSettings, HashParams,
     NotifyPayload,
@@ -19,8 +19,7 @@ use crate::model::{
 
 /// The whole codebase shares one version, tracked in `version.properties` (this crate's
 /// grandparent directory). This is that version's `/vX`/`/vX.Y` URL-prefix form
-/// (API-005, HASH-004) — the same value is used
-/// for both the main API and the standalone hash server. Kept in sync by
+/// (API-005). Kept in sync by
 /// `scripts/update-version.sh`, which is the only thing that should ever edit this line.
 const API_VERSION: &str = "v0.1";
 
@@ -33,25 +32,21 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct UploadedBatchResponse {
     pub id: String,
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct RegisteredDevice {
     pub credentials: DeviceCredentials,
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct DeviceState {
     pub settings: DeviceSettings,
-    pub hash_token: String,
 }
 
-/// Request body for `POST /bug-report` (API-042). Not part of `ApiTransport`/
-/// `MockApiClient` — this is a standalone diagnostic action, not part of the
-/// daemon's login/upload lifecycle those exist to test.
+/// Request body for `POST /bug-report` (API-042), sent by the core's
+/// `ReportIssue` request (CORE-030).
 #[derive(Debug, Clone, Serialize)]
 pub struct BugReportRequest<'a> {
     pub message: &'a str,
@@ -123,8 +118,8 @@ pub fn redact_secrets(text: &str) -> String {
 
 /// Raw wire shape of `DeviceSettings` embedded in `POST /d/device`, `GET /d/device`,
 /// and `POST /d/batch` responses. Differs from the public `DeviceSettings` only in
-/// its `id`/`device_id` field name and the extra `hash_token` (the JWT hash-server
-/// token, pulled out separately by each caller below).
+/// its `id`/`device_id` field name. The server's `hash_base_url` and `hash_token` are
+/// ignored: they are only there for clients before 0.1.11 (API-002).
 #[derive(Deserialize)]
 struct DeviceRecipientResponse {
     user_id: String,
@@ -141,12 +136,11 @@ struct DeviceSettingsResponse {
     #[serde(default)]
     wrapping_keys: Vec<DeviceRecipientResponse>,
     #[serde(default)]
-    hash_base_url: Option<String>,
-    hash_token: String,
-    #[serde(default)]
     feature_flags: Vec<String>,
     #[serde(default)]
     announcement: Option<DeviceAnnouncement>,
+    #[serde(default)]
+    dns_filter_domain: Option<String>,
 }
 
 impl From<DeviceSettingsResponse> for DeviceSettings {
@@ -164,9 +158,13 @@ impl From<DeviceSettingsResponse> for DeviceSettings {
                     xwing_pub_key_base64: key.xwing_pub_key,
                 })
                 .collect(),
-            hash_base_url: response.hash_base_url,
             feature_flags: response.feature_flags,
             announcement: response.announcement,
+            // CORE-029: a blank domain means no check.
+            dns_filter_domain: response
+                .dns_filter_domain
+                .map(|domain| domain.trim().to_string())
+                .filter(|domain| !domain.is_empty()),
         }
     }
 }
@@ -199,17 +197,6 @@ pub trait ApiTransport: Send + Sync {
         device_refresh_token: &str,
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse>;
-    /// `unix_time` and `seq` are the wire-format prefix HASH-006
-    /// requires ahead of the 32-byte content hash: `seq` MUST be strictly greater
-    /// than the last `seq` accepted for this device (rejected with 409 otherwise).
-    fn upload_hash(
-        &self,
-        hash_base_url: Option<&str>,
-        hash_jwt: &str,
-        unix_time: u32,
-        seq: u32,
-        content_hash: &[u8; 32],
-    ) -> CoreResult<()>;
     /// The server's time now, from the `Date` header of the latest response
     /// plus the time since it arrived, or `None` when no response has carried
     /// one since the last call. Each response's time is returned once, so a
@@ -217,6 +204,15 @@ pub trait ApiTransport: Send + Sync {
     fn take_server_time_ms(&self) -> Option<i64> {
         None
     }
+    /// `POST /bug-report` (API-042). `credentials` attribute the report to
+    /// this device and send it to its server (CLIENT-034); `None` sends it
+    /// anonymously to the build's default server.
+    fn report_issue(
+        &self,
+        credentials: Option<&DeviceCredentials>,
+        request: &BugReportRequest,
+        log_file: Option<&[u8]>,
+    ) -> CoreResult<()>;
 }
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -285,19 +281,42 @@ impl HttpApiClient {
 }
 
 impl ApiTransport for HttpApiClient {
+    fn report_issue(
+        &self,
+        credentials: Option<&DeviceCredentials>,
+        request: &BugReportRequest,
+        log_file: Option<&[u8]>,
+    ) -> CoreResult<()> {
+        HttpApiClient::report_issue(self, credentials, request, log_file)
+    }
+
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let url = normalize_server_address(address)?;
+        // CORE-028: only when no probe got any reply is the server unreachable.
+        let mut unreachable = None;
+        let mut any_reply = false;
         for candidate in server_candidates(&url) {
-            if let Some(web_app_url) = self.probe_health(&candidate) {
-                return Ok(ChosenServer {
-                    api_base_url: candidate,
-                    web_app_url,
-                });
+            match self.probe_health(&candidate) {
+                Ok(Some(web_app_url)) => {
+                    return Ok(ChosenServer {
+                        api_base_url: candidate,
+                        web_app_url,
+                    });
+                }
+                Ok(None) => any_reply = true,
+                Err(err) => unreachable = Some(err),
             }
         }
-        Err(CoreError::Remote(format!(
-            "No Virtue server found at {url}."
-        )))
+        match unreachable {
+            Some(err) if !any_reply => Err(CoreError::coded(
+                ErrorCode::CannotReachServer,
+                format!("{url}: {err}"),
+            )),
+            _ => Err(CoreError::with_message(
+                ErrorCode::ServerNotFound,
+                format!("No Virtue server found at {url}."),
+            )),
+        }
     }
 
     fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()> {
@@ -358,7 +377,6 @@ impl ApiTransport for HttpApiClient {
                 })?,
         )?;
 
-        let hash_token = response.settings.hash_token.clone();
         let settings: DeviceSettings = response.settings.into();
         Ok(RegisteredDevice {
             credentials: DeviceCredentials {
@@ -368,7 +386,6 @@ impl ApiTransport for HttpApiClient {
                 server: None,
             },
             settings,
-            hash_token,
         })
     }
 
@@ -381,10 +398,8 @@ impl ApiTransport for HttpApiClient {
             self.get(api_base_url, "/d/device", Some(device_refresh_token))
                 .call()?,
         )?;
-        let hash_token = response.hash_token.clone();
         Ok(DeviceState {
             settings: response.into(),
-            hash_token,
         })
     }
 
@@ -406,10 +421,6 @@ impl ApiTransport for HttpApiClient {
         struct BatchMetadata<'a> {
             start_time: i64,
             end_time: i64,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            start_seq: Option<u32>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            end_seq: Option<u32>,
             access_keys: std::collections::BTreeMap<&'a str, &'a str>,
             event_counts: EventCounts,
             notifications: &'a [NotifyPayload],
@@ -424,8 +435,6 @@ impl ApiTransport for HttpApiClient {
         let metadata = serde_json::to_string(&BatchMetadata {
             start_time: batch.start_time_ms,
             end_time: batch.end_time_ms,
-            start_seq: batch.start_seq,
-            end_seq: batch.end_seq,
             access_keys: batch
                 .access_keys
                 .iter()
@@ -446,40 +455,11 @@ impl ApiTransport for HttpApiClient {
             .post(api_base_url, "/d/batch", Some(device_refresh_token))
             .content_type(format!("multipart/form-data; boundary={boundary}"))
             .send(&body)?;
-        if response.status() == StatusCode::CONFLICT {
-            self.note_server_time(&response);
-            let mut response = response;
-            let body = response.body_mut().read_to_string().ok();
-            return Err(batch_conflict_error(body.as_deref()));
-        }
         let response: UploadBatchResponse = self.expect_json(response)?;
-        let hash_token = response.settings.hash_token.clone();
         Ok(UploadedBatchResponse {
             id: response.id,
             settings: response.settings.into(),
-            hash_token,
         })
-    }
-
-    fn upload_hash(
-        &self,
-        hash_base_url: Option<&str>,
-        hash_jwt: &str,
-        unix_time: u32,
-        seq: u32,
-        content_hash: &[u8; 32],
-    ) -> CoreResult<()> {
-        // HASH-006: [unix_time:u32 LE][seq:u32 LE][sha hash:32 bytes].
-        let mut body = Vec::with_capacity(40);
-        body.extend_from_slice(&unix_time.to_le_bytes());
-        body.extend_from_slice(&seq.to_le_bytes());
-        body.extend_from_slice(content_hash);
-
-        let response = self
-            .post(hash_base_url, "/hash", Some(hash_jwt))
-            .content_type("application/octet-stream")
-            .send(&body)?;
-        self.expect_success(response)
     }
 
     fn take_server_time_ms(&self) -> Option<i64> {
@@ -550,35 +530,44 @@ impl HttpApiClient {
 
         let mut response = response;
         let body = response.body_mut().read_to_string().ok();
-        let message = error_message_from_body(status, body.as_deref());
-
-        Err(CoreError::HttpStatus {
-            status: status.as_u16(),
-            message,
-        })
+        let err = server_error(status, body.as_deref());
+        // CORE-032: the details are for developers, so they go to the log.
+        tracing::warn!(
+            status = status.as_u16(),
+            code = %err.code(),
+            details = err.details().as_deref().unwrap_or(""),
+            "server replied with an error"
+        );
+        Err(err)
     }
 }
 
 impl HttpApiClient {
-    /// Asks `api_base_url` for the health payload (API-007). `Some` when it is
-    /// a Virtue API, holding the web app URL it named, if any.
-    fn probe_health(&self, api_base_url: &str) -> Option<Option<String>> {
+    /// Asks `api_base_url` for the health payload (API-007). `Ok(Some)` when
+    /// it is a Virtue API, holding the web app URL it named, if any; `Ok(None)`
+    /// when something replied that is not one; `Err` when nothing replied.
+    fn probe_health(&self, api_base_url: &str) -> Result<Option<Option<String>>, ureq::Error> {
         #[derive(Deserialize)]
         struct Health {
             name: Option<String>,
             app_url: Option<String>,
         }
-        let response = self.get(Some(api_base_url), "/", None).call().ok()?;
+        let mut response = match self.get(Some(api_base_url), "/", None).call() {
+            Ok(response) => response,
+            Err(err) if is_unreachable(&err) => return Err(err),
+            Err(_) => return Ok(None),
+        };
         if !response.status().is_success() {
-            return None;
+            return Ok(None);
         }
-        let mut response = response;
-        let health: Health = response.body_mut().read_json().ok()?;
+        let Ok(health) = response.body_mut().read_json::<Health>() else {
+            return Ok(None);
+        };
         if health.name.as_deref() != Some(VIRTUE_API_NAME) {
-            return None;
+            return Ok(None);
         }
         // Every app opens this in a browser, so only a web address is kept.
-        Some(
+        Ok(Some(
             health
                 .app_url
                 .map(|url| url.trim().trim_end_matches('/').to_string())
@@ -586,7 +575,7 @@ impl HttpApiClient {
                     let lower = url.to_ascii_lowercase();
                     lower.starts_with("https://") || lower.starts_with("http://")
                 }),
-        )
+        ))
     }
 
     /// Keeps the response's `Date` for `take_server_time_ms`. An error status
@@ -613,7 +602,10 @@ const VIRTUE_API_NAME: &str = "Virtue Initiative API";
 pub fn normalize_server_address(address: &str) -> CoreResult<String> {
     let trimmed = address.trim().trim_end_matches('/');
     if trimmed.is_empty() {
-        return Err(CoreError::Remote("Server address is required".to_string()));
+        return Err(CoreError::with_message(
+            ErrorCode::InvalidServerAddress,
+            "Enter a server address.",
+        ));
     }
     let url = if trimmed.contains("://") {
         trimmed.to_string()
@@ -624,8 +616,9 @@ pub fn normalize_server_address(address: &str) -> CoreResult<String> {
     let allowed = lower.starts_with("https://")
         || (lower.starts_with("http://") && is_loopback(&lower["http://".len()..]));
     if !allowed {
-        return Err(CoreError::Remote(
-            "The server address must start with https://.".to_string(),
+        return Err(CoreError::coded(
+            ErrorCode::InvalidServerAddress,
+            format!("not https or loopback http: {url}"),
         ));
     }
     Ok(url)
@@ -751,88 +744,70 @@ fn multipart_boundary() -> String {
     boundary
 }
 
-/// Derives a non-empty error message from a non-2xx response body, falling
-/// back to a status-line-bearing message (e.g. "HTTP 502 Bad Gateway error")
-/// when the body is missing, empty, or unparseable.
-/// API-038: a 409 from `POST /d/batch` is `batch_already_stored`, which says
-/// where the hash chain now starts, or else an ordinary failure to retry.
-fn batch_conflict_error(body: Option<&str>) -> CoreError {
+/// The `error` texts the API keeps only because released clients match them
+/// (API-075). They are not sentences, so CORE-026 replaces them.
+const NOT_SENTENCES: [&str; 3] = ["Bad Request", "Unauthorized", "Not found"];
+
+/// How much of a body without a code is kept as details: enough to tell a
+/// proxy's page from a server's, without logging a whole HTML page.
+const MAX_BODY_DETAILS: usize = 1_000;
+
+/// The error for a non-2xx reply (CORE-026): the server's code and message
+/// when the body has both, or else `server_error` with a generic sentence and
+/// the body as details.
+fn server_error(status: StatusCode, body: Option<&str>) -> CoreError {
     #[derive(Deserialize)]
-    struct AlreadyStored {
-        code: String,
-        first_seq: u32,
-        seq: u32,
+    struct Body {
+        code: Option<String>,
+        message: Option<String>,
+        error: Option<String>,
+        details: Option<serde_json::Value>,
     }
-    match body.and_then(|body| serde_json::from_str::<AlreadyStored>(body).ok()) {
-        Some(stored) if stored.code == "batch_already_stored" => CoreError::BatchAlreadyStored {
-            first_seq: stored.first_seq,
-            seq: stored.seq,
-        },
-        _ => CoreError::HttpStatus {
-            status: StatusCode::CONFLICT.as_u16(),
-            message: error_message_from_body(StatusCode::CONFLICT, body),
-        },
-    }
-}
-
-fn error_message_from_body(status: StatusCode, body: Option<&str>) -> String {
-    let fallback = body
-        .filter(|s| !s.trim().is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("HTTP {status} error"));
-
-    match serde_json::from_str::<ApiErrorResponse>(&fallback) {
-        Ok(body) => body
-            .details
-            .as_ref()
-            .and_then(format_api_details)
-            .or_else(|| body.error.filter(|s| !s.is_empty()))
-            .unwrap_or(fallback),
-        Err(_) => fallback,
-    }
-}
-
-fn format_api_details(details: &serde_json::Value) -> Option<String> {
-    // Manual format: {"errors": ["msg"]}
-    if let Some(errors) = details.get("errors").and_then(|e| e.as_array()) {
-        let msgs: Vec<&str> = errors.iter().filter_map(|e| e.as_str()).collect();
-        if !msgs.is_empty() {
-            return Some(msgs.join("; "));
+    let non_empty = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    let parsed = body.and_then(|body| serde_json::from_str::<Body>(body).ok());
+    if let Some(parsed) = parsed {
+        let message = non_empty(parsed.message).or(non_empty(parsed.error));
+        if let (Some(code), Some(message)) = (non_empty(parsed.code), message) {
+            let message = if NOT_SENTENCES.contains(&message.as_str()) {
+                server_message(status.as_u16()).to_string()
+            } else {
+                message
+            };
+            let details = parsed.details.map(|details| match details {
+                serde_json::Value::String(text) => text,
+                other => other.to_string(),
+            });
+            return CoreError::HttpStatus {
+                status: status.as_u16(),
+                code: Some(code),
+                message,
+                details,
+            };
         }
     }
-
-    // Zod treeify format: {_errors: [...], field: {_errors: [...]}}
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(obj) = details.as_object() {
-        if let Some(errs) = obj.get("_errors").and_then(|e| e.as_array()) {
-            for e in errs.iter().filter_map(|e| e.as_str()) {
-                parts.push(e.to_string());
-            }
-        }
-        for (key, value) in obj {
-            if key == "_errors" {
-                continue;
-            }
-            if let Some(field_errs) = value.get("_errors").and_then(|e| e.as_array()) {
-                let msgs: Vec<&str> = field_errs.iter().filter_map(|e| e.as_str()).collect();
-                if !msgs.is_empty() {
-                    parts.push(msgs.join(", "));
-                }
-            }
-        }
-    }
-
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("; "))
-    }
+    let details = match body.map(str::trim).filter(|body| !body.is_empty()) {
+        Some(body) => truncate(body, MAX_BODY_DETAILS),
+        None => format!(
+            "HTTP {} {}",
+            status.as_u16(),
+            status.canonical_reason().unwrap_or("")
+        )
+        .trim_end()
+        .to_string(),
+    };
+    CoreError::http_status(status.as_u16(), details)
 }
 
-#[derive(Deserialize)]
-struct ApiErrorResponse {
-    error: Option<String>,
-    details: Option<serde_json::Value>,
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn truncate(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &text[..end])
 }
 
 #[cfg(test)]
@@ -981,70 +956,137 @@ mod tests {
         );
     }
 
-    // API-038: a batch_already_stored 409 says where the hash chain now starts.
-    #[test]
-    fn batch_conflict_error_reads_batch_already_stored() {
-        let err = batch_conflict_error(Some(
-            r#"{"error":"stored","code":"batch_already_stored","first_seq":41,"seq":42}"#,
-        ));
-        assert!(matches!(
-            err,
-            CoreError::BatchAlreadyStored {
-                first_seq: 41,
-                seq: 42
-            }
-        ));
+    /// The code, message and details of a non-2xx reply with `body`.
+    fn read_error(status: u16, body: Option<&str>) -> (String, String, Option<String>) {
+        let err = server_error(StatusCode::from_u16(status).unwrap(), body);
+        (err.code(), err.message(), err.details())
     }
 
-    // API-038: any other 409 from the batch upload is an ordinary failure.
+    // CORE-026: a body with a code and a sentence passes both through, from
+    // the API (`error`) or another server (`message`), with its details.
     #[test]
-    fn batch_conflict_error_treats_other_conflicts_as_failures() {
-        for body in [
-            Some(r#"{"error":"moved","code":"hash_chain_moved"}"#),
-            Some(r#"{"error":"odd","code":"batch_already_stored"}"#),
-            Some("not json"),
-            None,
+    fn a_server_error_passes_its_code_and_sentence_through() {
+        let cases = [
+            (
+                401,
+                r#"{"code":"invalid_credentials","error":"Wrong email or password."}"#,
+                ("invalid_credentials", "Wrong email or password.", None),
+            ),
+            (
+                400,
+                r#"{"code":"invalid_body","message":"The request contains an invalid body","details":"seq"}"#,
+                (
+                    "invalid_body",
+                    "The request contains an invalid body",
+                    Some("seq"),
+                ),
+            ),
+            (
+                400,
+                r#"{"code":"invalid_request","error":"The request is not valid. Check what you entered and try again.","details":{"errors":[],"properties":{"email":{"errors":["Invalid email"]}}}}"#,
+                (
+                    "invalid_request",
+                    "The request is not valid. Check what you entered and try again.",
+                    Some(r#"{"errors":[],"properties":{"email":{"errors":["Invalid email"]}}}"#),
+                ),
+            ),
+            // `message` is preferred when a body has both.
+            (
+                500,
+                r#"{"code":"internal_error","message":"Try later.","error":"Try later, old."}"#,
+                ("internal_error", "Try later.", None),
+            ),
+        ];
+        for (status, body, (code, message, details)) in cases {
+            assert_eq!(
+                read_error(status, Some(body)),
+                (
+                    code.to_string(),
+                    message.to_string(),
+                    details.map(str::to_string)
+                ),
+                "{body}"
+            );
+        }
+    }
+
+    // CORE-026: the API's texts kept for released clients are not sentences,
+    // so they become the generic one, keeping the code.
+    #[test]
+    fn a_kept_text_that_is_not_a_sentence_becomes_the_generic_one() {
+        for (status, body) in [
+            (401, r#"{"code":"unauthorized","error":"Unauthorized"}"#),
+            (404, r#"{"code":"not_found","error":"Not found"}"#),
+            (400, r#"{"code":"bad_request","error":"Bad Request"}"#),
         ] {
-            let err = batch_conflict_error(body);
-            assert!(
-                matches!(err, CoreError::HttpStatus { status: 409, .. }),
+            let (code, message, _) = read_error(status, Some(body));
+            assert_ne!(code, "server_error", "{body}");
+            assert_eq!(
+                message, "The server could not complete this request. Try again later.",
+                "{body}"
+            );
+        }
+    }
+
+    // CORE-026: a reply without a code (such as a proxy page) gets
+    // `server_error` and a generic sentence, and its body goes to the
+    // details, never to the message, even when it has an `error` or
+    // validation `details`.
+    #[test]
+    fn a_reply_without_a_code_gets_a_generic_sentence() {
+        const FAILED: &str = "The server had a problem. Try again later.";
+        const REFUSED: &str = "The server could not complete this request. Try again later.";
+        let cases = [
+            (
+                400,
+                Some(r#"{"error":"bad email"}"#),
+                REFUSED,
+                r#"{"error":"bad email"}"#,
+            ),
+            (
+                400,
+                Some(
+                    r#"{"error":"Bad Request","details":{"email":{"_errors":["Invalid email"]}}}"#,
+                ),
+                REFUSED,
+                r#"{"error":"Bad Request","details":{"email":{"_errors":["Invalid email"]}}}"#,
+            ),
+            (
+                502,
+                Some("<html>Bad gateway</html>"),
+                FAILED,
+                "<html>Bad gateway</html>",
+            ),
+            (502, None, FAILED, "HTTP 502 Bad Gateway"),
+            (401, Some("  "), REFUSED, "HTTP 401 Unauthorized"),
+            (
+                500,
+                Some(r#"{"code":"internal_error"}"#),
+                FAILED,
+                r#"{"code":"internal_error"}"#,
+            ),
+        ];
+        for (status, body, message, details) in cases {
+            assert_eq!(
+                read_error(status, body),
+                (
+                    "server_error".to_string(),
+                    message.to_string(),
+                    Some(details.to_string())
+                ),
                 "{body:?}"
             );
         }
     }
 
-    // CORE-026: API error messages.
+    // CORE-026: a long page is cut short in the details.
     #[test]
-    fn error_message_from_body_falls_back_on_empty_body() {
-        let message = error_message_from_body(StatusCode::from_u16(401).unwrap(), Some(""));
-        assert!(!message.is_empty());
-        assert!(message.contains("401"));
-    }
-
-    // CORE-026: API error messages.
-    #[test]
-    fn error_message_from_body_falls_back_on_missing_body() {
-        let message = error_message_from_body(StatusCode::from_u16(500).unwrap(), None);
-        assert!(!message.is_empty());
-        assert!(message.contains("500"));
-    }
-
-    // CORE-026: API error messages.
-    #[test]
-    fn error_message_from_body_includes_reason_phrase_on_fallback() {
-        let message = error_message_from_body(StatusCode::from_u16(502).unwrap(), None);
-        assert!(message.contains("502"));
-        assert!(message.contains("Bad Gateway"));
-    }
-
-    // CORE-026: API error messages.
-    #[test]
-    fn error_message_from_body_uses_error_field() {
-        let message = error_message_from_body(
-            StatusCode::from_u16(400).unwrap(),
-            Some(r#"{"error":"bad email"}"#),
-        );
-        assert_eq!(message, "bad email");
+    fn a_long_body_is_cut_short_in_the_details() {
+        let page = "é".repeat(MAX_BODY_DETAILS);
+        let (_, _, details) = read_error(503, Some(&page));
+        let details = details.unwrap();
+        assert!(details.len() <= MAX_BODY_DETAILS + 3, "{}", details.len());
+        assert!(details.ends_with("..."));
     }
 
     // CORE-005, API-061: feature flags are off until the API sends them.
@@ -1186,14 +1228,20 @@ mod tests {
         assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
     }
 
-    // CORE-028: an unreachable server is refused with the same message.
+    // CORE-028, CORE-032: a server that never replies cannot be reached,
+    // which is not the same as there being no Virtue server there.
     #[test]
-    fn resolve_server_refuses_an_unreachable_server() {
+    fn resolve_server_reports_an_unreachable_server_as_unreachable() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         drop(listener);
         let err = client().resolve_server(&url).unwrap_err();
-        assert_eq!(err.to_string(), format!("No Virtue server found at {url}."));
+        assert_eq!(err.code(), "cannot_reach_server");
+        assert_eq!(
+            err.message(),
+            "Can't reach Virtue. Check your internet connection and try again."
+        );
+        assert!(err.details().unwrap().contains(&url), "{:?}", err.details());
     }
 
     // CORE-028: addresses are trimmed and `https://` is assumed.
@@ -1322,5 +1370,30 @@ mod tests {
             request.contains(&format!("\r\nx-virtue-version: {APP_VERSION}\r\n")),
             "{request}"
         );
+    }
+
+    // CORE-029: the check domain is read from the settings; a blank one means no check.
+    #[test]
+    fn device_settings_dns_filter_domain_is_trimmed_and_blank_means_none() {
+        let cases = [
+            (r#""#, None),
+            (r#","dns_filter_domain":null"#, None),
+            (r#","dns_filter_domain":"  ""#, None),
+            (
+                r#","dns_filter_domain":"blocked.example""#,
+                Some("blocked.example"),
+            ),
+            (
+                r#","dns_filter_domain":" blocked.example ""#,
+                Some("blocked.example"),
+            ),
+        ];
+        for (field, expected) in cases {
+            let json =
+                format!(r#"{{"id":"d","name":"n","platform":"linux","hash_token":"t"{field}}}"#);
+            let response: DeviceSettingsResponse = serde_json::from_str(&json).unwrap();
+            let settings = DeviceSettings::from(response);
+            assert_eq!(settings.dns_filter_domain.as_deref(), expected, "{json}");
+        }
     }
 }

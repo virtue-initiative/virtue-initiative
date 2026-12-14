@@ -11,10 +11,10 @@
 Run `virtue --help` from a terminal to see the available list of commands.
 **Note: after you log out, logging back in will create a separate device.**
 
-To pause monitoring, run `virtue daemon stop`.
+To pause monitoring, run `virtue daemon stop`. Monitoring stays paused, even after a restart, until you resume it.
 **Note: Virtue will send an alert when monitoring is stopped.**
 
-To start Virtue again, run `virtue daemon start`.
+To resume monitoring, run `virtue daemon start`.
 
 ## Uninstall
 

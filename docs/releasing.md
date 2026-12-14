@@ -12,13 +12,12 @@ store and pipeline details for each app are in its own `RELEASING.md` (`client/m
 A push to `staging` or `main` deploys or publishes everything that changed, with no further step,
 so merging is the release action. Each merge sets off this:
 
-| Part          | A push to `staging`                                              | A push to `main`                                           |
-| ------------- | ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| `api`, `web`  | The staging Workers (`deploy.yml`)                               | The production Workers                                     |
-| `api-donate`  | **Production**, since it has no separate release                 | Production                                                 |
-| `landing`     | **Both** the production and staging sites (`deploy-landing.yml`) | Both sites                                                 |
-| `hash-server` | `staging-virtue-hash` (`deploy-hash-server.yml`, HASH-018)       | `virtue-hash`                                              |
-| Client apps   | Dev builds, tagged `<VERSION>-dev`, that talk to the staging API | Stable builds, tagged `<VERSION>`, that talk to production |
+| Part         | A push to `staging`                                              | A push to `main`                                           |
+| ------------ | ---------------------------------------------------------------- | ---------------------------------------------------------- |
+| `api`, `web` | The staging Workers (`deploy.yml`)                               | The production Workers                                     |
+| `api-donate` | **Production**, since it has no separate release                 | Production                                                 |
+| `landing`    | **Both** the production and staging sites (`deploy-landing.yml`) | Both sites                                                 |
+| Client apps  | Dev builds, tagged `<VERSION>-dev`, that talk to the staging API | Stable builds, tagged `<VERSION>`, that talk to production |
 
 Watch the two bold cells: a change to `api-donate/` or to the help pages goes live in production
 as soon as it lands on `staging`.
@@ -35,10 +34,15 @@ apart in its own way:
   (`client/mac/RELEASING.md`).
 - **Windows:** `staging` goes to the Store's "Staging" package flight and `main` to the public
   listing (`client/windows/RELEASING.md`).
-- **Android:** both are APKs on GitHub Releases, but only stable builds update themselves
-  (`client/android/DESIGN.md`).
+- **Android:** both are APKs on GitHub Releases. Neither updates itself. CI also keeps an app
+  bundle as a workflow artifact, to upload to Play Console by hand. Builds up to 0.1.10 still
+  update from the stable APK through the feed in LAND-012, so keep publishing it.
 - **iOS:** `staging` goes to an opt-in TestFlight group and `main` to the public beta group
   (`client/ios/RELEASING.md`).
+
+## The state file key
+
+Every client build takes the key that encrypts its state file from the repo secret `VIRTUE_STATE_KEY` (CORE-034; details in [`ci-checks.md`](ci-checks.md)). Staging and release builds share it, so a user who moves between them stays signed in. Never change it: a new key signs every device out on the next update. Andrew keeps a backup copy.
 
 ## Versions
 
@@ -48,6 +52,14 @@ it, run `client/scripts/update-version.sh`, which copies it into every file that
 PR into `main` must raise all three, and `version-check.yml` fails it otherwise. On top of the
 version, each build gets a label of the form `<tag>-<date>-<commit>` (`virtue_build_label`), so
 two dev builds of the same version can still be told apart.
+
+Android's version code is `ANDROID_VERSION_CODE` × 1000 for a release, so 0.1.11 (code 21) is 21000.
+A `staging` build sits between the last release and the next: (`ANDROID_VERSION_CODE` − 1) × 1000
+plus one for each commit since `ANDROID_VERSION_CODE` changed, so 20001, 20002 and so on before
+0.1.11 (`virtue_android_build_version_code`). Each staging bundle can therefore go to Google Play's
+internal testing without using up the release's code, which Play accepts only once. Two catches:
+between a release and the next version bump, staging builds come out below the release, so don't
+upload those to Play; and after 998 commits without a bump the build fails until you bump.
 
 ## A release, step by step
 

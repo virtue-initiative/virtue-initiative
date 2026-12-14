@@ -40,7 +40,6 @@ free to change.
 | `api/`, `api-donate/` | HTTP requests via `SELF.fetch`, plus visible effects: later responses, logged emails, R2 objects        | Workers Vitest pool with real D1 and R2 (`api/TESTING.md`)   |
 | `web/`                | What the user sees and does, by role and visible text (Testing Library), with the network mocked by MSW | `web/src/test-utils.tsx`, `web/src/mocks/`                   |
 | `client/core/`        | The `Scenario` DSL, which drives the whole daemon with a fake clock, randomness, platform and API       | `client/core/src/testing/`, `client/core/tests/scenarios.rs` |
-| `hash-server/`        | HTTP requests                                                                                           | `hash-server/tests/integration.rs`                           |
 | Platform clients      | Each platform's own test project, plus the device → API integration tests in `client/*/scripts/`        | `docs/ci-checks.md`                                          |
 | Contracts             | The shared vectors in `batch-format/vectors/`, checked by both the Rust and TypeScript implementations  | `batch-format/SPEC.md`                                       |
 
@@ -102,18 +101,17 @@ a property test still cites the spec ID of the sentence it proves, in the same p
 
 **Property tests** are for a large input space with a crisp invariant, such as "decoding
 what was encoded gives the same event", "raising the rollout never turns a flag off for a
-user", or "changing any byte of an event fails the hash chain". They run `fast-check`
+user", or "an encrypted batch opens only with its own key". They run `fast-check`
 (TypeScript) or `proptest` (Rust) over generated inputs. Keep case counts modest so a file
 runs in a few seconds, and keep them in their own `*.property.test.ts` or `properties.rs`
 file. Use an example test, not a property, when the input space is small or the expected
 value can only be written by repeating the code under test.
 
-| Package        | Property tests                                                                                                                                                         |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api/`         | `api/test/feature-flags.property.test.ts` (API-061)                                                                                                                    |
-| `web/`         | `web/src/utils/api/crypto.property.test.ts`, `web/src/utils/cache/sync.property.test.ts`, `web/src/utils/time.property.test.ts`, `web/src/utils/risk.property.test.ts` |
-| `client/core/` | `client/core/tests/properties.rs` (BATCH-002, BATCH-003, BATCH-005, BATCH-006)                                                                                         |
-| `hash-server/` | `hash-server/tests/properties.rs` (HASH-006 to HASH-008)                                                                                                               |
+| Package        | Property tests                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `api/`         | `api/test/feature-flags.property.test.ts` (API-061)                                                                       |
+| `web/`         | `web/src/utils/cache/sync.property.test.ts`, `web/src/utils/time.property.test.ts`, `web/src/utils/risk.property.test.ts` |
+| `client/core/` | `client/core/tests/properties.rs` (BATCH-002, BATCH-003, BATCH-005)                                                       |
 
 They run with each package's normal test command. When a property fails, the framework
 prints a shrunk counterexample. Turn it into a table row of an example test so it stays
@@ -128,11 +126,10 @@ uploads each report as an artifact.
 | Command             | Tool          | Scope                                                                                                                                            |
 | ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `just mutants-core` | cargo-mutants | `client/core/src/crypto.rs`, `client/core/src/module/lifecycle.rs`, `client/core/src/module/upload.rs`, `client/core/src/module/upload/batch.rs` |
-| `just mutants-hash` | cargo-mutants | `hash-server/src/`, without start-up and logging                                                                                                 |
 | `just mutants-web`  | Stryker       | `web/src/utils/api/crypto.ts`, `batch-materializer.ts`, `web/src/utils/cache/sync.ts`                                                            |
 
 Install `cargo-mutants` once with `cargo install --locked cargo-mutants`. The scope lives
-in `client/core/.cargo/mutants.toml`, `hash-server/.cargo/mutants.toml` and
+in `client/core/.cargo/mutants.toml` and
 `web/stryker.config.json` (which narrows the tests with `web/vitest.mutation.config.ts`).
 Flags after the recipe name go to the tool, for example
 `just mutants-core --file core/src/crypto.rs`. The tools edit source files in place and

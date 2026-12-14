@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { buildEmailSamples, EmailSample } from '../lib/email/samples';
 import { Env, Variables } from '../types/bindings';
+import { notFound } from '../lib/errors';
 
 const devEmails = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -123,7 +124,7 @@ function renderPage(input: {
 // instead of sending it, serves this.
 devEmails.get('/emails', (c) => {
   if (c.env.EMAIL_DELIVERY_MODE !== 'log') {
-    return c.json({ error: 'Not found' }, 404);
+    return notFound(c);
   }
 
   const samples = buildEmailSamples(c.env);

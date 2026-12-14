@@ -5,6 +5,8 @@ use std::process::Command;
 
 use chrono::Utc;
 
+mod state_key_build;
+
 fn main() {
     load_dotenv();
 
@@ -16,12 +18,15 @@ fn main() {
     println!("cargo:rerun-if-env-changed=VIRTUE_DEFAULT_API_URL");
     println!("cargo:rerun-if-env-changed=VIRTUE_DEFAULT_CAPTURE_INTERVAL_SECONDS");
     println!("cargo:rerun-if-env-changed=VIRTUE_DEFAULT_BATCH_WINDOW_SECONDS");
+    println!("cargo:rerun-if-env-changed=VIRTUE_STATE_KEY");
+    println!("cargo:rerun-if-changed=state_key_build.rs");
     println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     println!("cargo:rerun-if-env-changed=GITHUB_REF_NAME");
     println!("cargo:rerun-if-changed=../version.properties");
     println!("cargo:rerun-if-changed=../../.git/HEAD");
 
     assert_model_resolved();
+    write_state_key_blobs();
 
     let build_label = build_label();
     println!("cargo:rustc-env=VIRTUE_BUILD_LABEL={build_label}");
@@ -34,6 +39,26 @@ fn main() {
 
     let batch_window_seconds = batch_window_seconds();
     println!("cargo:rustc-env=VIRTUE_DEFAULT_BATCH_WINDOW_SECONDS={batch_window_seconds}");
+}
+
+/// CORE-034: writes `$OUT_DIR/state_key.rs` (`KEY_A`, `KEY_B`) from `VIRTUE_STATE_KEY`.
+/// Unset (local and fork builds) means the development key from the source. The value is
+/// never printed, and never written out whole.
+fn write_state_key_blobs() {
+    let value = env::var("VIRTUE_STATE_KEY").ok();
+    let mut mask = [0u8; 32];
+    getrandom::fill(&mut mask).expect("the OS random number generator is unavailable");
+    let source = state_key_build::blobs_source(value.as_deref(), &mask)
+        .unwrap_or_else(|why| panic!("{why}"));
+    if value.as_deref().is_none_or(|v| v.trim().is_empty())
+        && env::var("PROFILE").is_ok_and(|p| p == "release")
+    {
+        println!(
+            "cargo:warning=VIRTUE_STATE_KEY is not set: this release build uses the development state file key from the source"
+        );
+    }
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    fs::write(out_dir.join("state_key.rs"), source).expect("write state_key.rs");
 }
 
 /// Loads compile-time defaults (API URL, intervals) from, in priority order: the repo-root

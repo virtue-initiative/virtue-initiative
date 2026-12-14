@@ -29,6 +29,9 @@ jobs:
       paths: |
         client/mac/**
         client/shared-swift/**
+        client/about.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-macos.yml
 
   client-macos:
@@ -37,9 +40,19 @@ jobs:
     # Not `run == 'true'`: if the changes job fails, run the build (fail open).
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: macos-latest
+    # CORE-034: the key the state file is encrypted under, for every cargo build in
+    # this job (Gradle, Xcode and the .deb container pass it on). Empty on fork PRs,
+    # which build with the development key; the check below enforces it on pushes.
+    env:
+      VIRTUE_STATE_KEY: ${{ secrets.VIRTUE_STATE_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Require the state file key on distributed builds
+        uses: ./.github/actions/require-state-key
+        with:
+          key: ${{ secrets.VIRTUE_STATE_KEY }}
 
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache
@@ -55,7 +68,6 @@ jobs:
           prefix-key: 'v2'
           workspaces: |
             client -> target
-            hash-server -> target
 
       - name: Determine build profile
         id: profile
@@ -107,10 +119,6 @@ jobs:
         run: swift test
         working-directory: client/shared-swift
 
-      - name: Build hash server
-        run: cargo build
-        working-directory: hash-server
-
       # cf needs Node 24.22 or later, and the integration test runs the API with it.
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -121,6 +129,13 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+
+      # The app build writes the third party notices with Bun and cargo-about
+      # (CLIENT-038). Pinned like client-linux.yml's.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
 
       - name: Cache Bun dependencies
         uses: actions/cache@v4
@@ -133,7 +148,7 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Run device -> api/hash integration test
+      - name: Run device -> api integration test
         run: bun client/mac/scripts/integration-test.ts
 
       - name: Add Intel cross-compilation target
@@ -209,6 +224,10 @@ jobs:
           ASC_KEY_ID: ${{ env.MACOS_SIGNING_READY == '1' && secrets.IOS_ASC_KEY_ID || '' }}
           ASC_ISSUER_ID: ${{ env.MACOS_SIGNING_READY == '1' && secrets.IOS_ASC_ISSUER_ID || '' }}
           # ASC_API_KEY_PATH comes from the "Prepare notarization API key" step via GITHUB_ENV
+
+      - name: Check the app bundles the notices
+        run: ./mac/scripts/check-notices.sh target/macos/Virtue.app
+        working-directory: client
 
       - name: Clean up CI keychain
         if: always() && env.MACOS_SIGNING_READY == '1'

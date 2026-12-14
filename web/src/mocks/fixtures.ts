@@ -21,6 +21,7 @@ export const TEST_USER: User = {
     email_frequency: 'daily',
     timezone: 'UTC',
   },
+  dns_filter_domain: null,
   feature_flags: [],
 };
 
@@ -31,8 +32,8 @@ export const TEST_DEVICES: Device[] = [
     name: 'My Laptop',
     platform: 'linux',
     status: 'offline',
-    last_hash_at: Date.now() - 30_000,
-    pending_count: 0,
+    last_batch_at: Date.now() - 30_000,
+    dns_filter_disabled: false,
   },
   {
     id: 'device-2',
@@ -40,8 +41,8 @@ export const TEST_DEVICES: Device[] = [
     name: 'My Phone',
     platform: 'android',
     status: 'online',
-    last_hash_at: Date.now() - 2_000,
-    pending_count: 0,
+    last_batch_at: Date.now() - 2_000,
+    dns_filter_disabled: false,
   },
 ];
 

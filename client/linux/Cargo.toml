@@ -2,6 +2,7 @@
 name = "virtue-linux"
 version = "0.1.10"
 edition = "2024"
+publish = false
 description = "Virtue Linux client"
 
 [[bin]]
@@ -12,6 +13,7 @@ path = "src/main.rs"
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
 dirs = "6"
 hostname = "0.4"
 image = { version = "0.25", default-features = false, features = ["png"] }

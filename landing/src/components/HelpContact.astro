@@ -1,6 +1,8 @@
 ---
-import { Button } from '@virtueinitiative/shared-web';
+import { CopyEmailButton } from './CopyEmailButton';
 import { ReportBugButton } from './ReportBugButton';
+
+const email = 'help@virtueinitiative.org';
 ---
 
 <aside class="help-contact" aria-labelledby="help-contact-title">
@@ -8,11 +10,11 @@ import { ReportBugButton } from './ReportBugButton';
     <h2 id="help-contact-title">Still need help?</h2>
     <p>
       If you can't find an answer here, tell us what's wrong. Add your email to the report if you'd
-      like a reply, or email us at help@virtueinitiative.org.
+      like a reply, or email us at <a href={`mailto:${email}`}>{email}</a>.
     </p>
   </div>
   <div class="help-contact-actions">
     <ReportBugButton client:load variant="primary" label="Report an issue" />
-    <Button href="mailto:help@virtueinitiative.org" variant="outline">Email us</Button>
+    <CopyEmailButton client:load email={email} />
   </div>
 </aside>

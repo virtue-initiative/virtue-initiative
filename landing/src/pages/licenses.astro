@@ -1,0 +1,77 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+---
+
+<SiteLayout
+  pageTitle="Third party licenses"
+  description="The licenses of the software and fonts the Virtue Initiative website and web app are built on."
+>
+  <section class="legal licenses">
+    <h1>Third party licenses</h1>
+    <p>
+      The website and the web app are built on software and fonts made by other people, and these
+      are their licenses.
+    </p>
+    <h2>Website</h2>
+    <p id="licenses-status-site">
+      Without JavaScript, <a href="/third-party-licenses.txt">open the website licenses file</a> directly.
+    </p>
+    <pre id="licenses-text-site" tabindex="0" hidden></pre>
+    <h2>Web app</h2>
+    <p id="licenses-status-app">
+      Without JavaScript, <a href="/web-app-third-party-licenses.txt"
+        >open the web app licenses file</a
+      > directly.
+    </p>
+    <pre id="licenses-text-app" tabindex="0" hidden></pre>
+  </section>
+</SiteLayout>
+
+<style>
+  .licenses pre {
+    margin-top: 1.25rem;
+    padding: 1rem 1.25rem;
+    overflow-x: auto;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>
+
+<script>
+  async function load(id: string, file: string) {
+    const status = document.getElementById(`licenses-status-${id}`);
+    const text = document.getElementById(`licenses-text-${id}`);
+    try {
+      const response = await fetch(file);
+      // A dev server answers an unknown path with a page, which is not the file.
+      const isText = response.headers.get('content-type')?.startsWith('text/plain');
+      if (!response.ok || !isText) throw new Error(`Unexpected response ${response.status}`);
+      if (text) {
+        text.textContent = await response.text();
+        text.hidden = false;
+      }
+      status?.remove();
+    } catch {
+      if (status) {
+        status.replaceChildren(
+          "We couldn't load these licenses. ",
+          Object.assign(document.createElement('a'), {
+            href: file,
+            textContent: 'Open the licenses file directly',
+          }),
+          '.',
+        );
+      }
+    }
+  }
+
+  load('site', '/third-party-licenses.txt');
+  load('app', '/web-app-third-party-licenses.txt');
+</script>

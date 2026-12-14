@@ -27,6 +27,9 @@ jobs:
     with:
       paths: |
         client/android/**
+        client/about.toml
+        scripts/notices.ts
+        THIRD_PARTY_NOTICES.md
         .github/workflows/client-android.yml
 
   client-android:
@@ -35,12 +38,21 @@ jobs:
     # Not `run == 'true'`: if the changes job fails, run the build (fail open).
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
+    # CORE-034: the key the state file is encrypted under, for every cargo build in
+    # this job (Gradle, Xcode and the .deb container pass it on). Empty on fork PRs,
+    # which build with the development key; the check below enforces it on pushes.
     env:
+      VIRTUE_STATE_KEY: ${{ secrets.VIRTUE_STATE_KEY }}
       ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
       ANDROID_HOME: ${{ github.workspace }}/.android-sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Require the state file key on distributed builds
+        uses: ./.github/actions/require-state-key
+        with:
+          key: ${{ secrets.VIRTUE_STATE_KEY }}
 
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache
@@ -78,14 +90,14 @@ jobs:
           path: |
             ${{ env.ANDROID_SDK_ROOT }}
             ~/.android
-          key: ${{ runner.os }}-android-sdk-35-26.1.10909125-v1
+          key: ${{ runner.os }}-android-sdk-36-26.1.10909125-v1
 
       - name: Install Android SDK packages
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager \
             "platform-tools" \
-            "platforms;android-35" \
+            "platforms;android-36" \
             "build-tools;35.0.0" \
             "ndk;26.1.10909125"
 
@@ -105,20 +117,46 @@ jobs:
         if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
+      # The build writes the third party notices with both (CLIENT-038).
+      # Pinned like client-linux.yml's.
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Test Android version codes
+        shell: bash
+        run: ./client/scripts/version-test.sh
+
       - name: Resolve version info
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
         id: version
         shell: bash
         run: |
+          # A dev build's version code counts commits since the last version bump.
+          if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+            git fetch --quiet --unshallow origin
+          fi
           source ./scripts/version.sh
           echo "release_tag=$(virtue_release_tag)" >> "$GITHUB_OUTPUT"
           echo "build_label=$(virtue_build_label)" >> "$GITHUB_OUTPUT"
+          android_version_code="$(virtue_android_build_version_code)"
+          echo "android_version_code=${android_version_code}" >> "$GITHUB_OUTPUT"
         working-directory: client
 
       - name: Android unit tests + lint + build (debug)
         if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
         run: ./gradlew --no-daemon -PrustProfile=debug :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
         working-directory: client/android
+
+      - name: Check the APK packages the notices (debug)
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/staging')
+        run: ./client/android/scripts/check-notices.sh client/android/app/build/outputs/apk/debug/*.apk
 
       - name: Decode Android signing keystore
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
@@ -142,10 +180,21 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
           } >> "$GITHUB_ENV"
 
+      # The APK is published below for sideloading. The bundle is only kept as
+      # a workflow artifact, for uploading to Play Console by hand.
       - name: Android lint + build (release)
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
-        run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease
+        env:
+          VIRTUE_ANDROID_BUILD_VERSION_CODE: ${{ steps.version.outputs.android_version_code }}
+        run: ./gradlew --no-daemon -PrustProfile=release :app:lintRelease :app:assembleRelease :app:bundleRelease
         working-directory: client/android
+
+      - name: Check the APK and bundle package the notices (release)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        run: |
+          ./client/android/scripts/check-notices.sh \
+            client/android/app/build/outputs/apk/release/*.apk \
+            client/android/app/build/outputs/bundle/release/*.aab
 
       - name: Package Android artifact
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
@@ -158,6 +207,12 @@ jobs:
             exit 1
           fi
           cp "${apk_path}" "dist/virtue-android-${{ steps.version.outputs.build_label }}.apk"
+          aab_path="$(find app/build/outputs/bundle/release -maxdepth 1 -type f -name '*.aab' | head -n1)"
+          if [[ -z "${aab_path}" ]]; then
+            echo "App bundle not found" >&2
+            exit 1
+          fi
+          cp "${aab_path}" "dist/virtue-android-bundle-${{ steps.version.outputs.build_label }}.aab"
         working-directory: client/android
 
       - name: Upload Android artifact
@@ -166,6 +221,13 @@ jobs:
         with:
           name: virtue-android-${{ steps.version.outputs.build_label }}
           path: client/android/dist/virtue-android-${{ steps.version.outputs.build_label }}.apk
+
+      - name: Upload app bundle for Google Play
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')
+        uses: actions/upload-artifact@v4
+        with:
+          name: virtue-android-bundle-${{ steps.version.outputs.build_label }}
+          path: client/android/dist/virtue-android-bundle-${{ steps.version.outputs.build_label }}.aab
 
       - name: Clear existing Android release assets
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging')

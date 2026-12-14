@@ -1,11 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
-use virtue_core::ipc::ClientController;
-use virtue_core::module::status;
-use virtue_core::{Config, DaemonState, ServiceStatus, load_state};
+use anyhow::{Context, Result, anyhow};
+use virtue_core::api::HttpApiClient;
+use virtue_core::{Config, CoreResult, ErrorCode, Reply, Request, SavedState, ServiceStatus};
+
+use crate::LinuxReport;
 
 const DEFAULT_BASE_API_URL: &str = virtue_core::DEFAULT_API_BASE_URL;
 
@@ -75,22 +77,65 @@ pub fn build_core_config(paths: &ClientPaths) -> Config {
     )
 }
 
-/// The current service status: live from the daemon over IPC when it's
-/// reachable, or computed from its last state persisted to disk otherwise
-/// (e.g. the systemd service is stopped) — the daemon process not running is
-/// not the same as the user being logged out. Either way this goes through
-/// `virtue_core::module::status::build`, the same pure function the daemon
-/// itself uses, so the two paths can't drift apart. See CORE-010.
-pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
-    let sock = paths.state_dir.join("daemon.sock");
-    if let Ok(mut client) = ClientController::connect(&sock)
-        && let Ok(status) = client.get_status()
-    {
-        return Ok(status);
+/// Sends `request` to the daemon, or answers it from the saved state when
+/// the daemon is not running (CORE-030).
+pub fn request(paths: &ClientPaths, request: Request) -> Reply {
+    virtue_core::ipc::request(&paths.state_dir.join("daemon.sock"), request, || {
+        saved_state(paths)
+    })
+}
+
+fn saved_state(paths: &ClientPaths) -> CoreResult<SavedState<HttpApiClient>> {
+    let config = build_core_config(paths);
+    Ok(SavedState {
+        api: Box::new(HttpApiClient::new),
+        state_path: paths.state_dir.join("event_state.json"),
+        config,
+        report: Arc::new(LinuxReport),
+    })
+}
+
+/// What `virtue daemon stop` calls its request in `reply_or_error`.
+pub const STOP_REQUEST: &str = "record stop intent";
+
+/// `reply`, or the error it carries, whose message is shown as it is
+/// (CLIENT-004, CLIENT-015). `what` names the request in the log line that
+/// records the error's code and details (CLIENT-017).
+pub fn reply_or_error(reply: Reply, what: &'static str) -> Result<Reply> {
+    let Reply::Error(error) = reply else {
+        return Ok(reply);
+    };
+    tracing::warn!(
+        code = %error.code,
+        details = error.details.as_deref().unwrap_or(""),
+        "{what} failed"
+    );
+    if error.is(ErrorCode::NotRunning) {
+        // CLIENT-004: restarting Virtue is not how Linux starts the service,
+        // so keep the core's first sentence and say the command instead.
+        // Stopping a stopped daemon needs no start hint.
+        let first = error
+            .message
+            .split_once(". ")
+            .map_or(error.message.as_str(), |(first, _)| first);
+        let first = first.trim_end_matches('.');
+        if what == STOP_REQUEST {
+            return Err(anyhow!("{first}."));
+        }
+        return Err(anyhow!("{first}. Run `virtue daemon start` to start it."));
     }
-    let state_path = paths.state_dir.join("event_state.json");
-    let state: DaemonState = load_state(&state_path)?;
-    Ok(status::build(&state, &build_core_config(paths), false))
+    Err(anyhow!(error.message))
+}
+
+/// The current service status: live from the daemon when it's running, or
+/// computed from its saved state otherwise (e.g. the systemd service is
+/// stopped), since the daemon not running is not the same as the user being
+/// logged out. See CORE-010 and CORE-030.
+pub fn load_service_status(paths: &ClientPaths) -> Result<ServiceStatus> {
+    match reply_or_error(request(paths, Request::Status), "failed to read status")? {
+        Reply::Status { status } => Ok(*status),
+        other => Err(anyhow!("unexpected reply to status: {other:?}")),
+    }
 }
 
 fn xdg_base_dir(env_name: &str, fallback_suffix: &str) -> Result<PathBuf> {
@@ -108,7 +153,57 @@ mod tests {
 
     use virtue_core::{AuthState, DeviceCredentials};
 
-    use super::{ClientPaths, load_service_status};
+    use virtue_core::{ErrorCode, ErrorReply, Reply};
+
+    use super::{ClientPaths, STOP_REQUEST, load_service_status, reply_or_error};
+
+    fn error_text(code: &str, message: &str, details: Option<&str>) -> String {
+        let reply = Reply::Error(ErrorReply {
+            code: code.to_string(),
+            message: message.to_string(),
+            details: details.map(str::to_string),
+        });
+        // `main` prints errors with `{:#}`, which would show any context too.
+        format!("{:#}", reply_or_error(reply, "login").unwrap_err())
+    }
+
+    // CLIENT-004, CLIENT-015: a failure shows the core's message as it is,
+    // with nothing added and nothing from the details.
+    #[test]
+    fn a_failure_shows_the_cores_message_as_it_is() {
+        assert_eq!(
+            error_text(
+                "invalid_credentials",
+                "Wrong email or password.",
+                Some("{\"attempts_left\":4}")
+            ),
+            "Wrong email or password."
+        );
+        let offline = ErrorCode::CannotReachServer.message();
+        assert_eq!(
+            error_text("cannot_reach_server", offline, Some("io: refused")),
+            offline
+        );
+    }
+
+    // CLIENT-004: with the daemon stopped, only the first sentence of the
+    // core's `not_running` message is kept, then how to start it on Linux.
+    #[test]
+    fn a_stopped_daemon_shows_one_sentence_and_the_start_command() {
+        let text = error_text("not_running", ErrorCode::NotRunning.message(), None);
+        assert_eq!(
+            text,
+            "Virtue's background service isn't running. Run `virtue daemon start` to start it."
+        );
+    }
+
+    // CLIENT-004: `virtue daemon stop` on a stopped daemon gets no start hint.
+    #[test]
+    fn stopping_a_stopped_daemon_has_no_start_hint() {
+        let reply = Reply::error(ErrorCode::NotRunning, ErrorCode::NotRunning.message());
+        let text = format!("{:#}", reply_or_error(reply, STOP_REQUEST).unwrap_err());
+        assert_eq!(text, "Virtue's background service isn't running.");
+    }
 
     // CLIENT-002: the state directory is `virtue` under the state root.
     #[test]

@@ -506,6 +506,39 @@ public partial class App : Application
             return;
         }
 
+        // Record the user stop before anything is torn down: if it can't be
+        // recorded, nothing stops and the app stays open with the error
+        // (CLIENT-011). Signed out or already paused, there is nothing to
+        // record and the stop call only stops the loop.
+        // When the loop is not running at all, nothing is monitoring, so the
+        // user may exit anyway rather than be stuck (CLIENT-011).
+        var exitingAnyway = false;
+        if (_viewModel is not null && _viewModel.LoggedIn)
+        {
+            if (!await _viewModel.StopMonitoringFromTrayExitAsync())
+            {
+                if (_mainWindow is null)
+                {
+                    ShowMainWindow();
+                }
+                else
+                {
+                    _mainWindow.ShowFromTray();
+                }
+
+                exitingAnyway = _viewModel.CanExitAnyway
+                    && _mainWindow is not null
+                    && await _mainWindow.ShowExitAnywayConfirmationAsync(_viewModel.ErrorText);
+                if (!exitingAnyway)
+                {
+                    LogStartup($"Exit cancelled: the stop could not be recorded: {_viewModel.ErrorText}");
+                    return;
+                }
+
+                LogStartup($"Exiting anyway with monitoring not running: {_viewModel.ErrorText}");
+            }
+        }
+
         try
         {
             // Stop renewing first, and under the lock, so a renewal already under way finishes
@@ -521,16 +554,9 @@ public partial class App : Application
             _refreshLoopCancellation?.Cancel();
             _countdownCancellation?.Cancel();
             _updateManager?.Dispose();
-            if (_viewModel is not null)
+            if (_viewModel is not null && (!_viewModel.LoggedIn || exitingAnyway))
             {
-                if (_viewModel.LoggedIn)
-                {
-                    await _viewModel.StopMonitoringFromTrayExitAsync();
-                }
-                else
-                {
-                    await _viewModel.StopMonitoringAsync();
-                }
+                await _viewModel.StopMonitoringAsync();
             }
         }
         catch (Exception ex)
@@ -558,7 +584,9 @@ public partial class App : Application
             return true;
         }
 
-        if (!_viewModel.LoggedIn)
+        // Signed out or paused, Exit records nothing, so there is nothing to
+        // warn about (CLIENT-011).
+        if (!_viewModel.LoggedIn || _viewModel.IsPaused)
         {
             return true;
         }

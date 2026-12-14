@@ -14,7 +14,6 @@ more information about the current state.
 | [`web/`](web)                   | The web app, where people manage partners and read logs                                    | https://app.virtueinitiative.org |
 | [`landing/`](landing)           | The website, downloads and help pages                                                      | https://virtueinitiative.org     |
 | [`api/`](api)                   | The API, a Cloudflare Worker                                                               | https://api.virtueinitiative.org |
-| [`hash-server/`](hash-server)   | The hash server that keeps batches tamper-evident                                          |                                  |
 | [`api-donate/`](api-donate)     | The donations Worker                                                                       |                                  |
 | [`client/`](client)             | The monitoring apps for Linux, macOS, Windows, Android and iOS, and their shared Rust core |                                  |
 | [`shared-web/`](shared-web)     | UI components and API types shared by `web/` and `landing/`                                |                                  |
@@ -37,7 +36,7 @@ This project uses [Bun](https://bun.sh) and [just](https://just.systems).
 git lfs install && git lfs pull      # the NSFW model the clients need
 ./scripts/setup.sh                   # dependencies, config, local database, Caddy
 git config --local core.hookspath scripts/hooks
-./scripts/launch.sh                  # API, web, landing and hash server, on ports it prints
+./scripts/launch.sh                  # API, web and landing, on ports it prints
 ```
 
 Then log in to the web app as `dev@dev.com` / `devpassword` after running `just seed`.

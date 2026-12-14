@@ -9,16 +9,34 @@ import {
   listEmailDeliveries,
   markUserEmailVerified,
   signupAndGetCookie,
+  uploadBatch,
 } from './helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
+
+/** Sets the account-wide DNS check domain through PATCH /user (API-020). */
+async function setAccountDomain(cookie: string, domain: string | null) {
+  const res = await SELF.fetch(`${BASE}/user`, {
+    method: 'PATCH',
+    headers: authHeaders(cookie),
+    body: JSON.stringify({ dns_filter_domain: domain }),
+  });
+  expect(res.status).toBe(200);
+}
+
+/** The dns_filter_domain a device gets from GET /d/device (API-036). */
+async function settingsDomain(refreshToken: string) {
+  const res = await SELF.fetch(`${BASE}/d/device`, {
+    headers: { Authorization: `Bearer ${refreshToken}` },
+  });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { dns_filter_domain: string | null }).dns_filter_domain;
+}
 
 describe('Main device routes', () => {
   it('lists devices owned by the authenticated user (API-029)', async () => {
@@ -35,38 +53,57 @@ describe('Main device routes', () => {
     expect(body[0]).toMatchObject({ name: 'Work Laptop', platform: 'linux' });
   });
 
-  it("reports last_hash_at as milliseconds, converted from the hash server's unix-second last_received (API-029)", async () => {
-    const { cookie } = await signupAndGetCookie('carol@example.com');
+  it('reports last_batch_at as null until the device uploads a batch, then as its end_time (API-029)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('carol@example.com');
     const device = await createDeviceForUser(
       'carol@example.com',
       'password123',
       'Phone',
       'android',
     );
-    seedHashState(device.id, { hash: '0a'.repeat(32), seq: 3, last_received: 1_700_000_000 });
+    const lastBatchAt = async () =>
+      (
+        (await (
+          await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) })
+        ).json()) as Array<{
+          id: string;
+          last_batch_at: number | null;
+        }>
+      ).find((item) => item.id === device.id)?.last_batch_at;
+    expect(await lastBatchAt()).toBeNull();
 
-    const res = await SELF.fetch(`${BASE}/device`, {
-      headers: authHeaders(cookie),
-    });
+    const upload = (start_time: number, end_time: number) =>
+      uploadBatch(
+        device.refresh_token,
+        batchMetadataForm({ start_time, end_time, access_keys: { [userId]: btoa('owner-key') } }),
+      );
+    expect((await upload(1_000, 2_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(2_000);
 
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as Array<{ id: string; last_hash_at: number | null }>;
-    const found = body.find((item) => item.id === device.id);
-    expect(found?.last_hash_at).toBe(1_700_000_000_000);
+    expect((await upload(3_000, 4_000)).status).toBe(200);
+    expect(await lastBatchAt()).toBe(4_000);
   });
 
-  it('derives status from last_hash_at, not from batches (API-029)', async () => {
-    const { cookie } = await signupAndGetCookie('dave@example.com');
+  it('derives status from the newest batch (API-029)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('dave@example.com');
     const recent = await createDeviceForUser('dave@example.com', 'password123', 'Laptop', 'linux');
     const stale = await createDeviceForUser('dave@example.com', 'password123', 'Phone', 'android');
     const silent = await createDeviceForUser('dave@example.com', 'password123', 'Tablet', 'ios');
-    const nowSeconds = Math.floor(Date.now() / 1000);
-    seedHashState(recent.id, { hash: '0a'.repeat(32), seq: 1, last_received: nowSeconds - 600 });
-    seedHashState(stale.id, {
-      hash: '0b'.repeat(32),
-      seq: 1,
-      last_received: nowSeconds - 3 * 60 * 60,
-    });
+    const uploadEndingAt = async (device: { refresh_token: string }, end_time: number) =>
+      expect(
+        (
+          await uploadBatch(
+            device.refresh_token,
+            batchMetadataForm({
+              start_time: end_time - 3_600_000,
+              end_time,
+              access_keys: { [userId]: btoa('owner-key') },
+            }),
+          )
+        ).status,
+      ).toBe(200);
+    await uploadEndingAt(recent, Date.now() - 600_000);
+    await uploadEndingAt(stale, Date.now() - 3 * 60 * 60 * 1000);
 
     const res = await SELF.fetch(`${BASE}/device`, {
       headers: authHeaders(cookie),
@@ -76,13 +113,15 @@ describe('Main device routes', () => {
     const body = (await res.json()) as Array<{
       id: string;
       status: string;
-      last_hash_at: number | null;
+      last_batch_at: number | null;
     }>;
     const byId = new Map(body.map((item) => [item.id, item]));
     expect(byId.get(recent.id)?.status).toBe('online');
     expect(byId.get(stale.id)?.status).toBe('offline');
-    expect(byId.get(silent.id)).toMatchObject({ status: 'offline', last_hash_at: null });
-    expect(body[0]).not.toHaveProperty('last_upload_at');
+    expect(byId.get(silent.id)).toMatchObject({ status: 'offline', last_batch_at: null });
+    for (const removed of ['last_hash_at', 'pending_count', 'last_upload_at']) {
+      expect(body[0]).not.toHaveProperty(removed);
+    }
   });
 
   it('updates an owned device (API-030)', async () => {
@@ -118,6 +157,87 @@ describe('Main device routes', () => {
     });
 
     expect(res.status).toBe(404);
+  });
+
+  it('returns dns_filter_disabled as false for a new device (API-029, API-030)', async () => {
+    const { cookie } = await signupAndGetCookie('nodns@example.com');
+    await createDeviceForUser('nodns@example.com');
+
+    const res = await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) });
+
+    const body = (await res.json()) as Array<{ dns_filter_disabled: boolean }>;
+    expect(body[0]).toHaveProperty('dns_filter_disabled', false);
+  });
+
+  it('turns the DNS filter check off and on for one device, keeping the other fields (API-030, API-029)', async () => {
+    const { cookie } = await signupAndGetCookie('switch@example.com');
+    const device = await createDeviceForUser('switch@example.com', 'password123', 'Desk', 'linux');
+    const other = await createDeviceForUser('switch@example.com', 'password123', 'Phone', 'ios');
+    const patch = (body: unknown) =>
+      SELF.fetch(`${BASE}/device/${device.id}`, {
+        method: 'PATCH',
+        headers: authHeaders(cookie),
+        body: JSON.stringify(body),
+      });
+    const listed = async () =>
+      new Map(
+        (
+          (await (
+            await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) })
+          ).json()) as Array<{ id: string; name: string; dns_filter_disabled: boolean }>
+        ).map((item) => [item.id, item]),
+      );
+
+    expect((await patch({ dns_filter_disabled: true })).status).toBe(204);
+    let list = await listed();
+    expect(list.get(device.id)).toMatchObject({ name: 'Desk', dns_filter_disabled: true });
+    expect(list.get(other.id)).toMatchObject({ dns_filter_disabled: false });
+
+    expect((await patch({ name: 'Renamed' })).status).toBe(204);
+    expect((await listed()).get(device.id)).toMatchObject({
+      name: 'Renamed',
+      dns_filter_disabled: true,
+    });
+
+    expect((await patch({ dns_filter_disabled: false })).status).toBe(204);
+    expect((await listed()).get(device.id)).toMatchObject({ dns_filter_disabled: false });
+  });
+
+  it.each([
+    ['a string', 'yes'],
+    ['a number', 1],
+    ['null', null],
+  ])('rejects dns_filter_disabled given as %s (API-030)', async (_name, value) => {
+    const { cookie } = await signupAndGetCookie('badswitch@example.com');
+    const device = await createDeviceForUser('badswitch@example.com');
+
+    const res = await SELF.fetch(`${BASE}/device/${device.id}`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ dns_filter_disabled: value }),
+    });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('forbids switching the DNS filter check of a device owned by another user (API-030)', async () => {
+    const { cookie: ownerCookie } = await signupAndGetCookie('dnsowner@example.com');
+    const { cookie: attackerCookie } = await signupAndGetCookie('dnsattacker@example.com');
+    const device = await createDeviceForUser('dnsowner@example.com');
+    await setAccountDomain(ownerCookie, 'blocked.example.net');
+
+    const res = await SELF.fetch(`${BASE}/device/${device.id}`, {
+      method: 'PATCH',
+      headers: authHeaders(attackerCookie),
+      body: JSON.stringify({ dns_filter_disabled: true }),
+    });
+
+    expect(res.status).toBe(404);
+    const list = (await (
+      await SELF.fetch(`${BASE}/device`, { headers: authHeaders(ownerCookie) })
+    ).json()) as Array<{ dns_filter_disabled: boolean }>;
+    expect(list[0]!.dns_filter_disabled).toBe(false);
+    expect(await settingsDomain(device.refresh_token)).toBe('blocked.example.net');
   });
 
   it('lists owner devices to an accepted partner (API-029)', async () => {
@@ -305,5 +425,79 @@ describe('Main device routes', () => {
         (delivery) => delivery.recipient_email === 'delete-device-unverified-partner@example.com',
       ),
     ).toBe(true);
+  });
+});
+
+describe('DeviceSettings dns_filter_domain', () => {
+  async function batchDomain(device: { id: string; refresh_token: string }, userId: string) {
+    const res = await uploadBatch(
+      device.refresh_token,
+      batchMetadataForm({
+        start_time: 1_000,
+        end_time: 2_000,
+        access_keys: { [userId]: btoa('owner-key') },
+      }),
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { settings: { dns_filter_domain: string | null } }).settings
+      .dns_filter_domain;
+  }
+
+  it('is null on every device while the account has no domain (API-036, API-038)', async () => {
+    const { userId } = await signupAndGetCookie('none@example.com');
+    const device = await createDeviceForUser('none@example.com');
+
+    expect(await settingsDomain(device.refresh_token)).toBeNull();
+    expect(await batchDomain(device, userId)).toBeNull();
+  });
+
+  it("carries the account's domain to every device, including one added later, and follows changes (API-036, API-038, CORE-029)", async () => {
+    const { cookie, userId } = await signupAndGetCookie('acct@example.com');
+    const first = await createDeviceForUser('acct@example.com', 'password123', 'Desk', 'linux');
+
+    await setAccountDomain(cookie, 'blocked.example.net');
+    const later = await createDeviceForUser('acct@example.com', 'password123', 'Phone', 'ios');
+    expect(await settingsDomain(first.refresh_token)).toBe('blocked.example.net');
+    expect(await settingsDomain(later.refresh_token)).toBe('blocked.example.net');
+    expect(await batchDomain(first, userId)).toBe('blocked.example.net');
+
+    await setAccountDomain(cookie, 'other.example.org');
+    expect(await settingsDomain(first.refresh_token)).toBe('other.example.org');
+    expect(await batchDomain(later, userId)).toBe('other.example.org');
+
+    await setAccountDomain(cookie, null);
+    expect(await settingsDomain(first.refresh_token)).toBeNull();
+    expect(await batchDomain(first, userId)).toBeNull();
+  });
+
+  it('is null for a device with the check turned off, and returns when it is turned back on (API-030, API-036, API-038)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('off@example.com');
+    const work = await createDeviceForUser('off@example.com', 'password123', 'Work', 'windows');
+    const home = await createDeviceForUser('off@example.com', 'password123', 'Home', 'linux');
+    await setAccountDomain(cookie, 'blocked.example.net');
+    const toggle = (disabled: boolean) =>
+      SELF.fetch(`${BASE}/device/${work.id}`, {
+        method: 'PATCH',
+        headers: authHeaders(cookie),
+        body: JSON.stringify({ dns_filter_disabled: disabled }),
+      });
+
+    expect((await toggle(true)).status).toBe(204);
+    expect(await settingsDomain(work.refresh_token)).toBeNull();
+    expect(await batchDomain(work, userId)).toBeNull();
+    expect(await settingsDomain(home.refresh_token)).toBe('blocked.example.net');
+
+    expect((await toggle(false)).status).toBe(204);
+    expect(await settingsDomain(work.refresh_token)).toBe('blocked.example.net');
+    expect(await batchDomain(work, userId)).toBe('blocked.example.net');
+  });
+
+  it("does not take another account's domain (API-036)", async () => {
+    await signupAndGetCookie('mine@example.com');
+    const { cookie: otherCookie } = await signupAndGetCookie('theirs@example.com');
+    const device = await createDeviceForUser('mine@example.com');
+    await setAccountDomain(otherCookie, 'blocked.example.net');
+
+    expect(await settingsDomain(device.refresh_token)).toBeNull();
   });
 });

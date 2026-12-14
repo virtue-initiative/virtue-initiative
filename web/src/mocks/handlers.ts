@@ -129,6 +129,14 @@ export const handlers = [
       id: '00000000-0000-4000-8000-00000000a002',
     });
   }),
+  http.put(`${BASE}/admin/announcements/:id`, async ({ params, request }) => {
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json({
+      ...TEST_ANNOUNCEMENT,
+      ...body,
+      id: params.id,
+    });
+  }),
   http.delete(`${BASE}/admin/announcements/:id`, () => new HttpResponse(null, { status: 204 })),
 
   http.get(`${BASE}/locked-password`, () => HttpResponse.json([TEST_LOCKED_PASSWORD])),

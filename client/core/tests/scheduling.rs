@@ -10,8 +10,8 @@ mod common;
 use std::time::Duration;
 
 use common::*;
-use virtue_core::CoreError;
 use virtue_core::testing::Scenario;
+use virtue_core::{CoreError, Reply, Request};
 
 const BATCH_INTERVAL_MS: i64 = 60_000;
 
@@ -63,30 +63,12 @@ fn the_wakeup_is_the_earliest_of_the_screenshot_heartbeat_and_batch_timers() {
         assert_eq!(
             scenario.state().upload.pending_batch_events.len(),
             1,
-            "{}: the event should be hashed and waiting for its batch",
+            "{}: the event should be waiting for its batch",
             case.name
         );
         let earliest = case.screenshot.min(case.heartbeat).min(case.batch);
         assert_eq!(wakeup(&scenario), T0 + earliest, "{}", case.name);
     }
-}
-
-// CORE-020: a hash retry backoff expiring is a wakeup time.
-#[test]
-fn a_hash_retry_backoff_expiring_sets_the_wakeup() {
-    let mut scenario = Scenario::authenticated();
-    scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(T0 + 500_000));
-    scenario
-        .api
-        .program_hash(Err(CoreError::CommandFailed("hash server down".into())));
-    scenario.queue_upload(dev("hash me"));
-    scenario.at_t(T0).tick();
-
-    let state = scenario.state();
-    let retry_at = state.upload.hash_backoff.next_attempt_at_ms;
-    assert!(retry_at > T0, "the failed hash must not be retried at once");
-    assert!(retry_at < T0 + 500_000);
-    assert_eq!(state.next_wakeup_at_ms, retry_at);
 }
 
 // CORE-020: a batch retry backoff expiring is a wakeup time.
@@ -111,22 +93,22 @@ fn a_batch_retry_backoff_expiring_sets_the_wakeup() {
     assert_eq!(state.next_wakeup_at_ms, retry_at);
 }
 
-// CORE-020: hash work that is ready to run again makes the wakeup immediate.
+// CORE-020: a full batch left over after a tick is due immediately.
 #[test]
-fn hash_work_left_over_after_a_tick_is_due_immediately() {
+fn events_left_over_after_a_full_batch_make_the_wakeup_immediate() {
     let mut scenario = Scenario::authenticated();
     scenario.with_state_mut(|s| {
         s.screenshot.next_screenshot_at_ms = Some(T0 + 500_000);
         s.upload.last_batch_at_ms = Some(FAR_FUTURE);
     });
-    // A tick hashes at most 8 events, so the rest are ready to go again.
-    for i in 0..20 {
+    // The queue is over two batches, so one batch's worth is left after a tick.
+    for i in 0..450 {
         scenario.queue_upload(dev(&format!("event {i}")));
     }
     scenario.at_t(T0).tick();
 
     let state = scenario.state();
-    assert!(!state.upload.pending_hash_events.is_empty());
+    assert_eq!(state.upload.pending_batch_events.len(), 250);
     assert_eq!(state.next_wakeup_at_ms, T0);
 }
 
@@ -162,7 +144,7 @@ fn held_work_waits_for_the_next_screenshot_draw_instead_of_pulling_the_wakeup_ea
     let mut failures = Vec::new();
 
     let cases: Vec<(&str, Scenario)> = vec![
-        ("a hash upload held while the screen is locked", {
+        ("a queued event held while the screen is locked", {
             let mut s = Scenario::authenticated();
             s.with_state_mut(|st| st.screenshot.next_screenshot_at_ms = Some(draw));
             s.platform.set_locked_or_screensaver(true);
@@ -176,7 +158,7 @@ fn held_work_waits_for_the_next_screenshot_draw_instead_of_pulling_the_wakeup_ea
                 st.upload.last_batch_at_ms = Some(T0 - 1_000);
             });
             s.queue_upload(dev("batch held by the lock"));
-            // Hashed while unlocked; the batch interval ends at T0 + 59 s.
+            // Queued while unlocked; the batch interval ends at T0 + 59 s.
             s.at_t(T0).tick();
             s.platform.set_locked_or_screensaver(true);
             s.at_t(T0 + 70_000);
@@ -191,10 +173,10 @@ fn held_work_waits_for_the_next_screenshot_draw_instead_of_pulling_the_wakeup_ea
             s.queue_upload(dev("batch with nowhere to go"));
             s
         }),
-        ("pending hashes with no device credentials", {
+        ("queued events with no device credentials", {
             let mut s = Scenario::authenticated();
             s.with_state_mut(|st| st.screenshot.next_screenshot_at_ms = Some(draw));
-            s.queue_upload(dev("hash with no credentials"));
+            s.queue_upload(dev("event with no credentials"));
             s.with_state_mut(|st| st.upload.device_credentials = None);
             s
         }),
@@ -205,7 +187,7 @@ fn held_work_waits_for_the_next_screenshot_draw_instead_of_pulling_the_wakeup_ea
         scenario.at_t(now).tick();
 
         let state = scenario.state();
-        let held = state.upload.pending_hash_events.len() + state.upload.pending_batch_events.len();
+        let held = state.upload.pending_batch_events.len();
         if held == 0 {
             failures.push(format!("{name}: precondition failed, nothing was held"));
         }
@@ -305,17 +287,21 @@ fn a_forced_capture_while_locked_takes_no_screenshot_but_still_flushes_the_batch
     );
 }
 
-// CORE-021: tick_once with a forced capture honors the locked gate the same way.
+// CORE-021: a forced capture with no loop honors the locked gate the same way.
 #[test]
-fn a_forced_tick_once_while_locked_takes_no_screenshot_but_still_flushes_the_batch() {
+fn a_forced_capture_without_a_loop_while_locked_takes_no_screenshot_but_still_flushes_the_batch() {
     let mut scenario = scenario_with_a_batch_waiting();
     scenario.platform.set_locked_or_screensaver(true);
 
     scenario.at_t(T0 + 2_000);
-    scenario.daemon.tick_once_forced();
+    let reply = scenario.daemon.handle_once(Request::ForceCapture);
 
     assert_eq!(scenario.platform.take_call_count(), 0);
     assert_eq!(scenario.api.state().batch_uploads.len(), 1);
+    match reply {
+        Reply::Captured { outcome, .. } => assert_eq!(outcome, "not_captured"),
+        other => panic!("expected Captured, got {other:?}"),
+    }
 }
 
 // CORE-021: nothing is captured while logged out, forced or not.

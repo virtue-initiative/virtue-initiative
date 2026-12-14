@@ -16,7 +16,7 @@ Start with the narrowest check that can fail, and widen once it passes.
    which areas changed since `staging` (including uncommitted files), runs the same commands
    CI runs for each, in parallel, and prints one line per passing command and the end of the
    output for a failing one. `just check --list` shows what it would run; `just check web api`
-   runs named areas. A branch touching the API, web app, hash server and Rust core takes about
+   runs named areas. A branch touching the API, web app and Rust core takes about
    3 minutes.
 4. **See it run**, for anything a user would notice (see below).
 
@@ -29,7 +29,6 @@ Times are warm runs on a Linux dev machine, after the first build.
 | `api/`         | `bun run test -- test/devices.test.ts` (5s)                       | `bun run test` (40s); `typecheck` 2s                                       |
 | `web/`         | `bun run test -- src/utils/api/crypto.test.ts` (5s)               | `bun run test` (12s); `typecheck` 3s                                       |
 | `client/core/` | `cargo test -p virtue-core --features testing --test tamper` (5s) | `cargo test -p virtue-core --features testing --tests` (50s); `clippy` 15s |
-| `hash-server/` | `cargo test --test integration`                                   | `cargo test`                                                               |
 | Specs and docs |                                                                   | `just spec-check`, `just doc-check` (under a second each)                  |
 
 - **Filter TypeScript tests by file, not by name.** `bun run test -- -t API-038` still starts

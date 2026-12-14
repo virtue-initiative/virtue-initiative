@@ -10,7 +10,7 @@ use hpke::{
     kem::{Kem as KemTrait, X25519HkdfSha256, XWing},
     setup_sender,
 };
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 
 use crate::error::{CoreError, CoreResult};
 use crate::model::{BatchRecipient, HashParams, LogEntry};
@@ -121,13 +121,9 @@ pub fn encode_batch_event(event: &LogEntry) -> CoreResult<Vec<u8>> {
     Ok(rmp_serde::to_vec_named(event)?)
 }
 
-pub fn compute_event_hash(encoded_event: &[u8]) -> [u8; 32] {
-    Sha256::digest(encoded_event).into()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{CryptoEngine, compute_event_hash, derive_password_auth};
+    use super::{CryptoEngine, derive_password_auth};
     use crate::model::{BatchRecipient, HashParams};
     use aes_gcm::Aes256Gcm;
     use aes_gcm::Nonce;
@@ -208,16 +204,6 @@ mod tests {
         let out1 = derive_password_auth("password1", b"user@example.com", &params).expect("call 1");
         let out2 = derive_password_auth("password2", b"user@example.com", &params).expect("call 2");
         assert_ne!(out1, out2);
-    }
-
-    // BATCH-006: the content hash.
-    #[test]
-    fn compute_event_hash_is_deterministic() {
-        let h1 = compute_event_hash(b"hello");
-        let h2 = compute_event_hash(b"hello");
-        assert_eq!(h1, h2);
-        let h3 = compute_event_hash(b"world");
-        assert_ne!(h1, h3);
     }
 
     // BATCH-005: wrapping the batch key for a recipient.

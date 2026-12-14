@@ -36,7 +36,6 @@ vi.mock('../../utils/cache/client', () => ({
     refetch: vi.fn(),
     clearCache: vi.fn().mockResolvedValue(undefined),
     getEventImage: vi.fn().mockResolvedValue(null),
-    getDeviceBatchEndTimes: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -50,7 +49,6 @@ function log(id: string, type: string, risk: number, data: FeedLog['data'] = {})
     type,
     data,
     risk,
-    batch_status: 'verified',
     source: 'batch',
   };
 }

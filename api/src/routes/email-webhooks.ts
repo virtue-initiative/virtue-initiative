@@ -13,6 +13,7 @@ import { EMAIL_TOKEN_TAG } from '../lib/email';
 import { NEWSLETTER_SES_CONFIG_SET, unsubscribeNewsletterEmails } from '../lib/newsletter';
 import { isSnsUrl, parseTopicArnAllowlist, snsMessageSchema, verifySnsSignature } from '../lib/sns';
 import { Env, Variables } from '../types/bindings';
+import { apiError, invalidRequest } from '../lib/errors';
 
 const emailWebhooks = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -60,21 +61,33 @@ function extractComplaintOrBounceEmails(message: string) {
 emailWebhooks.post('/email/sns', async (c) => {
   const parsed = snsMessageSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
-    return c.json({ error: 'Invalid request data', details: z.treeifyError(parsed.error) }, 400);
+    return invalidRequest(c, parsed.error);
   }
   const body = parsed.data;
 
   // API-041: only allowlisted topics, and only messages SNS itself signed.
   if (!parseTopicArnAllowlist(c.env.SNS_TOPIC_ARNS).includes(body.TopicArn)) {
-    return c.json({ error: 'Unknown SNS topic' }, 403);
+    return apiError(c, {
+      code: 'invalid_sns_topic',
+      error: 'The SNS topic is not allowed. Check the server configuration.',
+      status: 403,
+    });
   }
   if (!(await verifySnsSignature(body))) {
-    return c.json({ error: 'Invalid SNS signature' }, 403);
+    return apiError(c, {
+      code: 'invalid_sns_signature',
+      error: 'The SNS signature is not valid. Check the message and try again.',
+      status: 403,
+    });
   }
 
   if (body.Type === 'SubscriptionConfirmation') {
     if (!body.SubscribeURL || !isSnsUrl(body.SubscribeURL)) {
-      return c.json({ error: 'Invalid SubscribeURL' }, 403);
+      return apiError(c, {
+        code: 'invalid_subscribe_url',
+        error: 'The subscription URL is not valid. Check the message and try again.',
+        status: 403,
+      });
     }
     await fetch(body.SubscribeURL, { redirect: 'manual' });
     return c.json({ ok: true, subscribed: true });

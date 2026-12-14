@@ -23,7 +23,7 @@ final class WebAppLinkTests: XCTestCase {
     func testReadsTheWebAppFromStatus() {
         let json = """
             {"is_authenticated":true,"is_running":true,"pending_request_count":0,
-             "web_app_url":"https://virtue.example.org"}
+             "headline":"active","web_app_url":"https://virtue.example.org"}
             """
         let status = CoreServiceStatus.decode(fromJson: json)
         XCTAssertEqual(status?.webAppUrl, "https://virtue.example.org")

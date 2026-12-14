@@ -36,7 +36,6 @@ vi.mock('./utils/cache/client', () => ({
       );
     },
     getDeviceLastUploads: async () => ({}),
-    getDeviceBatchEndTimes: async () => [],
 
     getEventImage: async () => null,
     deleteDeviceData: async () => {},

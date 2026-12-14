@@ -40,6 +40,40 @@ virtue_android_version_code() {
   virtue_version_property "ANDROID_VERSION_CODE"
 }
 
+# The version code a build gets, which Android and Google Play order installs by
+# (docs/releasing.md, "Versions"). A stable build gets ANDROID_VERSION_CODE x 1000.
+# A dev build sits between the last release and the next one: (ANDROID_VERSION_CODE - 1)
+# x 1000, plus 1 for the commit that set ANDROID_VERSION_CODE and 1 more for each
+# commit since. So every staging build can go to Play's internal testing without
+# using up the release's code. Needs the history back to that commit.
+virtue_android_build_version_code() {
+  if [[ -n "${VIRTUE_ANDROID_BUILD_VERSION_CODE:-}" ]]; then
+    printf '%s\n' "${VIRTUE_ANDROID_BUILD_VERSION_CODE}"
+    return 0
+  fi
+
+  local code
+  code="$(virtue_android_version_code)"
+  if [[ "$(virtue_release_channel)" == "stable" ]]; then
+    printf '%s\n' "$(( code * 1000 ))"
+    return 0
+  fi
+
+  local bump
+  bump="$(git -C "${VIRTUE_REPO_ROOT}" log -1 --format=%H -G'^ANDROID_VERSION_CODE=' -- client/version.properties 2>/dev/null || true)"
+  if [[ -z "${bump}" ]]; then
+    echo "Can't find the commit that set ANDROID_VERSION_CODE. Is this a shallow clone?" >&2
+    return 1
+  fi
+  local since
+  since="$(git -C "${VIRTUE_REPO_ROOT}" rev-list --count "${bump}..HEAD")"
+  if (( since > 998 )); then
+    echo "${since} commits since ANDROID_VERSION_CODE changed, more than a dev version code can count. Bump the version." >&2
+    return 1
+  fi
+  printf '%s\n' "$(( (code - 1) * 1000 + since + 1 ))"
+}
+
 virtue_apple_build_number() {
   virtue_version_property "APPLE_BUILD_NUMBER"
 }
@@ -174,6 +208,7 @@ virtue_mac_bundle_version() {
 virtue_print_env() {
   printf 'VIRTUE_BASE_VERSION=%s\n' "$(virtue_base_version)"
   printf 'VIRTUE_ANDROID_VERSION_CODE=%s\n' "$(virtue_android_version_code)"
+  printf 'VIRTUE_ANDROID_BUILD_VERSION_CODE=%s\n' "$(virtue_android_build_version_code)"
   printf 'VIRTUE_APPLE_BUILD_NUMBER=%s\n' "$(virtue_apple_build_number)"
   printf 'VIRTUE_BUILD_DATE=%s\n' "$(virtue_build_date)"
   printf 'VIRTUE_GIT_SHORT_HASH=%s\n' "$(virtue_git_short_hash)"

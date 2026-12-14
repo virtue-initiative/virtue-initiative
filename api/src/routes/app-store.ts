@@ -61,7 +61,9 @@ appStore.post('/app-store/notifications', async (c) => {
     return c.json({ ok: true });
   }
   if (typeof appData.signedAppTransactionInfo !== 'string') {
-    return c.json({ error: 'Missing app transaction' }, 400);
+    // Apple retries any other status for days, and a retry cannot add it.
+    console.warn('RESCIND_CONSENT without signedAppTransactionInfo', payload.notificationUUID);
+    return c.json({ ok: true });
   }
 
   const appTransaction = await verifyAppStoreJws(appData.signedAppTransactionInfo, rootSha256);

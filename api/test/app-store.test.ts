@@ -14,7 +14,6 @@ import {
   TEST_APP_STORE_UNMARKED_LEAF_PRIVATE_KEY,
 } from './app-store-test-keys';
 import { authHeaders, BASE, clearDB, createDeviceForUser, signupAndGetCookie } from './helpers';
-import { installHashServerMock } from './hash-server-mock';
 
 const BUNDLE_ID = 'org.virtueinitiative.virtueios';
 const APP_TRANSACTION_ID = '2000000123456789';
@@ -97,7 +96,6 @@ async function deviceStatus(cookie: string, deviceId: string) {
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -290,6 +288,16 @@ describe('POST /app-store/notifications (API-072)', () => {
     const replay = await postNotification(signedPayload);
     expect(await replay.json()).toEqual({ ok: true, devices: 0 });
     expect(await deviceStatus(cookie, again.id)).not.toBe('logged_out');
+  });
+
+  it('acknowledges a RESCIND_CONSENT with no app transaction instead of making Apple retry', async () => {
+    const { cookie, iphone } = await registerIphone('no-transaction@example.com');
+    const payload = await rescindConsentPayload();
+    delete (payload.appData as { signedAppTransactionInfo?: string }).signedAppTransactionInfo;
+    const res = await postNotification(await signJws(payload));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(await deviceStatus(cookie, iphone.id)).not.toBe('logged_out');
   });
 
   it('ignores a RESCIND_CONSENT from the other App Store environment', async () => {

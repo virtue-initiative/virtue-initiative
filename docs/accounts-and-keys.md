@@ -11,19 +11,18 @@ This page shows how the steps connect and where each one lives in the code.
 
 ## The pieces
 
-| Name                       | What it is                                                                         | Where it lives                                           |
-| -------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Password salt              | Random bytes chosen at signup, fed to Argon2id with the password                   | Server (`users`), returned by `GET /user/login-material` |
-| `password_auth`            | `HKDF("auth", Argon2id(password))`, which the client sends to authenticate         | Sent on login; the server stores its SHA-256             |
-| Password wrapping key      | `HKDF("key", Argon2id(password))`, an AES key that encrypts the private keys       | The browser's `localStorage`                             |
-| Key pairs                  | An X25519 pair and an X-Wing pair, one of each per account                         | Public keys on the server, in the clear                  |
-| `encrypted_priv_key`       | The X25519 private key, encrypted with the password wrapping key                   | Server (`users`)                                         |
-| `encrypted_xwing_priv_key` | The X-Wing private key (a 32-byte seed), encrypted the same way                    | Server (`users`)                                         |
-| Device `wrapping_keys`     | The public keys a device encrypts batch keys for: the owner's and each partner's   | Device settings (API-002 `DeviceSettings`)               |
-| Batch key                  | A fresh AES-256 key for one batch                                                  | Stored wrapped for each reader, in `access_keys`         |
-| Web refresh token          | An opaque session token, valid for a year                                          | `refresh_token` cookie                                   |
-| Device refresh token       | An opaque token with a 1,000-year lifetime                                         | The device's `event_state.json`                          |
-| Hash token                 | A 2-hour JWT the device uses to post event hashes to the hash server (HASH- specs) | The device's `event_state.json`                          |
+| Name                       | What it is                                                                       | Where it lives                                           |
+| -------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Password salt              | Random bytes chosen at signup, fed to Argon2id with the password                 | Server (`users`), returned by `GET /user/login-material` |
+| `password_auth`            | `HKDF("auth", Argon2id(password))`, which the client sends to authenticate       | Sent on login; the server stores its SHA-256             |
+| Password wrapping key      | `HKDF("key", Argon2id(password))`, an AES key that encrypts the private keys     | The browser's `localStorage`                             |
+| Key pairs                  | An X25519 pair and an X-Wing pair, one of each per account                       | Public keys on the server, in the clear                  |
+| `encrypted_priv_key`       | The X25519 private key, encrypted with the password wrapping key                 | Server (`users`)                                         |
+| `encrypted_xwing_priv_key` | The X-Wing private key (a 32-byte seed), encrypted the same way                  | Server (`users`)                                         |
+| Device `wrapping_keys`     | The public keys a device encrypts batch keys for: the owner's and each partner's | Device settings (API-002 `DeviceSettings`)               |
+| Batch key                  | A fresh AES-256 key for one batch                                                | Stored wrapped for each reader, in `access_keys`         |
+| Web refresh token          | An opaque session token, valid for a year                                        | `refresh_token` cookie                                   |
+| Device refresh token       | An opaque token with a 1,000-year lifetime                                       | The device's `event_state.json`                          |
 
 > Note: "wrapping key" means two different things in this repo. In the web app
 > (`web/src/utils/api/session.ts`) it is the AES key that comes from the password and encrypts the

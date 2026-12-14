@@ -136,6 +136,8 @@ if [[ $RUN -eq 1 && ("$PLATFORM" != "ios" || "$DESTINATION" != "simulator") ]]; 
 fi
 command -v clang >/dev/null || die "clang not found"
 command -v rsync >/dev/null || die "rsync not found"
+command -v bun >/dev/null || die "bun not found"
+cargo about --version >/dev/null 2>&1 || die "cargo-about not found (cargo install --locked cargo-about --features cli)"
 
 if [[ -z "$ARCH" ]]; then
   if [[ "$PLATFORM" == "ios" && "$DESTINATION" == "device" ]]; then
@@ -226,6 +228,11 @@ if [[ $RUST_ONLY -eq 1 ]]; then
   echo "Rust built in $TARGET_ROOT."
   exit 0
 fi
+
+# The notices for the Rust crates (CLIENT-038). The Mac's build puts them in the
+# app, with Sparkle's license for macOS.
+echo "Writing the third party notices..."
+logged bun "$REPO_ROOT/scripts/notices.ts" "$([[ "$PLATFORM" == "mac" ]] && echo macos || echo ios)"
 
 echo "Copying to $HOST..."
 mac "mkdir -p $BUILD_DIR/client && echo $(printf '%q' "$REPO_ROOT") > $BUILD_DIR/source"

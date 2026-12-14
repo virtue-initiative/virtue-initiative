@@ -13,15 +13,12 @@ const MODES = {
     bucket: 'app-bucket',
     routes: ['api.virtueinitiative.org/*', 'app.virtueinitiative.org/api/*'],
     vars: {
-      JWT_PUBLIC_KEY:
-        '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqscGXAACNQeQfhFi3eTH61Wy9NWAGBg+ne8KDqPHTAg=\n-----END PUBLIC KEY-----',
       R2_URL: 'https://r2.virtueinitiative.org',
       APP_URL: 'https://app.virtueinitiative.org',
       // API-072: only App Store downloads. TestFlight and App Review builds are Sandbox, even
       // the ones that talk to this API, so their notifications are ignored here.
       APP_STORE_ENVIRONMENT: 'Production',
       LANDING_URL: 'https://virtueinitiative.org',
-      HASH_SERVER_URL: 'https://hash.virtueinitiative.org',
       SNS_TOPIC_ARNS:
         'arn:aws:sns:us-east-1:599243104123:virtue-ses-bounces,arn:aws:sns:us-east-1:599243104123:virtue-ses-complaints,arn:aws:sns:us-east-1:599243104123:virtue-newsletter-events',
     },
@@ -33,13 +30,10 @@ const MODES = {
     bucket: 'staging-app-bucket',
     routes: ['staging.app.virtueinitiative.org/api/*'],
     vars: {
-      JWT_PUBLIC_KEY:
-        '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARCen2jsj53qDZBVcGdZ0pe7JCiREYC3B9ni3dC0uTSY=\n-----END PUBLIC KEY-----',
       R2_URL: 'https://staging.r2.virtueinitiative.org',
       APP_URL: 'https://staging.app.virtueinitiative.org',
       APP_STORE_ENVIRONMENT: 'Sandbox',
       LANDING_URL: 'https://staging.virtueinitiative.org',
-      HASH_SERVER_URL: 'https://staging-hash.virtueinitiative.org',
       SNS_TOPIC_ARNS:
         'arn:aws:sns:us-east-1:599243104123:virtue-ses-bounces,arn:aws:sns:us-east-1:599243104123:virtue-ses-complaints,arn:aws:sns:us-east-1:599243104123:virtue-newsletter-events',
     },
@@ -50,8 +44,6 @@ const MODES = {
 const ACCOUNT_ID = '5bf62eb0ef0229b690dfeb2513b5bd54';
 
 const SHARED_VARS = {
-  JWT_ACCESS_EXPIRY: '15m',
-  JWT_REFRESH_EXPIRY: '7d',
   API_BASE_PATH: '/api',
   APP_NAME: 'Virtue Initiative',
   AWS_SES_REGION: 'us-east-1',

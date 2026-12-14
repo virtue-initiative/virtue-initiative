@@ -13,8 +13,9 @@ Virtue needs Android 11 or later. It is not in the Play Store yet, so you instal
    ![The "Install unknown apps" screen for Chrome, with "Allow from this source" highlighted](/images/android-setup/install-allow-source.webp)
 7. Tap **Install**, then tap **Open**.
    ![Android asking "Do you want to install this app?", with "Install" highlighted](/images/android-setup/install-confirm.webp)
-8. Tap **Allow** when Virtue asks to run in the background and to send notifications. You need to allow notifications before you can sign in.
-9. Turn on Accessibility for Virtue using the steps below. The app shows the same steps with screenshots for your phone.
+8. If Virtue shows how it uses Accessibility, read it and tap **Agree**.
+9. Tap **Request permissions** and allow notifications. You need to allow them before you can sign in. Then let Virtue run in the background. If Android opens a list of apps, tap **Virtue** and allow unrestricted battery use.
+10. Turn on Accessibility for Virtue using the steps below. The app shows the same steps with screenshots for your phone.
 
 <div class="android-guide" data-android-guide>
 <label class="android-guide-version">
@@ -33,7 +34,7 @@ Virtue needs Android 11 or later. It is not in the Play Store yet, so you instal
 <p data-min="13">Android blocks Accessibility access for apps installed from a downloaded file. The first three steps unlock it.</p>
 <ol>
 <li>
-Open <strong>Settings</strong>, then <strong>Accessibility</strong>. You can also tap <strong>Open Accessibility settings</strong> in the Virtue app. Under <strong><span data-max="11">Downloaded services</span><span data-min="12">Downloaded apps</span></strong>, tap <strong>Virtue Screen Monitor</strong>.<span data-min="13"> It is grayed out, which is expected.</span>
+Open <strong>Settings</strong>, then <strong>Accessibility</strong>. You can also tap <strong>Open Accessibility settings</strong> in the Virtue app. Under <strong><span data-max="11">Downloaded services</span><span data-min="12">Downloaded apps</span></strong><span data-min="12"> (<strong>Installed apps</strong> on some phones)</span>, tap <strong>Virtue Screen Monitor</strong>.<span data-min="13"> It is grayed out, which is expected.</span>
 <img data-max="11" src="/images/android-setup/a11y_list_v11.webp" alt="Accessibility settings on Android 11, with Virtue Screen Monitor highlighted under Downloaded services">
 <img data-min="12" data-max="12" src="/images/android-setup/a11y_list_v12.webp" alt="Accessibility settings on Android 12, with Virtue Screen Monitor highlighted under Downloaded apps">
 <img data-min="13" data-max="14" src="/images/android-setup/a11y_list_v13.webp" alt="Accessibility settings on Android 13, with the grayed-out Virtue Screen Monitor highlighted">
@@ -72,18 +73,23 @@ Tap <strong>Allow</strong> to let Virtue capture screenshots.
 </ol>
 </div>
 
-10. Go back to the Virtue app and sign in with your account.
-11. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them from the logs page on the website.
+11. Go back to the Virtue app and sign in with your account.
+12. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them from the logs page on the website.
 
 ## Updates
 
-Virtue checks for new versions on its own and downloads them over Wi-Fi.
+Version 0.1.11 and later do not update themselves when installed from this page. Version 0.1.10 and earlier still do, and will update to 0.1.11.
 
-1. When an update is ready, tap the **Virtue update available** notification. You can also tap **Install update** in the Virtue app.
-2. The first time, Android says your phone is not allowed to install unknown apps from this source. Tap **Settings**, then turn on **Allow from this source**. On Android 11, go back afterward.
-3. Tap **Update**.
+To move from 0.1.10 or earlier to 0.1.11:
 
-On Android 12 and later, Virtue installs later updates by itself. On Android 11, repeat the last step for each update.
+1. Tap the **Virtue update available** notification when it appears. You can also tap **Install update** in the Virtue app.
+2. If Android says your phone is not allowed to install unknown apps from this source, tap **Settings**, then turn on **Allow from this source**. On Android 11, go back afterward.
+3. Tap **Update**. Android may skip these steps and install the update by itself.
+
+To update from 0.1.11 on:
+
+1. On your phone, download the newest [Android `.apk` file]({ANDROID_DOWNLOAD}).
+2. Open the file and tap **Update**. Your sign-in and settings are kept.
 
 ## Usage
 

@@ -13,8 +13,9 @@ Virtue for a good reason, such as replacing the device, tell your partners first
 ## Remove the app
 
 - **Windows**: follow the uninstall steps on the [download page](/download#windows).
-- **Mac**: open Virtue and click **Stop Monitoring & Quit**, which tells your partners. Then drag
-  Virtue from your Applications folder to the Trash.
+- **Mac**: open Virtue and click **Stop Monitoring & Quit**, which tells your partners. If
+  monitoring is already paused, choose **Quit** from the Virtue icon in the menu bar instead. Then
+  drag Virtue from your Applications folder to the Trash.
 - **Linux**: run `sudo apt remove virtue`.
 - **Android**: touch and hold the Virtue icon, then tap **Uninstall**.
 - **iPhone and iPad**: touch and hold the Virtue icon, then tap **Remove App**.

@@ -12,6 +12,9 @@ struct ReportIssueView: View {
     @State private var includeLogs = true
     @State private var isSending = false
     @State private var errorText: String?
+    @State private var showNoEmailWarning = false
+    @State private var escapeMonitor: Any?
+    @FocusState private var emailFocused: Bool
 
     var body: some View {
         ScrollView {
@@ -43,6 +46,7 @@ struct ReportIssueView: View {
 
                 TextField("Contact email (optional)", text: $contactEmail)
                     .textFieldStyle(.plain)
+                    .focused($emailFocused)
                     .font(.system(size: 14))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -85,11 +89,39 @@ struct ReportIssueView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
         }
+        .alert(
+            "We can't reply to you without your email address.",
+            isPresented: $showNoEmailWarning
+        ) {
+            Button("Add Email", role: .cancel) { addEmail() }
+                // Return must not send a report nobody can reply to.
+                .keyboardShortcut(.defaultAction)
+            Button("Send Anyway") { submit() }
+        }
+        // The default shortcut takes Esc away from the cancel button, so handle it here.
+        .onChange(of: showNoEmailWarning) { shown in
+            if let escapeMonitor {
+                NSEvent.removeMonitor(escapeMonitor)
+            }
+            escapeMonitor = nil
+            guard shown else { return }
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53 else { return event }
+                showNoEmailWarning = false
+                addEmail()
+                return nil
+            }
+        }
         .onAppear {
             if contactEmail.isEmpty {
                 contactEmail = coordinator.accountEmail ?? ""
             }
         }
+    }
+
+    private func addEmail() {
+        // Focus does not take while the alert is still up.
+        DispatchQueue.main.async { emailFocused = true }
     }
 
     /// The system checkbox ignores `.tint` and stays system blue, so draw one
@@ -127,12 +159,23 @@ struct ReportIssueView: View {
     }
 
     private func send() {
-        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedMessage.isEmpty else {
+        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorText = "Please describe the issue."
             return
         }
+        // Signed out with no email, there is no one to reply to (CLIENT-016).
+        // Read from disk: the coordinator's flag is stale while the daemon is down.
+        if contactEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !NativeBridge.isLoggedIn()
+        {
+            showNoEmailWarning = true
+            return
+        }
+        submit()
+    }
 
+    private func submit() {
+        let trimmedMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedEmail = contactEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         errorText = nil
         isSending = true

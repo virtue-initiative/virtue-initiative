@@ -11,21 +11,11 @@ import {
   uuidToBytes,
   publicKeyFor,
 } from './helpers';
-import {
-  bearer,
-  cookieOnly,
-  decodeJwt,
-  expireDeviceSessions,
-  recordBounce,
-  snapshot,
-} from './auth-helpers';
-import { TEST_JWT_PUBLIC_KEY } from './jwt-test-keys';
-import { getHashState, installHashServerMock, seedHashState } from './hash-server-mock';
+import { bearer, cookieOnly, expireDeviceSessions, recordBounce, snapshot } from './auth-helpers';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -56,18 +46,6 @@ function logout(token: string) {
   return SELF.fetch(`${BASE}/d/logout`, { method: 'POST', headers: bearer(token) });
 }
 
-async function verifiesWithTestKey(jwt: string) {
-  const [header, payload, signature] = jwt.split('.') as [string, string, string];
-  const spki = Buffer.from(TEST_JWT_PUBLIC_KEY.replace(/-----[^-]+-----|\s/g, ''), 'base64');
-  const key = await crypto.subtle.importKey('spki', spki, { name: 'Ed25519' }, false, ['verify']);
-  return crypto.subtle.verify(
-    'Ed25519',
-    key,
-    Buffer.from(signature, 'base64url'),
-    new TextEncoder().encode(`${header}.${payload}`),
-  );
-}
-
 describe('POST /d/device (API-035)', () => {
   it('registers a device and returns a device refresh token and the device settings (API-035)', async () => {
     const { userId } = await signupAndGetCookie(EMAIL);
@@ -83,14 +61,11 @@ describe('POST /d/device (API-035)', () => {
       name: 'Work Laptop',
       platform: 'windows',
       wrapping_keys: [{ user_id: userId, pub_key: await publicKeyFor(EMAIL) }],
-      hash_base_url: expect.stringMatching(/^https:\/\//),
+      // API-076: where this request reached the server, and a token that means nothing.
+      hash_base_url: BASE,
+      hash_token: 'unused',
       feature_flags: [],
     });
-
-    const claims = decodeJwt(body.settings.hash_token);
-    expect(claims).toMatchObject({ type: 'device', sub: body.settings.id });
-    expect((claims.exp as number) - (claims.iat as number)).toBe(2 * 60 * 60);
-    expect(await verifiesWithTestKey(body.settings.hash_token)).toBe(true);
   });
 
   it('returns settings that match what GET /d/device returns for the new token (API-035)', async () => {
@@ -172,6 +147,7 @@ describe('POST /d/device (API-035)', () => {
     const sent = (await listEmailDeliveries()).slice(before);
     expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([['email_verification', EMAIL]]);
     expect(await res.json()).toEqual({
+      code: 'email_unverified',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
   });
@@ -235,7 +211,7 @@ describe('GET /d/device (API-036)', () => {
     }
   });
 
-  it('answers the hash-server JWT it minted with 401 (API-036)', async () => {
+  it('answers the placeholder hash token it minted with 401 (API-036)', async () => {
     await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL);
     expect((await getSettings(device.token)).status).toBe(401);
@@ -249,7 +225,7 @@ describe('GET /d/device (API-036)', () => {
     expect((await getSettings(device.refresh_token)).status).toBe(401);
   });
 
-  it('returns DeviceSettings with a fresh 2 hour hash-server token for this device (API-036)', async () => {
+  it('returns DeviceSettings for this device (API-036)', async () => {
     const { userId } = await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL, 'password123', 'Desk', 'macos');
     await createDeviceForUser(EMAIL, 'password123', 'Other', 'linux');
@@ -262,15 +238,11 @@ describe('GET /d/device (API-036)', () => {
       name: 'Desk',
       platform: 'macos',
       wrapping_keys: [{ user_id: userId, pub_key: await publicKeyFor(EMAIL) }],
-      hash_base_url: expect.stringMatching(/^https:\/\//),
+      hash_base_url: BASE,
+      hash_token: 'unused',
       feature_flags: [],
+      dns_filter_domain: null,
     });
-
-    const claims = decodeJwt(settings.hash_token);
-    expect(claims).toMatchObject({ type: 'device', sub: device.id });
-    expect((claims.exp as number) - (claims.iat as number)).toBe(2 * 60 * 60);
-    expect(Math.abs((claims.iat as number) * 1000 - Date.now())).toBeLessThan(60_000);
-    expect(await verifiesWithTestKey(settings.hash_token)).toBe(true);
   });
 
   it('reflects a rename made by the owner (API-036)', async () => {
@@ -353,14 +325,10 @@ describe('POST /d/logout (API-037)', () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const first = await createDeviceForUser(EMAIL, 'password123', 'First', 'linux');
     const second = await createDeviceForUser(EMAIL, 'password123', 'Second', 'linux');
-    seedHashState(first.id, { hash: '09'.repeat(32), seq: 3, last_received: 1 });
-    seedHashState(second.id, { hash: '0a'.repeat(32), seq: 4, last_received: 2 });
 
     expect((await logout(first.refresh_token)).status).toBe(204);
 
     expect((await getSettings(second.refresh_token)).status).toBe(200);
-    expect(getHashState(first.id)).toMatchObject({ seq: 0, hash: '0'.repeat(64) });
-    expect(getHashState(second.id)).toMatchObject({ seq: 4 });
 
     const list = (await (
       await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) })

@@ -7,6 +7,6 @@ class VirtueApp : Application() {
         super.onCreate()
         NativeBridge.ensureInitialized(this)
         AccessibilitySetupGuide.recordInstallSource(this)
-        AppUpdater.schedule(this)
+        RetiredUpdater.cleanUp(this)
     }
 }

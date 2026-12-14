@@ -81,12 +81,6 @@ APP_URL=https://<web-tunnel-host>
 R2_URL=https://<api-tunnel-host>/r2
 ```
 
-Leave this value alone unless you know you need something different:
-
-```env
-HASH_SERVER_URL=http://127.0.0.1:8787
-```
-
 ## Restart after env changes
 
 After editing the env files, restart both dev servers.

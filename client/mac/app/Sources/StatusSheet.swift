@@ -79,8 +79,11 @@ struct StatusDetailsView: View {
         case .needsScreenRecording: return "Allow Screen Recording to start monitoring."
         case .signedOut: return "Log in to start monitoring."
         case .stopped: return stopMessage ?? "The background service is not running."
+        case .needsAttention: return "Recent screenshot captures failed."
+        case .paused:
+            return "Monitoring is paused. Choose Resume Monitoring to start again."
         case .active: return "Everything is working. Screenshots are being taken and uploaded."
-        case .starting:
+        case .waiting:
             return coordinator.daemonStatus == .running
                 ? "Waiting for the first screenshot."
                 : "Waiting for the background service to start."
@@ -122,7 +125,7 @@ struct StatusDetailsView: View {
             }
             RowDivider()
             if let status {
-                let waiting = (status.pendingHashCount ?? 0) + (status.pendingBatchCount ?? 0)
+                let waiting = status.pendingBatchCount ?? 0
                 StatusRow(
                     kind: coordinator.loggedIn ? .good : .neutral, label: "Waiting to upload",
                     value: "\(waiting)")
@@ -175,46 +178,31 @@ struct StatusDetailsView: View {
     }
 
     private var advanced: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { showAdvanced.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Advanced")
-                        .font(.system(size: 14, weight: .medium))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .rotationEffect(.degrees(showAdvanced ? 180 : 0))
+        DisclosureGroup(isExpanded: $showAdvanced) {
+            RowGroup {
+                ForEach(Array(advancedRows.enumerated()), id: \.offset) { index, row in
+                    if index > 0 { RowDivider() }
+                    StatusRow(kind: nil, label: row.label, value: row.value)
                 }
-                .foregroundStyle(VirtueBrand.textMuted)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointingHandCursor()
-            .accessibilityLabel(showAdvanced ? "Hide Advanced" : "Show Advanced")
-
-            if showAdvanced {
-                RowGroup {
-                    ForEach(Array(advancedRows.enumerated()), id: \.offset) { index, row in
-                        if index > 0 { RowDivider() }
-                        StatusRow(kind: nil, label: row.label, value: row.value)
+                RowDivider()
+                HStack {
+                    Button("Reveal Logs") {
+                        NSWorkspace.shared.activateFileViewerSelecting([
+                            coordinator.logDirectory
+                        ])
                     }
-                    RowDivider()
-                    HStack {
-                        Button("Reveal Logs") {
-                            NSWorkspace.shared.activateFileViewerSelecting([
-                                coordinator.logDirectory
-                            ])
-                        }
-                        .buttonStyle(VirtueButtonStyle())
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                    .buttonStyle(VirtueButtonStyle())
+                    Spacer()
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
+            .padding(.top, 8)
+        } label: {
+            Text("Advanced")
+                .font(.system(size: 14, weight: .medium))
         }
+        .disclosureGroupStyle(AccordionStyle())
     }
 
     private var advancedRows: [(label: String, value: String)] {
@@ -224,12 +212,10 @@ struct StatusDetailsView: View {
             ("Last upload", coordinator.formatStatusTimestamp(status?.lastBatchAtMs)),
             ("Device ID", coordinator.deviceId),
             ("API URL", status?.apiBaseUrl ?? "<unknown>"),
-            ("Hash base URL", status?.hashBaseUrl ?? "<default>"),
             ("Capture interval", status?.captureIntervalSeconds.map { "\($0)s" } ?? "<unknown>"),
             ("Batch window", status?.batchWindowSeconds.map { "\($0)s" } ?? "<unknown>"),
             ("Build", coordinator.buildLabel),
             ("Background service state", daemonStatusLabel),
-            ("Waiting for hash", String(status?.pendingHashCount ?? 0)),
             ("Waiting in batch", String(status?.pendingBatchCount ?? 0)),
             ("Pending requests", String(coordinator.pendingRequestCount)),
             ("Last loop", coordinator.formatStatusTimestamp(status?.lastLoopAtMs)),

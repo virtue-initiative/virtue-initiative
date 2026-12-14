@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { generateToken, verifyJWT } from '../src/lib/jwt';
 import { generatePasswordSalt, hashPasswordAuth, verifyPasswordAuth } from '../src/lib/password';
 import { assertTokenPurpose, generateOpaqueToken } from '../src/lib/tokens';
-import {
-  TEST_JWT_PRIVATE_KEY,
-  TEST_JWT_PUBLIC_KEY,
-  TEST_OTHER_JWT_PUBLIC_KEY,
-} from './jwt-test-keys';
 
 describe('Password auth hashing (API-016)', () => {
   it('hashes and verifies correct password auth material', async () => {
@@ -27,27 +21,6 @@ describe('Password auth hashing (API-016)', () => {
     expect(first).toHaveLength(16);
     expect(second).toHaveLength(16);
     expect(Buffer.from(first).equals(Buffer.from(second))).toBe(false);
-  });
-});
-
-describe('JWT tokens (API-002)', () => {
-  it('generates and verifies a server token', async () => {
-    const token = await generateToken('server', 'device-123', TEST_JWT_PRIVATE_KEY, 60);
-    const payload = await verifyJWT(token, TEST_JWT_PUBLIC_KEY);
-    expect(payload.sub).toBe('device-123');
-    expect(payload.type).toBe('server');
-  });
-
-  it('generates and verifies a device token', async () => {
-    const token = await generateToken('device', 'device-123', TEST_JWT_PRIVATE_KEY, 3600);
-    const payload = await verifyJWT(token, TEST_JWT_PUBLIC_KEY);
-    expect(payload.sub).toBe('device-123');
-    expect(payload.type).toBe('device');
-  });
-
-  it('rejects a token signed with a different public key', async () => {
-    const token = await generateToken('server', 'device-123', TEST_JWT_PRIVATE_KEY, 60);
-    await expect(verifyJWT(token, TEST_OTHER_JWT_PUBLIC_KEY)).rejects.toThrow();
   });
 });
 

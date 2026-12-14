@@ -34,6 +34,14 @@ async function createAnnouncement(cookie: string, body: Record<string, unknown>)
   return (await res.json()) as Announcement;
 }
 
+function putAnnouncement(cookie: string, id: string, body: unknown) {
+  return SELF.fetch(`${BASE}/admin/announcements/${id}`, {
+    method: 'PUT',
+    headers: authHeaders(cookie),
+    body: JSON.stringify(body),
+  });
+}
+
 function deleteAnnouncement(cookie: string, id: string) {
   return SELF.fetch(`${BASE}/admin/announcements/${id}`, {
     method: 'DELETE',
@@ -122,6 +130,51 @@ describe('Announcement admin routes (API-069, API-070, API-071)', () => {
     ).toBe(200);
   });
 
+  it('edit an announcement without changing its id or created_at (API-074)', async () => {
+    const cookie = await adminCookie();
+    const original = await createAnnouncement(cookie, { message: 'Hi' });
+    const res = await putAnnouncement(cookie, original.id, {
+      message: '  Updated  ',
+      url: 'https://virtueinitiative.org/download',
+      level: 'urgent',
+      platforms: ['linux'],
+      below_version: '0.2.0',
+    });
+    expect(res.status).toBe(200);
+    const updated = (await res.json()) as Announcement;
+    expect(updated).toEqual({
+      ...original,
+      message: 'Updated',
+      url: 'https://virtueinitiative.org/download',
+      level: 'urgent',
+      platforms: ['linux'],
+      below_version: '0.2.0',
+    });
+
+    const list = await SELF.fetch(`${BASE}/admin/announcements`, { headers: authHeaders(cookie) });
+    expect((await list.json()) as Announcement[]).toEqual([updated]);
+  });
+
+  it('validate edits and 404 for an unknown id (API-074)', async () => {
+    const cookie = await adminCookie();
+    const { id } = await createAnnouncement(cookie, { message: 'Hi' });
+    const bad = [
+      { message: '   ', level: 'info' },
+      { message: 'x'.repeat(281), level: 'info' },
+      { message: 'Hi', level: 'loud' },
+      { message: 'Hi', level: 'info', url: 'http://example.com' },
+      { message: 'Hi', level: 'info', platforms: [] },
+      { message: 'Hi', level: 'info', platforms: ['beos'] },
+      { message: 'Hi', level: 'info', below_version: '0.2.' },
+    ];
+    for (const body of bad) {
+      expect((await putAnnouncement(cookie, id, body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(
+      (await putAnnouncement(cookie, 'not-a-uuid', { message: 'Hi', level: 'info' })).status,
+    ).toBe(404);
+  });
+
   it('delete an announcement, and 404 for an unknown one (API-071)', async () => {
     const cookie = await adminCookie();
     const { id } = await createAnnouncement(cookie, { message: 'Hi' });
@@ -177,6 +230,21 @@ describe('Announcements in device settings (API-068)', () => {
     expect((await deviceAnnouncement(device.refresh_token, '0.1.9'))?.message).toBe('Hi');
     await deleteAnnouncement(cookie, id);
     expect(await deviceAnnouncement(device.refresh_token, '0.1.9')).toBeNull();
+  });
+
+  it('send an edited announcement after the cache is cleared (API-074, API-068)', async () => {
+    const cookie = await adminCookie();
+    const device = await createDeviceForUser('admin@example.com');
+    const { id } = await createAnnouncement(cookie, { message: 'Before' });
+    expect((await deviceAnnouncement(device.refresh_token, '0.1.9'))?.message).toBe('Before');
+
+    const res = await putAnnouncement(cookie, id, { message: 'After', level: 'warning' });
+    expect(res.status).toBe(200);
+    expect(await deviceAnnouncement(device.refresh_token, '0.1.9')).toEqual({
+      message: 'After',
+      url: null,
+      level: 'warning',
+    });
   });
 
   it('include it when a device registers', async () => {

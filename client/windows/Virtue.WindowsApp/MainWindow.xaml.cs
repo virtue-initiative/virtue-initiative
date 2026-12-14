@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
         Details,
         Monitors,
         Report,
+        Licenses,
     }
 
     private enum StatusKind
@@ -130,15 +131,16 @@ public sealed partial class MainWindow : Window
     private readonly Button _partnersButton = CreatePrimaryButton(string.Empty);
     private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an issue");
     private readonly Button _stopButton = CreateSecondaryButton("Stop monitoring");
+    private readonly Button _resumeButton = CreatePrimaryButton("Resume monitoring");
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
-    private readonly InfoBar _signInError = CreateErrorBar();
+    private readonly TextBlock _signInError = CreateSignInError();
     private readonly TextBox _emailTextBox = new();
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
     private readonly TextBox _serverAddressTextBox = new();
-    private readonly Button _signInAdvancedToggle = new();
+    private readonly AccordionButton _signInAdvancedToggle = new();
     private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private HyperlinkButton? _signUpLink;
     private readonly Button _signInButton = CreatePrimaryButton("Sign in");
@@ -158,11 +160,14 @@ public sealed partial class MainWindow : Window
     private readonly RowGroup _accountGroup = new();
     private readonly RowGroup _problemsGroup = new();
     private readonly RowGroup _advancedGroup = new();
-    private readonly Button _advancedToggle = new();
+    private readonly AccordionButton _advancedToggle = new();
     private readonly FontIcon _advancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private readonly Button _openLogFolderButton = CreateSecondaryButton("Open log folder");
     private readonly ScrollViewer _monitorsView = new();
     private readonly ScrollViewer _reportView = new();
+    private readonly Grid _licensesView = new();
+    private readonly ItemsRepeater _licensesList = new();
+    private bool _licensesLoaded;
     private readonly TextBox _reportMessageBox = new();
     private readonly TextBox _reportEmailBox = new();
     private readonly CheckBox _reportLogsCheckBox = new();
@@ -272,6 +277,7 @@ public sealed partial class MainWindow : Window
         _screenHost.Children.Add(BuildDetails());
         _screenHost.Children.Add(BuildMonitors());
         _screenHost.Children.Add(BuildReport());
+        _screenHost.Children.Add(BuildLicenses());
         Grid.SetRow(_screenHost, 1);
         body.Children.Add(_screenHost);
 
@@ -447,10 +453,10 @@ public sealed partial class MainWindow : Window
         // CLIENT-034: the server is chosen here and nowhere else, so it can
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
-        // Styled like the Advanced toggle in Status Details.
         var advancedLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         advancedLabel.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
         advancedLabel.Children.Add(_signInAdvancedChevron);
+        AutomationProperties.SetName(_signInAdvancedToggle, "Advanced");
         _signInAdvancedToggle.Content = advancedLabel;
         _signInAdvancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_signInAdvancedToggle);
@@ -484,12 +490,13 @@ public sealed partial class MainWindow : Window
         _signInButton.Margin = new Thickness(0, 4, 0, 0);
         _signInButton.Click += async (_, _) => await ViewModel.LoginAsync();
         _signInPanel.Children.Add(_signInButton);
+        // CLIENT-004: the error sits directly below the button, as plain red text.
+        _signInPanel.Children.Add(_signInError);
 
         var signUpLink = CreateLink("Don't have an account? Sign up", SignUpNavigateUrl);
         signUpLink.HorizontalAlignment = HorizontalAlignment.Center;
         _signUpLink = signUpLink;
         _signInPanel.Children.Add(signUpLink);
-        _signInPanel.Children.Add(_signInError);
         return _signInPanel;
     }
 
@@ -571,6 +578,8 @@ public sealed partial class MainWindow : Window
         // Partners are managed in the web app, not from this client.
         _partnersButton.Click += (_, _) => OpenInBrowser(ViewModel.WebAppUrl("/partners"));
         _reportFromHomeButton.Click += (_, _) => Navigate(Screen.Report);
+        // CLIENT-011: resumes without asking; an error shows in the home error bar.
+        _resumeButton.Click += async (_, _) => await ViewModel.ResumeMonitoringAsync();
         _stopButton.Click += async (_, _) =>
         {
             if (Application.Current is App app)
@@ -580,7 +589,7 @@ public sealed partial class MainWindow : Window
         };
 
         var actions = new StackPanel { Spacing = 10, Width = 280, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var button in new[] { _partnersButton, _reportFromHomeButton, _stopButton })
+        foreach (var button in new[] { _resumeButton, _partnersButton, _reportFromHomeButton, _stopButton })
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             actions.Children.Add(button);
@@ -622,6 +631,10 @@ public sealed partial class MainWindow : Window
         var report = CreateMenuItem("Report an issue", "");
         report.Click += (_, _) => Navigate(Screen.Report);
         menu.Items.Add(report);
+
+        var licenses = CreateMenuItem("Licenses", "\uE7C3");
+        licenses.Click += (_, _) => Navigate(Screen.Licenses);
+        menu.Items.Add(licenses);
 
         var updates = CreateMenuItem("Check for updates", "");
         updates.Click += (_, _) =>
@@ -678,6 +691,37 @@ public sealed partial class MainWindow : Window
         _monitorsView.Content = CreateColumn(CreateCard(card));
         _monitorsView.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         return _monitorsView;
+    }
+
+    // The third party notices (CLIENT-038), as read-only, selectable text. The
+    // file is too long for one text box to draw all of it, so it goes in a
+    // virtualized list of blocks, filled on first open.
+    private UIElement BuildLicenses()
+    {
+        _licensesList.Layout = new StackLayout();
+        _licensesList.ItemTemplate = (DataTemplate)XamlReader.Load(
+            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+            "<TextBlock Text='{Binding}' IsTextSelectionEnabled='True' TextWrapping='Wrap' " +
+            "FontFamily='Consolas' FontSize='13' />" +
+            "</DataTemplate>");
+        var scroll = new ScrollViewer
+        {
+            Content = _licensesList,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Padding = new Thickness(0, 0, 12, 0),
+        };
+        AutomationProperties.SetName(scroll, "Licenses");
+        _licensesView.Children.Add(new Border
+        {
+            Child = scroll,
+            Margin = new Thickness(16, 12, 16, 16),
+            Padding = new Thickness(12),
+            Background = SurfaceBrush,
+            BorderBrush = BorderBrushToken,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+        });
+        return _licensesView;
     }
 
     private UIElement BuildReport()
@@ -749,6 +793,7 @@ public sealed partial class MainWindow : Window
         var toggleContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         toggleContent.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
         toggleContent.Children.Add(_advancedChevron);
+        AutomationProperties.SetName(_advancedToggle, "Advanced");
         _advancedToggle.Content = toggleContent;
         _advancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_advancedToggle);
@@ -829,6 +874,7 @@ public sealed partial class MainWindow : Window
         _detailsView.Visibility = VisibleIf(screen == Screen.Details);
         _monitorsView.Visibility = VisibleIf(screen == Screen.Monitors);
         _reportView.Visibility = VisibleIf(screen == Screen.Report);
+        _licensesView.Visibility = VisibleIf(screen == Screen.Licenses);
 
         _brandLink.Visibility = VisibleIf(screen == Screen.Home);
         _backTitle.Visibility = VisibleIf(screen != Screen.Home);
@@ -837,6 +883,7 @@ public sealed partial class MainWindow : Window
             Screen.Details => "Status details",
             Screen.Monitors => "What Virtue monitors",
             Screen.Report => "Report an issue",
+            Screen.Licenses => "Licenses",
             _ => string.Empty,
         };
 
@@ -847,6 +894,13 @@ public sealed partial class MainWindow : Window
                 UpdateDetails();
                 _detailsView.ChangeView(null, 0, null, true);
                 _ = ViewModel.RefreshAsync();
+                break;
+            case Screen.Licenses:
+                if (!_licensesLoaded)
+                {
+                    _licensesList.ItemsSource = ThirdPartyNotices.Blocks(ThirdPartyNotices.Load(AppContext.BaseDirectory));
+                    _licensesLoaded = true;
+                }
                 break;
             case Screen.Report:
                 // Keep an unsent draft (CLIENT-027); start fresh after a send.
@@ -1001,7 +1055,7 @@ public sealed partial class MainWindow : Window
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();
-        UpdateRing(kind);
+        UpdateRing(kind, ViewModel.Phase is MonitorPhase.Paused);
         _headline.Text = ViewModel.Headline;
         _sentence.Text = ViewModel.StatusSentence;
 
@@ -1012,11 +1066,13 @@ public sealed partial class MainWindow : Window
             0 => "Add partners",
             _ => "Add more partners",
         };
-        var needsAttention = ViewModel.Phase is MonitorPhase.Error or MonitorPhase.Stopped;
+        var paused = ViewModel.Phase is MonitorPhase.Paused;
+        var needsAttention = ViewModel.Phase is MonitorPhase.NeedsAttention or MonitorPhase.Stopped or MonitorPhase.Paused;
         var signedIn = ViewModel.HasLoadedStatus && ViewModel.LoggedIn;
+        _resumeButton.Visibility = VisibleIf(signedIn && paused);
         _partnersButton.Visibility = VisibleIf(signedIn && !needsAttention);
         _reportFromHomeButton.Visibility = VisibleIf(signedIn && needsAttention);
-        _stopButton.Visibility = VisibleIf(signedIn);
+        _stopButton.Visibility = VisibleIf(signedIn && !paused);
 
         // CLIENT-033. Rebuilt only when it changes, since button colors are
         // fixed once its template is applied.
@@ -1031,6 +1087,7 @@ public sealed partial class MainWindow : Window
         var busy = ViewModel.IsBusy;
         // While an action runs others are ignored (CLIENT-027).
         _stopButton.IsEnabled = !busy;
+        _resumeButton.IsEnabled = !busy;
         _emailTextBox.IsEnabled = !busy;
         _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
@@ -1040,7 +1097,7 @@ public sealed partial class MainWindow : Window
         _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send report";
 
         var error = _errorScreen == _screen ? ViewModel.ErrorText : null;
-        SetError(_signInError, _screen == Screen.Home && signedOut ? error : null);
+        SetSignInError(_screen == Screen.Home && signedOut ? error : null);
         SetError(_homeError, _screen == Screen.Home && !signedOut ? error : null);
         SetError(_detailsError, _screen == Screen.Details ? error : null);
         SetError(_reportError, _screen == Screen.Report ? _reportValidationError ?? error : null);
@@ -1060,9 +1117,9 @@ public sealed partial class MainWindow : Window
 
         var advanced = ViewModel.AdvancedExpanded;
         _serverAddressTextBox.Visibility = VisibleIf(advanced);
-        // Segoe Fluent Icons ChevronUp and ChevronDown, as in Status Details.
-        _signInAdvancedChevron.Glyph = advanced ? "\uE70E" : "\uE70D";
-        AutomationProperties.SetName(_signInAdvancedToggle, advanced ? "Hide advanced" : "Show advanced");
+        // CLIENT-039: right when collapsed, down when expanded, as in Status Details.
+        _signInAdvancedChevron.Glyph = Accordion.Glyph(advanced);
+        _signInAdvancedToggle.Expanded = advanced;
 
         if (_signUpLink is not null)
         {
@@ -1094,14 +1151,14 @@ public sealed partial class MainWindow : Window
         ViewModel.Phase switch
         {
             MonitorPhase.Loading or MonitorPhase.SignedOut => StatusKind.Neutral,
-            MonitorPhase.Error or MonitorPhase.Stopped => StatusKind.Bad,
+            MonitorPhase.NeedsAttention or MonitorPhase.Stopped => StatusKind.Bad,
             MonitorPhase.Active => StatusKind.Good,
             _ => StatusKind.Warn,
         };
 
-    private void UpdateRing(StatusKind kind)
+    private void UpdateRing(StatusKind kind, bool paused)
     {
-        var key = kind.ToString();
+        var key = paused ? "Paused" : kind.ToString();
         if (_ringKey == key)
         {
             return;
@@ -1110,7 +1167,7 @@ public sealed partial class MainWindow : Window
         _ringKey = key;
         var brush = KindBrush(kind);
         _ring.BorderBrush = brush;
-        _ring.Child = kind switch
+        _ring.Child = paused ? CreateGlyph("M9,7 L9,17 M15,7 L15,17", brush, 52, 2.4) : kind switch
         {
             StatusKind.Good => CreateGlyph("M5,12.5 L9.5,17 L19,7.5", brush, 56, 2.4),
             StatusKind.Bad => CreateExclamation(brush),
@@ -1187,15 +1244,15 @@ public sealed partial class MainWindow : Window
     private void SetAdvancedOpen(bool open)
     {
         _showAdvanced = open;
-        _advancedChevron.Glyph = open ? "" : "";
-        AutomationProperties.SetName(_advancedToggle, open ? "Hide advanced" : "Show advanced");
+        _advancedChevron.Glyph = Accordion.Glyph(open);
+        _advancedToggle.Expanded = open;
         _advancedGroup.Root.Visibility = VisibleIf(open);
     }
 
     private string DetailsSentence() =>
         ViewModel.Phase switch
         {
-            MonitorPhase.Starting => "Waiting for the first screenshot.",
+            MonitorPhase.Waiting => "Waiting for the first screenshot.",
             MonitorPhase.Active => "Everything is working. Screenshots are being taken and uploaded.",
             _ => ViewModel.StatusSentence,
         };
@@ -1224,7 +1281,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            var waiting = status.PendingHashCount + status.PendingBatchCount;
+            var waiting = status.PendingBatchCount;
             rows.Add(new RowSpec(signedIn ? StatusKind.Good : StatusKind.Neutral, "Waiting to upload", waiting.ToString()));
         }
 
@@ -1256,7 +1313,7 @@ public sealed partial class MainWindow : Window
     private RowSpec ProblemRow()
     {
         var status = ViewModel.MonitorStatus;
-        if (ViewModel.Phase == MonitorPhase.Error)
+        if (ViewModel.Phase == MonitorPhase.Stopped && !string.IsNullOrWhiteSpace(ViewModel.MonitorError))
         {
             return new RowSpec(StatusKind.Bad, "Last problem", "Monitoring could not start", ViewModel.StatusSentence);
         }
@@ -1283,11 +1340,9 @@ public sealed partial class MainWindow : Window
             ("Device name", DisplayOrPlaceholder(status?.DeviceName)),
             ("Device ID", DisplayOrPlaceholder(ViewModel.DeviceId)),
             ("API URL", string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? "<unknown>" : status!.ApiBaseUrl!),
-            ("Hash base URL", string.IsNullOrWhiteSpace(status?.HashBaseUrl) ? "<default>" : status!.HashBaseUrl!),
             ("Capture interval", status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : "<unknown>"),
             ("Batch window", status?.BatchWindowSeconds is long batch ? $"{batch}s" : "<unknown>"),
             ("Last upload", FormatTimestamp(status?.LastBatchAtMs)),
-            ("Waiting for hash", (status?.PendingHashCount ?? 0).ToString()),
             ("Waiting in batch", (status?.PendingBatchCount ?? 0).ToString()),
             ("Pending requests", ViewModel.PendingRequestCount.ToString()),
             ("Monitor state", ViewModel.MonitorStateDisplay),
@@ -1353,6 +1408,12 @@ public sealed partial class MainWindow : Window
 
         _reportValidationError = null;
         var contactEmail = _reportEmailBox.Text.Trim();
+        if (ViewModel.NeedsEmailWarning(contactEmail) && !await ConfirmSendWithoutEmailAsync())
+        {
+            _reportEmailBox.Focus(FocusState.Programmatic);
+            return;
+        }
+
         var succeeded = await ViewModel.SubmitBugReportAsync(
             message,
             string.IsNullOrEmpty(contactEmail) ? null : contactEmail,
@@ -1373,6 +1434,20 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>True for "Send anyway"; "Add email" and Escape send nothing (CLIENT-016).</summary>
+    private async Task<bool> ConfirmSendWithoutEmailAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            Content = new TextBlock { Text = "We can't reply to you without your email address.", TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
+            PrimaryButtonText = "Add email",
+            SecondaryButtonText = "Send anyway",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        ApplyDialogTheme(dialog, (AccentBrush, AccentHoverBrush, AccentPressedBrush));
+        return await ShowDialogAsync(dialog) == ContentDialogResult.Secondary;
+    }
+
     public async Task<bool> ShowStopMonitoringConfirmationAsync()
     {
         return await ConfirmAsync(
@@ -1380,6 +1455,19 @@ public sealed partial class MainWindow : Window
             "This will stop monitoring on this device and close the main window and tray app.",
             "People monitoring you may be alerted.",
             "Stop monitoring");
+    }
+
+    /// <summary>
+    /// After a stop that failed because monitoring was not running (CLIENT-011):
+    /// nothing is being monitored, so the user may exit anyway.
+    /// </summary>
+    public async Task<bool> ShowExitAnywayConfirmationAsync(string? error)
+    {
+        return await ConfirmAsync(
+            "Could not stop monitoring",
+            $"Monitoring is not running, so nothing is being monitored. {error}".TrimEnd(),
+            "Exiting now records no stop.",
+            "Exit anyway");
     }
 
     private async Task<bool> ShowLogoutConfirmationAsync()
@@ -1876,6 +1964,26 @@ public sealed partial class MainWindow : Window
             IsOpen = false,
             Visibility = Visibility.Collapsed,
         };
+
+    private static TextBlock CreateSignInError()
+    {
+        var text = new TextBlock
+        {
+            Foreground = BadBrush,
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+        };
+        AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Assertive);
+        return text;
+    }
+
+    private void SetSignInError(string? message)
+    {
+        var open = !string.IsNullOrWhiteSpace(message);
+        _signInError.Text = message ?? string.Empty;
+        _signInError.Visibility = VisibleIf(open);
+    }
 
     private static void SetError(InfoBar bar, string? message)
     {

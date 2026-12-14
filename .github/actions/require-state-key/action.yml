@@ -1,0 +1,28 @@
+name: Require the state file key
+description: >-
+  Fails a push to staging or main when the VIRTUE_STATE_KEY secret is missing or
+  is not 64 hex characters, so no distributed app is built with the development
+  key (CORE-034). Pull requests are not checked: one from a fork gets no
+  secrets and builds with the development key. Never prints the value.
+
+inputs:
+  key:
+    description: The VIRTUE_STATE_KEY secret.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check VIRTUE_STATE_KEY
+      shell: bash
+      env:
+        STATE_KEY: ${{ inputs.key }}
+      run: |
+        if [[ "${GITHUB_EVENT_NAME}" != "push" || ( "${GITHUB_REF}" != "refs/heads/main" && "${GITHUB_REF}" != "refs/heads/staging" ) ]]; then
+          exit 0
+        fi
+        if [[ ! "${STATE_KEY}" =~ ^[0-9a-fA-F]{64}$ ]]; then
+          echo "::error::The VIRTUE_STATE_KEY secret is missing or is not 64 hex characters. A distributed build must not use the development key (CORE-034)."
+          exit 1
+        fi

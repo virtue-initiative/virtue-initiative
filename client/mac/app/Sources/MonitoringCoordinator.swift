@@ -63,6 +63,11 @@ final class MonitoringCoordinator: ObservableObject {
     /// re-renders every poll.
     private(set) var opensAtLogin = false
 
+    /// Why the last Resume Monitoring failed, shown in the Paused area
+    /// (CLIENT-011).
+    @Published private(set) var resumeError: String?
+    @Published private(set) var isResuming: Bool = false
+
     @Published private(set) var isForceCapturing: Bool = false
     @Published private(set) var forceCaptureMessage: String?
 
@@ -98,10 +103,21 @@ final class MonitoringCoordinator: ObservableObject {
         if let initError {
             unexpectedStopMessage = "Core initialization failed: \(initError)"
         }
-        refreshSessionState()
-        if let server = NativeBridge.getRememberedServer() {
-            serverAddress = server
-            advancedExpanded = true
+        Task {
+            // `ensureDaemonRunning` below restarts the daemon, so this first
+            // read can land mid-restart and get no answer. Retry briefly so a
+            // signed-in user isn't shown the sign-in form, and the server of
+            // the last sign-in still prefills it (CLIENT-034).
+            for _ in 0..<10 {
+                if let status = await refreshSessionState() {
+                    if let server = status.rememberedServer {
+                        serverAddress = server
+                        advancedExpanded = true
+                    }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
         }
         // Ask for Screen Recording right away, before sign-in, so the first
         // screenshot after sign-in is never a failed one (issue #632).
@@ -167,20 +183,22 @@ final class MonitoringCoordinator: ObservableObject {
             : trimmedDeviceName
 
         Task {
-            let error = await Task.detached(priority: .userInitiated) {
+            let reply = await Task.detached(priority: .userInitiated) {
                 NativeBridge.login(
                     email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
                     server: server)
             }.value
-            isSigningIn = false
-            if let error {
-                loginError = loginErrorMessage(error)
+            // CLIENT-004: the core's sentence as it is, whatever went wrong.
+            if let message = reply.errorMessage {
+                isSigningIn = false
+                loginError = message
                 return
             }
             password = ""
             // The next sign-in starts open only for a custom server (CLIENT-034).
             if server == nil { advancedExpanded = false }
-            refreshSessionState()
+            await refreshSessionState()
+            isSigningIn = false
         }
     }
 
@@ -190,8 +208,8 @@ final class MonitoringCoordinator: ObservableObject {
             _ = await Task.detached(priority: .userInitiated) {
                 NativeBridge.logout()
             }.value
+            await refreshSessionState()
             isSigningOut = false
-            refreshSessionState()
         }
     }
 
@@ -213,23 +231,77 @@ final class MonitoringCoordinator: ObservableObject {
         }
     }
 
-    /// Stops the background daemon (if registered) and quits. When the user
-    /// was logged in, this is tagged as a user-initiated stop so the daemon
-    /// records a clean user stop (fires a stop-time alert) rather than being
-    /// classified as an unexpected `Other` stop that would trigger an
-    /// unexpected-start alert on next launch. When logged out, the daemon is
-    /// still stopped (matching `main.rs`'s plain "Quit" behavior) but not
-    /// tagged as a user stop.
+    /// The user paused monitoring (CORE-033). The pause is the core's, so it
+    /// outlasts this app, the daemon and a reboot.
+    var isPaused: Bool { coreStatus?.headline == .paused }
+
+    /// Stop Monitoring and Quit, or Quit (CLIENT-011). Signed in and not
+    /// paused, records the user stop first; if it can't be recorded, says why
+    /// and does not quit, so monitoring keeps running, unless the daemon is
+    /// not running at all, when it offers to quit anyway. Then, paused or
+    /// not, unloads the agent and quits, so nothing runs from the app once it
+    /// has quit. The stop is in the state file, so the next launch is paused.
     func stopMonitoringAndQuit() {
+        let recordStop = loggedIn && !isPaused
         gracefulShutdown = true
-        let wasLoggedIn = loggedIn
         Task {
-            if NativeBridge.agentIsRegistered() {
-                _ = await Task.detached(priority: .userInitiated) {
-                    NativeBridge.stopDaemon(userInitiated: wasLoggedIn)
+            if recordStop || NativeBridge.agentIsRegistered() {
+                let error = await Task.detached(priority: .userInitiated) {
+                    NativeBridge.stopDaemon(userInitiated: recordStop)
                 }.value
+                if recordStop, let error {
+                    // Nothing to protect when no daemon is monitoring.
+                    let daemonDown = await Task.detached(priority: .userInitiated) {
+                        DaemonStatus(reply: NativeBridge.status()) == .stopped
+                    }.value
+                    guard showStopFailed(error, offerQuitAnyway: daemonDown) else {
+                        gracefulShutdown = false
+                        return
+                    }
+                }
             }
             NSApplication.shared.terminate(nil)
+        }
+    }
+
+    /// Says why the stop failed. Returns true when the user chose Quit
+    /// Anyway, offered only when `offerQuitAnyway` (CLIENT-011).
+    private func showStopFailed(_ error: String, offerQuitAnyway: Bool) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Could not stop monitoring"
+        if offerQuitAnyway {
+            alert.informativeText =
+                "The background service is not running, so nothing is being monitored. \(error)"
+            alert.addButton(withTitle: "Quit Anyway")
+            alert.addButton(withTitle: "Cancel")
+        } else {
+            alert.informativeText = "Monitoring is still running. \(error)"
+            alert.addButton(withTitle: "OK")
+        }
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        return offerQuitAnyway && response == .alertFirstButtonReturn
+    }
+
+    /// Resume Monitoring, without asking (CLIENT-011). A failure shows in the
+    /// Paused area.
+    func resumeMonitoring() {
+        guard !isResuming else {
+            return
+        }
+        isResuming = true
+        resumeError = nil
+        Task {
+            let error = await Task.detached(priority: .userInitiated) {
+                NativeBridge.requestUserStart()
+            }.value
+            isResuming = false
+            if let error {
+                resumeError = "Could not resume monitoring: \(error)"
+                return
+            }
+            pollTick()
         }
     }
 
@@ -311,16 +383,15 @@ final class MonitoringCoordinator: ObservableObject {
         }
     }
 
-    /// Everything a poll tick needs, fetched off-main in one batch. `pollDaemonStatus`
-    /// and `getStatusJson` both do a real blocking socket round-trip to the daemon
-    /// (unlike iOS, which reads in-process state) — every native call that touches
-    /// the socket must run off the main actor, or the UI freezes for however long
-    /// the daemon takes to answer. This bit us before; don't regress it.
+    /// Everything a poll tick needs, fetched off-main in one batch. The status
+    /// request does a real blocking socket round-trip to the daemon (unlike
+    /// iOS, which reads in-process state) — every native call that touches
+    /// the socket must run off the main actor, or the UI freezes for however
+    /// long the daemon takes to answer. This bit us before; don't regress it.
     private struct PolledSnapshot {
         let status: DaemonStatus
-        let statusJson: String?
-        let loggedIn: Bool
-        let deviceId: String?
+        /// The daemon's status, or the one saved on disk while it's stopped.
+        let coreStatus: CoreServiceStatus?
         /// Nil when this tick skipped the check (CLIENT-025).
         let screenRecording: ScreenRecordingCheck?
     }
@@ -352,21 +423,15 @@ final class MonitoringCoordinator: ObservableObject {
                     checkScreenRecording
                     ? NativeBridge.checkCapturePermissionNow(daemonExePath: daemonExePath)
                     : nil
-                let status = NativeBridge.pollDaemonStatus()
-                guard status == .running else {
-                    return PolledSnapshot(
-                        status: status,
-                        statusJson: nil,
-                        loggedIn: false,
-                        deviceId: nil,
-                        screenRecording: screenRecording
-                    )
+                let reply = NativeBridge.status()
+                let status = DaemonStatus(reply: reply)
+                var coreStatus: CoreServiceStatus?
+                if case .status(let saved) = reply {
+                    coreStatus = saved
                 }
                 return PolledSnapshot(
                     status: status,
-                    statusJson: NativeBridge.getStatusJson(),
-                    loggedIn: NativeBridge.isLoggedIn(),
-                    deviceId: NativeBridge.getDeviceId(),
+                    coreStatus: coreStatus,
                     screenRecording: screenRecording
                 )
             }.value
@@ -381,17 +446,23 @@ final class MonitoringCoordinator: ObservableObject {
         switch snapshot.screenRecording {
         case .granted: needsScreenRecording = false
         case .denied: needsScreenRecording = true
-        case .failed(let cause): NSLog("Screen Recording check failed: \(cause)")
+        case .failed(let cause): NSLog("%@", "Screen Recording check failed: \(cause)")
         case nil: break
         }
         // Only suppresses the "stopped unexpectedly" false-negative during a
         // relaunch/launch restart race — must NOT also suppress recognizing
         // a genuinely successful `.running` poll, or the UI is stuck showing
-        // "Starting…" for the whole grace window even when the daemon came
+        // "Waiting for the first screenshot" for the whole grace window even when the daemon came
         // up within a second or two, as it normally does.
         let inGracePeriod =
             gracefulShutdown
             || (postRelaunchGraceUntil.map { Date() < $0 } ?? false)
+
+        // While the daemon is stopped, its saved status still says who is
+        // signed in, so the sign-in form doesn't show to a signed-in user.
+        if snapshot.status == .stopped, let status = snapshot.coreStatus {
+            applySession(status)
+        }
 
         switch snapshot.status {
         case .unreachable:
@@ -419,20 +490,35 @@ final class MonitoringCoordinator: ObservableObject {
             unexpectedStopMessage = nil
         }
 
-        loggedIn = snapshot.loggedIn
-        deviceId = snapshot.deviceId ?? "<none>"
-        if let json = snapshot.statusJson, let status = CoreServiceStatus.decode(fromJson: json) {
+        if let status = snapshot.coreStatus {
+            applySession(status)
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
-            coreStatus = status
-            accountEmail = status.accountEmail
         }
     }
 
-    private func refreshSessionState() {
-        loggedIn = NativeBridge.isLoggedIn()
-        deviceId = NativeBridge.getDeviceId() ?? "<none>"
-        accountEmail = NativeBridge.getAccountEmail()
+    /// Also keeps the core status, so the headline (CLIENT-006) follows the
+    /// same read as the session.
+    private func applySession(_ status: CoreServiceStatus) {
+        coreStatus = status
+        loggedIn = status.isAuthenticated
+        deviceId = status.deviceId ?? "<none>"
+        accountEmail = status.accountEmail
+    }
+
+    /// Reads the session from the core's status, which comes from the saved
+    /// state when the daemon is not running (CORE-030). Returns that status,
+    /// or nil when there was none to read.
+    @discardableResult
+    private func refreshSessionState() async -> CoreServiceStatus? {
+        let reply = await Task.detached(priority: .userInitiated) {
+            NativeBridge.status()
+        }.value
+        guard case .status(let status) = reply else {
+            return nil
+        }
+        applySession(status)
+        return status
     }
 
     // MARK: - Stale instances (issue #539)
@@ -522,7 +608,7 @@ final class MonitoringCoordinator: ObservableObject {
         NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) {
             _, error in
             if let error {
-                NSLog("Failed to relaunch after bundle replacement: \(error)")
+                NSLog("%@", "Failed to relaunch after bundle replacement: \(error)")
                 // Let a later poll try again rather than sitting on a stale
                 // bundle forever.
                 Task { @MainActor in
@@ -553,23 +639,6 @@ final class MonitoringCoordinator: ObservableObject {
         } catch {
             print("Failed to register Virtue as a login item: \(error)")
         }
-    }
-
-    private func loginErrorMessage(_ raw: String) -> String {
-        // CLIENT-034: the server was never reached, so the email and password
-        // aren't the problem. Show the core's own message (CORE-028).
-        for marker in ["No Virtue server found", "The server address must", "Server address is"] {
-            if let range = raw.range(of: marker) {
-                return "Login failed: \(raw[range.lowerBound...])"
-            }
-        }
-        let lower = raw.lowercased()
-        if lower.contains("unauthorized") || lower.contains("bad request")
-            || lower.contains("login failed")
-        {
-            return "Login failed. Check your email and password and try again."
-        }
-        return "Login failed: \(raw)"
     }
 
     /// Local time plus a relative age (CLIENT-007) — "when did this last

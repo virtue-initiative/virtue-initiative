@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap is specified so far. Other pages of the site have no sections here yet.
+Only the roadmap, the issue report form, the Android update feed, the help pages' contact box and the third party notices are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -64,3 +64,28 @@ The page MUST be linked from the site footer, with the text "Plans and progress"
 ## LAND-010 Copy
 
 All text on the roadmap page and in roadmap items MUST follow the copy style checklist in the repository's `AGENTS.md`, and MUST use the names the apps use in their UI.
+
+## LAND-011 Report an issue
+
+The "Report an issue" buttons on the site MUST open a dialog with a required description and an optional contact email, which sends a report to the Virtue Initiative team (API-042). When the contact email is blank, "Send report" MUST NOT send yet. The same dialog MUST show "We can't reply to you without your email address." with "Add email" and "Send anyway". "Add email" MUST return to the form with the description kept and the email field focused. "Send anyway" MUST send the report. With a contact email, "Send report" MUST send without the warning.
+
+## LAND-012 Android update feed
+
+Android builds up to 0.1.10 update themselves from `https://virtueinitiative.org/android-update.json`. Later builds do not read it (CLIENT-037), but the site MUST keep serving it for as long as such installs may exist.
+
+- The feed MUST be `{"version", "url", "sha256"}` for the newest stable release: its tag (dot-separated numbers), the `https` download URL of its `virtue-android-*.apk` asset, and the SHA-256 of that file.
+- When any of these is unknown the feed MUST be `{}`, which offers no update, and the site build MUST NOT fail.
+- Stable releases MUST keep publishing that APK to GitHub Releases, with the package name `org.virtueinitiative.virtue`, the same signing key, a higher version code than any earlier release, and a minimum Android version of 11.
+
+## LAND-013 Help contact
+
+Every help page MUST end with a "Still need help?" box that offers "Report an issue" (LAND-011) and writes out the support address, help@virtueinitiative.org, as a `mailto:` link. The box MUST NOT offer a button that only opens a `mailto:` link, since a browser with no email app does nothing when one is clicked. It MUST instead offer "Copy email address", which copies the address to the clipboard and then reads "Copied." for a few seconds. When the copy fails, the button MUST say so and name the address.
+
+## LAND-014 Third party notices
+
+The site MUST give visitors the license notices for the third party material it sends them, so that every copy a browser downloads has the copyright and license text those licenses require.
+
+- Every build of the site MUST write `third-party-licenses.txt` at the site root. It MUST list every npm package that has code in the JavaScript the build writes, with its name, version, license and the full license text, and the fonts and other assets the site embeds, such as Excalifont (OFL-1.1) in the security diagram. Packages used only to build, test or serve the site MUST be left out, and so MUST the project's own packages.
+- The build MUST fail when a package in the file has no license, a license outside the allowed list, or no license text. The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, OFL-1.1 and CC0-1.0; for a package that offers a choice (`MIT OR GPL-3.0`) one allowed option is enough. A package whose own files leave out its license or its text MAY be fixed by naming it in the build config with the missing piece.
+- The build MUST also include the web app's notices (WEB-075), made by building the web app, as `web-app-third-party-licenses.txt`, and MUST fail when they are not available.
+- The page `/licenses`, called "Third party licenses", MUST say in one sentence what the notices are and show the contents of both files as preformatted text, the website's under the heading "Website" and the web app's under "Web app". It MUST link to each raw file for visitors without JavaScript. The footer MUST link to the page with the text "Third party licenses". The page MUST be in the sitemap.

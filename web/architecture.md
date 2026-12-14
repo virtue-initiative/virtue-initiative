@@ -23,7 +23,7 @@ page is about the cache in `src/utils/cache/`.
 
 `GET /data` (API-033) gives the browser a list of encrypted batches, one for roughly every hour a
 device was on. To show any event from a batch, the browser downloads it from R2, unwraps its key,
-decrypts, decompresses and decodes it, and checks its hash chain. A week of logs from two devices
+decrypts, decompresses and decodes it. A week of logs from two devices
 is a few hundred batches. Doing that on every page view would be slow on a laptop and painful on a
 phone (and it would cost us an R2 read per batch each time).
 
@@ -80,7 +80,9 @@ are missing.
 
 The cache is shared by everyone who signs in on the browser, so every row carries a `viewer_id`,
 and queries read the signed-in viewer's rows. Logging out, or a session expiring,
-empties it (WEB-013). The private keys reach the worker as `CryptoKey`s in the
+empties it (WEB-013). A session that ended without either leaves the cache behind, so the browser also
+records which account filled it (`virtue_cache_owner` in localStorage, set by `Session` when it opens),
+and a different account signing in empties the cache first. The private keys reach the worker as `CryptoKey`s in the
 `setSession` message, and switching accounts bumps a session counter, so a sync that started for the
 previous person finishes without marking the new person's data as fresh.
 
@@ -103,7 +105,7 @@ when the worker itself is stuck.
 | Table definitions and drift checks | `src/utils/cache/schema.ts`                               |
 | When a sync hits the network       | `src/utils/cache/sync.ts`                                 |
 | Turning one batch into events      | `src/utils/api/batch-materializer.ts`                     |
-| Decryption and hash verification   | `src/utils/api/crypto.ts`, `src/utils/api/hpke-native.ts` |
+| Decryption                         | `src/utils/api/crypto.ts`, `src/utils/api/hpke-native.ts` |
 
 The tests for all of this are in the same folder. `client.test.ts` drives several fake tabs
 through leader changes, and `decryption.test.ts` runs real batches through the worker's pipeline.

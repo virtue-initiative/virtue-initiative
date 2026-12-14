@@ -1,10 +1,5 @@
 import { DigestFrequency, TamperSeverity } from './email-domain';
-import {
-  DAY_MS,
-  formatUtcDate,
-  getDigestWindowForRun,
-  reportDateForWindow,
-} from './digest-schedule';
+import { getDigestWindowForRun, reportDateForWindow } from './digest-schedule';
 import { listDigestActivity, listDigestEligiblePartnerships } from './db';
 import { sendEmail } from './email';
 import { renderPartnerDigestTemplate } from './email/templates';
@@ -26,7 +21,7 @@ interface UserActivity {
   critical: number;
   warning: number;
   // In the order listDigestActivity returns them, newest first. `days` are the
-  // days with logs, counted from the later of the window start and created_at.
+  // days with logs, as indexes into the window's local days.
   devices: Array<{ name: string; created_at: number; days: Set<number> }>;
 }
 
@@ -56,35 +51,22 @@ function summarizeUserActivity(rows: DigestActivityRow[]): UserActivity {
 function collectMissingLogs(
   cadence: DigestFrequency,
   devices: UserActivity['devices'],
-  windowStart: number,
-  windowEnd: number,
+  window: DueDigest['window'],
 ) {
   const missing: Array<{ deviceName: string; days: string[] }> = [];
   for (const device of devices) {
-    // Day 0 starts here, as in listDigestActivity.
-    const firstRelevantTime = Math.max(windowStart, device.created_at);
-
-    if (firstRelevantTime >= windowEnd) {
-      continue;
-    }
-
+    // A device can only be missing on days that end after it was created.
     if (cadence === 'daily') {
-      if (device.days.size === 0) {
+      if (device.created_at < window.end && device.days.size === 0) {
         missing.push({ deviceName: device.name, days: [] });
       }
       continue;
     }
 
-    const days: string[] = [];
-    for (
-      let day = 0, bucketStart = firstRelevantTime;
-      bucketStart < windowEnd;
-      day++, bucketStart += DAY_MS
-    ) {
-      if (!device.days.has(day)) {
-        days.push(formatUtcDate(bucketStart));
-      }
-    }
+    const days = window.days.flatMap((day, i) => {
+      const dayEnd = window.days[i + 1]?.start ?? window.end;
+      return dayEnd > device.created_at && !device.days.has(i) ? [day.date] : [];
+    });
     if (days.length > 0) {
       missing.push({ deviceName: device.name, days });
     }
@@ -110,7 +92,7 @@ export function createSendPacer(intervalMs: number) {
 interface DueDigest {
   cadence: DigestFrequency;
   timezone: string;
-  window: { start: number; end: number };
+  window: NonNullable<ReturnType<typeof getDigestWindowForRun>>;
   // The watcher; every partnership row repeats the watcher's fields.
   recipient: DigestPartnership;
   partnerships: DigestPartnership[];
@@ -200,12 +182,7 @@ async function sendDigest(env: Env, digest: DueDigest, activity: Map<string, Use
         reportUrl: `${env.APP_URL}/report/${partnership.watching_user_id}?${reportQuery}`,
         approxScreenshotCount: user?.screenshots ?? 0,
         tamperCounts,
-        missingLogs: collectMissingLogs(
-          emailFrequency,
-          user?.devices ?? [],
-          window.start,
-          window.end,
-        ),
+        missingLogs: collectMissingLogs(emailFrequency, user?.devices ?? [], window),
       };
     });
 

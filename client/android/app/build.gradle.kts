@@ -1,11 +1,45 @@
+import com.mikepenz.aboutlibraries.plugin.AboutLibrariesTask
+import com.mikepenz.aboutlibraries.plugin.StrictMode
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Properties
+import java.util.zip.ZipFile
+import javax.inject.Inject
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.mikepenz.aboutlibraries.plugin")
+}
+
+// Third party notices (CLIENT-038). AboutLibraries lists the Android libraries
+// with their licenses; the thirdPartyNotices task below turns that into the
+// notices file. Its own per-variant tasks are off: the file is all we ship.
+aboutLibraries {
+    registerAndroidTasks = false
+    includePlatform = false
+    // Fail the build on a license that is not allowed or can't be found. The
+    // open source licenses allowed match client/about.toml.
+    strictMode = StrictMode.FAIL
+    allowedLicenses = arrayOf(
+        "MIT",
+        "Apache-2.0",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "ISC",
+        "Zlib",
+        "Unicode-3.0",
+        "Unlicense",
+        "CDLA-Permissive-2.0",
+    )
+    // Google's own terms, allowed only for Google's libraries. The notices
+    // link to the terms, and also hold the open source notices these
+    // libraries ship inside them.
+    allowedLicensesMap = mapOf(
+        "ASDKL" to listOf("com.google.android.gms", "com.google.android.odml"),
+        "ML Kit Terms of Service" to listOf("com.google.mlkit", "com.google.android.gms"),
+    )
 }
 
 data class VersionInfo(
@@ -21,7 +55,11 @@ fun loadVersionInfo(clientRoot: File): VersionInfo {
 
     val baseVersion = properties.getProperty("VERSION")
         ?: error("VERSION missing from ${versionFile.absolutePath}")
-    val androidVersionCode = properties.getProperty("ANDROID_VERSION_CODE")?.toInt()
+    // CI passes the code for the build's channel (virtue_android_build_version_code in
+    // client/scripts/version.sh). Elsewhere it is the stable code, ANDROID_VERSION_CODE x 1000.
+    val androidVersionCode = System.getenv("VIRTUE_ANDROID_BUILD_VERSION_CODE")
+        ?.takeIf { it.isNotBlank() }?.toInt()
+        ?: properties.getProperty("ANDROID_VERSION_CODE")?.toInt()?.times(1000)
         ?: error("ANDROID_VERSION_CODE missing from ${versionFile.absolutePath}")
     val buildDate = System.getenv("VIRTUE_BUILD_DATE")
         ?: ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_LOCAL_DATE)
@@ -54,34 +92,19 @@ fun loadVersionInfo(clientRoot: File): VersionInfo {
 
 val versionInfo = loadVersionInfo(rootDir.parentFile)
 
-// Mirrors virtue_release_channel in client/scripts/version.sh: stable only for
-// builds of main, unless VIRTUE_RELEASE_CHANNEL says otherwise.
-val releaseChannel = System.getenv("VIRTUE_RELEASE_CHANNEL")
-    ?: if (System.getenv("GITHUB_REF_NAME") == "main") "stable" else "dev"
-
-// Self-update only ships in stable release builds, so dev/staging and debug
-// builds never replace themselves with the stable APK. -PautoUpdate=true
-// forces it on for testing, with -PupdateManifestUrl pointing at a local feed.
-val autoUpdateOverride = (project.findProperty("autoUpdate") as String?)?.toBoolean()
-val updateManifestUrl = (project.findProperty("updateManifestUrl") as String?)
-    ?: "https://virtueinitiative.org/android-update.json"
-
 android {
     namespace = "org.virtueinitiative.virtue"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "org.virtueinitiative.virtue"
         minSdk = 30
-        targetSdk = 35
-        // -PversionCodeOverride lets a local build stand in for a newer
-        // release when testing self-update.
-        versionCode = (project.findProperty("versionCodeOverride") as String?)?.toInt()
-            ?: versionInfo.androidVersionCode
+        // Google Play requires API 36 for new apps and updates from
+        // 2026-08-31.
+        targetSdk = 36
+        versionCode = versionInfo.androidVersionCode
         versionName = versionInfo.buildLabel
         buildConfigField("String", "VIRTUE_BUILD_LABEL", "\"${versionInfo.buildLabel}\"")
-        buildConfigField("String", "VIRTUE_BASE_VERSION", "\"${versionInfo.baseVersion}\"")
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -98,15 +121,7 @@ android {
     }
 
     buildTypes {
-        debug {
-            buildConfigField("boolean", "AUTO_UPDATE", "${autoUpdateOverride ?: false}")
-        }
         release {
-            buildConfigField(
-                "boolean",
-                "AUTO_UPDATE",
-                "${autoUpdateOverride ?: (releaseChannel == "stable")}"
-            )
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -180,4 +195,107 @@ val buildRustNative by tasks.registering(Exec::class) {
 
 tasks.named("preBuild").configure {
     dependsOn(buildRustNative)
+}
+
+// ---- Third party notices (CLIENT-038) -------------------------------------
+//
+// assets/THIRD_PARTY_NOTICES.txt, which the Licenses screen shows. Every
+// variant ships the release build's list, since that is what users install.
+// scripts/notices.ts writes it: THIRD_PARTY_NOTICES.md, the Rust crates
+// (cargo-about), the Android libraries (AboutLibraries) and the open source
+// notices Google ships inside the ML Kit and Play services AARs. Needs bun and
+// cargo-about. It reruns only when one of its inputs changes.
+
+val androidLibraries by tasks.registering(AboutLibrariesTask::class) {
+    description = "Lists the release build's Android libraries and their licenses"
+    variant = "release"
+    resultDirectory = layout.buildDirectory.dir("notices/aboutlibraries").get().asFile
+    dependsOn("collectDependencies")
+}
+
+abstract class ThirdPartyNoticesTask : DefaultTask() {
+    @get:InputDirectory
+    abstract val androidLibraries: DirectoryProperty
+
+    /** The release runtime classpath's AARs, some of which carry Google's notices. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val aars: ConfigurableFileCollection
+
+    /** What the script and the Rust half of the notices depend on. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val repoRoot: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val work = temporaryDir.apply { deleteRecursively(); mkdirs() }
+        androidLibraries.get().file("aboutlibraries.json").asFile
+            .copyTo(work.resolve("aboutlibraries.json"))
+        for (aar in aars.files.sortedBy { it.name }) {
+            ZipFile(aar).use { zip ->
+                val index = zip.getEntry("third_party_licenses.json") ?: return@use
+                val text = zip.getEntry("third_party_licenses.txt")
+                    ?: error("${aar.name} has third_party_licenses.json but no third_party_licenses.txt")
+                val dir = work.resolve("bundled/${aar.nameWithoutExtension}").apply { mkdirs() }
+                for (entry in listOf(index, text)) {
+                    zip.getInputStream(entry).use { input ->
+                        dir.resolve(entry.name).outputStream().use { input.copyTo(it) }
+                    }
+                }
+            }
+        }
+        val root = repoRoot.get().asFile
+        exec.exec {
+            commandLine(
+                "bash", "-lc",
+                "export PATH=\"\$HOME/.bun/bin:\$HOME/.cargo/bin:\$PATH\"; " +
+                    "exec bun scripts/notices.ts android --out \"\$1\" --android \"\$2\"",
+                "notices", work.resolve("out").path, work.path,
+            )
+            workingDir = root
+        }
+        val out = outputDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        work.resolve("out/android/THIRD_PARTY_NOTICES.txt")
+            .copyTo(out.resolve("THIRD_PARTY_NOTICES.txt"))
+    }
+}
+
+val thirdPartyNotices by tasks.registering(ThirdPartyNoticesTask::class) {
+    description = "Writes the third party notices the app ships (CLIENT-038)"
+    val repo = rootDir.parentFile.parentFile
+    androidLibraries.set(layout.dir(this@Build_gradle.androidLibraries.map { it.resultDirectory }))
+    aars.from(
+        configurations.named("releaseRuntimeClasspath").map { classpath ->
+            classpath.incoming.artifactView {
+                attributes { attribute(Attribute.of("artifactType", String::class.java), "aar") }
+            }.files
+        }
+    )
+    sources.from(
+        repo.resolve("THIRD_PARTY_NOTICES.md"),
+        repo.resolve("scripts/notices.ts"),
+        repo.resolve("client/about.toml"),
+        repo.resolve("client/Cargo.lock"),
+        fileTree(repo.resolve("client")) {
+            include("Cargo.toml", "core/Cargo.toml", "text-detection/Cargo.toml", "android/rust/Cargo.toml")
+        },
+    )
+    repoRoot.set(repo)
+    outputDir.set(layout.buildDirectory.dir("generated/notices"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(thirdPartyNotices, ThirdPartyNoticesTask::outputDir)
+    }
 }

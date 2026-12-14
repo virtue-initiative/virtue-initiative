@@ -20,13 +20,11 @@ import {
   xwingKeysFor,
 } from './helpers';
 import { postPasswordReset } from './auth-helpers';
-import { installHashServerMock, seedHashState } from './hash-server-mock';
 import { CURRENT_HASH_PARAMS, verifyPasswordAuth } from '../src/lib/password';
 
 beforeAll(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  installHashServerMock();
 });
 
 beforeEach(clearDB);
@@ -241,7 +239,10 @@ describe('Auth routes', () => {
       }),
     });
     expect(signupRes.status).toBe(400);
-    expect(await signupRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await signupRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
 
     const consumedToken = await latestEmailToken('signup');
     expect(consumedToken?.consumed_at).not.toBeNull();
@@ -274,7 +275,10 @@ describe('Auth routes', () => {
       body: JSON.stringify({ token: 'not-a-real-token' }),
     });
     expect(badRes.status).toBe(400);
-    expect(await badRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await badRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
 
     const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
       method: 'POST',
@@ -294,7 +298,10 @@ describe('Auth routes', () => {
       body: JSON.stringify({ token: verificationToken }),
     });
     expect(claimedRes.status).toBe(400);
-    expect(await claimedRes.json()).toEqual({ error: 'Invalid or expired verification token' });
+    expect(await claimedRes.json()).toEqual({
+      code: 'invalid_token',
+      error: 'Invalid or expired verification token. Request a new link and try again.',
+    });
   });
 
   it('logs in with password_auth and sets a refresh cookie (API-016)', async () => {
@@ -338,6 +345,7 @@ describe('Auth routes', () => {
     });
     expect(loginRes.status).toBe(403);
     expect(await loginRes.json()).toEqual({
+      code: 'email_unverified',
       error: 'Please verify your email before logging in. A verification email has been sent.',
     });
 
@@ -442,7 +450,10 @@ describe('Auth routes', () => {
 
     const bad = await patch({ email_frequency: 'daily', timezone: 'Not/AZone' });
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ error: 'Invalid request data' });
+    expect(await bad.json()).toMatchObject({
+      code: 'invalid_request',
+      error: 'The request is not valid. Check what you entered and try again.',
+    });
     expect(await readSettings()).toMatchObject({ email_frequency: 'weekly', timezone: 'UTC' });
 
     expect((await patch({ timezone: 'America/Chicago' })).status).toBe(200);
@@ -655,10 +666,6 @@ describe('Auth routes', () => {
   it('requires matching email confirmation and permanently deletes the account with cascaded D1 cleanup (API-021)', async () => {
     const { cookie, userId } = await signupAndGetCookie('delete-me@example.com', 'pw', 'Delete Me');
     const device = await createDeviceForUser('delete-me@example.com', 'pw', 'Phone', 'ios');
-
-    // Simulates the client having already uploaded a hash directly to the (mocked)
-    // hash server — the API itself never POSTs there, so there's no request to make.
-    seedHashState(device.id, { hash: '09'.repeat(32), seq: 1, last_received: 500 });
 
     const form = batchMetadataForm({
       start_time: 1710000000000,

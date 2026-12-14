@@ -1,6 +1,6 @@
 use crate::config::Config;
 use crate::daemon::DaemonState;
-use crate::model::ServiceStatus;
+use crate::model::{ServiceStatus, StatusHeadline};
 
 /// Pure assembly of `ServiceStatus` from the daemon's persisted state plus the
 /// compile-time `Config` (CORE-010). Works equally whether the daemon loop is
@@ -16,9 +16,14 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
         .device_credentials
         .as_ref()
         .and_then(|c| c.server.as_ref());
-    ServiceStatus {
+    let mut status = ServiceStatus {
         is_authenticated: state.auth.device_credentials.is_some(),
         is_running,
+        monitoring_stopped: state.lifecycle.monitoring_stopped,
+        monitoring_stopped_at_ms: state
+            .lifecycle
+            .stopped_at_ms
+            .filter(|_| state.lifecycle.monitoring_stopped),
         account_email: state.auth.account_email.clone(),
         device_id: state
             .auth
@@ -30,24 +35,43 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
         // partner, so the partner count is one fewer. `None` until settings
         // have been fetched at all — that isn't the same as having 0 partners.
         partner_count: settings.map(|s| s.wrapping_keys.len().saturating_sub(1)),
-        pending_hash_count: state.upload.pending_hash_events.len(),
         pending_batch_count: state.upload.pending_batch_events.len(),
-        pending_request_count: state.upload.pending_request_count(),
+        pending_request_count: state.upload.pending_batch_events.len(),
         last_loop_at_ms: state.last_tick_at_ms,
         last_screenshot_attempt_at_ms: state.screenshot.last_attempt_at_ms,
         last_screenshot_at_ms: state.screenshot.last_capture_at_ms,
         last_skip_reason: state.screenshot.last_skip_reason.clone(),
+        capture_failing: state.capture_availability.failing,
         last_batch_at_ms: state.upload.last_batch_at_ms,
+        headline: StatusHeadline::default(),
         recent_errors: state.errors.recent.iter().cloned().collect(),
         api_base_url: server
             .map(|s| s.api_base_url.clone())
             .unwrap_or_else(|| config.api_base_url.clone()),
         web_app_url: server.and_then(|s| s.web_app_url.clone()),
         remembered_server: state.auth.remembered_server.clone(),
-        hash_base_url: settings.and_then(|s| s.hash_base_url.clone()),
         capture_interval_seconds: config.screenshot_interval.as_secs(),
         batch_window_seconds: config.batch_interval.as_secs(),
         announcement: settings.and_then(|s| s.announcement.clone()),
+        protocol_version: crate::request::PROTOCOL_VERSION,
+    };
+    status.headline = headline(&status);
+    status
+}
+
+/// The first CORE-010 `headline` row that matches. It leaves `is_running`
+/// out, so a status read from the state file gives the same answer.
+fn headline(status: &ServiceStatus) -> StatusHeadline {
+    if !status.is_authenticated {
+        StatusHeadline::SignedOut
+    } else if status.monitoring_stopped {
+        StatusHeadline::Paused
+    } else if status.capture_failing {
+        StatusHeadline::NeedsAttention
+    } else if status.last_screenshot_at_ms.is_some() {
+        StatusHeadline::Active
+    } else {
+        StatusHeadline::Waiting
     }
 }
 
@@ -85,9 +109,9 @@ mod tests {
                     xwing_pub_key_base64: None,
                 })
                 .collect(),
-            hash_base_url: Some("https://hash.example.org".into()),
             feature_flags: Vec::new(),
             announcement: None,
+            dns_filter_domain: None,
         }
     }
 
@@ -111,7 +135,6 @@ mod tests {
         assert_eq!(status.account_email, None);
         assert_eq!(status.partner_count, None);
         assert_eq!(status.pending_request_count, 0);
-        assert_eq!(status.pending_hash_count, 0);
         assert_eq!(status.pending_batch_count, 0);
         assert!(status.recent_errors.is_empty());
     }
@@ -127,7 +150,6 @@ mod tests {
                 .upload
                 .pending_batch_events
                 .push(crate::module::upload::PendingBatchEvent {
-                    seq: None,
                     ts: 0,
                     risk: 0.0,
                     encoded: vec![1],
@@ -145,9 +167,8 @@ mod tests {
         assert_eq!(status.last_loop_at_ms, Some(1_234));
         assert_eq!(status.last_batch_at_ms, Some(1_200));
         assert_eq!(status.pending_batch_count, 3);
-        assert_eq!(status.pending_hash_count, 0);
-        // The coarse legacy figure counts a non-empty batch queue as one.
-        assert_eq!(status.pending_request_count, 1);
+        // CORE-006: the older figure equals the batch count.
+        assert_eq!(status.pending_request_count, 3);
     }
 
     #[test]
@@ -174,6 +195,53 @@ mod tests {
     }
 
     #[test]
+    fn capture_failing_is_surfaced() {
+        let mut state = authenticated_state();
+        assert!(!build(&state, &config(), true).capture_failing);
+        state.capture_availability.failing = true;
+        assert!(build(&state, &config(), true).capture_failing);
+    }
+
+    // CORE-010: `headline` is the first row that matches, whether or not the
+    // loop is running.
+    #[test]
+    fn headline_is_the_first_row_that_matches() {
+        type Setup = fn(&mut DaemonState);
+        let signed_out: Setup = |state| {
+            state.auth.device_credentials = None;
+            state.lifecycle.monitoring_stopped = true;
+            state.capture_availability.failing = true;
+            state.screenshot.last_capture_at_ms = Some(1);
+        };
+        let paused: Setup = |state| {
+            state.lifecycle.monitoring_stopped = true;
+            state.capture_availability.failing = true;
+            state.screenshot.last_capture_at_ms = Some(1);
+        };
+        let needs_attention: Setup = |state| {
+            state.capture_availability.failing = true;
+            state.screenshot.last_capture_at_ms = Some(1);
+        };
+        let active: Setup = |state| state.screenshot.last_capture_at_ms = Some(1);
+        let waiting: Setup = |_| {};
+        let cases = [
+            (signed_out, StatusHeadline::SignedOut),
+            (paused, StatusHeadline::Paused),
+            (needs_attention, StatusHeadline::NeedsAttention),
+            (active, StatusHeadline::Active),
+            (waiting, StatusHeadline::Waiting),
+        ];
+        for (setup, expected) in cases {
+            let mut state = authenticated_state();
+            setup(&mut state);
+            for is_running in [true, false] {
+                let status = build(&state, &config(), is_running);
+                assert_eq!(status.headline, expected, "is_running: {is_running}");
+            }
+        }
+    }
+
+    #[test]
     fn recent_errors_are_surfaced_newest_first() {
         let mut state = authenticated_state();
         errors::record(&mut state.errors, 1, "hash_upload", "older");
@@ -192,10 +260,6 @@ mod tests {
 
         let status = build(&state, &config(), true);
         assert_eq!(status.api_base_url, "https://api.example.org");
-        assert_eq!(
-            status.hash_base_url.as_deref(),
-            Some("https://hash.example.org")
-        );
         assert_eq!(status.capture_interval_seconds, 300);
         assert_eq!(status.batch_window_seconds, 60);
     }

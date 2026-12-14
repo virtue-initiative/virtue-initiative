@@ -13,9 +13,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `Base64`: base64-encoded binary
 - `SHA256`: lowercase hex-encoded SHA-256 digest
 - `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate`.
-- `HashServerToken`: EdDSA JWT (`Ed25519`) with `type: "device"` and `sub = device id`; minted by `POST /d/device`, `GET /d/device`, and `POST /d/batch`. It MUST be valid for 2 hours, so that a device uploading a batch every hour does not need `GET /d/device` in between
+- `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
-- `ServerToken`: EdDSA JWT (`Ed25519`) with `type: "server"` and `sub = device id`
 
 **HashParams**
 
@@ -48,6 +47,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "encrypted_priv_key": Base64 | undefined,
   "xwing_pub_key": Base64 | undefined,
   "encrypted_xwing_priv_key": Base64 | undefined,
+  "dns_filter_domain": "example.net" | null,
   "feature_flags": ["flag_key", ...]
 }
 ```
@@ -55,6 +55,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 `feature_flags` lists the keys of the flags enabled for this user (see API-061).
 
 `pub_key` and `encrypted_priv_key` are the user's X25519 key pair, and `xwing_pub_key` and `encrypted_xwing_priv_key` are the X-Wing key pair (BATCH-005). Each private key is encrypted with the password wrapping key. The X-Wing fields are absent for an account with no X-Wing key. `pub_key` MUST stay the X25519 key.
+
+`dns_filter_domain` is the domain the user blocks in their DNS filter, or `null` until they set one (API-020). It applies to all the user's devices (see DeviceSettings).
 
 **Device**
 
@@ -64,8 +66,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "owner": UUID,
   "name": "My Laptop",
   "platform": "linux",
-  "last_hash_at": DateTime | null,
-  "pending_count": Number,
+  "dns_filter_disabled": false,
+  "last_batch_at": DateTime | null,
   "status": "online" | "offline" | "logged_out"
 }
 ```
@@ -79,7 +81,6 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "device_id": UUID,
   "start_time": DateTime,
   "end_time": DateTime,
-  "end_hash": SHA256,
   "version": "v0.1" | "v1" | "...",
   "url": "https://.../user/.../batches/...enc",
   "encrypted_key": Base64,
@@ -114,6 +115,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "id": UUID,
   "name": "My Laptop",
   "platform": "linux",
+  "dns_filter_domain": "example.net" | null,
   "wrapping_keys": [
     {
       "user_id": UUID,
@@ -122,7 +124,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
     }
   ],
   "hash_base_url": "https://..." | null,
-  "hash_token": HashServerToken,
+  "hash_token": HashServerToken, // always "unused" (API-076)
   "feature_flags": ["flag_key", ...],
   "announcement": DeviceAnnouncement | null
 }
@@ -155,6 +157,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "created_at": DateTime
 }
 ```
+
+`dns_filter_domain` is the owner's `dns_filter_domain` (see User), which the device uses for the check in CORE-029. It MUST be `null` when the owner has none or the device has `dns_filter_disabled` set (API-030), and MUST reflect the current values of both each time settings are returned.
 
 **FeatureFlag**
 
@@ -230,7 +234,7 @@ The client MUST provide a refresh token in the Authorization header or a `refres
 
 Additionally, the client SHOULD use a cookie store to store any short lived JWT access token the server MAY provide.
 
-The server MUST reject any request that is missing a refresh token or a JWT cookie with **HTTP 401**. The server MAY reject any request with an invalid session token (even if it contains a valid cookie).
+The server MUST reject any request that is missing a refresh token or a JWT cookie with **HTTP 401**. The server MAY reject any request with an invalid session token (even if it contains a valid cookie). A missing, invalid, expired or wrong-type session token MUST be answered with **HTTP 401** and `code` `invalid_session` (API-075). Clients end a session on this code, so the server MUST NOT use it for any other failure.
 
 There are **TWO** types of tokens:
 
@@ -392,7 +396,7 @@ If the account exists, the server SHOULD send a password reset email. It MUST NO
 
 The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response.
 
-The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
 ### API-013 `POST /password-reset/validate`
 
@@ -556,9 +560,14 @@ The client MUST provide a request in this shape.
   "settings": {
     "email_frequency": "none" | "alerts-only" | "daily" | "weekly" | undefined,
     "timezone": "America/New_York" | undefined
-  } | undefined
+  } | undefined,
+  "dns_filter_domain": "example.net" | null | undefined
 }
 ```
+
+`dns_filter_domain` names the domain the user blocks in their DNS filter, which all their devices resolve to check that the filter is in use (CORE-029). The server MUST trim and lowercase it, and MUST respond **HTTP 400** and change nothing unless it is a plain domain name of at most 253 characters with at least one dot and no scheme, port, path or whitespace. It MUST also respond **HTTP 400** for the check's control domains (CORE-029) and their subdomains, since no filter is meant to block them. Before saving a domain that differs from the current one, the server MUST request `https://<domain>/` without following redirects, and MUST respond **HTTP 400** and change nothing unless that gets an HTTP response, of any status, over a valid certificate within 5 seconds: a device counts a domain without such a website as blocked (CORE-029), so the check would never alert. `null` MUST clear it.
+
+If the request clears a set `dns_filter_domain` or replaces it with a different one, the server MUST immediately email every accepted watcher, naming the previous domain and any new one, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). Setting a domain where none was set, or sending the current one again, MUST NOT email. A failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed. The alert does not wait for a device to pick up its settings (CORE-029), so turning the check off and back on between two device checks is still reported.
 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
@@ -811,11 +820,11 @@ The server MUST hard-delete the entry regardless of its current `deleted_at` and
 
 The client MUST be authenticated with a **Web Token**.
 
-The server SHOULD fetch the count from the hash server and the last updated from the hash server.
+The server MUST set each device's `last_batch_at` to the `end_time` of the batch the server stored most recently for the device, or `null` when it has none. A batch is deleted 30 days after it is received (API-038), so a device silent for longer has none.
 
-The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_hash_at` is within the last 2 hours, and `offline` otherwise, including when the hash server cannot be reached. The server SHOULD NOT read batches to build this response. A client that needs a device's last upload SHOULD derive it from the batches returned by `GET /data` (API-033).
+The server MUST report `status` as `logged_out` for a logged-out device, `online` when `last_batch_at` is within the last 2 hours, and `offline` otherwise. A device uploads a batch about once an hour while it is monitoring, so this window tolerates one missed upload.
 
-The server SHOULD return **HTTP 200** plus a list of all the devices that a user can view.
+The server SHOULD return **HTTP 200** plus a list of all the devices that a user can view. Each device MUST include its `dns_filter_disabled` (see API-030).
 
 ```js
 Device[]
@@ -827,9 +836,14 @@ The client MUST be authenticated with a **Web Token** and send
 
 ```js
 {
-  "name": "New Device Name"
+  "name": "New Device Name" | undefined,
+  "dns_filter_disabled": true | false | undefined
 }
 ```
+
+At least one field MUST be present. `dns_filter_disabled: true` turns the DNS filter check (CORE-029) off for this device only, for example a work laptop with its own DNS; `false` turns it back on. It MUST be `false` for a new device.
+
+If the request turns `dns_filter_disabled` from `false` to `true` while the owner has a `dns_filter_domain` (API-020), the server MUST immediately email every accepted watcher, naming the device, with the same delivery as the API-020 alert. Turning it back to `false`, or sending the current value again, MUST NOT email.
 
 The server MUST respond **HTTP 404** if the device does not exist or is not owned by the user.
 
@@ -870,7 +884,7 @@ The server MUST only return batches where `created_at > since`.
 
 ## API-034 Device Only
 
-The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
+The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
 
 ### API-035 `POST /d/device`
 
@@ -907,7 +921,9 @@ On success, it must return **HTTP 200** with
 
 The client MUST be authenticated with a **Device Token**.
 
-The server SHOULD create a fresh JWT hash server token (see the hash server spec) and return **HTTP 200** with
+If the device no longer exists, the server MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
+
+The server MUST return **HTTP 200** with
 
 ```js
 DeviceSettings;
@@ -919,7 +935,7 @@ A client fetches its settings first thing whenever it starts (CORE-005), so this
 
 The client MUST be authenticated with a **Device Token**.
 
-The server MUST revoke the device token and soft-delete the device. It also resets the device hash state.
+The server MUST revoke the device token and soft-delete the device.
 
 Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
@@ -934,8 +950,8 @@ The client MUST send a multipart form request:
     {
       "start_time": DateTime,
       "end_time": DateTime,
-      "start_seq": positive int | undefined,
-      "end_seq": positive int | undefined,
+      "start_seq": positive int | undefined, // ignored (API-038)
+      "end_seq": positive int | undefined, // ignored (API-038)
       "access_keys`: {
         "<user_id UUID>": Base64 // hpke_key
       },
@@ -960,20 +976,11 @@ The client MUST send a multipart form request:
 
 The server MUST upload the file to object storage and store the metadata in the database.
 
-The server MUST take `end_hash` from the hash server's current hash for the device (see `hash-server/SPEC.md`). If that is not 64 hexadecimal characters, the server MUST respond **HTTP 502** and MUST NOT store the batch. After storing the batch the server MUST reset the device's hash state. If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404**.
+If the device no longer exists when the batch is stored, the server MUST NOT keep the batch or its object, and MUST respond **HTTP 404** with `code` `device_not_found` (API-075).
 
-The client SHOULD send `start_seq` and `end_seq`, the hash server `seq` (HASH-006) of the batch's first and last event, and MUST send both or neither, with `start_seq` no greater than `end_seq`. They let the server tell a batch it already stored, whose response the device did not get, from a new one. When they are sent, the server MUST check them against the device's hash state before storing the batch, treating a `first_seq` the hash server does not report as 0:
+The batch row's `end_hash` column no longer holds anything. The server MUST write an empty value there until a later release drops the column.
 
-- If the hash state's `seq` is 0, or its `first_seq` is not 0 and is greater than `start_seq`, the batch begins with events the server already stored and reset. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `batch_already_stored` and the hash state's `first_seq` and `seq`.
-- If the hash state's `seq` is greater than `end_seq`, the device hashed events after it built this batch, which happens only while an earlier attempt is still in flight. The server MUST NOT store it and MUST respond **HTTP 409** with `code` `hash_chain_moved`.
-- Otherwise the server MUST store the batch, and MUST then reset the hash state only if its `seq` is still the one it read (HASH-008). If it is not, the server MUST delete the batch and its object and respond **HTTP 409** with `code` `hash_chain_moved`, because the stored `end_hash` no longer ends the chain.
-
-```js
-// HTTP 409
-{ "error": string, "code": "batch_already_stored", "first_seq": int, "seq": int }
-```
-
-Without `start_seq` and `end_seq`, the server MUST store the batch and reset the hash state unconditionally, as for clients that predate them.
+The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.1.11 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
 
 For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
 
@@ -992,11 +999,18 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
   "id": UUID,
   "start_time": DateTime,
   "end_time": DateTime,
-  "end_hash": SHA256,
   "url": "https://.../user/.../batches/...enc",
   "settings": DeviceSettings
 }
 ```
+
+### API-076 `POST /hash`
+
+This endpoint exists only for clients before version 0.1.11, which send a hash of every event to the address in `hash_base_url` (the DeviceSettings in API-002) before they put the event in a batch, and stall if the request fails. The server MUST answer every `POST /hash` with **HTTP 200** and an empty body, whatever the request carries, including a missing or expired bearer token, and MUST NOT read, check or store anything from it. It MUST NOT answer 401, 409 or any error, because a client treats those as a reason to retry and refresh its token, and a 409 as a sequence to catch up. It MUST NOT be rate limited.
+
+The server MUST set `hash_base_url` to the address the request reached it at, which is its origin plus the base path when the request used one, so that a client of a self-hosted server sends its hashes there and not to the one built into the client. Versions 0.1.11 and later send nothing to this endpoint and ignore `hash_base_url` and `hash_token`.
+
+The server MAY remove this endpoint, `hash_base_url` and `hash_token` once no client older than 0.1.11 is in use.
 
 ## API-039 Other
 
@@ -1078,7 +1092,7 @@ The server MUST ignore a notification whose bundle ID is not the iOS app's, and 
 
 The server MUST also ignore a notification whose `signedDate` is missing, more than 10 days in the past (Apple retries an unacknowledged notification for about a week) or more than 5 minutes in the future. It MUST ignore one whose environment (`appData.environment`) is not the deployment's, which the `APP_STORE_ENVIRONMENT` binding names: `Production` for the production deployment and `Sandbox` for staging and local development. When the binding is unset, it MUST act on no notification.
 
-For `RESCIND_CONSENT`, which Apple sends when a parent or guardian withdraws consent for a minor in a region that requires it, the server MUST verify `appData.signedAppTransactionInfo` the same way and read its `appTransactionId`. It MUST then log out every device whose `app_transaction_id` matches and that was registered no later than the notification's `signedDate`, exactly as `POST /d/logout` does (see API-037). A replayed notification therefore cannot log out a device registered after consent was given again. Apple stops the app from launching, but the Safari extension runs in Safari, so revoking the device is what stops its uploads.
+For `RESCIND_CONSENT`, which Apple sends when a parent or guardian withdraws consent for a minor in a region that requires it, the server MUST verify `appData.signedAppTransactionInfo` the same way and read its `appTransactionId`. If the notification is for the iOS app but has no `signedAppTransactionInfo`, the server MUST log a warning and respond **HTTP 200**, since Apple would retry any other status for days and a retry cannot add what is missing. It MUST then log out every device whose `app_transaction_id` matches and that was registered no later than the notification's `signedDate`, exactly as `POST /d/logout` does (see API-037). A replayed notification therefore cannot log out a device registered after consent was given again. Apple stops the app from launching, but the Safari extension runs in Safari, so revoking the device is what stops its uploads.
 
 For an accepted notification the server MUST respond **HTTP 200** with
 
@@ -1091,7 +1105,7 @@ For an accepted notification the server MUST respond **HTTP 200** with
 
 The server MUST run a digest job every hour. It MUST send each verified watcher whose `email_frequency` is `daily` or `weekly` one digest email that summarizes every user they watch.
 
-A daily digest covers the 24 hours before 06:00 in the watcher's `timezone`. A weekly digest covers the 7 days before 06:00 on Monday in that timezone. The server MUST send a digest during the hour that starts at the end of the period it covers.
+A daily digest covers one calendar day in the watcher's `timezone`, from local midnight to the next local midnight (a local day can be 23 or 25 hours long where the clocks change). A weekly digest covers the seven calendar days from a Monday at local midnight to the next Monday at local midnight. The server MUST send a digest during the hour that starts at 06:00 local time on the day after the last day it covers: a daily digest every day, and a weekly digest on Monday. The report a digest links to MUST open on the day it covers, or on the last day of the week, so that a report viewed in the watcher's `timezone` covers the same period as the digest. Where the clocks jump over local midnight, the day starts at the jump.
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
@@ -1176,9 +1190,9 @@ A client that attaches logs MUST warn the user what will be sent (that up to two
 
 The server SHOULD reject a `log_file` above a reasonable size cap (e.g. 8MB) with **HTTP 400**.
 
-The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "error": "Too many requests" }` once the limit is exceeded.
+The server SHOULD rate limit this endpoint by client IP address, since it MAY be called without authentication, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
-The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity.
+The server MUST email the report to a fixed internal address and include, the message, `platform`/`app_version`/`platform_details`/`page` if available, and, when authenticated, the reporting user's or device's identity. The report email's subject MUST be a single line.
 
 The server SHOULD set the Reply-To header to the `contact_email` or the email of the authenticated account.
 
@@ -1249,14 +1263,14 @@ Rows read are billed, so the server SHOULD inspect the plan of raw `sql` (`EXPLA
 
 ```js
 {
-  "error": "Query would scan a large table",
+  "code": "query_full_scan",
   "details": { "code": "full_scan", "tables": ["batches"], "plan": ["SCAN batches", ...] }
 }
 ```
 
 Presets are trusted and skip the plan check.
 
-The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `error: "Query failed"` and the database message in `details`.
+The server MUST respond **HTTP 200** with an `AdminQueryResult`, including `rows_read` as reported by the database so the caller can see what the query cost. A query the database rejects MUST produce **HTTP 400** with `code: "query_failed"` and the database message in `details`.
 
 ## API-061 Feature flags
 
@@ -1364,3 +1378,22 @@ The client MUST send:
 ### API-071 `DELETE /admin/announcements/:id`
 
 The server MUST delete the announcement, so that no device is sent it from then on. It MUST respond **HTTP 404** for an unknown id and otherwise **HTTP 204**.
+
+### API-074 `PUT /admin/announcements/:id`
+
+The client MUST send the same body as API-070. The server MUST validate it in the same way and respond **HTTP 400** otherwise. It MUST respond **HTTP 404** for an unknown id. Otherwise it MUST update the announcement's message, link, level, platforms and version rule, keeping its `id` and `created_at` unchanged, and respond **HTTP 200** with the updated `Announcement`. As with API-070 and API-071, it MUST clear the server's announcement cache so devices see the change when they next fetch their settings (API-068).
+
+## API-075 Error responses
+
+Every error response MUST be built by the same helper in the API server. This includes request validation failures (API-004), unknown routes, unsupported API versions (API-005) and unexpected errors. Error examples elsewhere in this spec show only the fields particular to their endpoint; the fields below are present on every error response.
+
+An error response MUST carry:
+
+- `code`: a stable `snake_case` string for programs to branch on. A released code MUST keep its name and meaning; a new situation MUST get a new code rather than reuse one.
+- `error`: a full sentence for a person, saying what happened and what to do. It MUST be present on every error response and MUST be safe to show as is.
+
+A failed email and password check MUST use `code` `invalid_credentials`.
+
+An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs. Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
+
+Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.

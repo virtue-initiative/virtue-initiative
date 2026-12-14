@@ -41,7 +41,7 @@ struct VirtueIOSApp: App {
 
 /// Home is the root. The menu and every screen under it are pushed.
 enum Route: Hashable {
-    case menu, setupSteps, statusDetails, whatVirtueMonitors, reportIssue
+    case menu, setupSteps, statusDetails, whatVirtueMonitors, reportIssue, licenses
 }
 
 struct ContentView: View {
@@ -71,6 +71,8 @@ struct ContentView: View {
                         ReportBugSheet(coordinator: coordinator) {
                             showReportSent = true
                         }
+                    case .licenses:
+                        LicensesView()
                     }
                 }
         }
@@ -170,7 +172,7 @@ private struct HomeView: View {
             SignInForm(coordinator: coordinator)
         case .needsSetup, .needsPermission:
             SetupWizard(coordinator: coordinator, onStepChange: scrollToTop)
-        case .active, .paused:
+        case .active, .waiting, .needsAttention, .paused:
             StatusFocus(coordinator: coordinator, onPause: onPause)
         }
     }
@@ -262,9 +264,8 @@ private struct SignInForm: View {
                 } label: {
                     Text("Advanced")
                         .font(.subheadline)
-                        .foregroundStyle(VirtueBrand.textMuted)
                 }
-                .tint(VirtueBrand.textMuted)
+                .disclosureGroupStyle(AccordionStyle())
             }
 
             Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
@@ -340,6 +341,7 @@ private struct StatusFocus: View {
     private var partnersURL: URL { WebAppLink.url("/partners", status: coordinator.coreStatus) }
 
     private var paused: Bool { coordinator.monitoringState == .paused }
+    private var needsAttention: Bool { coordinator.monitoringState == .needsAttention }
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
@@ -350,10 +352,10 @@ private struct StatusFocus: View {
     var body: some View {
         VStack(spacing: 14) {
             StatusRing(
-                kind: paused ? .warn : .good,
+                kind: coordinator.monitoringState.kind,
                 size: 112,
                 border: 6,
-                systemImage: paused ? "pause.fill" : "checkmark"
+                systemImage: ringSymbol
             )
             .padding(.top, 16)
             Text(coordinator.monitoringState.headline)
@@ -385,6 +387,10 @@ private struct StatusFocus: View {
                         openURL(partnersURL)
                     }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                    if needsAttention {
+                        NavigationLink("Report an Issue", value: Route.reportIssue)
+                            .buttonStyle(IOSButtonStyle(fullWidth: true))
+                    }
                     Button("Pause Monitoring", action: onPause)
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
                     ExtensionCheckButton(coordinator: coordinator, style: .link)
@@ -403,9 +409,25 @@ private struct StatusFocus: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var ringSymbol: String {
+        switch coordinator.monitoringState {
+        case .paused: return "pause.fill"
+        case .needsAttention: return "exclamationmark"
+        case .waiting: return "ellipsis"
+        default: return "checkmark"
+        }
+    }
+
     private var sentence: String {
         if paused {
             return "Monitoring is stopped on this device until you resume it."
+        }
+        if needsAttention {
+            return "Recent screenshot captures failed."
+        }
+        if coordinator.monitoringState == .waiting {
+            return "Virtue is getting ready. "
+                + "The first screenshot is taken when you next browse in Safari."
         }
         var text = "Virtue is watching Safari."
         if let lastSeen = coordinator.safariSetup.lastMessageAt {
@@ -450,6 +472,7 @@ private struct MenuView: View {
 
             Section {
                 NavigationLink("Report an Issue", value: Route.reportIssue)
+                NavigationLink("Licenses", value: Route.licenses)
                 if coordinator.loggedIn {
                     // App Review 5.1.1(v) requires account deletion in any app that
                     // offers sign-up. It lives on the web Settings page (API-021),
@@ -511,6 +534,20 @@ private struct WhatVirtueMonitorsView: View {
         .background(VirtueBrand.bg)
         .navigationTitle("What Virtue Monitors")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Licenses
+
+/// The whole third party notices file (CLIENT-038), as selectable text.
+private struct LicensesView: View {
+    private let notices = ThirdPartyNotices.load() ?? ThirdPartyNotices.missingMessage
+
+    var body: some View {
+        NoticesTextView(text: notices)
+            .background(VirtueBrand.bg)
+            .navigationTitle("Licenses")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -626,7 +663,7 @@ private struct StatusDetailsView: View {
     }
 
     private var screenshotsSection: some View {
-        let pending = (status?.pendingHashCount ?? 0) + (status?.pendingBatchCount ?? 0)
+        let pending = status?.pendingBatchCount ?? 0
         return Section("Screenshots") {
             if let ms = status?.lastScreenshotAtMs {
                 DetailRow(
@@ -683,11 +720,10 @@ private struct StatusDetailsView: View {
 
     private var advancedSection: some View {
         Section {
-            DisclosureGroup("Advanced") {
+            DisclosureGroup {
                 DetailRow(label: "Device ID", value: coordinator.deviceId)
                 DetailRow(
                     label: "API URL", value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
-                DetailRow(label: "Hash base URL", value: status?.hashBaseUrl ?? "<default>")
                 DetailRow(
                     label: "Capture interval",
                     value: status?.captureIntervalSeconds.map { "\($0)s" }
@@ -699,7 +735,6 @@ private struct StatusDetailsView: View {
                         ?? "\(VirtueShared.defaultBatchWindowSeconds)s"
                 )
                 DetailRow(label: "Build", value: VirtueShared.buildLabel)
-                DetailRow(label: "Waiting for hash", value: "\(status?.pendingHashCount ?? 0)")
                 DetailRow(label: "Waiting in batch", value: "\(status?.pendingBatchCount ?? 0)")
                 DetailRow(label: "Pending requests", value: "\(coordinator.pendingRequestCount)")
                 DetailRow(label: "Last loop", value: coordinator.lastCoreLoop)
@@ -741,7 +776,11 @@ private struct StatusDetailsView: View {
                 )
                 .font(.footnote)
                 .foregroundStyle(VirtueBrand.textMuted)
+            } label: {
+                Text("Advanced")
+                    .font(.subheadline)
             }
+            .disclosureGroupStyle(AccordionStyle())
             .listRowBackground(VirtueBrand.surface)
         }
     }
@@ -832,15 +871,17 @@ extension MonitoringState {
         case .paused: return "Monitoring paused"
         case .needsSetup: return "Setup not finished"
         case .needsPermission: return "Safari permission needed"
+        case .needsAttention: return "Monitoring needs attention"
         case .active: return "Monitoring active"
+        case .waiting: return "Waiting for the first screenshot"
         }
     }
 
     var kind: StatusKind {
         switch self {
         case .signedOut: return .neutral
-        case .paused, .needsSetup: return .warn
-        case .needsPermission: return .bad
+        case .paused, .needsSetup, .waiting: return .warn
+        case .needsPermission, .needsAttention: return .bad
         case .active: return .good
         }
     }
@@ -856,8 +897,13 @@ extension MonitoringState {
         case .needsPermission:
             return
                 "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page."
+        case .needsAttention:
+            return "Recent screenshot captures failed."
         case .active:
             return "The Safari extension is on. Virtue takes screenshots as you browse in Safari."
+        case .waiting:
+            return "The Safari extension is on. "
+                + "The first screenshot is taken when you next browse in Safari."
         }
     }
 }
@@ -945,15 +991,20 @@ struct VirtueLogoShape: Shape {
 struct IOSButtonStyle: ButtonStyle {
     var prominent: Bool = false
     var fullWidth: Bool = false
+    /// Pill-shaped ends instead of 10pt corners, for a button in a Form row, which iOS 26 clips round.
+    var capsule: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledButton(configuration: configuration, prominent: prominent, fullWidth: fullWidth)
+        StyledButton(
+            configuration: configuration, prominent: prominent, fullWidth: fullWidth,
+            capsule: capsule)
     }
 
     private struct StyledButton: View {
         let configuration: Configuration
         let prominent: Bool
         let fullWidth: Bool
+        let capsule: Bool
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
@@ -970,13 +1021,18 @@ struct IOSButtonStyle: ButtonStyle {
                         : (configuration.isPressed ? VirtueBrand.border : VirtueBrand.bgSubtle)
                 )
                 .foregroundStyle(prominent ? Color.white : VirtueBrand.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(shape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(prominent ? Color.clear : VirtueBrand.border, lineWidth: 1)
+                    shape.stroke(prominent ? Color.clear : VirtueBrand.border, lineWidth: 1)
                 )
                 .opacity(isEnabled ? 1 : 0.4)
                 .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+        }
+
+        private var shape: AnyShape {
+            capsule
+                ? AnyShape(Capsule())
+                : AnyShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 }

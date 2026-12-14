@@ -1,6 +1,7 @@
 import { Context, Next } from 'hono';
 import { Env, Variables } from '../types/bindings';
 import { isAdmin } from '../lib/db';
+import { forbidden } from '../lib/errors';
 
 // api/SPEC.md API-051: runs after authenticateWebSession(); non-admins get 403.
 export function requireAdmin() {
@@ -9,7 +10,7 @@ export function requireAdmin() {
     next: Next,
   ) {
     if (!(await isAdmin(c.env.DB, c.get('sub')))) {
-      return c.json({ error: 'Forbidden' }, 403);
+      return forbidden(c);
     }
     await next();
   };

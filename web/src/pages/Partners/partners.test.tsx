@@ -128,7 +128,7 @@ describe('Partners — monitored device list (WEB-050)', () => {
 
     const row = await rowOf(TEST_DEVICES[0].name);
     expect(row).toHaveTextContent('Deactivated');
-    // last_hash_at is seconds old in the fixtures, so it renders in the compact form.
+    // last_batch_at is seconds old in the fixtures, so it renders in the compact form.
     expect(row).toHaveTextContent('(now)');
     expect(await rowOf(TEST_DEVICES[1].name)).toHaveTextContent('Online');
 

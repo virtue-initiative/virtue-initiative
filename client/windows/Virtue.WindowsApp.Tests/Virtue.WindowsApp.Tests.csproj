@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- CORE-031: the shared request and reply examples. -->
+    <None Include="..\..\core\vectors\requests.json" Link="vectors\requests.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Virtue.WindowsApp.Core\Virtue.WindowsApp.Core.csproj" />
   </ItemGroup>
 </Project>

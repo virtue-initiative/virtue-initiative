@@ -39,6 +39,11 @@ public sealed class RustInteropClient : IRustInteropClient
         ThrowIfError(error);
     }
 
+    public void ResumeMonitoring() => Request(CoreRequest.NoteUserStart).ThrowIfError();
+
+    /// <summary>The monitor's own state says whether its loop runs (CLIENT-015).</summary>
+    public bool IsMonitoringLoopRunning() => GetMonitorInfo().State is not ("stopped" or "error");
+
     public void StopMonitoringForOsSessionEnd()
     {
         var error = NativeMethods.virtue_windows_stop_monitoring_for_os_session_end();
@@ -46,35 +51,51 @@ public sealed class RustInteropClient : IRustInteropClient
     }
 
     public SessionStatusPayload GetSessionStatus() =>
-        ReadJsonPayload<SessionStatusPayload>(NativeMethods.virtue_windows_get_session_status_json());
+        StatusPayloads.Session(GetCoreStatus(), GetMonitorInfo());
 
     public MonitorStatusPayload GetMonitorStatus() =>
-        ReadJsonPayload<MonitorStatusPayload>(NativeMethods.virtue_windows_get_monitor_status_json());
+        StatusPayloads.Monitor(GetCoreStatus(), GetMonitorInfo());
 
-    public void Login(string email, string password, string? deviceName = null, string? server = null)
-    {
-        var payload = RustInteropJson.Serialize(new LoginRequest(email, password, deviceName, server));
-        var error = NativeMethods.virtue_windows_login(payload);
-        ThrowIfError(error);
-    }
+    public void Login(string email, string password, string? deviceName = null, string? server = null) =>
+        Request(CoreRequest.Login(email, password, deviceName, server)).ThrowIfError();
 
-    public void Logout()
-    {
-        var error = NativeMethods.virtue_windows_logout();
-        ThrowIfError(error);
-    }
+    public void Logout() => Request(CoreRequest.Logout).ThrowIfError();
 
     public ForceCapturePayload ForceScreenshotAndUpload()
     {
-        return ReadJsonPayload<ForceCapturePayload>(NativeMethods.virtue_windows_force_capture());
+        var reply = Request(CoreRequest.ForceCapture).ThrowIfError();
+        return new ForceCapturePayload(reply.Field("outcome") ?? string.Empty, reply.Field("message") ?? string.Empty);
     }
 
-    public void ReportIssue(string message, string? contactEmail, bool includeLogs)
+    public void ReportIssue(string message, string? contactEmail, bool includeLogs) =>
+        Request(CoreRequest.ReportIssue(message, contactEmail, includeLogs)).ThrowIfError();
+
+    /// <summary>Sends one CORE-030 request to the core and returns its reply (CLIENT-015).</summary>
+    public static CoreReply Request(string requestJson) =>
+        CoreReply.Parse(TakeOwnedUtf8(NativeMethods.virtue_windows_request(requestJson)), LogUnreadableReply);
+
+    /// <summary>Appends to <c>ui-startup.log</c>, the app's own log, a reply it could not read (CLIENT-015).</summary>
+    private static void LogUnreadableReply(string details)
     {
-        var payload = RustInteropJson.Serialize(new ReportIssueRequest(message, contactEmail, includeLogs));
-        var error = NativeMethods.virtue_windows_report_issue(payload);
-        ThrowIfError(error);
+        try
+        {
+            Directory.CreateDirectory(AppDataDirectory.Current);
+            File.AppendAllText(
+                Path.Combine(AppDataDirectory.Current, "ui-startup.log"),
+                $"[{DateTimeOffset.Now:O}] Could not read the core's reply: {details}{Environment.NewLine}");
+        }
+        catch
+        {
+            // A log that cannot be written must not hide the error it describes.
+        }
     }
+
+    private static CoreServiceStatus GetCoreStatus() =>
+        Request(CoreRequest.Status).ThrowIfError().Status
+        ?? throw new InvalidOperationException("The core replied to a status request without a status.");
+
+    private static MonitorInfo GetMonitorInfo() =>
+        ReadJsonPayload<MonitorInfo>(NativeMethods.virtue_windows_get_monitor_json());
 
     private static T ReadJsonPayload<T>(IntPtr pointer)
     {
@@ -159,8 +180,6 @@ public sealed class RustInteropClient : IRustInteropClient
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_init();
 
-        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_get_session_status_json();
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr virtue_windows_start_monitoring();
@@ -175,20 +194,10 @@ public sealed class RustInteropClient : IRustInteropClient
         internal static extern IntPtr virtue_windows_stop_monitoring_for_os_session_end();
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_get_monitor_status_json();
+        internal static extern IntPtr virtue_windows_get_monitor_json();
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_login(
-            [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson);
-
-        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_logout();
-
-        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_force_capture();
-
-        [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern IntPtr virtue_windows_report_issue(
+        internal static extern IntPtr virtue_windows_request(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson);
 
         [DllImport(NativeLibraryName, CallingConvention = CallingConvention.Cdecl)]

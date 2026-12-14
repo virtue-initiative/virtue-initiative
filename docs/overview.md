@@ -42,14 +42,14 @@ change them here when the project's direction changes.
   decisions shouldn't be shaped by it. The help pages may point people to tools they can use
   to restrict themselves.
 - **Parental controls**, or monitoring anyone who hasn't agreed to it. The app is for adults.
-- **Defeating expert tampering.** Dual booting, building a custom binary, editing the client's
-  state files or similar are out of scope for now. `client/core/tampering.md` lists what the
+- **Defeating expert tampering.** Dual booting, building a custom binary, reading the client's
+  source to forge its state file (the file is encrypted with a key built into the binary,
+  which stops casual edits but not that) or similar are out of scope for now. `client/core/tampering.md` lists what the
   current model can't catch.
 - **Rare edge cases.** Handle an edge case, including an old OS version or an unusual
   platform setup, only if it is likely to significantly affect more than 1% of users. Below
   that, prefer simple code and accept the gap. Exceptions that always matter, however rare:
-  losing or corrupting recorded data, and anything that would break the encryption or the
-  hash chain.
+  losing or corrupting recorded data, and anything that would break the encryption.
 
 ### In review
 
@@ -59,8 +59,8 @@ change them here when the project's direction changes.
   will hit. Flag added complexity that exists only for those.
 - Do flag anything that lets an ordinary user turn monitoring off, or hide activity, without
   their partners being able to tell.
-- Do flag anything that could lose recorded data, weaken the encryption or the hash chain, or
-  let the servers see content.
+- Do flag anything that could lose recorded data, weaken the encryption, or let the
+  servers see content.
 - Note privacy costs and running costs when a change adds them.
 
 ## The parts
@@ -72,9 +72,7 @@ flowchart LR
     core["Rust core<br/>client/core"]
     app --- core
   end
-  core -- "event hash, as each event is recorded" --> hash["Hash server<br/>hash-server/"]
   core -- "encrypted batch, about hourly" --> api["API<br/>api/ (Cloudflare Worker)"]
-  api -- "end hash for the batch" --> hash
   api --- d1[("D1: users, devices,<br/>partners, batch rows")]
   api --- r2[("R2: encrypted batch blobs")]
   web["Web app<br/>web/"] -- "batches, wrapped keys" --> api
@@ -82,16 +80,15 @@ flowchart LR
   api -- "digest and alert emails" --> partner
 ```
 
-| Part         | What it does                                                                                        | Spec                   |
-| ------------ | --------------------------------------------------------------------------------------------------- | ---------------------- |
-| Client apps  | Capture screenshots and OS signals, sign in, show status. One per platform.                         | `client/SPEC.md`       |
-| Rust core    | Everything shared: scheduling, scoring, redaction, tamper detection, encryption, upload.            | `client/core/SPEC.md`  |
-| API          | Accounts, devices, partners, storing batches, emails. Never sees what a batch contains.             | `api/SPEC.md`          |
-| Hash server  | Keeps a running hash of every event each device records, so a batch can't be edited after the fact. | `hash-server/SPEC.md`  |
-| Web app      | Where people manage partners and devices, and where partners read logs and reports.                 | `web/SPEC.md`          |
-| Batch format | The bytes of an encrypted batch, shared by the Rust producer and the TypeScript consumer.           | `batch-format/SPEC.md` |
-| Landing site | The marketing site, downloads and help pages (`landing/`).                                          | none                   |
-| Donations    | A separate Worker for Stripe donations and the newsletter (`api-donate/`).                          | `api-donate/SPEC.md`   |
+| Part         | What it does                                                                              | Spec                   |
+| ------------ | ----------------------------------------------------------------------------------------- | ---------------------- |
+| Client apps  | Capture screenshots and OS signals, sign in, show status. One per platform.               | `client/SPEC.md`       |
+| Rust core    | Everything shared: scheduling, scoring, redaction, tamper detection, encryption, upload.  | `client/core/SPEC.md`  |
+| API          | Accounts, devices, partners, storing batches, emails. Never sees what a batch contains.   | `api/SPEC.md`          |
+| Web app      | Where people manage partners and devices, and where partners read logs and reports.       | `web/SPEC.md`          |
+| Batch format | The bytes of an encrypted batch, shared by the Rust producer and the TypeScript consumer. | `batch-format/SPEC.md` |
+| Landing site | The marketing site, downloads and help pages (`landing/`).                                | none                   |
+| Donations    | A separate Worker for Stripe donations and the newsletter (`api-donate/`).                | `api-donate/SPEC.md`   |
 
 ## How a screenshot reaches a partner
 
@@ -100,17 +97,14 @@ flowchart LR
 2. **Process on the device.** The screenshot is scored for concerning content (the **risk**, or
    concern score), text is detected and blacked out, and the image is blurred and shrunk. The
    original never leaves the device.
-3. **Hash.** Each event's bytes are hashed and the hash is sent to the hash server right away,
-   which folds it into a running hash for that device (BATCH-006, HASH-006).
-4. **Batch and encrypt.** About once an hour the core packs the waiting events into a **batch**,
+3. **Batch and encrypt.** About once an hour the core packs the waiting events into a **batch**,
    encrypts it with a fresh key, and wraps that key once for each partner (and the owner) with
    their public key (BATCH-002, BATCH-005). High-risk events go out at once instead of waiting.
-5. **Upload.** The API stores the encrypted blob in R2 and records the hash server's running
-   hash as the batch's **end hash**, then resets it (API-038). It counts high-risk events from
-   metadata the device sends alongside, so it can email alerts without decrypting anything.
-6. **Read.** A partner's browser fetches the batch, unwraps its key with their private key,
-   decrypts it, and recomputes the hash chain. If it doesn't match the end hash, every event in
-   the batch is marked unverified (WEB-016).
+4. **Upload.** The API stores the encrypted blob in R2 (API-038). It counts high-risk events
+   from metadata the device sends alongside, so it can email alerts without decrypting
+   anything.
+5. **Read.** A partner's browser fetches the batch, unwraps its key with their private key and
+   decrypts it (WEB-016).
 
 ## Keys
 
@@ -144,7 +138,6 @@ names it as having no logs.
 | Batch                | A group of events from one device, encrypted together (BATCH-001).                                           |
 | Access keys          | A batch's key, wrapped once per reader (BATCH-005).                                                          |
 | Wrapping keys        | The public keys a device encrypts batch keys for (API device settings).                                      |
-| End hash             | The hash chain state for a batch, kept by the hash server, used to verify it (BATCH-006).                    |
 | Heartbeat            | A daily event that shows a device is still running (CORE-006).                                               |
 | Late wakeup          | The core woke up later than it scheduled; the basis of tamper detection (CORE-002).                          |
 | Daemon               | The core's monitoring loop, whatever process it runs in.                                                     |

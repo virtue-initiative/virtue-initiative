@@ -16,13 +16,7 @@ import { ROOT, readWorkerConfig } from './cf-config';
 // Each Worker's `Env` points back here. The `web` and `landing` Workers only serve assets and
 // have no secrets.
 const REQUIRED: Record<string, string[]> = {
-  api: [
-    'AWS_ACCESS_KEY_ID',
-    'AWS_SECRET_ACCESS_KEY',
-    'JWT_PRIVATE_KEY',
-    'LOGIN_SALT_SECRET',
-    'TURNSTILE_SECRET_KEY',
-  ],
+  api: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'LOGIN_SALT_SECRET', 'TURNSTILE_SECRET_KEY'],
   'api-donate': ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
 };
 

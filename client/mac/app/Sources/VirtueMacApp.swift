@@ -79,8 +79,11 @@ private struct MenuBarMenuContent: View {
 
         Divider()
 
-        Button(coordinator.loggedIn ? "Stop Monitoring and Quit" : "Quit") {
-            if coordinator.loggedIn {
+        // Paused or signed out, Quit records nothing, so there is nothing to
+        // confirm (CLIENT-011).
+        let recordsStop = coordinator.loggedIn && !coordinator.isPaused
+        Button(recordsStop ? "Stop Monitoring and Quit" : "Quit") {
+            if recordsStop {
                 guard confirmStopMonitoring() else { return }
             }
             coordinator.stopMonitoringAndQuit()

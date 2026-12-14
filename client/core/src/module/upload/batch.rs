@@ -62,8 +62,6 @@ impl BatchBuilder {
             .collect::<CoreResult<Vec<_>>>()?;
 
         Ok(BatchUpload {
-            start_seq: None,
-            end_seq: None,
             start_time_ms,
             end_time_ms,
             bytes: encrypted,
@@ -152,7 +150,7 @@ mod tests {
         assert_eq!(payload[3..], encoded_event[..]);
     }
 
-    // BATCH-002, BATCH-004, BATCH-005, BATCH-006: the production BatchBuilder
+    // BATCH-002, BATCH-004, BATCH-005: the production BatchBuilder
     // turns each vector's events into a batch that a consumer holding the
     // vector's recipient private key opens to exactly those encoded events.
     #[test]

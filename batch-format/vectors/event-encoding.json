@@ -1,0 +1,259 @@
+{
+  "cases": [
+    {
+      "encoded_hex": "82a27473cf0000018bcfe56800a474797065a9686561727462656174",
+      "event": {
+        "ts": 1700000000000,
+        "type": "heartbeat"
+      },
+      "name": "heartbeat_no_risk_no_data"
+    },
+    {
+      "encoded_hex": "82a2747300a474797065aa757365725f7374617274",
+      "event": {
+        "ts": 0,
+        "type": "user_start"
+      },
+      "name": "ts_zero"
+    },
+    {
+      "encoded_hex": "83a27473ffa47269736bca3f800000a474797065a9757365725f73746f70",
+      "event": {
+        "risk": 1.0,
+        "ts": -1,
+        "type": "user_stop"
+      },
+      "name": "ts_negative_one"
+    },
+    {
+      "encoded_hex": "82a27473cf001fffffffffffffa474797065ae636170747572655f6661696c6564",
+      "event": {
+        "ts": 9007199254740991,
+        "type": "capture_failed"
+      },
+      "name": "ts_max_safe_integer"
+    },
+    {
+      "encoded_hex": "83a27473cf0000000100000000a47269736bca00000000a474797065b173637265656e73686f745f6d6973736564",
+      "event": {
+        "risk": 0.0,
+        "ts": 4294967296,
+        "type": "screenshot_missed"
+      },
+      "name": "ts_above_u32"
+    },
+    {
+      "encoded_hex": "84a27473cf0000018bcfe56be8a47269736bca3f333333a474797065a5616c657274a46461746181a76d657373616765a87269736b20302e37",
+      "event": {
+        "data": {
+          "message": "risk 0.7"
+        },
+        "risk": 0.7,
+        "ts": 1700000001000,
+        "type": "alert"
+      },
+      "name": "risk_inexact_in_f32"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe56fd0a47269736bca3f600000a474797065a9757365725f73746f70",
+      "event": {
+        "risk": 0.875,
+        "ts": 1700000002000,
+        "type": "user_stop"
+      },
+      "name": "risk_exact_in_f32"
+    },
+    {
+      "encoded_hex": "84a27473cf0000018bcfe573b8a47269736bca00000000a474797065b273637265656e73686f745f736b6970706564a46461746181a6726561736f6ead7374617469635f73637265656e",
+      "event": {
+        "data": {
+          "reason": "static_screen"
+        },
+        "risk": 0.0,
+        "ts": 1700000003000,
+        "type": "screenshot_skipped"
+      },
+      "name": "screenshot_skipped_static"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe577a0a474797065b273637265656e73686f745f736b6970706564a46461746181a6726561736f6eb56c6f636b65645f6f725f73637265656e7361766572",
+      "event": {
+        "data": {
+          "reason": "locked_or_screensaver"
+        },
+        "ts": 1700000004000,
+        "type": "screenshot_skipped"
+      },
+      "name": "screenshot_skipped_locked"
+    },
+    {
+      "encoded_hex": "84a27473cf0000018bcfe57b88a47269736bca3f000000a474797065aa73637265656e73686f74a46461746184a5696d616765c440000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fac636f6e74656e745f74797065aa696d6167652f77656270ae736b696e5f646574656374696f6eca3e800000ae6e7366775f646574656374696f6eca3f400000",
+      "event": {
+        "data": {
+          "content_type": "image/webp",
+          "image": {
+            "$hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+          },
+          "nsfw_detection": 0.75,
+          "skin_detection": 0.25
+        },
+        "risk": 0.5,
+        "ts": 1700000005000,
+        "type": "screenshot"
+      },
+      "name": "screenshot_with_scores"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe57f70a474797065aa73637265656e73686f74a46461746182a5696d616765c400ac636f6e74656e745f74797065a9696d6167652f706e67",
+      "event": {
+        "data": {
+          "content_type": "image/png",
+          "image": {
+            "$hex": ""
+          }
+        },
+        "ts": 1700000006000,
+        "type": "screenshot"
+      },
+      "name": "screenshot_empty_image"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe58358a474797065aa73637265656e73686f74a46461746182a5696d616765c4ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeffac636f6e74656e745f74797065aa696d6167652f77656270",
+      "event": {
+        "data": {
+          "content_type": "image/webp",
+          "image": {
+            "$hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+          }
+        },
+        "ts": 1700000007000,
+        "type": "screenshot"
+      },
+      "name": "screenshot_image_255_bytes_bin8_max"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe58740a474797065aa73637265656e73686f74a46461746182a5696d616765c50100000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeffac636f6e74656e745f74797065aa696d6167652f77656270",
+      "event": {
+        "data": {
+          "content_type": "image/webp",
+          "image": {
+            "$hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+          }
+        },
+        "ts": 1700000008000,
+        "type": "screenshot"
+      },
+      "name": "screenshot_image_256_bytes_bin16_all_byte_values"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe58b28a474797065ac73797374656d5f6c6f67696ea46461746181a67574635f6d73cf0000018bcfe540f0",
+      "event": {
+        "data": {
+          "utc_ms": 1699999990000
+        },
+        "ts": 1700000009000,
+        "type": "system_login"
+      },
+      "name": "system_login"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe58f10a474797065ad73797374656d5f6c6f676f7574a46461746181a67574635f6d7300",
+      "event": {
+        "data": {
+          "utc_ms": 0
+        },
+        "ts": 1700000010000,
+        "type": "system_logout"
+      },
+      "name": "system_logout"
+    },
+    {
+      "encoded_hex": "84a27473cf0000018bcfe592f8a47269736bca3f000000a474797065b172657065617465645f7265737461727473a46461746182a5636f756e7403a977696e646f775f6d73ce000927c0",
+      "event": {
+        "data": {
+          "count": 3,
+          "window_ms": 600000
+        },
+        "risk": 0.5,
+        "ts": 1700000011000,
+        "type": "repeated_restarts"
+      },
+      "name": "repeated_restarts"
+    },
+    {
+      "encoded_hex": "84a27473cf0000018bcfe596e0a47269736bca3f800000a474797065a5616c657274a46461746181a76d657373616765d92954616d70657220616c6572743a206e61c3af766520636166c3a920e697a5e69cace8aa9e20f09fa680",
+      "event": {
+        "data": {
+          "message": "Tamper alert: naïve café 日本語 🦀"
+        },
+        "risk": 1.0,
+        "ts": 1700000012000,
+        "type": "alert"
+      },
+      "name": "alert_unicode"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe59ac8a474797065a5616c657274a46461746181a76d657373616765a0",
+      "event": {
+        "data": {
+          "message": ""
+        },
+        "ts": 1700000013000,
+        "type": "alert"
+      },
+      "name": "alert_empty_message"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe59eb0a474797065a5616c657274a46461746181a76d657373616765da012c616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "event": {
+        "data": {
+          "message": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "ts": 1700000014000,
+        "type": "alert"
+      },
+      "name": "alert_300_chars_str16"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe5a298a474797065a3646576a46461746182a57469746c65a174a764657461696c73c0",
+      "event": {
+        "data": {
+          "details": null,
+          "title": "t"
+        },
+        "ts": 1700000015000,
+        "type": "dev"
+      },
+      "name": "dev_details_nil"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe5a680a474797065a3646576a46461746182a57469746c65ba5a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584a764657461696c73d9296c696e65310a6c696e6532097461622000206e756c202271756f74656422206261636b5c736c617368",
+      "event": {
+        "data": {
+          "details": "line1\nline2\ttab \u0000 nul \"quoted\" back\\slash",
+          "title": "Zażółć gęślą jaźń"
+        },
+        "ts": 1700000016000,
+        "type": "dev"
+      },
+      "name": "dev_details_special_characters"
+    },
+    {
+      "encoded_hex": "82a27473cf0000018bcfe5aa68a474797065a9757365725f73746f70",
+      "event": {
+        "ts": 1700000017000,
+        "type": "user_stop"
+      },
+      "name": "user_stop_plain"
+    },
+    {
+      "encoded_hex": "82a27473cf0000018bcfe5ae50a474797065aa757365725f7374617274",
+      "event": {
+        "ts": 1700000018000,
+        "type": "user_start"
+      },
+      "name": "user_start_plain"
+    }
+  ],
+  "description": "Event encoding (BATCH-003, BATCH-004). `event` is the logical event; bytes inside it are {\"$hex\": ...}. `encoded_hex` is the msgpack the Rust producer emits for it (lowercase hex). Floats in `risk`, `skin_detection` and `nsfw_detection` are stored as msgpack float32; a consumer sees the float32 value widened to a double."
+}

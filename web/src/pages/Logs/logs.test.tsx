@@ -18,7 +18,6 @@ const DEFAULT_SAMPLE_LOGS: FeedLog[] = [
     created_at: Date.now(),
     type: 'lifecycle',
     data: { kind: 'system_login', utc_ms: Date.now() },
-    batch_status: 'verified',
     source: 'batch',
   },
 ];
@@ -75,7 +74,6 @@ vi.mock('../../utils/cache/client', () => ({
     clearCache: vi.fn().mockResolvedValue(undefined),
     deleteDeviceData: vi.fn().mockResolvedValue(undefined),
     getEventImage: vi.fn().mockResolvedValue(null),
-    getDeviceBatchEndTimes: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -236,7 +234,6 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     created_at: Date.now(),
     type: 'screenshot_skipped',
     data: { reason: 'locked_or_screensaver' },
-    batch_status: 'verified',
     source: 'batch',
   };
 

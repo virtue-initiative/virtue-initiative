@@ -18,7 +18,8 @@ much easier to track down.
 1. Click **Report an issue** in the footer of any page on this site.
    ![the Report an issue link in the website footer](./website-footer-link.png)
 2. Describe what happened and what you expected instead. Add a contact email if
-   you would like a reply, then click **Send report**.
+   you would like a reply, then click **Send report**. If you leave the email
+   blank, click **Add email** or **Send anyway**.
    ![the Report an issue dialog on the website](./website-dialog.png)
 
 ## In the web app
@@ -32,7 +33,8 @@ much easier to track down.
 ## In the apps
 
 Each app has an option to report an issue, which opens a short form. Describe what
-happened and send it.
+happened and send it. If you are signed out and leave the email blank, the app
+tells you that we can't reply and lets you add an email or send anyway.
 
 - **Windows:** Open the menu (**☰**) in the main window and choose **Report an issue**, or right-click the
   Virtue icon in the system tray and choose **Report an issue**.

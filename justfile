@@ -22,7 +22,7 @@ seed *args:
 cow-cache cmd="status":
     ./scripts/cow-cache.sh {{cmd}}
 
-# Start api, web, landing, and the standalone hash-server together.
+# Start api, web, landing and donate together.
 [group('dev')]
 dev domain="":
     ./scripts/launch.sh {{domain}}
@@ -185,6 +185,17 @@ shared-web-format:
 core-test:
     cargo test -p virtue-core
 
+# Write each app's third party notices to client/target-notices/<platform>/ (CLIENT-038), e.g. `just notices linux`. Needs cargo-about.
+[group('core')]
+notices *platforms:
+    bun scripts/notices.ts {{platforms}}
+
+# Check the Rust workspace's licenses against client/deny.toml. Needs cargo-deny.
+[group('core')]
+[working-directory: 'client']
+licenses-check:
+    cargo deny --locked check licenses
+
 # --- mutation testing ----------------------------------------------------
 # Occasional runs (not per PR) that look for code the tests do not really check.
 # See "Property and mutation testing" in TESTING.md. Reports: mutants.out/ (Rust),
@@ -196,12 +207,6 @@ core-test:
 [working-directory: 'client']
 mutants-core *args:
     cargo mutants -p virtue-core --config core/.cargo/mutants.toml --timeout 300 --in-place {{args}}
-
-# Mutate the hash server (hash-server/.cargo/mutants.toml; edits in place, start clean).
-[group('mutants')]
-[working-directory: 'hash-server']
-mutants-hash *args:
-    cargo mutants --timeout 120 --in-place {{args}}
 
 # Mutate the web crypto, batch materializer and cache sync (web/stryker.config.json; edits in place, start clean).
 [group('mutants')]
@@ -245,6 +250,7 @@ mac-remote *args:
 # Build the Windows MSIX package (Windows only). Run `client/windows/scripts/build-msix.ps1 -?` for all params.
 [group('windows')]
 windows-build profile="Debug":
+    bun scripts/notices.ts windows
     pwsh ./client/windows/scripts/build-msix.ps1 -Profile {{profile}}
 
 # Run the Windows client's test suite (Windows only).

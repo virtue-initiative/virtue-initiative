@@ -51,8 +51,8 @@ mod tests {
 
     fn has_heartbeat(upload: &UploadState) -> bool {
         upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .any(|e| matches!(e.event, UploadKind::Heartbeat))
     }
 
@@ -77,7 +77,7 @@ mod tests {
         let mut state = HeartbeatState::default();
         let mut upload = authenticated_upload();
         tick(&mut state, &mut upload, DAY_MS);
-        upload.pending_hash_events.clear();
+        upload.pending_batch_events.clear();
         tick(&mut state, &mut upload, DAY_MS + 3_600_000);
         assert!(!has_heartbeat(&upload));
     }
@@ -87,7 +87,7 @@ mod tests {
         let mut state = HeartbeatState::default();
         let mut upload = authenticated_upload();
         tick(&mut state, &mut upload, DAY_MS);
-        upload.pending_hash_events.clear();
+        upload.pending_batch_events.clear();
         tick(&mut state, &mut upload, DAY_MS + HEARTBEAT_INTERVAL_MS);
         assert!(has_heartbeat(&upload));
     }
@@ -98,8 +98,8 @@ mod tests {
         let mut upload = authenticated_upload();
         tick(&mut state, &mut upload, DAY_MS);
         let entry = upload
-            .pending_hash_events
-            .iter()
+            .pending_entries()
+            .into_iter()
             .find(|e| matches!(e.event, UploadKind::Heartbeat))
             .unwrap();
         assert_eq!(entry.risk, Some(0.0));

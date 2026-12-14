@@ -54,7 +54,7 @@ A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` a
 
 ### WEB-006 Expired or invalid session
 
-When any request, including the log sync (WEB-040), is answered with HTTP 401 (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail.
+When any request, including the log sync (WEB-040), is answered with `code` `invalid_session` (API-003), the app MUST end the session as if the user had logged out (WEB-007), so the user lands on the login page with `to` set to the page they were on. It MUST do this once, however many requests fail. It MUST NOT end the session on a 401 with any other code, such as `invalid_credentials`.
 
 > OPEN: the login page does not say why the user was sent there — should it show "Your session is invalid or expired. Please log in again."?
 
@@ -80,7 +80,7 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 
 ### WEB-010 Error messages
 
-- When the API returns an error, the app MUST show the server's `error` text. A 400 MUST read "Invalid request: <first validation message>", or "Invalid request data" when there is none. A 401 MUST read "Your session is invalid or expired. Please log in again." and a 404 "Requested resource was not found."
+- When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. The app MUST NOT match on the text of `error`.
 - When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
 - When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
 - Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.
@@ -105,6 +105,7 @@ Decrypted logs are kept in a cache in this browser so that they load quickly. Lo
 - A view MUST NOT ask the server again if the same person's batches were synced within the last minute, unless the user asked for fresh data (Retry, or a new session).
 - The cache MUST hold at most 30 days of events, and MUST NOT decrypt batches uploaded more than 30 days ago.
 - Cached data MUST be kept per signed-in account. A view MUST NOT show events cached for another account, or show one person's events under another person, even when they share a browser. Logout and session expiry MUST empty the cache.
+- The browser MUST remember which account filled the cache. When an account signs in, or the app starts with a session, and the cache was filled by another account or by none that was recorded, the app MUST empty the cache before any view reads it. This covers a session that ended without a logout (deleted, or expired while the app was closed). The same account signing in again MUST keep its cache.
 - Deleting a device (WEB-037) MUST remove its events from the cache.
 - **Clear cache** (WEB-062, and in Decryption stats) MUST delete the cache in every open tab and reload them all. It MUST NOT ask for confirmation, because nothing on the server is lost: logs are downloaded and decrypted again on the next view.
 - A sync requested while another runs for the same person MUST be folded into it, unless the running one cannot stand in for it: it may skip the server as fresh when this one must not, it belongs to an earlier session, or it started before the private key was available. The person MUST then sync again once it ends.
@@ -119,17 +120,13 @@ Logs MUST keep loading when the app is open in several tabs, including when the 
 
 A cache written by an older or newer release whose layout does not match MUST be discarded and rebuilt, rather than making views fail. A brand-new cache, or one with extra tables or columns, MUST NOT be treated as mismatched.
 
-## WEB-016 Decryption and verification
+## WEB-016 Decryption
 
-The app MUST decrypt and verify batches as defined in BATCH-002 to BATCH-006, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+The app MUST decrypt batches as defined in BATCH-002 to BATCH-005, opening each batch key with the user's private key for its suite (BATCH-005). It MUST show events of unknown types (BATCH-003, WEB-041).
+
+The app MUST NOT mark any event as verified or unverified. Versions before 0.1.11 checked each batch against a hash chain and marked its events "⚠ Unverified" when it did not match. That check is gone, so a device that deletes or edits its own events before it uploads them is not caught.
 
 > OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
-
-### WEB-017 Verified and unverified events
-
-Events from a batch whose hash chain does not match (BATCH-006) MUST still be shown, and MUST be marked "⚠ Unverified" in the list view and the detail dialog.
-
-> OPEN: the gallery marks an unverified event only with a red outline, the same outline used for High and Alert concern — should it also say "Unverified"?
 
 ### WEB-018 Batches that cannot be decrypted
 
@@ -137,7 +134,7 @@ A batch that fails to decrypt, decompress or decode MUST be recorded as failed w
 
 > OPEN: an event inside a decrypted batch that is not a byte string, or not valid msgpack, is treated as a network-style failure and retried on every sync, rather than failing the batch permanently as BATCH-002 requires — should it count as a permanent failure?
 
-**Decryption stats**, opened from the info button on the Logs status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
+**Decryption stats**, opened from the info button on the Logs status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link (the expander follows CLIENT-039: label, then an arrow in the label's color that points right when collapsed and down when expanded) to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
 
 ### WEB-019 Device status
 
@@ -242,7 +239,7 @@ The Devices page (`/`) MUST list the user's own devices, not those of people the
 
 ### WEB-035 Device card
 
-Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload** and **Last activity** (from `last_hash_at`, API-029).
+Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload** and **DNS check** (WEB-074), which MUST read "Off" when the check is off for the device, otherwise "Not set up" when the account has no DNS check domain (WEB-073), and otherwise "On".
 
 - **Last upload** MUST be the end time of the device's newest batch, taken from the log cache after syncing (WEB-013). It MUST show "Never" for a device with no batches, and "—" while unknown: before the cache answers, or when it has never synced and cannot now.
 - **View logs** MUST open Logs filtered to that device.
@@ -256,6 +253,12 @@ Each card MUST show the device's name, status tag (WEB-019), platform, **Last up
 **Edit** MUST open a dialog to rename the device (a name is required) (API-030). A failed save MUST show a toast and keep the dialog open.
 
 **Delete device permanently** MUST ask for confirmation, warning that it permanently removes the device's logs and uploads and that partners will be notified (WEB-020, API-031).
+
+### WEB-074 DNS filter check
+
+The **Edit** dialog (WEB-037) MUST also offer the switch "Check the DNS filter on this device", on unless the device has `dns_filter_disabled` set, and saving MUST send `dns_filter_disabled` when it changed (API-030). Saving with the switch turned from on to off MUST first ask "Turn off the DNS check on this device?" in a second dialog, saying that partners are notified, and MUST send nothing until the user chooses **Turn off**. **Keep it on**, Escape or closing that dialog MUST send nothing, MUST leave the Edit dialog open with the switch back on, and MUST NOT lose other edits. Turning the switch on MUST NOT ask. Its help text MUST name the account's DNS check domain (WEB-073) and say that partners are notified when the check is turned off (CORE-029). When the account has no DNS check domain, it MUST instead say to set one in Settings, linking there. Partners MUST NOT be able to change it: the Devices page lists only the user's own devices.
+
+> OPEN: partner device rows (WEB-049) do not show the DNS check. Partners see it only through the log events (WEB-041).
 
 ## WEB-038 Logs
 
@@ -280,28 +283,33 @@ On narrow screens the same filters MUST be available from an **Edit search** but
 The line above the logs MUST show one of:
 
 - "Syncing logs…", or "Syncing logs… N/M blocks" once the number of batches to decrypt is known. Logs MUST appear as they are decrypted, without waiting for the sync to end.
-- "Logs synced" when the sync finished. If the person's devices have events waiting to upload, it MUST add " · N items pending upload", and, for a single device whose next upload can be estimated from the gap between its recent batches, " · expected <relative time>".
+- "Logs synced" when the sync finished.
 - An error, with a **Retry** button that syncs again, when the sync could not finish. The logs already cached MUST stay visible. The error MUST read "Couldn't reach the server. Showing saved logs." for a network failure or timeout, "Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry." when another tab holds the cache, and "Couldn't sync logs." otherwise.
 
 ### WEB-041 Log types
 
 Each event MUST be shown with an icon (never emoji text), a category and a message naming the device. The device name MUST fall back to the first 8 characters of its ID. Categories MUST match the headings of the log types help page, and **Learn more** MUST link to the category's section there (the category lowercased, with each run of other characters as `-`).
 
-| `type` (and `data`)  | Category                   | Message                                                                                                     |
-| -------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `screenshot`         | Screenshot                 | Screenshot captured on D                                                                                    |
-| `screenshot_skipped` | Screenshot Skipped         | "Duplicate screenshot skipped on D", "Screen locked, screenshot skipped on D", or "Screenshot skipped on D" |
-| `screenshot_missed`  | Screenshot Missed          | D missed a scheduled screenshot                                                                             |
-| `system_login`       | System Login               | D was logged into or started up                                                                             |
-| `system_logout`      | System Logout              | D was logged out of or shut down                                                                            |
-| `user_stop`          | Monitoring Stopped by User | Monitoring stopped by user on D                                                                             |
-| `user_start`         | Monitoring Resumed by User | Monitoring resumed by user on D                                                                             |
-| `repeated_restarts`  | Repeated Restarts          | D restarted N times in a short window                                                                       |
-| `alert`              | Alert                      | the alert's `message`                                                                                       |
-| `capture_failed`     | Capture Failed             | Capture failed repeatedly on D                                                                              |
-| `dev`                | Developer                  | `title: details`                                                                                            |
-| `heartbeat`          | Daily Check-in             | an explanation of the daily check-in                                                                        |
-| anything else        | the type, `_` as spaces    | Event on D                                                                                                  |
+| `type` (and `data`)                   | Category                   | Message                                                                                                     |
+| ------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `screenshot`                          | Screenshot                 | Screenshot captured on D                                                                                    |
+| `screenshot_skipped`                  | Screenshot Skipped         | "Duplicate screenshot skipped on D", "Screen locked, screenshot skipped on D", or "Screenshot skipped on D" |
+| `screenshot_missed`                   | Screenshot Missed          | D missed a scheduled screenshot                                                                             |
+| `system_login`                        | System Login               | D was logged into or started up                                                                             |
+| `system_logout`                       | System Logout              | D was logged out of or shut down                                                                            |
+| `user_stop`                           | Monitoring Stopped by User | Monitoring stopped by user on D                                                                             |
+| `user_start`                          | Monitoring Resumed by User | Monitoring resumed by user on D                                                                             |
+| `repeated_restarts`                   | Repeated Restarts          | D restarted N times in a short window                                                                       |
+| `alert`                               | Alert                      | the alert's `message`                                                                                       |
+| `capture_failed`                      | Capture Failed             | Capture failed repeatedly on D                                                                              |
+| `dns_filter_inactive` (`domain`)      | DNS Filter Off             | D resolved its DNS check domain normally, so the DNS filter is off                                          |
+| `dns_filter_active` (`domain`)        | DNS Filter On              | D blocked its DNS check domain again, so the DNS filter is on                                               |
+| `dns_filter_check_removed` (`domain`) | DNS Check Removed          | The DNS check domain was removed from D, so its DNS filter is no longer checked                             |
+| `dev`                                 | Developer                  | `title: details`                                                                                            |
+| `heartbeat`                           | Daily Check-in             | an explanation of the daily check-in                                                                        |
+| anything else                         | the type, `_` as spaces    | Event on D                                                                                                  |
+
+The three `dns_filter_*` events come from the DNS filter check (CORE-029); the message MUST name the domain when `data.domain` is present.
 
 Events stored by older clients MUST still be shown: `lifecycle` with `kind` `system_login`, `system_logout` or `suspend_detected` ("Suspend Detected", "D was asleep for N min"), and `lifecycle_alert` with `reason` `unexpected_gap` ("Unexpected Gap"), `unexpected_stop` ("Process Stopped Unexpectedly"), `unexpected_start` ("Unexpected Restart") or `user_stop`. Other `lifecycle` events MUST read "Activity" and other `lifecycle_alert` events "Alert".
 
@@ -313,17 +321,17 @@ The gallery is the default view.
 
 - Screenshots MUST be laid out in rows that fill the width, each at its own aspect ratio, read from the image. An image whose size cannot be read MUST be laid out as 16:9. Rows aim for about 140 px high and MUST NOT shrink below 60% of that. A very wide image MUST get a row to itself. The last row MUST be as high as the average of the other rows, when there is more than one row.
 - Screenshot tiles with Medium concern or above MUST show the concern badge. Events without a screenshot MUST appear as cards with their icon, category, message and relative time.
-- A tile MUST outline events with High or Alert concern, or from an unverified batch.
+- A tile MUST outline events with High or Alert concern.
 
 ### WEB-043 List view
 
-`/list` shows one row per event, newest first: a thumbnail or icon, the category, the device, the concern badge, "⚠ Unverified" when applicable, the message and the relative time. The view switch MUST keep the current filters.
+`/list` shows one row per event, newest first: a thumbnail or icon, the category, the device, the concern badge, the message and the relative time. The view switch MUST keep the current filters.
 
 In both views a date label MUST show the date and time of the first visible event, and the page MUST stay responsive with thousands of events.
 
 ### WEB-044 Log detail dialog
 
-Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), "⚠ Unverified" when applicable, a link explaining concern scores, and either the screenshot or an enlarged icon.
+Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), a link explaining concern scores, and either the screenshot or an enlarged icon.
 
 - **Previous log** and **Next log** buttons, and the left and right arrow keys, MUST step through the events in the current view. At either end the button MUST be disabled but stay in place. The arrow keys MUST NOT step while the user is typing in a field or while **Advanced** is open.
 - Stepping to an event without a screenshot MUST NOT keep showing the previous screenshot.
@@ -368,6 +376,7 @@ Each alert card MUST show the category, concern badge, device, time and a plain 
 - `user_stop`: how many minutes or hours later monitoring was turned back on on that device; otherwise that it "has not been turned back on yet", or for a finished period that it "was not turned back on before the end of this report".
 - `repeated_restarts`: the restart count and window, noting a crash loop or someone trying to stop it.
 - `screenshot_missed`, `capture_failed`: what usually causes them.
+- `dns_filter_inactive`, `dns_filter_check_removed`: that the device's DNS filter may be off or no longer checked (CORE-029), naming the domain.
 - `alert`: its message.
 
 Clicking a card or screenshot MUST open the detail dialog (WEB-044), stepping within that row.
@@ -452,6 +461,10 @@ The user MUST enter their current password and a new one twice (WEB-021). The fo
 - It MUST refuse when a private key does not match its public key on the account, and change nothing.
 - On success it MUST clear the fields and say "Your password was changed."
 
+### WEB-073 DNS check domain
+
+Settings MUST show the switch "Check my DNS filter" (API-020, CORE-029), on when the user has a DNS check domain. Switching it on MUST reveal the **DNS check domain** field and its own **Save** button (behaving as the Profile one does, WEB-059) and focus the field, and MUST send nothing until the user saves. The field MUST start with the current domain, and **Save** MUST be enabled only after a change. The value MUST be checked against `dnsFilterDomainSchema` before saving, an empty or invalid one MUST show an error and send nothing, and a valid one MUST be sent lowercased. When the server refuses the domain (API-020), the field MUST show the server's message and keep the typed value. Saving a domain that replaces a saved one MUST first ask "Change the DNS check domain?", saying to add the new domain to the block list first and that partners are notified of the change (API-020), and MUST send nothing until the user chooses **Change domain**; **Cancel**, Escape or closing the dialog MUST send nothing and keep the typed value, and saving the first domain MUST NOT ask. Validation errors MUST show before this question. Switching it off with a saved domain MUST first ask "Turn off the DNS filter check?", saying that partners are notified, and MUST leave the switch on and send nothing until the user chooses **Turn off**; **Keep it on**, Escape or closing the dialog MUST keep it on. On **Turn off** it MUST hide the field, send `null` and show "Saved"; if that fails, the switch MUST return to on and show an error. Switching it off with no saved domain MUST send nothing. The help text MUST say to add the domain to the DNS filter's block list, that it applies to all the user's devices, and that partners are alerted if it stops being blocked and notified when the check is turned off, for all devices or for one (WEB-074).
+
 ### WEB-062 Local cache
 
 Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
@@ -505,8 +518,17 @@ The section MUST list every announcement (API-069), newest first, with its messa
 
 - A new announcement MUST take a message of 1 to 280 characters, an optional https link, a level (default Info), a choice of platforms (default all) and an optional "show only below version" (API-070).
 - The form MUST say that devices pick it up when they next fetch their settings, about once an hour.
+- **Edit** MUST open a dialog prefilled with the announcement's fields, using the same inputs as the new form. **Save** MUST update it (API-074).
 - **Delete** MUST confirm before it removes the announcement from every device (API-071).
 
 ## WEB-070 Page not found
 
 An unknown path MUST show "Page not found" with an explanation and buttons to the dashboard and Settings.
+
+## WEB-075 Third party licenses
+
+The app MUST give users the license notices for the third party material it sends their browser, so that every copy carries the copyright and license text those licenses require.
+
+- Every build MUST write `third-party-licenses.txt` at the root of the build output. It MUST list every npm package that has code in the JavaScript the build writes, including the cache worker, with its name, version, license and the full license text, and any bundled fonts and other assets. Packages used only to build or test the app MUST be left out, and so MUST the project's own packages.
+- The build MUST fail when a package in the file has no license, a license outside the allowed list, or no license text. The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, OFL-1.1 and CC0-1.0; for a package that offers a choice (`MIT OR GPL-3.0`) one allowed option is enough. A package whose own files leave out its license or its text MAY be fixed by naming it in the build config with the missing piece.
+- The app MUST NOT have a page for these notices. The website's licenses page (LAND-014) shows them next to its own.

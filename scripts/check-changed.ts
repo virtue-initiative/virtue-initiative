@@ -83,21 +83,21 @@ const AREAS: Area[] = [
     steps: bunChecks('shared-web', ['format:check']),
   },
   {
-    name: 'hash-server',
-    matches: under('hash-server/', 'batch-format/'),
-    steps: [
-      { cwd: 'hash-server', cmd: 'cargo fmt --all -- --check' },
-      { cwd: 'hash-server', cmd: 'cargo clippy --all-targets -- -D warnings' },
-      { cwd: 'hash-server', cmd: 'cargo test' },
-    ],
-  },
-  {
     // Linux CI runs for any Rust change in client/, and it is the baseline for core changes.
     name: 'client-linux',
     matches: (f) =>
       under('client/linux/', 'client/core/', 'batch-format/')(f) ||
-      (f.startsWith('client/') && f.endsWith('.rs')),
+      (f.startsWith('client/') && (f.endsWith('.rs') || f.endsWith('Cargo.toml'))) ||
+      [
+        'client/Cargo.lock',
+        'client/about.toml',
+        'client/deny.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
+      { cwd: 'client', cmd: 'cargo deny --locked check licenses' },
+      { cwd: '.', cmd: 'bun scripts/notices.ts' },
       { cwd: 'client', cmd: 'cargo fmt --all -- --check' },
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-linux --all-targets -- -D warnings' },
@@ -107,18 +107,26 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-mac',
-    matches: under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/'),
+    // The app build writes the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-mac --all-targets -- -D warnings' },
       { cwd: 'client', cmd: 'cargo test -p virtue-text-detection' },
       { cwd: 'client/shared-swift', cmd: 'swift test' },
+      { cwd: 'client', cmd: './mac/scripts/build-app.sh --arch arm64 --profile debug' },
+      { cwd: 'client', cmd: './mac/scripts/check-notices.sh target/macos/Virtue.app' },
     ],
     unavailable: onlyOn('darwin', 'macOS', 'from Linux, `just mac-remote` builds it on the Mac'),
   },
   {
     name: 'client-windows',
-    matches: under('client/windows/', 'client/core/'),
+    // The MSIX packages the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/windows/', 'client/core/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-windows --all-targets -- -D warnings' },
@@ -132,22 +140,35 @@ const AREAS: Area[] = [
   },
   {
     name: 'client-ios',
-    matches: under('client/ios/', 'client/shared-swift/'),
+    matches: (f) =>
+      under('client/ios/', 'client/shared-swift/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       {
         cwd: 'client/ios',
         cmd: './scripts/build-ios.sh --destination "generic/platform=iOS Simulator" --derived-data .derived-data-ci-ios',
+      },
+      {
+        cwd: 'client/ios',
+        cmd: './scripts/check-notices.sh .derived-data-ci-ios/Build/Products/Debug-iphonesimulator/VirtueIOS.app',
       },
     ],
     unavailable: onlyOn('darwin', 'macOS', 'from Linux, `just ios-remote` builds it on the Mac'),
   },
   {
     name: 'client-android',
-    matches: under('client/android/'),
+    // The build writes the third party notices too (CLIENT-038).
+    matches: (f) =>
+      under('client/android/')(f) ||
+      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       {
         cwd: 'client/android',
         cmd: './gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug',
+      },
+      {
+        cwd: 'client/android',
+        cmd: './scripts/check-notices.sh app/build/outputs/apk/debug/app-debug.apk',
       },
     ],
     unavailable: () =>

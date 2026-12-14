@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use virtue_core::DaemonState;
-use virtue_core::crypto::encode_batch_event;
 use virtue_core::testing::{MockApiClient, Scenario, TestPlatformHooks};
 use virtue_core::{Upload, UploadKind, load_state};
 
@@ -24,45 +23,47 @@ pub const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
 struct WireEvent {
     #[serde(rename = "type")]
     kind: String,
+    risk: Option<f32>,
     data: Option<WireData>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct WireData {
     title: Option<String>,
     message: Option<String>,
+    domain: Option<String>,
 }
 
 /// An event waiting in the upload queues, reduced to what tests assert on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QueuedEvent {
     pub kind: String,
+    pub risk: Option<f32>,
     pub title: Option<String>,
     pub message: Option<String>,
+    pub domain: Option<String>,
 }
 
-/// Every event still waiting in `state`'s upload queues, oldest first: the ones
-/// already hashed and waiting for a batch, then the ones still waiting for the
-/// hash server. Events in a batch that has already uploaded are gone.
+/// Every event still waiting in `state`'s upload queue, oldest first. Events in
+/// a batch that has already uploaded are gone.
 pub fn queued_events_in(state: &DaemonState) -> Vec<QueuedEvent> {
-    let mut out = Vec::new();
-    for pending in &state.upload.pending_batch_events {
-        out.push(decode(&pending.encoded));
-    }
-    for entry in &state.upload.pending_hash_events {
-        let bytes = encode_batch_event(entry).expect("encode queued event");
-        out.push(decode(&bytes));
-    }
-    out
+    state
+        .upload
+        .pending_batch_events
+        .iter()
+        .map(|pending| decode(&pending.encoded))
+        .collect()
 }
 
 fn decode(bytes: &[u8]) -> QueuedEvent {
     let event: WireEvent = rmp_serde::from_slice(bytes).expect("decode queued event");
-    let (title, message) = event.data.map_or((None, None), |d| (d.title, d.message));
+    let data = event.data.unwrap_or_default();
     QueuedEvent {
         kind: event.kind,
-        title,
-        message,
+        risk: event.risk,
+        title: data.title,
+        message: data.message,
+        domain: data.domain,
     }
 }
 
@@ -111,10 +112,17 @@ pub fn tick_with_lateness(scenario: &mut Scenario, lateness_ms: &[i64]) {
     }
 }
 
-/// Total hash and batch uploads the mock API has seen.
+/// Events the daemon has handled: those already in an uploaded batch plus
+/// those still waiting for one.
 pub fn upload_total(scenario: &Scenario) -> usize {
-    let api = scenario.api.state();
-    api.hash_uploads.len() + api.batch_uploads.len()
+    let uploaded: usize = scenario
+        .api
+        .state()
+        .batch_uploads
+        .iter()
+        .map(|call| call.batch.total_count as usize)
+        .sum();
+    uploaded + scenario.state().upload.pending_batch_events.len()
 }
 
 /// A zero-risk event that exists only to be queued.
@@ -177,7 +185,9 @@ pub fn offline(_: &TestPlatformHooks, api: &MockApiClient) {
 /// Lets the server be reached again and runs a tick that talks to it.
 pub fn reach_server(scenario: &mut Scenario) {
     scenario.api.serve_time(scenario.clock.clone(), 0);
-    scenario.queue_upload(dev("reach the server"));
+    scenario
+        .queue_upload(dev("reach the server"))
+        .flush_batch_now();
     scenario.tick();
 }
 

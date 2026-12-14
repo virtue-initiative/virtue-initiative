@@ -119,6 +119,21 @@ pub enum UploadKind {
         count: u32,
         window_ms: i64,
     },
+    /// The check domain resolved normally: the owner's DNS filter is not in
+    /// use on this device. Risk 90%, so partners are emailed at once. See CORE-029.
+    DnsFilterInactive {
+        domain: String,
+    },
+    /// The check domain is blocked again after a `DnsFilterInactive`.
+    /// Risk 0%. See CORE-029.
+    DnsFilterActive {
+        domain: String,
+    },
+    /// The settings stopped naming a check domain; `domain` is the one that
+    /// was checked. Risk 90%. See CORE-029.
+    DnsFilterCheckRemoved {
+        domain: String,
+    },
 }
 
 /// One image found on a screenshot and how it scored (BATCH-003).
@@ -184,6 +199,15 @@ impl std::fmt::Debug for UploadKind {
                     "RepeatedRestarts {{ count: {count:?}, window_ms: {window_ms:?} }}"
                 )
             }
+            UploadKind::DnsFilterInactive { domain } => {
+                write!(f, "DnsFilterInactive {{ domain: {domain:?} }}")
+            }
+            UploadKind::DnsFilterActive { domain } => {
+                write!(f, "DnsFilterActive {{ domain: {domain:?} }}")
+            }
+            UploadKind::DnsFilterCheckRemoved { domain } => {
+                write!(f, "DnsFilterCheckRemoved {{ domain: {domain:?} }}")
+            }
         }
     }
 }
@@ -233,12 +257,6 @@ pub struct LogEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BatchUpload {
-    /// The hash server `seq` of the batch's first and last event, when every
-    /// event has one (API-038). Set by `plan_batch`, not the builder.
-    #[serde(default)]
-    pub start_seq: Option<u32>,
-    #[serde(default)]
-    pub end_seq: Option<u32>,
     pub start_time_ms: i64,
     pub end_time_ms: i64,
     #[serde(with = "serde_bytes")]
@@ -315,8 +333,6 @@ pub struct DeviceSettings {
     /// have a public key) followed by all accepted partners.
     #[serde(default)]
     pub wrapping_keys: Vec<BatchRecipient>,
-    #[serde(default)]
-    pub hash_base_url: Option<String>,
     /// Keys of the feature flags enabled for the device's owner (API-061). A key
     /// not listed is off, as is every flag before settings are first fetched.
     #[serde(default)]
@@ -325,6 +341,10 @@ pub struct DeviceSettings {
     /// every client through `ServiceStatus.announcement` (CLIENT-033).
     #[serde(default)]
     pub announcement: Option<DeviceAnnouncement>,
+    /// The domain the owner blocks in their DNS filter, checked by CORE-029.
+    /// `None` turns the check off.
+    #[serde(default)]
+    pub dns_filter_domain: Option<String>,
 }
 
 /// A message for the person using this device, such as a request to update by
@@ -404,6 +424,20 @@ pub struct StatusError {
     pub message: String,
 }
 
+/// The core's part of the CLIENT-006 headline (CORE-010): the first of these
+/// that matches. Each app maps it to its own words and puts its own setup and
+/// "Monitoring stopped" rows around it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusHeadline {
+    #[default]
+    SignedOut,
+    Paused,
+    NeedsAttention,
+    Active,
+    Waiting,
+}
+
 /// Everything a platform's status page shows, assembled by
 /// `module::status::build`. See CORE-010; every field but `is_running` is
 /// derivable from persisted state plus compile-time config, so a client whose
@@ -415,6 +449,12 @@ pub struct StatusError {
 pub struct ServiceStatus {
     pub is_authenticated: bool,
     pub is_running: bool,
+    /// Whether the user stopped monitoring and hasn't resumed it (CORE-033).
+    #[serde(default)]
+    pub monitoring_stopped: bool,
+    /// When that stop began. `None` while not stopped (CORE-010).
+    #[serde(default)]
+    pub monitoring_stopped_at_ms: Option<i64>,
     #[serde(default)]
     pub account_email: Option<String>,
     pub device_id: Option<String>,
@@ -425,8 +465,6 @@ pub struct ServiceStatus {
     #[serde(default)]
     pub partner_count: Option<usize>,
     #[serde(default)]
-    pub pending_hash_count: usize,
-    #[serde(default)]
     pub pending_batch_count: usize,
     pub pending_request_count: usize,
     pub last_loop_at_ms: Option<i64>,
@@ -436,8 +474,15 @@ pub struct ServiceStatus {
     pub last_screenshot_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+    /// Capture failures reached the CORE-006 threshold and no capture has
+    /// succeeded since.
+    #[serde(default)]
+    pub capture_failing: bool,
     #[serde(default)]
     pub last_batch_at_ms: Option<i64>,
+    /// Required, unlike the fields around it: the app and core ship together,
+    /// and a daemon too old to send it is answered with `unknown_reply`.
+    pub headline: StatusHeadline,
     #[serde(default)]
     pub recent_errors: Vec<StatusError>,
     #[serde(default)]
@@ -449,13 +494,15 @@ pub struct ServiceStatus {
     #[serde(default)]
     pub remembered_server: Option<String>,
     #[serde(default)]
-    pub hash_base_url: Option<String>,
-    #[serde(default)]
     pub capture_interval_seconds: u64,
     #[serde(default)]
     pub batch_window_seconds: u64,
     #[serde(default)]
     pub announcement: Option<DeviceAnnouncement>,
+    /// The `request::PROTOCOL_VERSION` of the core that answered (CORE-030).
+    /// 0 from a daemon older than CORE-030, which sends none.
+    #[serde(default)]
+    pub protocol_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -529,6 +576,37 @@ mod tests {
                 "data": { "utc_ms": 2_000 }
             })
         );
+    }
+
+    // BATCH-003, CORE-029: the DNS filter events carry the domain they are about.
+    #[test]
+    fn dns_filter_events_serialize_to_tagged_shape() {
+        let cases = [
+            (
+                UploadKind::DnsFilterInactive {
+                    domain: "blocked.example".into(),
+                },
+                "dns_filter_inactive",
+            ),
+            (
+                UploadKind::DnsFilterActive {
+                    domain: "blocked.example".into(),
+                },
+                "dns_filter_active",
+            ),
+            (
+                UploadKind::DnsFilterCheckRemoved {
+                    domain: "blocked.example".into(),
+                },
+                "dns_filter_check_removed",
+            ),
+        ];
+        for (upload, kind) in cases {
+            assert_eq!(
+                serde_json::to_value(upload).unwrap(),
+                json!({ "type": kind, "data": { "domain": "blocked.example" } })
+            );
+        }
     }
 
     // BATCH-003: event type and data encoding.

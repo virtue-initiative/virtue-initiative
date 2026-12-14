@@ -8,6 +8,7 @@ use virtue_core::api::HttpApiClient;
 use crate::capture::MacPlatformHooks;
 use crate::config::{ClientPaths, build_core_config};
 use crate::power::spawn_wake_watcher;
+use crate::report::MacReport;
 
 type MacDaemon = Daemon<MacPlatformHooks, HttpApiClient>;
 
@@ -98,6 +99,7 @@ async fn run_daemon_service_loop(paths: &ClientPaths) -> Result<()> {
     let daemon: Arc<MacDaemon> = Arc::new(tokio::task::block_in_place(|| {
         let api = HttpApiClient::new(&config)?;
         Daemon::new(config, platform, api, state_path)
+            .map(|daemon| daemon.with_report_hooks(Arc::new(MacReport::new(paths))))
     })?);
 
     virtue_core::ipc::spawn_server(paths.state_dir.join("daemon.sock"), Arc::clone(&daemon));

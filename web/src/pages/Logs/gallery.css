@@ -19,7 +19,6 @@
   }
 }
 
-.logs-gallery-item--unverified,
 .logs-gallery-item--risk-alert,
 .logs-gallery-item--risk-high {
   outline: 2px solid var(--danger);
