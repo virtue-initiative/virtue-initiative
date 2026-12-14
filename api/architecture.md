@@ -65,10 +65,10 @@ and a fresh copy of the device's settings, which is how a device picks up a new 
 Two crons in `src/crons.ts`, registered by `cloudflare.config.ts`, drive the background work, and `scheduled` in `src/index.ts` runs
 the jobs for whichever one fired.
 
-| Cron                 | Jobs                                                                                                                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `5 * * * *` (hourly) | Daily and weekly digest emails (`runNotificationSchedule` in `src/lib/scheduler.ts`, API-057), and pruning expired email tokens, sessions and deleted locked passwords (`src/lib/retention.ts`) |
-| `20 0 * * *` (daily) | Deleting batch rows older than 30 days (`pruneExpiredBatches`), then storing the day's analytics snapshot (`src/lib/analytics.ts`, API-051)                                                     |
+| Cron                  | Jobs                                                                                                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `5 * * * *` (hourly)  | Daily and weekly digest emails (`runNotificationSchedule` in `src/lib/scheduler.ts`, API-057), and pruning expired email tokens, sessions and deleted locked passwords (`src/lib/retention.ts`) |
+| `59 23 * * *` (daily) | Deleting batch rows older than 30 days (`pruneExpiredBatches`), then storing the day's analytics snapshot (`src/lib/analytics.ts`, API-051)                                                     |
 
 The batch files in R2 expire through a lifecycle rule on the bucket that deletes objects after 30
 days. It is set once per bucket with `wrangler r2 bucket lifecycle add`, and nothing in the repo

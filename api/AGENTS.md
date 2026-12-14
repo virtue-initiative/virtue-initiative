@@ -64,11 +64,11 @@ bun run cf d1 query f00a68e9-9ca0-4fa9-98e9-c135a489df3f --mode staging --sql ".
 bun run cf d1 query 141a161a-a16b-41cb-a8b3-e5e40803391a --mode prod --sql "..."
 ```
 
-`src/lib/analytics.ts` computes the `AnalyticsMetrics` snapshot. The `20 0 * * *` cron (`src/crons.ts`, registered by `cloudflare.config.ts`) stores one per UTC day and deletes expired batches; the `5 * * * *` cron keeps doing the hourly notification and other retention work (`scheduled` in `src/index.ts` branches on `controller.cron`). To fire it locally:
+`src/lib/analytics.ts` computes the `AnalyticsMetrics` snapshot. The `59 23 * * *` cron (`src/crons.ts`, registered by `cloudflare.config.ts`) stores one at the end of each UTC day and deletes expired batches; the `5 * * * *` cron keeps doing the hourly notification and other retention work (`scheduled` in `src/index.ts` branches on `controller.cron`). To fire it locally:
 
 ```bash
 # against a running `bun run dev` / scripts/launch.sh API (port varies under launch.sh)
-curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=20+0+*+*+*"
+curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=59+23+*+*+*"
 ```
 
 Preset queries and the raw-SQL guard live in `src/lib/admin-queries.ts`. Raw queries are run through `EXPLAIN QUERY PLAN` first and refused (400, `details.code = 'full_scan'`) when they would fully scan a table in `LARGE_TABLES`, unless the request sets `allow_scan: true`; every result reports `rows_read`, which is what D1 bills.
