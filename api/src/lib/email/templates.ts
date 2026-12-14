@@ -594,6 +594,80 @@ export function renderDeviceLoggedOutTemplate(input: {
   };
 }
 
+function formatEmailTime(ms: number) {
+  const date = new Date(ms);
+  const day = date.toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+  const time = date.toLocaleTimeString('en-US', {
+    timeZone: 'UTC',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return `${day} at ${time} UTC`;
+}
+
+export function renderDeviceSignedBackInTemplate(input: {
+  appName: string;
+  appUrl: string;
+  recipientName?: string | null;
+  deviceName: string;
+  devicePlatform: string;
+  /** When the device signed out, or last uploaded if it never signed out. */
+  awaySince?: number | null;
+  /** True when awaySince is the sign-out time, false when it is the last upload. */
+  signedOut?: boolean;
+  ownerName?: string | null;
+  ownerEmail?: string;
+  forPartner?: boolean;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const owner = input.ownerName?.trim() || input.ownerEmail;
+  const signedBackInLine = input.forPartner
+    ? `${owner ?? 'One of your monitored accounts'} signed the device "${input.deviceName}" (${input.devicePlatform}) back in to ${appName}.`
+    : `Your device "${input.deviceName}" (${input.devicePlatform}) signed back in to ${appName}.`;
+  const gapLine =
+    input.awaySince == null
+      ? 'It was not being monitored while it was away.'
+      : input.signedOut
+        ? `It signed out on ${formatEmailTime(input.awaySince)}, and was not being monitored until now.`
+        : `Its last report to ${appName} was on ${formatEmailTime(input.awaySince)}, and it was not being monitored after that.`;
+  const followup = input.forPartner
+    ? `The time in between shows as a gap in the activity. Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
+    : `The time in between shows as a gap in your activity. If this was not you, check your account activity. ${HELP_LINE}`;
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Device signed back in',
+    textLines: [
+      greeting,
+      '',
+      signedBackInLine,
+      gapLine,
+      followup,
+      '',
+      `Open your dashboard: ${input.appUrl}`,
+    ],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(signedBackInLine),
+      paragraph(gapLine),
+      paragraph(followup),
+      actionButton(input.appUrl, 'Open dashboard'),
+    ],
+  });
+
+  return {
+    subject: `Device signed back in to ${appName}`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 const alertSeverityLabels: Record<TamperSeverity, string> = {
   critical: 'High risk',
   warning: 'Medium risk',

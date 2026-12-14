@@ -599,6 +599,60 @@ export async function findDeviceById(db: D1Database, deviceId: string) {
   );
 }
 
+/**
+ * API-035: the device a sign-in asks to restore, if the account owns it (soft-deleted or
+ * not). `last_batch_at` is when it last uploaded, the gap an email reports for a device
+ * that was never signed out. batches has no index on device_id, so the subquery reads
+ * the owner's primary key range, as the device list does.
+ */
+export async function findOwnedDeviceForRestore(db: D1Database, deviceId: string, ownerId: string) {
+  return firstWithUuidFields<{
+    id: string;
+    owner: string;
+    name: string;
+    platform: string;
+    dns_filter_disabled: number;
+    deleted_at: number | null;
+    last_batch_at: number | null;
+  }>(
+    db
+      .prepare(
+        `SELECT d.id, d.owner, d.name, d.platform, d.dns_filter_disabled, d.deleted_at,
+                (SELECT b.created_at FROM batches b
+                 WHERE b.user_id = d.owner AND b.device_id = d.id
+                 ORDER BY b.created_at DESC LIMIT 1) AS last_batch_at
+         FROM devices d WHERE d.id = ? AND d.owner = ?`,
+      )
+      .bind(uuidToBytes(deviceId), uuidToBytes(ownerId)),
+    ['id', 'owner'],
+  );
+}
+
+// API-035: a restored device is signed in again as a new registration would sign it in.
+// One batch, so a failure cannot leave it with its old sessions or still signed out.
+export async function restoreDevice(
+  db: D1Database,
+  deviceId: string,
+  input: {
+    name: string;
+    platform: string;
+    app_version: string | null;
+    app_transaction_id?: string | null;
+  },
+) {
+  const id = uuidToBytes(deviceId);
+  await db.batch([
+    db.prepare('DELETE FROM device_sessions WHERE device_id = ?').bind(id),
+    db
+      .prepare(
+        `UPDATE devices SET deleted_at = NULL, name = ?, platform = ?, app_version = ?,
+                app_transaction_id = ?
+         WHERE id = ?`,
+      )
+      .bind(input.name, input.platform, input.app_version, input.app_transaction_id ?? null, id),
+  ]);
+}
+
 // API-036: callers write only when the version changed, so a settings fetch
 // or batch upload usually costs no write.
 export async function setDeviceAppVersion(db: D1Database, deviceId: string, appVersion: string) {

@@ -11,6 +11,8 @@ import {
   createSessionRecord,
   deleteDeviceSessionsByDeviceId,
   findDeviceById,
+  findOwnedDeviceForRestore,
+  restoreDevice,
   findUserById,
   listAcceptedNotificationTargetsForUser,
   listBatchAccessRecipientsForOwner,
@@ -20,7 +22,10 @@ import {
 import { encodeAccessKeys } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
 import { sendEmail } from '../lib/email';
-import { renderDeviceLoggedOutTemplate } from '../lib/email/templates';
+import {
+  renderDeviceLoggedOutTemplate,
+  renderDeviceSignedBackInTemplate,
+} from '../lib/email/templates';
 import { encodeBase64 } from '../lib/encoding';
 import { announcementForDevice, validVersion } from '../lib/announcements';
 import { enabledFeatureFlags } from '../lib/feature-flags';
@@ -48,7 +53,11 @@ const registerDeviceSchema = z.object({
   platform: z.string().min(1),
   // API-035: only an App Store client sends this.
   app_transaction_id: z.string().min(1).max(64).optional(),
+  // API-035: any other value is ignored rather than rejected.
+  device_id: z.unknown().optional(),
 });
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const notifyEntrySchema = z.object({
   ts: z.number().int().nonnegative(),
@@ -172,7 +181,8 @@ async function buildDeviceSettings(
  * this is the device's first call, made before it has any session of its own.
  */
 deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) => {
-  const { email, password_auth, name, platform, app_transaction_id } = c.req.valid('json');
+  const { email, password_auth, name, platform, app_transaction_id, device_id } =
+    c.req.valid('json');
   const result = await verifyUserCredentials(c.env.DB, email, password_auth);
 
   if (result.status === 'invalid') {
@@ -188,11 +198,51 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   }
 
   const owner = result.user.id;
-  const id = uuidv4();
 
   await fillNewsletterLocation(c.env, result.user.email, requestLocation(c.req.raw));
 
   const version = clientVersion(c);
+
+  // API-035: an install that remembers its device asks to be that device again.
+  const restorable =
+    typeof device_id === 'string' && UUID_PATTERN.test(device_id)
+      ? await findOwnedDeviceForRestore(c.env.DB, device_id.toLowerCase(), owner)
+      : null;
+  if (restorable) {
+    await restoreDevice(c.env.DB, restorable.id, {
+      name,
+      platform,
+      app_version: version,
+      app_transaction_id,
+    });
+    const refreshToken = await createDeviceSession(c, restorable.id);
+    const settings = await buildDeviceSettings(
+      c,
+      {
+        id: restorable.id,
+        owner,
+        name,
+        platform,
+        dns_filter_disabled: restorable.dns_filter_disabled,
+      },
+      version,
+    );
+    try {
+      await notifyAboutDeviceSignedBackIn(
+        c,
+        { id: restorable.id, owner, name, platform },
+        {
+          awaySince: restorable.deleted_at ?? restorable.last_batch_at,
+          signedOut: restorable.deleted_at != null,
+        },
+      );
+    } catch {
+      // Best-effort: the device is already restored.
+    }
+    return c.json({ token: refreshToken, settings }, 200);
+  }
+
+  const id = uuidv4();
   await createDevice(c.env.DB, {
     id,
     owner,
@@ -263,6 +313,70 @@ export async function logOutDevice(env: Env, deviceId: string) {
     } catch {
       // Best-effort — the logout itself already committed successfully.
     }
+  }
+}
+
+/**
+ * API-035: tells the owner and the owner's accepted watchers a device signed back in,
+ * and how long it was away.
+ */
+async function notifyAboutDeviceSignedBackIn(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  device: { id: string; owner: string; name: string; platform: string },
+  away: { awaySince: number | null; signedOut: boolean },
+) {
+  const owner = await findUserById(c.env.DB, device.owner);
+  const base = {
+    appName: c.env.APP_NAME,
+    appUrl: c.env.APP_URL,
+    deviceName: device.name,
+    devicePlatform: device.platform,
+    awaySince: away.awaySince,
+    signedOut: away.signedOut,
+  };
+
+  if (owner) {
+    const email = renderDeviceSignedBackInTemplate({ ...base, recipientName: owner.name });
+    await sendEmail({
+      env: c.env,
+      db: c.env.DB,
+      kind: 'device_signed_back_in',
+      recipient: owner.email,
+      allowUnverified: true,
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      related_user_id: owner.id,
+      metadata: { deviceId: device.id, deviceName: device.name },
+    });
+  }
+
+  const targets = await listAcceptedNotificationTargetsForUser(c.env.DB, device.owner);
+  for (const target of targets) {
+    if (target.settings.email_frequency === 'none') {
+      continue;
+    }
+
+    const email = renderDeviceSignedBackInTemplate({
+      ...base,
+      recipientName: target.watcher_name,
+      ownerName: owner?.name,
+      ownerEmail: owner?.email,
+      forPartner: true,
+    });
+    await sendEmail({
+      env: c.env,
+      db: c.env.DB,
+      kind: 'device_signed_back_in',
+      recipient: target.watcher_email,
+      allowUnverified: true,
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      related_user_id: device.owner,
+      related_partnership_id: target.partnership_id,
+      metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
+    });
   }
 }
 
