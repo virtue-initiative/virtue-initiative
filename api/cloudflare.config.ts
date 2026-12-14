@@ -15,6 +15,9 @@ const MODES = {
     vars: {
       R2_URL: 'https://r2.virtueinitiative.org',
       APP_URL: 'https://app.virtueinitiative.org',
+      // API-072: only App Store downloads. TestFlight and App Review builds are Sandbox, even
+      // the ones that talk to this API, so their notifications are ignored here.
+      APP_STORE_ENVIRONMENT: 'Production',
       LANDING_URL: 'https://virtueinitiative.org',
       SNS_TOPIC_ARNS:
         'arn:aws:sns:us-east-1:599243104123:virtue-ses-bounces,arn:aws:sns:us-east-1:599243104123:virtue-ses-complaints,arn:aws:sns:us-east-1:599243104123:virtue-newsletter-events',
@@ -29,6 +32,7 @@ const MODES = {
     vars: {
       R2_URL: 'https://staging.r2.virtueinitiative.org',
       APP_URL: 'https://staging.app.virtueinitiative.org',
+      APP_STORE_ENVIRONMENT: 'Sandbox',
       LANDING_URL: 'https://staging.virtueinitiative.org',
       SNS_TOPIC_ARNS:
         'arn:aws:sns:us-east-1:599243104123:virtue-ses-bounces,arn:aws:sns:us-east-1:599243104123:virtue-ses-complaints,arn:aws:sns:us-east-1:599243104123:virtue-newsletter-events',

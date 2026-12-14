@@ -16,6 +16,14 @@
         "device_name": "Ada's laptop"
       }
     },
+    "login_app_store": {
+      "Login": {
+        "email": "ada@example.org",
+        "password": "correct horse",
+        "device_name": "Ada's iPhone",
+        "app_transaction_id": "2000000123456789"
+      }
+    },
     "logout": "Logout",
     "status": "Status",
     "note_user_stop": { "NoteUserStop": { "source": "tray_stop_monitoring" } },

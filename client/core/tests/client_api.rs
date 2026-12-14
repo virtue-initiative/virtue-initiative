@@ -440,6 +440,7 @@ fn a_failed_sign_in_replies_with_a_code_and_a_sentence() {
             password: Redacted("wrong".into()),
             device_name: None,
             server: None,
+            app_transaction_id: None,
         });
         match reply {
             Reply::Error(error) => {
@@ -643,6 +644,7 @@ fn a_blank_server_signs_in_to_the_default_one() {
         password: Redacted("secret".to_string()),
         device_name: None,
         server: Some("  ".to_string()),
+        app_transaction_id: None,
     });
 
     assert!(matches!(reply, Reply::LoggedIn { .. }), "{reply:?}");

@@ -47,6 +47,7 @@ fn main() -> ExitCode {
         password: args.password.into(),
         device_name: Some(args.device_name),
         server: None,
+        app_transaction_id: None,
     };
     match client.request(&request) {
         Ok(Reply::LoggedIn { device_id }) => {

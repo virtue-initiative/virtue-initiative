@@ -50,6 +50,13 @@ final class CoreRequestTests: XCTestCase {
                     deviceName: "Ada's laptop", server: nil)),
             example("requests", "login_default_server"))
         XCTAssertEqual(
+            parsed(
+                CoreRequest.login(
+                    email: "ada@example.org", password: "correct horse",
+                    deviceName: "Ada's iPhone", server: nil,
+                    appTransactionID: "2000000123456789")),
+            example("requests", "login_app_store"))
+        XCTAssertEqual(
             parsed(CoreRequest.noteUserStop(source: "tray_stop_monitoring")),
             example("requests", "note_user_stop"))
         XCTAssertEqual(

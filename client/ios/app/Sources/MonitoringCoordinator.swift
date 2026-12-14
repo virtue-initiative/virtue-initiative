@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import StoreKit
 import UIKit
 import VirtueKit
 
@@ -199,6 +200,12 @@ final class MonitoringCoordinator: ObservableObject {
         let details = platformDetails()
 
         Task { @MainActor in
+            // Only the Virtue Initiative server gets Apple's RESCIND_CONSENT
+            // notifications, so a self-hosted server has no use for the ID.
+            var appTransactionID = ""
+            if server == nil {
+                appTransactionID = await Self.appTransactionID() ?? ""
+            }
             let error = await Task.detached(priority: .userInitiated) { () -> String? in
                 if let initError = NativeBridge.ensureInitialized(
                     configDir: configDirPath,
@@ -211,8 +218,12 @@ final class MonitoringCoordinator: ObservableObject {
                     return CoreReply.failedMessage
                 }
                 return NativeBridge.login(
-                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
-                    server: server)
+                    email: trimmedEmail,
+                    password: pw,
+                    deviceName: resolvedDeviceName,
+                    server: server,
+                    appTransactionID: appTransactionID
+                )
             }.value
             isSigningIn = false
             // CLIENT-004: the core's sentence as it is; its code and details
@@ -231,6 +242,18 @@ final class MonitoringCoordinator: ObservableObject {
             refreshSafariStatus()
             statusMessage = "Signed in. Enable Virtue Safari extension in Safari settings."
         }
+    }
+
+    /// The App Store download this install came from, registered with the
+    /// device so a parent withdrawing consent signs it out (API-072). Sent for
+    /// every account, so it says nothing about the person's age.
+    private static func appTransactionID() async -> String? {
+        guard let result = try? await AppTransaction.shared,
+            case .verified(let transaction) = result
+        else {
+            return nil
+        }
+        return transaction.appTransactionID
     }
 
     func logout() {

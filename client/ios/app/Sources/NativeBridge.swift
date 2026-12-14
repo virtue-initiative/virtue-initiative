@@ -86,13 +86,19 @@ enum NativeBridge {
     }
 
     /// `server` is a self-hosted server address, or nil for the default
-    /// server (CLIENT-034).
-    static func login(email: String, password: String, deviceName: String, server: String?)
+    /// server (CLIENT-034). `appTransactionID` lets the API sign this device
+    /// out when a parent withdraws App Store consent (API-072). Empty when
+    /// there isn't one.
+    static func login(
+        email: String, password: String, deviceName: String, server: String?,
+        appTransactionID: String
+    )
         -> String?
     {
         request(
             CoreRequest.login(
-                email: email, password: password, deviceName: deviceName, server: server)
+                email: email, password: password, deviceName: deviceName, server: server,
+                appTransactionID: appTransactionID.isEmpty ? nil : appTransactionID)
         ).errorMessage
     }
 

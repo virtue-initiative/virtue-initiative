@@ -68,6 +68,7 @@ fn main() -> ExitCode {
         password: args.password.into(),
         device_name: Some(args.device_name),
         server: None,
+        app_transaction_id: None,
     };
     match resident_monitor::request(login) {
         Reply::LoggedIn { device_id } => println!("ci-runner: logged in, device_id={device_id}"),

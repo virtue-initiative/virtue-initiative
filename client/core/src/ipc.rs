@@ -573,6 +573,7 @@ mod tests {
             password: "password".into(),
             device_name: None,
             server: None,
+            app_transaction_id: None,
         }
     }
 

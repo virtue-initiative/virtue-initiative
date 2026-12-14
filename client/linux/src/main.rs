@@ -335,6 +335,7 @@ fn login(
         password: password.into(),
         device_name: Some(device_name),
         server,
+        app_transaction_id: None,
     };
     let Reply::LoggedIn { device_id } = reply_or_error(request(&paths, login), "login")? else {
         anyhow::bail!("unexpected reply to login");

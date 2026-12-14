@@ -11,12 +11,17 @@ public enum CoreRequest {
 
     /// `server` is a self-hosted server address, or nil for the default one
     /// (CLIENT-034).
-    public static func login(email: String, password: String, deviceName: String, server: String?)
-        -> String
-    {
+    /// `appTransactionID` is the App Store app transaction ID, which only the
+    /// iOS app has (CORE-008). Nil leaves it out.
+    public static func login(
+        email: String, password: String, deviceName: String, server: String?,
+        appTransactionID: String? = nil
+    ) -> String {
         named(
             "Login",
-            LoginFields(email: email, password: password, deviceName: deviceName, server: server))
+            LoginFields(
+                email: email, password: password, deviceName: deviceName, server: server,
+                appTransactionID: appTransactionID))
     }
 
     public static func noteUserStop(source: String) -> String {
@@ -41,10 +46,12 @@ public enum CoreRequest {
         let password: String
         let deviceName: String
         let server: String?
+        let appTransactionID: String?
 
         enum CodingKeys: String, CodingKey {
             case email, password, server
             case deviceName = "device_name"
+            case appTransactionID = "app_transaction_id"
         }
     }
 

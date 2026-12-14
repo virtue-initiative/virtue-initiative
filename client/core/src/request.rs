@@ -52,6 +52,10 @@ pub enum Request {
         device_name: Option<String>,
         /// CORE-028; `None` for the build's default server.
         server: Option<String>,
+        /// The App Store app transaction ID, which only an App Store client
+        /// has (CORE-008). Absent from requests older apps send.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_transaction_id: Option<String>,
     },
     /// CORE-009.
     Logout,
@@ -226,12 +230,14 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 password,
                 device_name,
                 server,
+                app_transaction_id,
             } => {
                 let build = |reply| DaemonRequest::Login {
                     email,
                     password: password.0,
                     device_name,
                     server,
+                    app_transaction_id,
                     reply,
                 };
                 let result = if once {
