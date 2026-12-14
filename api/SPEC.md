@@ -896,7 +896,8 @@ The client MUST send
   "password_auth": Base64,
   "name": "My Laptop",
   "platform": "linux",
-  "app_transaction_id": "..." | undefined
+  "app_transaction_id": "..." | undefined,
+  "device_id": UUID | undefined // the id this install was given when it last signed in
 }
 ```
 
@@ -904,9 +905,13 @@ The client MUST send
 
 The server MUST validate the login (see `POST /login`) and create a long lived refresh token. For an unverified account it MUST behave as `POST /login` does, including the verification email and the `email_bounced` response, and MUST NOT register a device. Like `POST /login`, it SHOULD fill in a missing newsletter location.
 
+If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device still has (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the credential check and the ownership check both pass first, the id is not a secret.
+
+When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+
 It should also return the device settings (see `GET /d/device`)
 
-The server MUST store the client's version from the `X-Virtue-Version` header (API-068) on the new device, or none when the header is absent or not a valid version.
+The server MUST store the client's version from the `X-Virtue-Version` header (API-068) on the new or restored device, or none when the header is absent or not a valid version.
 
 On success, it must return **HTTP 200** with
 
