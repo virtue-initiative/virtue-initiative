@@ -110,7 +110,10 @@ export function Admin() {
         ) : latest === null ? (
           <p class="empty">No snapshot yet. Refresh data to compute one now.</p>
         ) : (
-          <StatTiles metrics={latest.metrics} />
+          <>
+            <StatTiles metrics={latest.metrics} />
+            <VersionBreakdown byVersion={latest.metrics.devices.by_version} />
+          </>
         )}
       </section>
 
@@ -211,6 +214,67 @@ function StatTiles({ metrics }: { metrics: AnalyticsMetrics }) {
           {tile.detail && <span class="admin-stat-detail">{tile.detail}</span>}
         </Card>
       ))}
+    </div>
+  );
+}
+
+// Newest first by the first three numbers, so 0.10.0 comes before 0.9.0, with
+// "unknown" last. Mirrors the devices_by_version preset (API-054).
+function versionParts(version: string) {
+  const parts = version.split('.').map((part) => Number.parseInt(part, 10));
+  return [0, 1, 2].map((i) => (Number.isFinite(parts[i]) ? parts[i]! : 0));
+}
+
+export function sortVersions(versions: string[]) {
+  return [...versions].sort((a, b) => {
+    if (a === 'unknown' || b === 'unknown')
+      return Number(a === 'unknown') - Number(b === 'unknown');
+    const pa = versionParts(a);
+    const pb = versionParts(b);
+    for (let i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pb[i]! - pa[i]!;
+    }
+    return b.localeCompare(a);
+  });
+}
+
+function VersionBreakdown({ byVersion }: { byVersion?: Record<string, Record<string, number>> }) {
+  if (!byVersion) {
+    return (
+      <p class="empty admin-versions-empty">
+        This snapshot has no version counts. Refresh data to compute them.
+      </p>
+    );
+  }
+  const platforms = Object.entries(byVersion)
+    .map(([platform, counts]) => ({
+      platform,
+      total: Object.values(counts).reduce((sum, n) => sum + n, 0),
+      versions: sortVersions(Object.keys(counts)).map((v) => [v, counts[v]!] as const),
+    }))
+    .sort((a, b) => b.total - a.total);
+  if (platforms.length === 0) return null;
+  return (
+    <div class="admin-versions">
+      <h3>Versions</h3>
+      <div class="admin-stat-grid">
+        {platforms.map(({ platform, total, versions }) => (
+          <Card key={platform} class="admin-versions-platform">
+            <span class="admin-stat-label">{platform}</span>
+            <span class="admin-stat-detail">
+              {total} {total === 1 ? 'device' : 'devices'}.
+            </span>
+            <ul class="admin-versions-list">
+              {versions.map(([version, n]) => (
+                <li key={version}>
+                  <span>{version}</span>
+                  <span>{n}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ))}
+      </div>
     </div>
   );
 }

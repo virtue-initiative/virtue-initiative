@@ -66,7 +66,7 @@ describe('computeAnalyticsMetrics (API-051)', () => {
     expect(metrics.active_users).toEqual({ d1: 0, d7: 0, d30: 0 });
     expect(metrics.uploading_users).toEqual({ d1: 0, d7: 0, d30: 0 });
     expect(metrics.active_devices).toEqual({ d1: 0, d7: 0, d30: 0 });
-    expect(metrics.devices).toEqual({ total: 0, owners: 0, by_platform: {} });
+    expect(metrics.devices).toEqual({ total: 0, owners: 0, by_platform: {}, by_version: {} });
     expect(metrics.batches).toEqual({ total: 0, d1: 0, d7: 0 });
     expect(metrics.partners).toEqual({ total: 0, accepted: 0, pending: 0, watched_users: 0 });
     expect(metrics.locked_passwords).toEqual({ total: 0 });
@@ -135,11 +135,38 @@ describe('computeAnalyticsMetrics (API-051)', () => {
       total: 3,
       owners: 2, // carol has no device
       by_platform: { linux: 2, android: 1 },
+      by_version: { linux: { unknown: 2 }, android: { unknown: 1 } },
     });
     expect(metrics.batches).toEqual({ total: 4, d1: 1, d7: 2 });
     expect(metrics.partners).toEqual({ total: 4, accepted: 3, pending: 1, watched_users: 2 });
     expect(metrics.locked_passwords).toEqual({ total: 1 });
     expect(metrics.newsletter).toEqual({ subscribers: 0 });
+  });
+
+  // API-051
+  it('counts live devices per platform and version, with unknown for none', async () => {
+    await signupAndGetCookie('alice@example.com');
+    const a = await createDeviceForUser('alice@example.com', 'password123', 'A', 'linux');
+    const b = await createDeviceForUser('alice@example.com', 'password123', 'B', 'linux');
+    const c = await createDeviceForUser('alice@example.com', 'password123', 'C', 'linux');
+    const d = await createDeviceForUser('alice@example.com', 'password123', 'D', 'android');
+    const gone = await createDeviceForUser('alice@example.com', 'password123', 'E', 'android');
+    const set = (id: string, version: string | null, deleted: number | null = null) =>
+      env.DB.prepare('UPDATE devices SET app_version = ?, deleted_at = ? WHERE id = ?')
+        .bind(version, deleted, uuidToBytes(id))
+        .run();
+    await set(a.id, '0.1.10');
+    await set(b.id, '0.1.10');
+    await set(c.id, null);
+    await set(d.id, '0.1.9');
+    await set(gone.id, '0.1.9', Date.now());
+
+    const metrics = await computeAnalyticsMetrics(env.DB, env.DONATE_DB, Date.now());
+
+    expect(metrics.devices.by_version).toEqual({
+      linux: { '0.1.10': 2, unknown: 1 },
+      android: { '0.1.9': 1 },
+    });
   });
 
   it('counts accepted watchers of uploaders as active users without double-counting', async () => {

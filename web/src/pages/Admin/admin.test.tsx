@@ -63,6 +63,39 @@ describe('Admin', () => {
     expect(tiles[5]).toHaveTextContent('1.2 per person with any');
   });
 
+  it('shows device counts per platform and version, newest first (WEB-066)', async () => {
+    renderWithClient(<Admin />);
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.admin-versions-platform')).toHaveLength(2);
+    });
+    const [android, linux] = Array.from(document.querySelectorAll('.admin-versions-platform'));
+    // 0.1.10 sorts before 0.1.9, and unknown comes last.
+    const rows = Array.from(linux!.querySelectorAll('li')).map((li) => li.textContent);
+    expect(rows).toEqual(['0.1.1024', '0.1.95', 'unknown1']);
+    expect(android).toHaveTextContent('0.1.1033');
+  });
+
+  it('copes with a snapshot lacking by_version (WEB-066)', async () => {
+    const { by_version: _v, ...devices } = TEST_ANALYTICS_SNAPSHOT.metrics.devices;
+    server.use(
+      http.get(`${BASE}/admin/analytics`, () =>
+        HttpResponse.json([
+          {
+            ...TEST_ANALYTICS_SNAPSHOT,
+            metrics: { ...TEST_ANALYTICS_SNAPSHOT.metrics, devices },
+          },
+        ]),
+      ),
+    );
+    renderWithClient(<Admin />);
+
+    expect(
+      await screen.findByText('This snapshot has no version counts. Refresh data to compute them.'),
+    ).toBeInTheDocument();
+    expect(document.querySelector('.admin-versions')).toBeNull();
+  });
+
   it('handles old snapshots without uploading_users or newsletter (WEB-066, WEB-067)', async () => {
     const {
       uploading_users: _u,

@@ -423,3 +423,34 @@
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+
+.admin-versions {
+  margin-top: var(--space-6);
+}
+
+.admin-versions h3 {
+  font-size: var(--text-base);
+  margin-bottom: var(--space-3);
+}
+
+.admin-versions-platform {
+  gap: var(--space-1);
+}
+
+.admin-versions-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-versions-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.admin-versions-empty {
+  margin-top: var(--space-4);
+}

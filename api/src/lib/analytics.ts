@@ -8,6 +8,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type CountRow = { n: number };
 type PlatformRow = { platform: string; n: number };
+type VersionRow = { platform: string; app_version: string | null; n: number };
 type WindowCountsRow = {
   d1: number;
   d7: number;
@@ -49,6 +50,7 @@ export async function computeAnalyticsMetrics(
       devicesTotal,
       devicesOwners,
       devicesByPlatform,
+      devicesByVersion,
       batchStats,
       activeUsersStats,
       partnersTotal,
@@ -69,6 +71,9 @@ export async function computeAnalyticsMetrics(
       db.prepare('SELECT COUNT(DISTINCT owner) AS n FROM devices WHERE deleted_at IS NULL'),
       db.prepare(
         'SELECT platform, COUNT(*) AS n FROM devices WHERE deleted_at IS NULL GROUP BY platform',
+      ),
+      db.prepare(
+        'SELECT platform, app_version, COUNT(*) AS n FROM devices WHERE deleted_at IS NULL GROUP BY platform, app_version',
       ),
       // Every batch figure in one pass. Batches are only kept for 30 days, so each
       // of these would read most of the table if it ran as its own query.
@@ -134,6 +139,12 @@ export async function computeAnalyticsMetrics(
     byPlatform[row.platform] = row.n;
   }
 
+  // A device that never reported a version counts as "unknown".
+  const byVersion: Record<string, Record<string, number>> = {};
+  for (const row of devicesByVersion.results as VersionRow[]) {
+    (byVersion[row.platform] ??= {})[row.app_version ?? 'unknown'] = row.n;
+  }
+
   return {
     users: {
       total: users,
@@ -161,6 +172,7 @@ export async function computeAnalyticsMetrics(
       total: count(devicesTotal),
       owners: count(devicesOwners),
       by_platform: byPlatform,
+      by_version: byVersion,
     },
     batches: {
       total: batches.total,
