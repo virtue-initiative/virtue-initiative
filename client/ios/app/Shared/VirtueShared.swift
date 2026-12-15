@@ -65,6 +65,8 @@ enum VirtueShared {
     static let captureStatePermissionMissing = 1
     static let captureStateSessionUnavailable = 2
     static let captureStateUnknown = 3
+    /// A capture was tried on a page and failed, or its frame was unusable.
+    static let captureStateFailed = 4
 
     static let brandAccentHex = "#1e3a2e"
 }

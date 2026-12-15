@@ -28,6 +28,7 @@ const CAPTURE_STATUS_READY: c_int = 0;
 const CAPTURE_STATUS_PERMISSION_MISSING: c_int = 1;
 const CAPTURE_STATUS_SESSION_UNAVAILABLE: c_int = 2;
 const CAPTURE_STATUS_UNKNOWN: c_int = 3;
+const CAPTURE_STATUS_FAILED: c_int = 4;
 
 unsafe extern "C" {
     fn virtue_ios_capture_status() -> c_int;
@@ -107,8 +108,10 @@ impl ScreenshotHooks for IosPlatformHooks {
             CAPTURE_STATUS_PERMISSION_MISSING => Err(CoreError::CommandFailed(
                 "capture permission missing".to_string(),
             )),
-            CAPTURE_STATUS_SESSION_UNAVAILABLE => Err(CoreError::CommandFailed(
-                "capture session unavailable".to_string(),
+            // Safari has no web page to capture right now (CORE-003).
+            CAPTURE_STATUS_SESSION_UNAVAILABLE => Err(CoreError::NothingToCapture),
+            CAPTURE_STATUS_FAILED => Err(CoreError::CommandFailed(
+                "safari capture failed".to_string(),
             )),
             CAPTURE_STATUS_UNKNOWN => Err(CoreError::CommandFailed(
                 "capture status unknown".to_string(),

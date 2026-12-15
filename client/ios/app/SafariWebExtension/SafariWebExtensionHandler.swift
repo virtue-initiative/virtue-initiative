@@ -101,6 +101,7 @@ private let captureStateReady = Int32(VirtueShared.captureStateReady)
 private let captureStatePermissionMissing = Int32(VirtueShared.captureStatePermissionMissing)
 private let captureStateSessionUnavailable = Int32(VirtueShared.captureStateSessionUnavailable)
 private let captureStateUnknown = Int32(VirtueShared.captureStateUnknown)
+private let captureStateFailed = Int32(VirtueShared.captureStateFailed)
 
 private final class SafariFrameStore {
     static let shared = SafariFrameStore()
@@ -552,10 +553,15 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             )
             return ["ok": true]
         case "ping":
-            SafariFrameStore.shared.updateState(
-                code: captureStateSessionUnavailable, clearFrame: false)
-            SafariSharedStateStore.shared.markCaptureState(
-                VirtueShared.captureStateSessionUnavailable)
+            // A ping only says there is no page to capture. It must not hide a
+            // failure: only a fresh frame clears one (CORE-003).
+            let current = SafariFrameStore.shared.statusCode()
+            if current != captureStatePermissionMissing && current != captureStateFailed {
+                SafariFrameStore.shared.updateState(
+                    code: captureStateSessionUnavailable, clearFrame: false)
+                SafariSharedStateStore.shared.markCaptureState(
+                    VirtueShared.captureStateSessionUnavailable)
+            }
             SafariNativeRuntime.shared.ensureInitializedAndTick()
             return ["ok": true]
         default:
@@ -566,10 +572,10 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     private func handleCaptureFrame(_ payload: [String: Any]) -> [String: Any] {
         guard let png = decodePNG(payload) else {
             SafariFrameStore.shared.updateState(
-                code: captureStateSessionUnavailable, clearFrame: true)
+                code: captureStateFailed, clearFrame: true)
             SafariSharedStateStore.shared.markCaptureError(
                 "invalid_frame_payload",
-                stateCode: VirtueShared.captureStateSessionUnavailable
+                stateCode: VirtueShared.captureStateFailed
             )
             return ["ok": false, "error": "invalid_frame_payload"]
         }
@@ -622,6 +628,6 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         {
             return captureStatePermissionMissing
         }
-        return captureStateSessionUnavailable
+        return captureStateFailed
     }
 }

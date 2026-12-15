@@ -50,6 +50,10 @@ pub enum CoreError {
     InvalidState(&'static str),
     #[error("crypto error: {0}")]
     Crypto(&'static str),
+    /// A capture came due but there is nothing to capture, such as iOS with
+    /// no web page open in Safari. The core skips it quietly (CORE-003).
+    #[error("nothing to capture")]
+    NothingToCapture,
     #[error("external command failed: {0}")]
     CommandFailed(String),
     #[error("classifier error: {0}")]

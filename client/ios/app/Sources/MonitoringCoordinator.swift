@@ -732,6 +732,11 @@ final class MonitoringCoordinator: ObservableObject {
             return hasRecentHeartbeat
                 ? "Safari extension reachable, but capture is unavailable for the current page"
                 : "Open Safari to refresh extension state"
+        case VirtueShared.captureStateFailed:
+            if let lastError, !lastError.isEmpty {
+                return "Safari capture failed: \(lastError)"
+            }
+            return "Safari capture failed"
         default:
             return hasRecentHeartbeat
                 ? "Waiting for a capturable Safari page"

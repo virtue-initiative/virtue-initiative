@@ -5,7 +5,7 @@ pub mod risk_classifier;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult};
 use crate::model::{DeviceSettings, ScreenshotSkipReason, StatusSkipReason, UploadKind};
 use crate::module::capture_availability::{self, CaptureAvailabilityState};
 use crate::module::upload::{self, UploadState};
@@ -190,6 +190,9 @@ pub enum CaptureOutcome {
         reason: String,
     },
     StaticFrame,
+    /// The platform had nothing to capture (CORE-003): not a failure, and
+    /// nothing is uploaded.
+    NothingToCapture,
     Uploaded {
         risk: f32,
         kind: UploadKind,
@@ -237,6 +240,7 @@ fn capture_and_process_inner(
 ) -> CaptureOutcome {
     let screenshot = match hooks.take_screenshot() {
         Ok(s) => s,
+        Err(CoreError::NothingToCapture) => return CaptureOutcome::NothingToCapture,
         Err(err) => {
             return CaptureOutcome::Failed {
                 reason: format!("take_screenshot failed: {err}"),
@@ -341,6 +345,7 @@ pub fn commit(
             state.last_skip_reason = Some(StatusSkipReason::CaptureFailed);
             capture_availability::note_failure(availability, now_ms);
         }
+        Some(CaptureOutcome::NothingToCapture) => {}
         Some(CaptureOutcome::StaticFrame) => {
             state.last_skip_reason = Some(StatusSkipReason::StaticScreen);
             capture_availability::note_success(availability);
@@ -579,6 +584,39 @@ mod tests {
             None,
         );
         assert!(matches!(outcome, CaptureOutcome::Failed { .. }));
+    }
+
+    // CORE-003: a platform with nothing to capture is not a failure.
+    #[test]
+    fn nothing_to_capture_is_a_quiet_skip() {
+        let hooks = TestPlatformHooks::new();
+        hooks.queue_screenshot(Err(crate::error::CoreError::NothingToCapture));
+        let outcome = capture_and_process(
+            CapturePlan { anchor: None },
+            &hooks,
+            None,
+            Scoring::WholeFrame,
+            None,
+        );
+        assert!(matches!(outcome, CaptureOutcome::NothingToCapture));
+
+        let mut state = ScreenshotState::default();
+        let mut upload = authenticated_upload();
+        let mut availability = CaptureAvailabilityState::default();
+        for _ in 0..5 {
+            commit(
+                &mut state,
+                &mut upload,
+                &mut availability,
+                Some(CaptureOutcome::NothingToCapture),
+                1_000,
+            );
+        }
+        capture_availability::tick(&mut availability, &mut upload, 1_000);
+        assert!(!availability.failing);
+        assert!(state.last_skip_reason.is_none());
+        assert!(state.last_capture_at_ms.is_none());
+        assert!(upload.pending_batch_events.is_empty());
     }
 
     // CORE-003: screenshot scheduling and gates.
