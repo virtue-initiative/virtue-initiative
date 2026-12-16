@@ -2,7 +2,7 @@ import { Context, Hono } from 'hono';
 import { getCookie, deleteCookie, setCookie } from 'hono/cookie';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
-import { authenticateWebSession } from '../middleware/auth';
+import { authenticateWebSession, bearerToken } from '../middleware/auth';
 import { rateLimitByDevice, rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
@@ -62,7 +62,7 @@ import {
   madeUpPasswordSalt,
   verifyPasswordAuth,
 } from '../lib/password';
-import { assertTokenPurpose, generateOpaqueToken, hashOpaqueToken } from '../lib/tokens';
+import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
 import { verifyUserCredentials } from '../lib/credentials';
 import {
@@ -322,9 +322,7 @@ async function getValidTokenRecord(
   rawToken: string,
   purpose: 'email_change' | 'email_verification' | 'password_reset' | 'signup',
 ) {
-  try {
-    assertTokenPurpose(rawToken, purpose);
-  } catch {
+  if (!hasTokenPurpose(rawToken, purpose)) {
     return null;
   }
 
@@ -569,17 +567,10 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
 });
 
 auth.post('/logout', async (c) => {
-  const authHeader = c.req.header('Authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
   let deleteFailed = false;
-  for (const refreshToken of [getCookie(c, 'refresh_token'), bearerToken]) {
-    if (!refreshToken) continue;
-    try {
-      assertTokenPurpose(refreshToken, 'web_session');
-    } catch {
-      // Malformed or foreign-purpose token — nothing to delete.
-      continue;
-    }
+  for (const refreshToken of [getCookie(c, 'refresh_token'), bearerToken(c)]) {
+    // A malformed or foreign-purpose token has nothing to delete.
+    if (!refreshToken || !hasTokenPurpose(refreshToken, 'web_session')) continue;
     try {
       await deleteSessionByRefreshTokenHash(c.env.DB, hashOpaqueToken(refreshToken), 'web');
     } catch (err) {
@@ -777,13 +768,7 @@ auth.delete('/user', authenticateWebSession(), validateZ('query', deleteUserSche
 auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), async (c) => {
   const { token } = c.req.valid('json');
 
-  let purpose: 'email_change' | 'email_verification';
-  try {
-    assertTokenPurpose(token, 'email_change');
-    purpose = 'email_change';
-  } catch {
-    purpose = 'email_verification';
-  }
+  const purpose = hasTokenPurpose(token, 'email_change') ? 'email_change' : 'email_verification';
 
   const record = await getValidTokenRecord(c.env.DB, token, purpose);
 

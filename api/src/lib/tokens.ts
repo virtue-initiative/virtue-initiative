@@ -27,8 +27,6 @@ export function hashOpaqueToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export function assertTokenPurpose(token: string, purpose: TokenPurpose) {
-  if (!token.startsWith(TOKEN_PREFIXES[purpose])) {
-    throw new Error(`Invalid token purpose: expected ${purpose}`);
-  }
+export function hasTokenPurpose(token: string, purpose: TokenPurpose) {
+  return token.startsWith(TOKEN_PREFIXES[purpose]);
 }

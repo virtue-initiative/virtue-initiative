@@ -3,14 +3,14 @@ import { getCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
-import { findDeviceById, findSessionByRefreshTokenHash, findUserById } from '../lib/db';
+import { findDeviceById, findUserById } from '../lib/db';
+import { bearerToken, findSession } from '../middleware/auth';
 import {
   renderBugReportConfirmationTemplate,
   renderBugReportTemplate,
 } from '../lib/email/templates';
 import { sendEmail } from '../lib/email';
 import { jsonField } from '../lib/form-validation';
-import { assertTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { bugReportSchema } from '../../../shared-web/types';
 import { Env, Variables } from '../types/bindings';
 
@@ -38,40 +38,30 @@ type ReporterIdentity =
 async function resolveReporterIdentity(
   c: Context<{ Bindings: Env; Variables: Variables }>,
 ): Promise<ReporterIdentity | null> {
-  const cookieToken = getCookie(c, 'refresh_token');
-  const authHeader = c.req.header('Authorization');
-  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
-  const token = cookieToken ?? bearerToken;
+  const token = getCookie(c, 'refresh_token') ?? bearerToken(c);
   if (!token) return null;
 
   try {
-    assertTokenPurpose(token, 'web_session');
-    const session = await findSessionByRefreshTokenHash(c.env.DB, hashOpaqueToken(token), 'web');
-    if (session?.user_id && session.expires_at > Date.now()) {
-      const user = await findUserById(c.env.DB, session.user_id);
-      return { kind: 'user', id: session.user_id, email: user?.email };
+    const webSession = await findSession(c.env.DB, token, 'web');
+    if (webSession) {
+      const user = await findUserById(c.env.DB, webSession.id);
+      return { kind: 'user', id: webSession.id, email: user?.email };
     }
-    return null;
-  } catch {
-    // Not a web session token; fall through and try a device token below.
-  }
 
-  try {
-    assertTokenPurpose(token, 'device_session');
-    const session = await findSessionByRefreshTokenHash(c.env.DB, hashOpaqueToken(token), 'device');
-    if (session?.device_id && session.expires_at > Date.now()) {
-      const device = await findDeviceById(c.env.DB, session.device_id);
+    const deviceSession = await findSession(c.env.DB, token, 'device');
+    if (deviceSession) {
+      const device = await findDeviceById(c.env.DB, deviceSession.id);
       const owner = device?.owner ? await findUserById(c.env.DB, device.owner) : undefined;
       return {
         kind: 'device',
-        id: session.device_id,
+        id: deviceSession.id,
         name: device?.name,
         platform: device?.platform,
         ownerEmail: owner?.email,
       };
     }
   } catch {
-    // Not a recognizable token either; treat the report as anonymous.
+    // Treat the report as anonymous.
   }
 
   return null;
