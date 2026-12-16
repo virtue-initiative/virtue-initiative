@@ -3,7 +3,6 @@ import {
   createRowSync,
   createSharedFetch,
   isSyncFresh,
-  needsDeviceOwners,
   needsRerun,
   scopeBatchesToTarget,
   SHARE_SINCE_SPREAD_MS,
@@ -45,31 +44,15 @@ describe('needsRerun (WEB-013)', () => {
 });
 
 describe('scopeBatchesToTarget (WEB-013)', () => {
-  const owners = new Map([
-    ['dev-a', 'alice'],
-    ['dev-b', 'bob'],
-  ]);
-
-  it('uses user_id when present and the device owner otherwise', () => {
+  it('keeps the batches whose user_id is the target', () => {
     const batches = [
-      { id: '1', user_id: 'alice', device_id: 'dev-b' },
-      { id: '2', device_id: 'dev-a' },
-      { id: '3', device_id: 'dev-b' },
-      { id: '4', user_id: 'bob', device_id: 'dev-a' },
+      { id: '1', user_id: 'alice' },
+      { id: '2', user_id: 'bob' },
+      { id: '3', user_id: 'alice' },
     ];
-    expect(needsDeviceOwners(batches)).toBe(true);
-    expect(scopeBatchesToTarget(batches, 'alice', owners).map((b) => b.id)).toEqual(['1', '2']);
-    expect(scopeBatchesToTarget(batches, 'bob', owners).map((b) => b.id)).toEqual(['3', '4']);
-  });
-
-  it('needs no device lookup when every batch names its owner', () => {
-    const batches = [{ id: '1', user_id: 'alice', device_id: 'dev-a' }];
-    expect(needsDeviceOwners(batches)).toBe(false);
-    expect(scopeBatchesToTarget(batches, 'alice', null)).toHaveLength(1);
-  });
-
-  it('drops batches whose owner cannot be found', () => {
-    expect(scopeBatchesToTarget([{ id: '1', device_id: 'dev-x' }], 'alice', owners)).toEqual([]);
+    expect(scopeBatchesToTarget(batches, 'alice').map((b) => b.id)).toEqual(['1', '3']);
+    expect(scopeBatchesToTarget(batches, 'bob').map((b) => b.id)).toEqual(['2']);
+    expect(scopeBatchesToTarget(batches, 'carol')).toEqual([]);
   });
 });
 

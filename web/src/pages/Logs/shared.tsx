@@ -1,4 +1,4 @@
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DataLog } from '../../utils/api/api';
 import { formatDate, formatTime } from '../../utils/time';
@@ -23,9 +23,35 @@ import {
 } from './log-icons';
 
 import { loadEventImage } from '../../utils/api/event-image';
-import { type FeedLog, getLogImage, toUint8Array } from './types';
+import type { FeedLog } from './types';
 export type { FeedLog };
-export { toUint8Array, getLogImage };
+
+const CONCERN_BADGE_TEXT = { alert: 'Alert', high: 'High', medium: 'Med' } as const;
+
+/** The pill that marks a medium, high or alert concern level. Pass `children` to replace the
+ * short level name; alert and high get a warning sign either way. */
+export function ConcernBadge({
+  level,
+  children,
+  class: className,
+  title,
+}: {
+  level: 'medium' | 'high' | 'alert';
+  children?: ComponentChildren;
+  class?: string;
+  title?: string;
+}) {
+  const modifier = level === 'medium' ? 'medium' : 'high';
+  return (
+    <span
+      class={`logs-concern-badge logs-concern-badge--${modifier}${className ? ` ${className}` : ''}`}
+      title={title}
+    >
+      {level !== 'medium' && '⚠ '}
+      {children ?? CONCERN_BADGE_TEXT[level]}
+    </span>
+  );
+}
 
 function getLogMetadata(log: DataLog) {
   return Object.entries(log.data)
@@ -487,15 +513,12 @@ export function LogDetailDialog({
   const metadata = getLogMetadata(item);
   const scoredImages = getScoredImages(item);
   const riskLabel = describeRiskLevel(item.risk) ?? 'Concern unavailable';
+  const riskLevel = getRiskLevel(item.risk);
   const riskBadge =
-    getRiskLevel(item.risk) === 'alert' ? (
-      <span class="logs-verify-badge logs-verify-badge--failed">⚠ {riskLabel}</span>
-    ) : getRiskLevel(item.risk) === 'high' ? (
-      <span class="logs-verify-badge logs-verify-badge--failed">⚠ {riskLabel}</span>
-    ) : getRiskLevel(item.risk) === 'medium' ? (
-      <span class="logs-verify-badge logs-verify-badge--moderate">{riskLabel}</span>
-    ) : (
+    riskLevel === 'low' ? (
       <span class="logs-detail-risk-neutral">{riskLabel}</span>
+    ) : (
+      <ConcernBadge level={riskLevel}>{riskLabel}</ConcernBadge>
     );
 
   useEffect(() => {
@@ -580,12 +603,7 @@ export function LogDetailDialog({
       setImgSrc(null);
     };
 
-    // Prefer inline image bytes (freshly decrypted, not yet persisted to IDB),
-    // fall back to async IDB load for events already stored without inline image.
-    const inlineBytes = getLogImage(item);
-    if (inlineBytes) {
-      show(inlineBytes);
-    } else if (item.image_w !== undefined) {
+    if (item.image_w !== undefined) {
       loadEventImage(viewerId, item.id)
         .then((bytes) => (bytes ? show(bytes) : clear()))
         .catch(clear);

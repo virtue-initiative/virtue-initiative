@@ -111,7 +111,7 @@ ad-hoc rem values for gaps and margins.
   - `--danger`: danger outline that fills lightly on hover.
   - `--flat`: text-only, no border.
 - **Card** — surface paper on a hairline border, `--radius-md`. `--highlight`
-  swaps the border to forest. `--tight` / `--flush` adjust padding.
+  swaps the border to forest.
 - **Badge** — square (2px) pills. Tinted status fills with solid status text.
 - **Input** — cream `--bg` fill, hairline border, `--radius-sm`; focus border
   goes forest.

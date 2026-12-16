@@ -152,7 +152,6 @@ describe('Logs (WEB-009, WEB-040)', () => {
     created_at: Date.now(),
     type: 'heartbeat',
     data: {},
-    source: 'batch',
   });
 
   it.each(['/logs', '/logs/list'])(

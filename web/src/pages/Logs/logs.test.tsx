@@ -18,7 +18,6 @@ const DEFAULT_SAMPLE_LOGS: FeedLog[] = [
     created_at: Date.now(),
     type: 'lifecycle',
     data: { kind: 'system_login', utc_ms: Date.now() },
-    source: 'batch',
   },
 ];
 
@@ -40,6 +39,11 @@ afterEach(() => {
   // test's initial render.
   window.history.replaceState({}, '', window.location.pathname);
 });
+
+const { loadEventImage } = vi.hoisted(() => ({
+  loadEventImage: vi.fn<(viewerId: string, eventId: string) => Promise<Uint8Array | undefined>>(),
+}));
+vi.mock('../../utils/api/event-image', () => ({ loadEventImage }));
 
 vi.mock('../../utils/cache/client', () => ({
   cacheClient: {
@@ -234,7 +238,6 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     created_at: Date.now(),
     type: 'screenshot_skipped',
     data: { reason: 'locked_or_screensaver' },
-    source: 'batch',
   };
 
   it('hides skipped screenshots by default', async () => {
@@ -354,11 +357,12 @@ describe('LogDetailDialog — prev/next navigation (#660) (WEB-044)', () => {
       ...item,
       id: 'log-screenshot',
       type: 'screenshot',
-      data: { image: [82, 73, 70, 70] },
+      data: {},
       image_w: 100,
       image_h: 50,
     };
 
+    loadEventImage.mockResolvedValueOnce(new Uint8Array([82, 73, 70, 70]));
     const { rerender } = render(
       <LogDetailDialog
         item={imageItem}

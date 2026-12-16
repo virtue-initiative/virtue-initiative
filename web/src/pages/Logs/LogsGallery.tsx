@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-virtual';
 import { formatRelativeTimestamp } from '../../utils/time';
 import {
+  ConcernBadge,
   EventImage,
   FeedLog,
   formatDayAndTime,
@@ -17,13 +18,6 @@ import {
 } from './shared';
 import { buildGalleryRows } from './gallery-layout';
 import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
-
-/** Badge text per concern level, matching the list view's row badges. */
-const RISK_BADGES = {
-  alert: '⚠ Alert',
-  high: '⚠ High',
-  medium: 'Med',
-} as const;
 
 const TARGET_ROW_HEIGHT = 140;
 const GAP = 8;
@@ -165,13 +159,7 @@ export function LogsGallery({
                     {/* Only the image tiles need the badge — a card already
                         spells out its category and message in text. */}
                     {riskLevel !== 'low' && item.image_w !== undefined && (
-                      <span
-                        class={`logs-verify-badge logs-gallery-risk-badge logs-verify-badge--${
-                          riskLevel === 'medium' ? 'moderate' : 'failed'
-                        }`}
-                      >
-                        {RISK_BADGES[riskLevel]}
-                      </span>
+                      <ConcernBadge level={riskLevel} class="logs-gallery-risk-badge" />
                     )}
                     {item.image_w !== undefined ? (
                       <EventImage

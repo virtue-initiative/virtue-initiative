@@ -59,7 +59,6 @@ function event(id: string, overrides: Partial<FeedLog> = {}): FeedLog {
     created_at: Date.now(),
     type: 'alert',
     data: { message: `message ${id}` },
-    source: 'batch',
     ...overrides,
   };
 }

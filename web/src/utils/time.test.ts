@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   formatCompactRelativeTimestamp,
   formatDate,
-  formatDayHeading,
   formatRelativeTimestamp,
   formatTime,
-  localDateKey,
 } from './time';
 
 const FIXED_TS = new Date('2024-03-15T14:30:45.000Z').getTime();
@@ -67,45 +65,5 @@ describe('formatTime (WEB-023)', () => {
     const result = formatTime(FIXED_TS);
     expect(typeof result).toBe('string');
     expect(result.length).toBeGreaterThan(0);
-  });
-});
-
-describe('localDateKey (WEB-023)', () => {
-  it('formats as YYYY-MM-DD in local time', () => {
-    // Use a UTC midnight to get a predictable local date key on any TZ
-    const ts = new Date('2024-06-01T00:00:00').getTime();
-    const result = localDateKey(ts);
-    expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(result).toContain('2024');
-  });
-
-  it('pads month and day with zeros', () => {
-    const ts = new Date('2024-01-05T12:00:00').getTime();
-    const result = localDateKey(ts);
-    expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  });
-});
-
-describe('formatDayHeading (WEB-023)', () => {
-  it('returns "Today" for a timestamp from today', () => {
-    const startOfToday = new Date();
-    startOfToday.setHours(12, 0, 0, 0);
-    expect(formatDayHeading(startOfToday.getTime())).toBe('Today');
-  });
-
-  it('returns "Yesterday" for a timestamp from yesterday', () => {
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    yesterday.setHours(12, 0, 0, 0);
-    expect(formatDayHeading(yesterday.getTime())).toBe('Yesterday');
-  });
-
-  it('returns a formatted date string for older timestamps', () => {
-    const old = new Date('2020-01-01T12:00:00').getTime();
-    const result = formatDayHeading(old);
-    expect(typeof result).toBe('string');
-    expect(result).not.toBe('Today');
-    expect(result).not.toBe('Yesterday');
-    expect(result).toMatch(/2020/);
   });
 });

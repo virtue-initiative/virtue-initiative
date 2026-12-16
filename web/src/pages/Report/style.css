@@ -301,7 +301,7 @@
   z-index: 1;
   pointer-events: none;
 
-  & .logs-verify-badge {
+  & .logs-concern-badge {
     font-size: 0.65rem;
     padding: 0.05rem 0.35rem;
   }

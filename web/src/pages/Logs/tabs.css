@@ -48,16 +48,6 @@ button.logs-filter-toggle {
   max-width: min(11.5rem, 32vw);
 }
 
-button.logs-range-trigger {
-  min-width: 9.5rem;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.logs-filter-dialog-fields button.logs-range-trigger {
-  width: 100%;
-}
-
 .logs-filter-dialog-fields {
   display: flex;
   flex-direction: column;
@@ -68,7 +58,6 @@ button.logs-range-trigger {
   width: 100%;
 }
 
-.logs-filter-dialog-fields .logs-filter-date,
 .logs-filter-dialog-fields .logs-filter-select {
   width: 100%;
   min-width: 0;

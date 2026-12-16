@@ -39,14 +39,6 @@ export function getRiskRating(risk: number | null | undefined): RiskRating | nul
   return 'marginal';
 }
 
-export function hasTamperRisk(risk: number | null | undefined) {
-  return getRiskRating(risk) !== null;
-}
-
-export function isHighRisk(risk: number | null | undefined) {
-  return getRiskRating(risk) === 'high';
-}
-
 export function getRiskLevel(risk: number | null | undefined): 'alert' | 'high' | 'medium' | 'low' {
   const rating = getRiskRating(risk);
   if (rating === 'alert') return 'alert';

@@ -71,20 +71,13 @@ export function needsRerun(
   );
 }
 
-// GET /data bundles every target's batches. Each names its owner in `user_id`; an API that
-// predates that field leaves it out, and the owner then comes from the batch's device.
-export function needsDeviceOwners(batches: { user_id?: string }[]): boolean {
-  return !batches.every((batch) => batch.user_id);
-}
-
-export function scopeBatchesToTarget<T extends { user_id?: string; device_id: string }>(
+// GET /data bundles every target's batches. Each names its owner in `user_id`, which sorts it
+// into the right per-target bucket.
+export function scopeBatchesToTarget<T extends { user_id: string }>(
   batches: T[],
   targetUserId: string,
-  deviceOwners: Map<string, string> | null,
 ): T[] {
-  return batches.filter(
-    (batch) => (batch.user_id ?? deviceOwners?.get(batch.device_id)) === targetUserId,
-  );
+  return batches.filter((batch) => batch.user_id === targetUserId);
 }
 
 // Syncs started in the same tick share one /data request, made with the lowest `since` any

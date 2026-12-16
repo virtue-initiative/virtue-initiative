@@ -11,7 +11,6 @@ function makeItem(overrides: Partial<FeedLog> = {}): FeedLog {
     data: {},
     created_at: 0,
     risk: undefined,
-    source: 'batch',
     ...overrides,
   } as FeedLog;
 }

@@ -72,7 +72,6 @@ export async function decryptAndFlattenBatch(
       data,
       created_at: batch.created_at,
       risk: typeof event.risk === 'number' ? event.risk : undefined,
-      source: 'batch' as const,
       image_w,
       image_h,
     };
