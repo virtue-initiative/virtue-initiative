@@ -188,7 +188,8 @@ Headline numbers computed over the whole database (see API-051). Every field is 
   "devices": {
     "total": Number,
     "owners": Number,
-    "by_platform": { "linux": Number, ... }
+    "by_platform": { "linux": Number, ... },
+    "by_version": { "linux": { "0.1.10": Number, "unknown": Number, ... }, ... }
   },
   "batches": { "total": Number, "d1": Number, "d7": Number },
   "partners": { "total": Number, "accepted": Number, "pending": Number, "watched_users": Number },
@@ -1219,7 +1220,7 @@ Metric definitions:
 - `uploading_users.*`: distinct users that own at least one batch uploaded in the trailing window (1, 7, or 30 days).
 - `active_users.*`: distinct users in `uploading_users` for the trailing window, plus any user who is an accepted partner watching one of them, each counted once. Pending partnerships MUST NOT count. Activity is defined by device uploads and accepted partnerships only; web sessions MUST NOT be tracked for this purpose because it would add a database write per request.
 - `active_devices.*`: distinct devices with at least one batch uploaded in the trailing window. Active devices per uploading user is `active_devices.dN / uploading_users.dN` for the same window, derived by the client (falling back to `active_users.dN` on snapshots stored before `uploading_users` existed).
-- `devices.total`: devices that are not soft-deleted. `devices.owners`: distinct users with at least one live device. `devices.by_platform` counts live devices per platform string.
+- `devices.total`: devices that are not soft-deleted. `devices.owners`: distinct users with at least one live device. `devices.by_platform` counts live devices per platform string. `devices.by_version` counts live devices per platform and the `app_version` each last reported (API-036), with a device that has none counted under `"unknown"`; a platform with no live devices MUST be omitted.
 - `partners.watched_users`: distinct watched users with at least one accepted partnership.
 - Devices per person is `devices.total / devices.owners` and partners per person is `partners.accepted / partners.watched_users`, each over people who have at least one, and 0 when the denominator is 0. Clients compute these from the counts.
 - `locked_passwords.total`: entries that are not soft-deleted.

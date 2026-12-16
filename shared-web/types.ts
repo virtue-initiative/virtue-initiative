@@ -382,6 +382,8 @@ export const analyticsMetricsSchema = z.object({
     total: z.number(),
     owners: z.number(),
     by_platform: z.record(z.string(), z.number()),
+    // Added later; older stored snapshots omit this.
+    by_version: z.record(z.string(), z.record(z.string(), z.number())).optional(),
   }),
   batches: z.object({ total: z.number(), d1: z.number(), d7: z.number() }),
   partners: z.object({

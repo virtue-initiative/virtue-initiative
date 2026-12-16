@@ -79,6 +79,10 @@ export const TEST_ANALYTICS_SNAPSHOT: AnalyticsSnapshot = {
       total: 63,
       owners: 42,
       by_platform: { linux: 30, android: 33 },
+      by_version: {
+        linux: { '0.1.9': 5, '0.1.10': 24, unknown: 1 },
+        android: { '0.1.10': 33 },
+      },
     },
     batches: { total: 9001, d1: 120, d7: 800 },
     partners: { total: 30, accepted: 24, pending: 6, watched_users: 20 },
