@@ -1,6 +1,7 @@
 import { defineCollection } from 'astro:content';
 import { file, glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { releaseField } from './lib/release-gate';
 import { parseRoadmapFile, roadmapItemSchema } from './lib/roadmap';
 
 const blog = defineCollection({
@@ -17,6 +18,8 @@ const blog = defineCollection({
     pubDate: z.coerce.date().transform((date) => new Date(date.toISOString().split('T')[0] + ' ')),
     author: z.string().optional(),
     draft: z.boolean().default(false),
+    // Held back from the production site until this version is the stable release (LAND-015).
+    release: releaseField(z),
   }),
 });
 

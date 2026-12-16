@@ -91,6 +91,15 @@ Checklist for user-facing text (website, help docs, app UI copy):
 
 `landing/src/content/roadmap.yaml` is the public "Plans and progress" page (LAND-002 to LAND-007). When your change finishes or starts one of its items, update the item in the same PR. The website deploys as soon as a PR reaches `staging`, which is before the release, so don't mark an item `shipped` until a release has shipped it. Until then, say in its description that it is coming in the next release.
 
+## Help pages and blog posts that describe an unreleased change
+
+The production site deploys when a PR reaches `staging`, before the release, so help text about a change in the next release would show up while users still have the old app. Hold it back (LAND-015). The full guide is "Holding content back for a release" in [`landing/README.md`](landing/README.md).
+
+- A new page or post: add `release: "0.1.11"` to its frontmatter. Production leaves it out until 0.1.11 is the stable release, and staging always shows it.
+- New text in an existing page: wrap it in `:::release{version="0.1.11"}` and `:::`, and wrap the text it replaces in `:::until{version="0.1.11"}` and `:::`.
+- Do not link to a held-back page from a page that production shows, except inside a `release` block. The production build fails and names both files.
+- After the release ships, run `bun run strip-release-markers 0.1.11` in `landing/` (a step in [`docs/releasing.md`](docs/releasing.md)).
+
 ## Pull requests
 
 When creating a PR, follow the template at `.github/PULL_REQUEST_TEMPLATE.md`. Fill in every section: summary, changes (type of change + components touched), and testing.

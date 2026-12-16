@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
+import { getPublishedPosts } from '../lib/blog';
 import { Button } from '@virtueinitiative/shared-web';
 import CheckIcon from '../components/icons/CheckIcon.astro';
 import MinusIcon from '../components/icons/MinusIcon.astro';
@@ -9,7 +10,7 @@ import RightArrowIcon from '../components/icons/RightArrowIcon.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { APP_URL } from '../lib/app-url';
 
-const latestPosts = (await getCollection('blog', ({ data }) => !data.draft))
+const latestPosts = (await getPublishedPosts())
   .sort((a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime())
   .slice(0, 3);
 ---

@@ -73,6 +73,7 @@ GITHUB_TOKEN=stub bun run build
 
 Notes:
 
+- The production build holds back content marked for an unreleased version (LAND-015), so it needs the stable version. Deploys get it from the release data, and the check workflow sets `VIRTUE_STABLE_VERSION` from the latest release. A local `bun run build` needs `VIRTUE_STABLE_VERSION=0.1.10` (the current stable version) only when a page uses a marker.
 - CI provides `GITHUB_TOKEN` for landing checks because release metadata scripts may read GitHub releases.
 - `typecheck` and `build` both prepare release data first.
 - `build` also writes `third-party-licenses.txt` into `dist/` and fails on a package with no license, a license that is not allowed, or no license text (LAND-014). `prebuild` first runs `landing/scripts/build-web-notices.mjs`, which builds the web app into a temporary folder and keeps its `third-party-licenses.txt` for the `/licenses` page, so the landing build needs the web dependencies installed (the root `bun install` does).

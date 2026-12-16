@@ -20,7 +20,8 @@ so merging is the release action. Each merge sets off this:
 | Client apps  | Dev builds, tagged `<VERSION>-dev`, that talk to the staging API | Stable builds, tagged `<VERSION>`, that talk to production |
 
 Watch the two bold cells: a change to `api-donate/` or to the help pages goes live in production
-as soon as it lands on `staging`.
+as soon as it lands on `staging`, unless the page or passage is held back until its release
+(LAND-015).
 
 Every app build gets its channel from the branch (`virtue_release_channel` in
 `client/scripts/version.sh`), and `client/core/build.rs` uses the same channel to bake in which
@@ -88,6 +89,12 @@ release PR is where everything shipping gets listed. A release goes like this:
    "Plans and progress" page shows. Mark what this release shipped as `shipped`, with its month and
    version, and fix any item whose status or description is out of date. A person reviews the
    wording.
+9. **Clear the release markers.** Once the release is the stable one on the website, run
+   `bun run strip-release-markers X.Y.Z` in `landing/` and open a PR with the result. It removes
+   the `release:` frontmatter and the `:::release` and `:::until` blocks that held help and blog
+   text back for this release (LAND-015, and "Holding content back for a release" in
+   [`landing/README.md`](../landing/README.md)). Forgetting it is harmless, since the pages
+   already show the right text.
 
 The migration step is the one most likely to hurt if it is missed. Because the migration runs
 first, there is a stretch where the new schema serves the old code, so a migration has to work

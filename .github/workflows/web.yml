@@ -93,8 +93,16 @@ jobs:
         run: bun run build
         working-directory: web
 
+      # LAND-015: the prod build decides what to hold back from the stable version.
+      - name: Find the stable release
+        id: stable
+        run: echo "tag=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Landing build
         run: bun run build
         working-directory: landing
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          VIRTUE_STABLE_VERSION: ${{ steps.stable.outputs.tag }}
