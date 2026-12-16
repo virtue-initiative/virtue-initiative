@@ -21,7 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     # Pinned because swift-format's output can change between releases. Keep
     # it on the Swift version Xcode ships, so local and CI results agree.
-    container: swift:6.1.2
+    # Pulled from Docker's official-image mirror on ECR Public, the same
+    # image as Docker Hub's swift:6.1.2, because Docker Hub rate-limits
+    # anonymous pulls from GitHub's runners (429 on its token endpoint).
+    container: public.ecr.aws/docker/library/swift:6.1.2
     steps:
       - name: Checkout
         uses: actions/checkout@v4
