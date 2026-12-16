@@ -37,6 +37,11 @@ const PROCESSING_POLL_INTERVAL_MS = 30 * 1000;
 // so a run that outlives one token has to re-mint. Refresh well before expiry.
 const TOKEN_LIFETIME_SECONDS = 19 * 60;
 const TOKEN_REFRESH_MARGIN_SECONDS = 60;
+// App Store Connect now and then answers one request with 401 while the same
+// token works for the calls either side of it, most often just after a build
+// finishes processing. Retry a 401 this many times with a freshly signed token
+// before believing it. A bad key or revoked access still fails, seconds later.
+const UNAUTHORIZED_RETRIES = 2;
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -102,6 +107,7 @@ class AppStoreConnectClient {
   async request(method, path, body, { allowStatuses = [] } = {}) {
     const url = path.startsWith('http') ? path : `${ASC_BASE_URL}${path}`;
     let lastError = null;
+    let unauthorizedRetries = 0;
 
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       let response;
@@ -127,6 +133,21 @@ class AppStoreConnectClient {
 
       if (response.ok || allowStatuses.includes(response.status)) {
         return { status: response.status, body: parsed };
+      }
+
+      // A 401 for a token that has been working: drop the token so the next
+      // try is signed fresh, and ask again (see UNAUTHORIZED_RETRIES).
+      if (response.status === 401 && unauthorizedRetries < UNAUTHORIZED_RETRIES) {
+        unauthorizedRetries += 1;
+        this.#token = null;
+        console.log(
+          `${method} ${url} answered 401; retrying with a new token (${unauthorizedRetries}/${UNAUTHORIZED_RETRIES}).`,
+        );
+        lastError = new Error(
+          `${method} ${url} failed: ${response.status} ${formatAscErrors(parsed) || text}`,
+        );
+        await sleep(5000);
+        continue;
       }
 
       // 429 is rate limiting and 5xx is App Store Connect being briefly
