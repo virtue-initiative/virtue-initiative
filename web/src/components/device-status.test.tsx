@@ -20,13 +20,12 @@ const STATUSES: [Device['status'], string, string, string][] = [
 ];
 
 function devicesWithEveryStatus(owner: string): Device[] {
-  return STATUSES.map(([status, label], i) => ({
+  return STATUSES.map(([status, label]) => ({
     ...TEST_DEVICES[0],
     id: `device-${status}`,
     owner,
     name: `${label} device`,
     status,
-    last_hash_at: Date.now() - (i + 1) * 60_000,
   }));
 }
 

@@ -2,7 +2,7 @@
 // checks at login, plus the HPKE key pairs the web app unwraps batch keys with.
 //
 // Password derivation reuses derivePasswordMaterial from the web app so the
-// seeded hash can't drift from what the login form sends (AGENTS.md contract 4).
+// seeded hash can't drift from what the login form sends (contract 2 in docs/contracts.md).
 import { DhkemX25519HkdfSha256 } from '@hpke/dhkem-x25519';
 import { XWing } from '@hpke/hybridkem-x-wing';
 import { CURRENT_HASH_PARAMS } from '../../api/src/lib/password';

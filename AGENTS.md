@@ -60,7 +60,7 @@ Read `TESTING.md` before writing or changing a test. In short:
 
 ## Cross-component contracts
 
-Five things are implemented independently in both Rust (`client/core/`) and TypeScript (`web/`) and **must stay bit-for-bit compatible**: the batch wire format, the per-event content hash, the rolling hash state, the password auth derivation and HPKE key wrapping. [`docs/contracts.md`](docs/contracts.md) gives each one with its files on both sides. If you change one side, you must change the other to match, and the shared vectors in `batch-format/vectors/` (BATCH-008) will fail CI until you do.
+Three things are implemented independently in both Rust (`client/core/`) and TypeScript (`web/`) and **must stay bit-for-bit compatible**: the batch wire format, the password auth derivation and HPKE key wrapping. [`docs/contracts.md`](docs/contracts.md) gives each one with its files on both sides. If you change one side, you must change the other to match, and the shared vectors in `batch-format/vectors/` (BATCH-008) will fail CI until you do.
 
 ## Key invariant files
 

@@ -226,10 +226,6 @@ describe('POST /d/batch authentication (API-038)', () => {
 
   it.each([
     ['an unknown token', (_s: Awaited<ReturnType<typeof setup>>) => 'Bearer not-a-real-token'],
-    [
-      'the placeholder hash token, which is not a session token',
-      (s: Awaited<ReturnType<typeof setup>>) => `Bearer ${s.device.token}`,
-    ],
     ['a web session token', (s: Awaited<ReturnType<typeof setup>>) => `Bearer ${s.cookie}`],
     [
       'a device token under the wrong scheme',
@@ -609,8 +605,9 @@ describe('POST /hash (API-076)', () => {
   });
 
   it('answers 200 to every hash, so a client never retries or catches up a seq (API-076)', async () => {
-    const { device } = await setup();
-    const auth = { Authorization: `Bearer ${device.token}` };
+    await setup();
+    // What a real old client sends: the placeholder token from its settings.
+    const auth = { Authorization: 'Bearer unused' };
 
     // A repeated seq, one out of order and one far ahead would each be a 409 on the old server.
     for (const seq of [1, 2, 2, 1, 4_000_000_000]) {
@@ -632,9 +629,9 @@ describe('POST /hash (API-076)', () => {
   });
 
   it('stores nothing (API-076)', async () => {
-    const { device } = await setup();
+    await setup();
 
-    await hash({ Authorization: `Bearer ${device.token}` });
+    await hash({ Authorization: 'Bearer unused' });
 
     await expectNothingStored();
   });
