@@ -90,6 +90,27 @@ export async function newAccountKeys(wrappingKey: CryptoKey) {
   };
 }
 
+/** The password material and key pairs a new account, or a password reset, is created with. */
+export async function newAccountMaterial(password: string) {
+  const params = await api.getCurrentHashParams();
+  const passwordSalt = generateRandomKeyBytes(params.salt_length);
+  const { passwordAuth, wrappingKey } = await derivePasswordMaterial(
+    password,
+    passwordSalt,
+    params,
+  );
+  const keys = await newAccountKeys(wrappingKey);
+  return {
+    wrappingKey,
+    keys,
+    fields: {
+      password_auth: passwordAuth.toBase64(),
+      password_salt: passwordSalt.toBase64(),
+      ...keys.fields,
+    },
+  };
+}
+
 type PrivateKeys = { privateKey: CryptoKey | null; xwingPrivateKey: CryptoKey | null };
 
 export class Session {
@@ -158,19 +179,10 @@ export class Session {
     newsletterOptIn = false,
     timezone?: string,
   ): Promise<Session> {
-    const params = await api.getCurrentHashParams();
-    const passwordSalt = generateRandomKeyBytes(params.salt_length);
-    const { passwordAuth, wrappingKey } = await derivePasswordMaterial(
-      password,
-      passwordSalt,
-      params,
-    );
-    const keys = await newAccountKeys(wrappingKey);
+    const { wrappingKey, keys, fields } = await newAccountMaterial(password);
     const res = await api.signup({
       verification_token: token,
-      password_auth: passwordAuth.toBase64(),
-      password_salt: passwordSalt.toBase64(),
-      ...keys.fields,
+      ...fields,
       ...(name ? { name } : {}),
       ...(newsletterOptIn ? { newsletter_opt_in: true } : {}),
       timezone: timezone || 'UTC',

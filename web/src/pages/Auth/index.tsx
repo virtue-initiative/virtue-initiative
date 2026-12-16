@@ -7,8 +7,7 @@ import {
   requestSignup,
   useSetAPIClient,
 } from '../../utils/api';
-import { derivePasswordMaterial, generateRandomKeyBytes } from '../../utils/api/crypto';
-import { newAccountKeys } from '../../utils/api/session';
+import { newAccountMaterial } from '../../utils/api/session';
 import './style.css';
 import {
   Alert,
@@ -209,7 +208,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         if (lengthError) {
           throw new Error(lengthError);
         }
-        await api.resetPassword(resetToken, await buildResetKeyMaterial(password));
+        await api.resetPassword(resetToken, (await newAccountMaterial(password)).fields);
         const client = await login(email, password);
         setClient(client);
         if (typeof window !== 'undefined') {
@@ -234,23 +233,6 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         setTurnstileKey((key) => key + 1);
       }
     }
-  }
-
-  async function buildResetKeyMaterial(newPassword: string) {
-    const params = await api.getCurrentHashParams();
-    const passwordSalt = generateRandomKeyBytes(params.salt_length);
-    const { passwordAuth, wrappingKey } = await derivePasswordMaterial(
-      newPassword,
-      passwordSalt,
-      params,
-    );
-    const keys = await newAccountKeys(wrappingKey);
-
-    return {
-      password_auth: passwordAuth.toBase64(),
-      password_salt: passwordSalt.toBase64(),
-      ...keys.fields,
-    };
   }
 
   const loginUrl = toParam ? `/login?to=${encodeURIComponent(toParam)}` : '/login';
