@@ -36,10 +36,6 @@ async function notifyWatchersAboutLockedPasswordAccess(
 
   const targets = await listAcceptedNotificationTargetsForUser(db, ownerId);
   for (const target of targets) {
-    if (target.settings.email_frequency === 'none') {
-      continue;
-    }
-
     const email = renderLockedPasswordAccessedTemplate({
       appName: env.APP_NAME,
       appUrl: env.APP_URL,

@@ -1,3 +1,4 @@
+import { sendDeviceEmails } from '../lib/device-emails';
 import { Hono } from 'hono';
 import { authenticateWebSession } from '../middleware/auth';
 import { validateZ } from '../middleware/validation';
@@ -5,14 +6,12 @@ import {
   deleteDeviceById,
   findOwnedDevice,
   findUserById,
-  listAcceptedNotificationTargetsForUser,
   listDevicesForOwners,
   listVisibleOwnerIds,
   updateDevice,
 } from '../lib/db';
 import { batchObject } from '../lib/batch-url';
 import { notifyWatchersAboutDnsFilterCheck } from '../lib/dns-filter-alerts';
-import { sendEmail } from '../lib/email';
 import { renderDeviceDeletedTemplate } from '../lib/email/templates';
 import { deleteObject } from '../lib/r2';
 import { Env, Variables } from '../types/bindings';
@@ -89,58 +88,15 @@ devices.delete('/:id', authenticateWebSession(), async (c) => {
 
   await Promise.all(batches.map((batch) => deleteObject(c.env, batchObject(c.env, batch).key)));
 
-  if (owner) {
-    const email = renderDeviceDeletedTemplate({
+  await sendDeviceEmails(c.env, device, owner, 'device_deleted', (recipient) =>
+    renderDeviceDeletedTemplate({
       appName: c.env.APP_NAME,
       appUrl: c.env.APP_URL,
-      recipientName: owner.name,
       deviceName: device.name,
       devicePlatform: device.platform,
-    });
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'device_deleted',
-      recipient: owner.email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: owner.id,
-      metadata: { deviceId: device.id, deviceName: device.name },
-    });
-  }
-
-  const targets = await listAcceptedNotificationTargetsForUser(c.env.DB, c.get('sub'));
-  for (const target of targets) {
-    if (target.settings.email_frequency === 'none') {
-      continue;
-    }
-
-    const email = renderDeviceDeletedTemplate({
-      appName: c.env.APP_NAME,
-      appUrl: c.env.APP_URL,
-      recipientName: target.watcher_name,
-      deviceName: device.name,
-      devicePlatform: device.platform,
-      ownerName: owner?.name,
-      ownerEmail: owner?.email,
-      forPartner: true,
-    });
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'device_deleted',
-      recipient: target.watcher_email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: c.get('sub'),
-      related_partnership_id: target.partnership_id,
-      metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
-    });
-  }
+      ...recipient,
+    }),
+  );
 
   return c.body(null, 204);
 });

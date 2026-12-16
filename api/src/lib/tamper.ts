@@ -39,10 +39,6 @@ export async function notifyPartnersAboutRiskLog(
 
   const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
   for (const target of targets) {
-    if (target.settings.email_frequency === 'none') {
-      continue;
-    }
-
     const email = renderTamperAlertTemplate({
       appName: env.APP_NAME,
       severity: input.severity,
