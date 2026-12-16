@@ -137,12 +137,13 @@ const keyMaterialSchema = z.object({
   encrypted_xwing_priv_key: encryptedXWingPrivKey,
 });
 
-const loginKeyMaterialSchema = z.object({
+// The shared schemas check each field is base64; these also decode them and check their lengths.
+const loginRequestSchema = loginSchema.extend({
   xwing_pub_key: xwingPubKey.optional(),
   encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
 });
 
-const changePasswordMaterialSchema = z.object({
+const changePasswordRequestSchema = changePasswordSchema.extend({
   current_password_auth: base64Bytes(32, 'current_password_auth'),
   password_auth: base64Bytes(32, 'password_auth'),
   password_salt: base64Bytes(CURRENT_HASH_PARAMS.salt_length, 'password_salt'),
@@ -529,12 +530,9 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
   );
 });
 
-auth.post('/login', validateZ('json', loginSchema), async (c) => {
-  const { email, password_auth, timezone } = c.req.valid('json');
-  const keys = loginKeyMaterialSchema.safeParse(c.req.valid('json'));
-  if (!keys.success) {
-    return invalidRequest(c, keys.error);
-  }
+auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
+  const { email, password_auth, timezone, xwing_pub_key, encrypted_xwing_priv_key } =
+    c.req.valid('json');
   const result = await verifyUserCredentials(c.env.DB, email, password_auth);
 
   if (result.status === 'invalid') {
@@ -557,7 +555,6 @@ auth.post('/login', validateZ('json', loginSchema), async (c) => {
   }
 
   // API-016: gives an account from before X-Wing its key, now that the password is proven.
-  const { xwing_pub_key, encrypted_xwing_priv_key } = keys.data;
   if (xwing_pub_key && encrypted_xwing_priv_key) {
     await addXWingKeyIfMissing(c.env.DB, user.id, user.password_hash, {
       xwing_pub_key,
@@ -696,13 +693,10 @@ auth.post(
   '/user/password',
   authenticateWebSession(),
   rateLimitByDevice(),
-  validateZ('json', changePasswordSchema),
+  validateZ('json', changePasswordRequestSchema),
   async (c) => {
     const userId = c.get('sub');
-    const decoded = changePasswordMaterialSchema.safeParse(c.req.valid('json'));
-    if (!decoded.success) {
-      return invalidRequest(c, decoded.error);
-    }
+    const body = c.req.valid('json');
 
     const sessionUser = await findUserById(c.env.DB, userId);
     const user = sessionUser && (await findUserByEmail(c.env.DB, sessionUser.email));
@@ -710,7 +704,7 @@ auth.post(
       return accountNotFound(c);
     }
 
-    if (!(await verifyPasswordAuth(decoded.data.current_password_auth, user.password_hash))) {
+    if (!(await verifyPasswordAuth(body.current_password_auth, user.password_hash))) {
       return apiError(c, {
         code: 'incorrect_password',
         error: 'Current password is incorrect. Check it and try again.',
@@ -719,7 +713,7 @@ auth.post(
     }
 
     // API-050: without it, that private key would stay under the old password and be lost.
-    if (user.xwing_pub_key && !decoded.data.encrypted_xwing_priv_key) {
+    if (user.xwing_pub_key && !body.encrypted_xwing_priv_key) {
       return apiError(c, {
         code: 'stale_key_material',
         error: 'Reload this page, then change your password again.',
@@ -729,11 +723,11 @@ auth.post(
 
     const changed = await changeUserPassword(c.env.DB, userId, {
       expected_password_hash: user.password_hash,
-      password_hash: await hashPasswordAuth(decoded.data.password_auth),
-      password_salt: decoded.data.password_salt,
+      password_hash: await hashPasswordAuth(body.password_auth),
+      password_salt: body.password_salt,
       password_params_version: HASH_PARAMS_VERSION,
-      encrypted_priv_key: decoded.data.encrypted_priv_key,
-      encrypted_xwing_priv_key: user.xwing_pub_key ? decoded.data.encrypted_xwing_priv_key! : null,
+      encrypted_priv_key: body.encrypted_priv_key,
+      encrypted_xwing_priv_key: user.xwing_pub_key ? body.encrypted_xwing_priv_key! : null,
       keep_refresh_token_hash: c.get('sessionTokenHash'),
     });
     if (!changed) {
