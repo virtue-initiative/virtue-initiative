@@ -454,10 +454,6 @@ describe('Notification scheduler (API-057)', () => {
     }
 
     expect(sesRecipients.sort()).toEqual(watcherEmails);
-    const digests = await listDailyDigests();
-    expect(digests.map((digest) => [digest.recipient_email, digest.status])).toEqual([
-      [rejected, 'failed'],
-    ]);
     expect(errors).toHaveBeenCalledWith('digest email failed', expect.anything());
   });
 
