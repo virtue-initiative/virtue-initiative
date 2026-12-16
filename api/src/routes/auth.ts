@@ -18,6 +18,7 @@ import {
   findPermanentEmailBounce,
   findUserByEmail,
   findUserById,
+  findUserForPasswordChange,
   updateUser,
   consumeEmailToken,
 } from '../lib/db';
@@ -88,15 +89,7 @@ const EMAIL_BOUNCED_ERROR =
   'Email to this address bounced, so we did not send another one. Use a different email address.';
 
 function buildHashParamsResponse() {
-  return {
-    version: CURRENT_HASH_PARAMS.version,
-    algorithm: CURRENT_HASH_PARAMS.algorithm,
-    memory_cost_kib: CURRENT_HASH_PARAMS.memory_cost_kib,
-    time_cost: CURRENT_HASH_PARAMS.time_cost,
-    parallelism: CURRENT_HASH_PARAMS.parallelism,
-    salt_length: CURRENT_HASH_PARAMS.salt_length,
-    hkdf_hash: CURRENT_HASH_PARAMS.hkdf_hash,
-  };
+  return { ...CURRENT_HASH_PARAMS };
 }
 
 // Decodes a base64 field and rejects it unless it's exactly `length` bytes,
@@ -584,7 +577,7 @@ auth.post('/logout', async (c) => {
       continue;
     }
     try {
-      await deleteSessionByRefreshTokenHash(c.env.DB, hashOpaqueToken(refreshToken), 'web');
+      await deleteSessionByRefreshTokenHash(c.env.DB, hashOpaqueToken(refreshToken));
     } catch (err) {
       console.error('[logout] failed to delete session', err);
       deleteFailed = true;
@@ -704,8 +697,7 @@ auth.post(
       return invalidRequest(c, decoded.error);
     }
 
-    const sessionUser = await findUserById(c.env.DB, userId);
-    const user = sessionUser && (await findUserByEmail(c.env.DB, sessionUser.email));
+    const user = await findUserForPasswordChange(c.env.DB, userId);
     if (!user) {
       return accountNotFound(c);
     }

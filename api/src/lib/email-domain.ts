@@ -4,15 +4,6 @@ import type { EmailFrequency } from '../../../shared-web/types';
 export { emailFrequencies, emailFrequencySchema };
 export type { EmailFrequency };
 
-export const emailTokenPurposes = [
-  'email_change',
-  'email_verification',
-  'password_reset',
-  'partner_invite',
-] as const;
-
-export type EmailTokenPurpose = (typeof emailTokenPurposes)[number];
-
 export const tamperSeverities = ['info', 'warning', 'critical'] as const;
 
 export type TamperSeverity = (typeof tamperSeverities)[number];

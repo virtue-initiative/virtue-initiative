@@ -162,6 +162,22 @@ export async function findUserByEmail(db: D1Database, email: string) {
   return { ...raw, settings: parseUserSettings(raw.settings) };
 }
 
+/** What `POST /user/password` needs: the stored hash to check, and the fields its reply and email use. */
+export async function findUserForPasswordChange(db: D1Database, userId: string) {
+  return firstWithUuidFields<{
+    id: string;
+    email: string;
+    name: string | null;
+    password_hash: string;
+    xwing_pub_key: ArrayBuffer | null;
+  }>(
+    db
+      .prepare('SELECT id, email, name, password_hash, xwing_pub_key FROM users WHERE id = ?')
+      .bind(uuidToBytes(userId)),
+    ['id'],
+  );
+}
+
 export async function findUserById(db: D1Database, userId: string) {
   const raw = await firstWithUuidFields<{
     id: string;
@@ -194,13 +210,6 @@ export async function findUserById(db: D1Database, userId: string) {
     settings: parseUserSettings(raw.settings),
     feature_flags: parseFlagOverrides(raw.feature_flags),
   };
-}
-
-export async function findUserPublicKeyByEmail(db: D1Database, email: string) {
-  return firstWithUuidFields<{ id: string; pub_key: ArrayBuffer | null }>(
-    db.prepare('SELECT id, pub_key FROM users WHERE email = ?').bind(email),
-    ['id'],
-  );
 }
 
 export async function markUsersUnverifiedByEmails(db: D1Database, emails: string[]) {
@@ -1471,31 +1480,9 @@ export async function findSessionByRefreshTokenHash(
   );
 }
 
-export async function deleteSessionByRefreshTokenHash(
-  db: D1Database,
-  refreshTokenHash: string,
-  sessionType?: SessionType,
-) {
-  if (sessionType === 'web') {
-    return db
-      .prepare('DELETE FROM user_sessions WHERE refresh_token_hash = ?')
-      .bind(refreshTokenHash)
-      .run();
-  }
-
-  if (sessionType === 'device') {
-    return db
-      .prepare('DELETE FROM device_sessions WHERE refresh_token_hash = ?')
-      .bind(refreshTokenHash)
-      .run();
-  }
-
-  await db
-    .prepare('DELETE FROM user_sessions WHERE refresh_token_hash = ?')
-    .bind(refreshTokenHash)
-    .run();
+export async function deleteSessionByRefreshTokenHash(db: D1Database, refreshTokenHash: string) {
   return db
-    .prepare('DELETE FROM device_sessions WHERE refresh_token_hash = ?')
+    .prepare('DELETE FROM user_sessions WHERE refresh_token_hash = ?')
     .bind(refreshTokenHash)
     .run();
 }
