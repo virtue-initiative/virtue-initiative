@@ -99,7 +99,7 @@ The user, devices, partners and locked passwords MUST each be fetched once per s
 
 ### WEB-013 Log cache
 
-Decrypted logs are kept in a cache in this browser so that they load quickly. Logs, Report and the Devices page's last upload times (WEB-035) MUST read from it.
+Decrypted logs are kept in a cache in this browser so that they load quickly. Logs and Report MUST read from it.
 
 - A view MUST first show what is cached, then sync new batches from API-033 and decrypt them, and MUST update as logs arrive (WEB-040).
 - A view MUST NOT ask the server again if the same person's batches were synced within the last minute, unless the user asked for fresh data (Retry, or a new session).
@@ -241,7 +241,7 @@ The Devices page (`/`) MUST list the user's own devices, not those of people the
 
 Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload** and **DNS check** (WEB-074), which MUST read "Off" when the check is off for the device, otherwise "Not set up" when the account has no DNS check domain (WEB-073), and otherwise "On".
 
-- **Last upload** MUST be the end time of the device's newest batch, taken from the log cache after syncing (WEB-013). It MUST show "Never" for a device with no batches, and "—" while unknown: before the cache answers, or when it has never synced and cannot now.
+- **Last upload** MUST be the device's `last_batch_at` from `GET /device` (API-029), so it shows as soon as the card does. It MUST show "Never" for a device whose `last_batch_at` is null.
 - **View logs** MUST open Logs filtered to that device.
 
 ### WEB-036 Add device

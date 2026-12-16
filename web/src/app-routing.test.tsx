@@ -35,8 +35,6 @@ vi.mock('./utils/cache/client', () => ({
         cb({ logs: [], replace: true, done: true, processed: 0, total: 0 }),
       );
     },
-    getDeviceLastUploads: async () => ({}),
-
     getEventImage: async () => null,
     deleteDeviceData: async () => {},
   },

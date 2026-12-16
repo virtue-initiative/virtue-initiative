@@ -22,7 +22,6 @@ export type CacheRequest =
   | { id: string; method: 'clearCache' }
   | { id: string; method: 'deleteDeviceData'; viewerId: string; deviceId: string }
   | { id: string; method: 'getEventImage'; eventId: string }
-  | { id: string; method: 'getDeviceLastUploads'; viewerId: string; targetUserId: string }
   | {
       id: string;
       method: 'getDecryptionStats';
@@ -92,12 +91,6 @@ export interface CacheClient {
   resetCache(): Promise<void>;
   deleteDeviceData(viewerId: string, deviceId: string): Promise<void>;
   getEventImage(eventId: string): Promise<Uint8Array | null>;
-  // Each device's latest batch end_time, keyed by device id, after syncing new batch rows.
-  // null when the cache has never synced this target and couldn't now, so it can't tell.
-  getDeviceLastUploads(
-    viewerId: string,
-    targetUserId: string,
-  ): Promise<Record<string, number> | null>;
   getDecryptionStats(
     viewerId: string,
     targetUserId: string,
@@ -744,13 +737,6 @@ export function createCacheClient(): CacheClient {
       call<void>({ method: 'deleteDeviceData', viewerId, deviceId }),
 
     getEventImage: (eventId) => call<Uint8Array | null>({ method: 'getEventImage', eventId }),
-
-    getDeviceLastUploads: (viewerId, targetUserId) =>
-      call<Record<string, number> | null>({
-        method: 'getDeviceLastUploads',
-        viewerId,
-        targetUserId,
-      }),
 
     getDecryptionStats: (viewerId, targetUserId, deviceId, startTime, endTime) =>
       call<DecryptionStats>({

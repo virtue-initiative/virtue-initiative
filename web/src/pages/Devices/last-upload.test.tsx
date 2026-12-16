@@ -1,9 +1,10 @@
 import { screen, waitFor } from '@testing-library/preact';
+import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
+import { server } from '../../mocks/server';
+import { TEST_DEVICES } from '../../mocks/fixtures';
 import { renderWithClient } from '../../test-utils';
 import { Devices } from './index';
-
-const getDeviceLastUploads = vi.fn();
 
 vi.mock('../../utils/cache', () => ({
   cacheClient: {
@@ -13,29 +14,24 @@ vi.mock('../../utils/cache', () => ({
     clearCache: vi.fn().mockResolvedValue(undefined),
     deleteDeviceData: vi.fn().mockResolvedValue(undefined),
     getEventImage: vi.fn().mockResolvedValue(null),
-    getDeviceLastUploads: (...args: unknown[]) => getDeviceLastUploads(...args),
   },
 }));
 
 describe('Devices — last upload (WEB-035)', () => {
-  it("shows each device's last upload from the cache, and Never for a device without one", async () => {
-    getDeviceLastUploads.mockResolvedValue({ 'device-1': Date.now() - 3 * 60 * 60 * 1000 });
+  it("shows each device's last_batch_at as a relative time, and Never when it is null", async () => {
+    server.use(
+      http.get('*/device', () =>
+        HttpResponse.json([
+          { ...TEST_DEVICES[0], last_batch_at: Date.now() - 3 * 60 * 60 * 1000 },
+          { ...TEST_DEVICES[1], last_batch_at: null },
+        ]),
+      ),
+    );
 
     renderWithClient(<Devices />);
 
     await waitFor(() => expect(screen.getByText('3 hours ago')).toBeInTheDocument());
     expect(screen.getByText('Never')).toBeInTheDocument();
-    expect(getDeviceLastUploads).toHaveBeenCalledWith('user-1', 'user-1');
-  });
-
-  it('shows "—" rather than "Never" when the cache cannot tell', async () => {
-    getDeviceLastUploads.mockResolvedValue(null);
-
-    renderWithClient(<Devices />);
-
-    await waitFor(() => expect(getDeviceLastUploads).toHaveBeenCalled());
-    await screen.findByText('My Laptop');
-    expect(screen.getAllByText('—')).toHaveLength(2);
-    expect(screen.queryByText('Never')).not.toBeInTheDocument();
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
   });
 });
