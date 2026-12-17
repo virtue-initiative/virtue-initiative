@@ -1289,6 +1289,7 @@ export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId:
   };
 }
 
+/** The user's accepted watchers who get email: those whose email frequency is not `none`. */
 export async function listAcceptedNotificationTargetsForUser(db: D1Database, userId: string) {
   const rows = await allWithUuidFields<{
     partnership_id: string;
@@ -1313,7 +1314,9 @@ export async function listAcceptedNotificationTargetsForUser(db: D1Database, use
       .bind(uuidToBytes(userId)),
     ['partnership_id', 'watcher_user_id'],
   );
-  return rows.map((row) => ({ ...row, settings: parseUserSettings(row.settings) }));
+  return rows
+    .map((row) => ({ ...row, settings: parseUserSettings(row.settings) }))
+    .filter((row) => row.settings.email_frequency !== 'none');
 }
 
 export async function createEmailToken(

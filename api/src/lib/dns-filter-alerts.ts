@@ -23,10 +23,6 @@ export async function notifyWatchersAboutDnsFilterCheck(
 
     const targets = await listAcceptedNotificationTargetsForUser(db, ownerId);
     for (const target of targets) {
-      if (target.settings.email_frequency === 'none') {
-        continue;
-      }
-
       try {
         const email = renderDnsFilterCheckChangedTemplate({
           appName: env.APP_NAME,

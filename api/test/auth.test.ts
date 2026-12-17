@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generatePasswordSalt, hashPasswordAuth, verifyPasswordAuth } from '../src/lib/password';
-import { assertTokenPurpose, generateOpaqueToken } from '../src/lib/tokens';
+import { generateOpaqueToken, hasTokenPurpose } from '../src/lib/tokens';
 
 describe('Password auth hashing (API-016)', () => {
   it('hashes and verifies correct password auth material', async () => {
@@ -37,15 +37,15 @@ describe('Opaque token purpose prefixes (API-002)', () => {
 
   it('accepts a token whose prefix matches the asserted purpose', () => {
     const token = generateOpaqueToken('web_session');
-    expect(() => assertTokenPurpose(token, 'web_session')).not.toThrow();
+    expect(hasTokenPurpose(token, 'web_session')).toBe(true);
   });
 
   it('rejects a token whose prefix does not match the asserted purpose', () => {
     const token = generateOpaqueToken('device_session');
-    expect(() => assertTokenPurpose(token, 'web_session')).toThrow();
+    expect(hasTokenPurpose(token, 'web_session')).toBe(false);
   });
 
   it('rejects an unprefixed legacy-shaped token', () => {
-    expect(() => assertTokenPurpose('just-some-opaque-string', 'web_session')).toThrow();
+    expect(hasTokenPurpose('just-some-opaque-string', 'web_session')).toBe(false);
   });
 });

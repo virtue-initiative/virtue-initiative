@@ -30,7 +30,7 @@ import {
 } from '../../../shared-web/types';
 import { sendEmail } from '../lib/email';
 import { serializeWatchers, serializeWatching } from '../lib/serializers';
-import { assertTokenPurpose, generateOpaqueToken, hashOpaqueToken } from '../lib/tokens';
+import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
 import { apiError, notFound } from '../lib/errors';
 
@@ -140,9 +140,7 @@ partners.post(
 partners.post('/partner/validate', validateZ('json', inviteTokenSchema), async (c) => {
   const { token } = c.req.valid('json');
 
-  try {
-    assertTokenPurpose(token, 'partner_invite');
-  } catch {
+  if (!hasTokenPurpose(token, 'partner_invite')) {
     return apiError(c, {
       code: 'invalid_invite',
       error: 'Invalid or expired invite. Ask for a new invitation.',
@@ -195,9 +193,7 @@ partners.post(
     const currentUser = await findUserById(c.env.DB, userId);
     const { token } = c.req.valid('json');
 
-    try {
-      assertTokenPurpose(token, 'partner_invite');
-    } catch {
+    if (!hasTokenPurpose(token, 'partner_invite')) {
       return apiError(c, {
         code: 'invalid_invite',
         error: 'Invalid or expired invite. Ask for a new invitation.',

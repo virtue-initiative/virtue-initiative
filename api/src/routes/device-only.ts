@@ -14,14 +14,12 @@ import {
   findOwnedDeviceForRestore,
   restoreDevice,
   findUserById,
-  listAcceptedNotificationTargetsForUser,
   listBatchAccessRecipientsForOwner,
   markDeviceDeleted,
   setDeviceAppVersion,
 } from '../lib/db';
 import { encodeAccessKeys } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
-import { sendEmail } from '../lib/email';
 import {
   renderDeviceLoggedOutTemplate,
   renderDeviceSignedBackInTemplate,
@@ -30,6 +28,7 @@ import { encodeBase64 } from '../lib/encoding';
 import { announcementForDevice, validVersion } from '../lib/announcements';
 import { enabledFeatureFlags } from '../lib/feature-flags';
 import { jsonField } from '../lib/form-validation';
+import { sendDeviceEmails } from '../lib/device-emails';
 import { getRequestApiBaseUrl } from '../lib/base-path';
 import { deleteObject, putObject } from '../lib/r2';
 import { notifyPartnersAboutRiskLog, riskToSeverity } from '../lib/tamper';
@@ -326,58 +325,17 @@ async function notifyAboutDeviceSignedBackIn(
   away: { awaySince: number | null; signedOut: boolean },
 ) {
   const owner = await findUserById(c.env.DB, device.owner);
-  const base = {
-    appName: c.env.APP_NAME,
-    appUrl: c.env.APP_URL,
-    deviceName: device.name,
-    devicePlatform: device.platform,
-    awaySince: away.awaySince,
-    signedOut: away.signedOut,
-  };
-
-  if (owner) {
-    const email = renderDeviceSignedBackInTemplate({ ...base, recipientName: owner.name });
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'device_signed_back_in',
-      recipient: owner.email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: owner.id,
-      metadata: { deviceId: device.id, deviceName: device.name },
-    });
-  }
-
-  const targets = await listAcceptedNotificationTargetsForUser(c.env.DB, device.owner);
-  for (const target of targets) {
-    if (target.settings.email_frequency === 'none') {
-      continue;
-    }
-
-    const email = renderDeviceSignedBackInTemplate({
-      ...base,
-      recipientName: target.watcher_name,
-      ownerName: owner?.name,
-      ownerEmail: owner?.email,
-      forPartner: true,
-    });
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'device_signed_back_in',
-      recipient: target.watcher_email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: device.owner,
-      related_partnership_id: target.partnership_id,
-      metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
-    });
-  }
+  await sendDeviceEmails(c.env, device, owner, 'device_signed_back_in', (recipient) =>
+    renderDeviceSignedBackInTemplate({
+      appName: c.env.APP_NAME,
+      appUrl: c.env.APP_URL,
+      deviceName: device.name,
+      devicePlatform: device.platform,
+      awaySince: away.awaySince,
+      signedOut: away.signedOut,
+      ...recipient,
+    }),
+  );
 }
 
 async function notifyAboutDeviceLogout(
@@ -385,59 +343,15 @@ async function notifyAboutDeviceLogout(
   device: { id: string; owner: string; name: string; platform: string },
 ) {
   const owner = await findUserById(env.DB, device.owner);
-
-  if (owner) {
-    const email = renderDeviceLoggedOutTemplate({
+  await sendDeviceEmails(env, device, owner, 'device_logout', (recipient) =>
+    renderDeviceLoggedOutTemplate({
       appName: env.APP_NAME,
       appUrl: env.APP_URL,
-      recipientName: owner.name,
       deviceName: device.name,
       devicePlatform: device.platform,
-    });
-    await sendEmail({
-      env,
-      db: env.DB,
-      kind: 'device_logout',
-      recipient: owner.email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: owner.id,
-      metadata: { deviceId: device.id, deviceName: device.name },
-    });
-  }
-
-  const targets = await listAcceptedNotificationTargetsForUser(env.DB, device.owner);
-  for (const target of targets) {
-    if (target.settings.email_frequency === 'none') {
-      continue;
-    }
-
-    const email = renderDeviceLoggedOutTemplate({
-      appName: env.APP_NAME,
-      appUrl: env.APP_URL,
-      recipientName: target.watcher_name,
-      deviceName: device.name,
-      devicePlatform: device.platform,
-      ownerName: owner?.name,
-      ownerEmail: owner?.email,
-      forPartner: true,
-    });
-    await sendEmail({
-      env,
-      db: env.DB,
-      kind: 'device_logout',
-      recipient: target.watcher_email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: device.owner,
-      related_partnership_id: target.partnership_id,
-      metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
-    });
-  }
+      ...recipient,
+    }),
+  );
 }
 
 /**
