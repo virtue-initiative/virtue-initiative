@@ -35,7 +35,6 @@ vi.mock('./utils/cache/client', () => ({
     },
     refetch: () => {},
     clearCache: async () => {},
-    getDeviceLastUploads: async () => ({}),
     getDecryptionStats: async () => ({}),
     getEventImage: async () => null,
   },

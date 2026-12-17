@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSingleFlight } from '../../hooks/usePromise';
 import { useLocation } from 'preact-iso';
 import { Device, describeError, useAPIContext, useDevices, useUser } from '../../utils/api';
-import { cacheClient } from '../../utils/cache';
 import { PageHeading } from '../../components/PageHeading';
 import { DeviceStatusBadge } from '../../components/DeviceStatusBadge';
 import { DevicesIcon } from '../../components/icons';
@@ -51,7 +50,6 @@ export function Devices() {
     () => devices.filter((device) => device.owner === userId),
     [devices, userId],
   );
-  const lastUploads = useLastUploads(userId, devices);
 
   return (
     <div class="dashboard">
@@ -69,7 +67,6 @@ export function Devices() {
               key={device.id}
               device={device}
               accountDomain={accountDomain}
-              lastUpload={lastUploads ? (lastUploads[device.id] ?? null) : undefined}
               onUpdateDevice={updateDevice}
               onRemoveDevice={removeDevice}
             />
@@ -173,43 +170,15 @@ function AddDeviceButton() {
   );
 }
 
-// GET /device doesn't report last uploads (API-029), since the server would have to read
-// every batch to find them. The cache already holds this user's batches, so each device's
-// latest comes from there, after pulling in any new batch rows. Null while unknown: until
-// it answers, when the cache has never synced and can't now, or if this browser has no
-// cache. Cards then show "—" rather than claiming a device never uploaded.
-function useLastUploads(userId: string | null, devices: Device[]) {
-  const [lastUploads, setLastUploads] = useState<Record<string, number> | null>(null);
-
-  useEffect(() => {
-    if (!userId || !cacheClient) return;
-    let cancelled = false;
-    cacheClient
-      .getDeviceLastUploads(userId, userId)
-      .then((result) => {
-        if (!cancelled) setLastUploads(result);
-      })
-      .catch((err) => console.warn('[devices] failed to read last uploads', err));
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, devices]);
-
-  return lastUploads;
-}
-
 function DeviceCard({
   device,
   accountDomain,
-  lastUpload,
   onUpdateDevice,
   onRemoveDevice,
 }: {
   device: Device;
   // The account's DNS check domain (WEB-073), or null when none is set.
   accountDomain: string | null;
-  // undefined while unknown, null when the device has never uploaded.
-  lastUpload: number | null | undefined;
   onUpdateDevice: (id: string, patch: DevicePatch) => Promise<void>;
   onRemoveDevice: (id: string) => Promise<void>;
 }) {
@@ -309,7 +278,7 @@ function DeviceCard({
         <dt>Platform</dt>
         <dd>{device.platform}</dd>
         <dt>Last upload</dt>
-        <dd>{lastUpload === undefined ? '—' : formatRelativeTimestamp(lastUpload)}</dd>
+        <dd>{formatRelativeTimestamp(device.last_batch_at)}</dd>
         <dt>DNS check</dt>
         <dd>{device.dns_filter_disabled ? 'Off' : accountDomain ? 'On' : 'Not set up'}</dd>
       </dl>

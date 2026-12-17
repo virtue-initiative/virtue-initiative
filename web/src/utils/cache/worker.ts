@@ -365,34 +365,6 @@ function sqlGetEventImage(eventId: string): Uint8Array | null {
   return (result as Uint8Array | undefined) ?? null;
 }
 
-// Whether /data has ever been merged for this viewer and target (a feeds row exists).
-function sqlHasSynced(viewerId: string, targetUserId: string): boolean {
-  return (
-    db.selectValue('SELECT 1 FROM feeds WHERE viewer_id=? AND target_user_id=?', [
-      viewerId,
-      targetUserId,
-    ]) !== undefined
-  );
-}
-
-// Latest batch end_time per device. GET /device doesn't report it (API-029), since the
-// server would have to read every batch to find it.
-function sqlGetDeviceLastUploads(viewerId: string, targetUserId: string): Record<string, number> {
-  const lastUploads: Record<string, number> = {};
-  db.exec(
-    `SELECT device_id, MAX(end_time) FROM batches WHERE viewer_id=? AND target_user_id=?
-     GROUP BY device_id`,
-    {
-      bind: [viewerId, targetUserId],
-      rowMode: 'array',
-      callback: (row: [string, number]) => {
-        lastUploads[row[0]] = row[1];
-      },
-    },
-  );
-  return lastUploads;
-}
-
 function sqlGetDecryptionStats(
   viewerId: string,
   targetUserId: string,
@@ -924,22 +896,6 @@ async function dispatchOneShot(req: CacheRequest): Promise<unknown> {
   }
   if (req.method === 'getEventImage') {
     return sqlGetEventImage(req.eventId);
-  }
-  if (req.method === 'getDeviceLastUploads') {
-    // Sync first so the answer includes the latest uploads. If that can't happen, what's
-    // cached still answers, as of the last sync; with no sync ever, the cache can't tell
-    // a device that never uploaded from one it hasn't heard about, so the answer is null.
-    let synced = false;
-    if (session?.userId === req.viewerId) {
-      try {
-        await rowSync.sync(req.viewerId, req.targetUserId, false);
-        synced = true;
-      } catch (err) {
-        console.warn('[cache-worker] last-upload sync failed for', req.targetUserId, err);
-      }
-    }
-    if (!synced && !sqlHasSynced(req.viewerId, req.targetUserId)) return null;
-    return sqlGetDeviceLastUploads(req.viewerId, req.targetUserId);
   }
   if (req.method === 'getDecryptionStats') {
     return sqlGetDecryptionStats(
