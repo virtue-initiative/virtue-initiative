@@ -51,17 +51,6 @@
   gap: 0.9rem;
 }
 
-.partners-group-label {
-  margin: 0 0 0.6rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.partner-key-notice {
-  margin-bottom: var(--space-4);
-}
-
 /* Watching cards list the account's devices, so they get a wider column than
    the default 260px card grid: a 350px floor, then the tracks share out
    whatever width is left. `min()` keeps the track from overflowing a phone;

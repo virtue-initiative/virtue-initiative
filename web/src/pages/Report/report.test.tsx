@@ -49,7 +49,6 @@ function log(id: string, type: string, risk: number, data: FeedLog['data'] = {})
     type,
     data,
     risk,
-    source: 'batch',
   };
 }
 

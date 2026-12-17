@@ -58,9 +58,7 @@ export type Device = z.infer<typeof deviceSchema>;
 
 export const batchSchema = z.object({
   id: z.string(),
-  // The batch's owner. Optional until every deployed API sends it; the web cache falls back
-  // to looking the owner up through the batch's device.
-  user_id: z.string().optional(),
+  user_id: z.string(),
   device_id: z.string(),
   start_time: z.number(),
   end_time: z.number(),
@@ -143,7 +141,6 @@ export const signupRequestSchema = z.object({
   to: z.string().optional(),
   turnstile_token: z.string().optional(),
 });
-export type SignupRequest = z.infer<typeof signupRequestSchema>;
 
 export const signupSchema = z.object({
   verification_token: z.string().min(1),
@@ -160,10 +157,8 @@ export const signupSchema = z.object({
 export type SignupPayload = z.infer<typeof signupSchema>;
 
 export const signupValidateSchema = z.object({ token: z.string().min(1) });
-export type SignupValidatePayload = z.infer<typeof signupValidateSchema>;
 
 export const loginMaterialQuerySchema = z.object({ email: z.email().optional() });
-export type LoginMaterialQuery = z.infer<typeof loginMaterialQuerySchema>;
 
 export const loginSchema = z.object({
   email: z.email(),
@@ -176,13 +171,10 @@ export const loginSchema = z.object({
 export type LoginPayload = z.infer<typeof loginSchema>;
 
 export const verifyEmailSchema = z.object({ token: z.string().min(1) });
-export type VerifyEmailPayload = z.infer<typeof verifyEmailSchema>;
 
 export const passwordResetRequestSchema = z.object({ email: z.email() });
-export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
 
 export const passwordResetValidateSchema = z.object({ token: z.string().min(1) });
-export type PasswordResetValidatePayload = z.infer<typeof passwordResetValidateSchema>;
 
 export const passwordResetSchema = z.object({
   token: z.string().min(1),
@@ -267,7 +259,6 @@ export const changePasswordSchema = z.object({
 export type ChangePasswordPayload = z.infer<typeof changePasswordSchema>;
 
 export const deleteUserSchema = z.object({ confirm_email: z.email() });
-export type DeleteUserPayload = z.infer<typeof deleteUserSchema>;
 
 export const bugReportSchema = z.object({
   message: z.string().min(1).max(10000),
@@ -284,10 +275,8 @@ export const createPartnerSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   replace_id: z.uuid().optional(),
 });
-export type CreatePartnerPayload = z.infer<typeof createPartnerSchema>;
 
 export const inviteTokenSchema = z.object({ token: z.string().min(1) });
-export type InviteTokenPayload = z.infer<typeof inviteTokenSchema>;
 
 export const updateDeviceSchema = z
   .object({
@@ -296,7 +285,6 @@ export const updateDeviceSchema = z
     dns_filter_disabled: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, { message: 'No fields to update' });
-export type UpdateDevicePayload = z.infer<typeof updateDeviceSchema>;
 
 // The HPKE suite a value is sealed with (BATCH-005).
 export const keySuiteSchema = z.enum(['x25519', 'xwing']);

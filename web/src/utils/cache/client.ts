@@ -774,14 +774,6 @@ const cacheClientSupported =
 
 export const cacheClient: CacheClient | null = cacheClientSupported ? createCacheClient() : null;
 
-export function logCacheQuery(query: CacheQuery, callback: CacheQueryCallback): void {
-  cacheClient?.cacheQuery(query, callback);
-}
-
-export function triggerRefetch(): void {
-  cacheClient?.refetch();
-}
-
 if (typeof window !== 'undefined') {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (window as any).createCacheClient = createCacheClient;

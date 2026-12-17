@@ -32,20 +32,3 @@
   text-transform: uppercase;
   color: var(--text-muted);
 }
-
-/* Section heading utility */
-
-.section-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.section-heading {
-  margin: 0 0 0.55rem;
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.76rem;
-  font-weight: 700;
-  color: var(--text-muted);
-}

@@ -9,80 +9,24 @@ import { createNativeBatchKeyUnwrapper } from '../api/hpke-native';
 import type { Batch, DataPage } from '../api/api';
 import type { FeedLog } from '../../pages/Logs/types';
 import { CACHE_SCHEMA_VERSION, CACHE_TABLES, findSchemaDrift } from './schema';
-import type { CacheQueryError } from './client';
+import type {
+  CacheChunk,
+  CacheProgress,
+  CacheQuery,
+  CacheQueryError,
+  CacheRequest,
+  CacheResponse,
+  DecryptionStats,
+} from './client';
 import {
   createRowSync,
   createSharedFetch,
-  needsDeviceOwners,
   needsRerun,
   scopeBatchesToTarget,
   type RunningFetch,
 } from './sync';
 
 export type {};
-
-// ---------------------------------------------------------------------------
-// Types
-
-type WorkerCacheQuery = {
-  userId?: string;
-  deviceId?: string;
-  startTime?: number;
-  endTime?: number;
-  eventTypes?: string[];
-};
-
-type CacheRequest =
-  | {
-      id: string;
-      method: 'setSession';
-      userId: string;
-      privateKey: CryptoKey | null;
-      xwingPrivateKey: CryptoKey | null;
-    }
-  | { id: string; method: 'cacheQuery'; query: WorkerCacheQuery; targetUserId: string }
-  | { id: string; method: 'refetch' }
-  | { id: string; method: 'clearCache' }
-  | { id: string; method: 'deleteDeviceData'; viewerId: string; deviceId: string }
-  | { id: string; method: 'getEventImage'; eventId: string }
-  | { id: string; method: 'getDeviceLastUploads'; viewerId: string; targetUserId: string }
-  | {
-      id: string;
-      method: 'getDecryptionStats';
-      viewerId: string;
-      targetUserId: string;
-      deviceId?: string;
-      startTime?: number;
-      endTime?: number;
-    };
-
-export type DecryptionStats = {
-  totalBatches: number;
-  decryptedBatches: number;
-  failedBatches: number;
-  failureReasons: { error: string; count: number }[];
-  totalEvents: number;
-  totalScreenshots: number;
-};
-
-type CacheResponse = { id: string; result: unknown } | { id: string; error: string };
-type CacheChunk = {
-  type: 'queryChunk';
-  id: string;
-  logs: FeedLog[];
-  done: boolean;
-  processed: number;
-  total: number;
-  // 'replace' → authoritative snapshot (cached fast-path, final result); the consumer swaps
-  // its log set. 'append' → incremental delta; the consumer merges it into the existing set.
-  mode: 'replace' | 'append';
-  // Only on a final chunk: the sync didn't complete, so `logs` is only what was cached.
-  error?: CacheQueryError;
-};
-// Lightweight sync-progress signal: carries only the block counts, no log payload, so it
-// stays a fixed ~tiny size no matter how much data has accumulated. The full log set is
-// only ever shipped on the fast-path chunk and the final done chunk.
-type CacheProgress = { type: 'queryProgress'; id: string; processed: number; total: number };
 
 // ---------------------------------------------------------------------------
 // SQLite / OPFS
@@ -338,7 +282,7 @@ function sqlWriteMaterializedEvents(
             event.type,
             JSON.stringify(dataWithoutImage),
             event.risk ?? null,
-            event.source ?? 'batch',
+            'batch',
             event.image_w ?? null,
             event.image_h ?? null,
             event.created_at,
@@ -363,11 +307,7 @@ function sqlWriteMaterializedEvents(
   }
 }
 
-function sqlQueryEvents(
-  viewerId: string,
-  targetUserId: string,
-  query: WorkerCacheQuery,
-): FeedLog[] {
+function sqlQueryEvents(viewerId: string, targetUserId: string, query: CacheQuery): FeedLog[] {
   let sql = `SELECT * FROM events WHERE viewer_id=? AND target_user_id=?`;
   const bind: unknown[] = [viewerId, targetUserId];
 
@@ -394,7 +334,6 @@ function sqlQueryEvents(
         data: JSON.parse(row.data as string) as Record<string, unknown>,
         created_at: row.created_at as number,
         risk: row.risk != null ? (row.risk as number) : undefined,
-        source: ((row.source as string | null) ?? 'batch') as FeedLog['source'],
         image_w: row.image_w != null ? (row.image_w as number) : undefined,
         image_h: row.image_h != null ? (row.image_h as number) : undefined,
       }),
@@ -570,7 +509,7 @@ type WorkerSession = {
 let session: WorkerSession | null = null;
 
 // queryId → query metadata; kept until done:true is posted
-const activeQueries = new Map<string, { query: WorkerCacheQuery; targetUserId: string }>();
+const activeQueries = new Map<string, { query: CacheQuery; targetUserId: string }>();
 
 // targetUserId → the fetch running for it. A sync asked for while one runs is folded into
 // it, unless the running one can't stand in for it: see fetchAndDecryptOnce.
@@ -664,7 +603,7 @@ function postProgress(id: string, processed: number, total: number): void {
 
 // JS mirror of the WHERE clauses in sqlQueryEvents, used to filter in-memory delta events
 // for a query without re-hitting SQLite.
-function matchesQuery(log: FeedLog, query: WorkerCacheQuery): boolean {
+function matchesQuery(log: FeedLog, query: CacheQuery): boolean {
   if (query.deviceId && log.device_id !== query.deviceId) return false;
   if (query.startTime !== undefined && query.endTime !== undefined) {
     if (log.ts < query.startTime || log.ts > query.endTime) return false;
@@ -712,31 +651,6 @@ async function fetchData(params?: { since?: number }): Promise<DataPage> {
 // merge ignores the batches it already has. See createSharedFetch for which syncs share.
 const fetchDataShared = createSharedFetch((since) => fetchData({ since }));
 
-// Each batch names its owner in `user_id`, which is what sorts it into the right per-target
-// SQLite bucket. An API that predates that field leaves it out, and the owner then has to
-// be looked up through the batch's device: GET /device returns the same
-// self-plus-watched-partners device set /data's batches can come from.
-let deviceOwnersFetch: Promise<Map<string, string>> | null = null;
-
-async function fetchDeviceOwners(): Promise<Map<string, string>> {
-  if (deviceOwnersFetch) return deviceOwnersFetch;
-  deviceOwnersFetch = (async () => {
-    const res = await fetch(`${BASE}/device`, {
-      credentials: 'include',
-      signal: AbortSignal.timeout(DATA_FETCH_TIMEOUT_MS),
-    });
-    await checkSession(res);
-    if (!res.ok) throw new Error(`getDevices failed: ${res.status}`);
-    const devices = (await res.json()) as Array<{ id: string; owner: string }>;
-    return new Map(devices.map((device) => [device.id, device.owner]));
-  })();
-  try {
-    return await deviceOwnersFetch;
-  } finally {
-    deviceOwnersFetch = null;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Core fetch + decrypt loop
 
@@ -746,10 +660,9 @@ async function fetchBatchRows(viewerId: string, targetUserId: string) {
   const since = sqlGetSince(viewerId, targetUserId);
   console.log('[cache-worker] fetching /data since=', since, 'for', targetUserId);
   const page = await fetchDataShared(since);
-  const deviceOwners = needsDeviceOwners(page.batches) ? await fetchDeviceOwners() : null;
   // /data doesn't filter by owner server-side, so scope this target's slice of the
   // bundled response down to the batches it owns.
-  const scopedBatches = scopeBatchesToTarget(page.batches, targetUserId, deviceOwners);
+  const scopedBatches = scopeBatchesToTarget(page.batches, targetUserId);
   console.log(
     '[cache-worker] /data returned',
     page.batches.length,

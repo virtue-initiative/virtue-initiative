@@ -369,11 +369,4 @@ export const api = {
 
   deleteAdminAnnouncement: (id: string) =>
     req<void>(`/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-
-  getData: (params?: { since?: number }) => {
-    const qs = new URLSearchParams();
-    if (params?.since !== undefined) qs.set('since', String(params.since));
-    const query = qs.toString();
-    return req<DataPage>(`/data${query ? `?${query}` : ''}`);
-  },
 };

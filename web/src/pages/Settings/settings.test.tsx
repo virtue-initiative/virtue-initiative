@@ -23,8 +23,6 @@ vi.mock('../../utils/cache/client', () => ({
     getEventImage: vi.fn(() => Promise.resolve(null)),
     getDecryptionStats: vi.fn(),
   },
-  logCacheQuery: vi.fn(),
-  triggerRefetch: vi.fn(),
 }));
 
 describe('Settings — page renders', () => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { formatRelativeTimestamp } from '../../utils/time';
 import {
+  ConcernBadge,
   EventImage,
   FeedLog,
   formatDayAndTime,
@@ -120,14 +121,10 @@ export function LogsList({
                   <div class="logs-vrow-top">
                     <span class="logs-type">{getLogCategory(item)}</span>
                     <span class="logs-device">{deviceName(item.device_id)}</span>
-                    {getRiskLevel(item.risk) === 'alert' && (
-                      <span class="logs-verify-badge logs-verify-badge--failed">⚠ Alert</span>
-                    )}
-                    {getRiskLevel(item.risk) === 'high' && (
-                      <span class="logs-verify-badge logs-verify-badge--failed">⚠ High</span>
-                    )}
-                    {getRiskLevel(item.risk) === 'medium' && (
-                      <span class="logs-verify-badge logs-verify-badge--moderate">Med</span>
+                    {getRiskLevel(item.risk) !== 'low' && (
+                      <ConcernBadge
+                        level={getRiskLevel(item.risk) as 'medium' | 'high' | 'alert'}
+                      />
                     )}
                   </div>
                   <div class="logs-vrow-sub">

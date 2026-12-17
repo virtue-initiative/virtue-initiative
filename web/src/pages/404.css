@@ -18,15 +18,6 @@
   font-size: 0.975rem;
 }
 
-.not-found-path {
-  font-family: monospace;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 0.1em 0.4em;
-  font-size: 0.9em;
-}
-
 .not-found-actions {
   display: flex;
   flex-wrap: wrap;

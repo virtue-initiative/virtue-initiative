@@ -5,7 +5,14 @@ import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../ut
 import { PageHeading } from '../../components/PageHeading';
 import { ReportIcon } from '../../components/icons';
 import { useUrlState } from '../../hooks/useUrlState';
-import { EventImage, FeedLog, getLogCategory, LogDetailDialog, LogIcon } from '../Logs/shared';
+import {
+  ConcernBadge,
+  EventImage,
+  FeedLog,
+  getLogCategory,
+  LogDetailDialog,
+  LogIcon,
+} from '../Logs/shared';
 import { ChevronLeftIcon, ChevronRightIcon } from '../Logs/log-icons';
 import {
   buildReport,
@@ -25,8 +32,6 @@ const PERIOD_SEGMENTS = [
   { label: 'Daily', value: 'day' },
   { label: 'Weekly', value: 'week' },
 ];
-
-const RISK_BADGES = { alert: '⚠ Alert', high: '⚠ High', medium: 'Med' } as const;
 
 function ordinal(n: number): string {
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
@@ -64,14 +69,7 @@ function describeCounts(level: string, alerts: number, screenshots: number): str
 function RiskBadge({ log }: { log: FeedLog }) {
   const level = getRiskLevel(log.risk);
   if (level === 'low') return null;
-  return (
-    <span
-      class={`logs-verify-badge ${level === 'medium' ? 'logs-verify-badge--moderate' : 'logs-verify-badge--failed'}`}
-      title={describeRiskLevel(log.risk) ?? undefined}
-    >
-      {RISK_BADGES[level]}
-    </span>
-  );
+  return <ConcernBadge level={level} title={describeRiskLevel(log.risk) ?? undefined} />;
 }
 
 export function Report({ userId: routeUserId }: { userId?: string }) {

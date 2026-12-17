@@ -6,7 +6,6 @@ import {
   KeySuite,
   LockedPassword,
   PartnerRelationships,
-  PasswordResetPayload,
   RevealLockedPasswordResponse,
   User,
   WatcherPartner,
@@ -170,21 +169,6 @@ export class APIClient {
   }
 
   // ── Auth ─────────────────────────────────────────────────────────────────
-  async verifyEmailChange(token: string): Promise<void> {
-    await api.verifyEmail(token);
-    const user = await api.getUser();
-    this.userCache = user;
-    notify(this.userSubscribers, user);
-  }
-
-  async requestResetPassword(email: string): Promise<void> {
-    await api.requestPasswordReset(email);
-  }
-
-  async resetPassword(token: string, payload: Omit<PasswordResetPayload, 'token'>): Promise<void> {
-    await api.resetPassword(token, payload);
-  }
-
   async logout(): Promise<void> {
     await this.session.logout();
     await cacheClient?.clearCache().catch(() => {});

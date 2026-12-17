@@ -2,7 +2,7 @@
 
 ## WEB-001 Overview
 
-The web app is where people read what their devices recorded. A **monitored person** signs up, installs Virtue on their devices, and invites **partners** by email. Each partner who accepts can read that person's logs and reports. One account is often both: it monitors its own devices and watches other people. Every batch is decrypted in the browser (BATCH-001), so the server never sees log contents. The app MUST present only what the signed-in account is allowed to read, and MUST make clear when what it shows is incomplete, unverified or unreadable.
+The web app is where people read what their devices recorded. A **monitored person** signs up, installs Virtue on their devices, and invites **partners** by email. Each partner who accepts can read that person's logs and reports. One account is often both: it monitors its own devices and watches other people. Every batch is decrypted in the browser (BATCH-001), so the server never sees log contents. The app MUST present only what the signed-in account is allowed to read, and MUST make clear when what it shows is incomplete or unreadable.
 
 This spec defines what a user can see and do. Sections WEB-002 to WEB-027 apply to every page; the sections after them describe each page. Server behavior is defined in `api/SPEC.md` and is referenced by ID rather than restated.
 

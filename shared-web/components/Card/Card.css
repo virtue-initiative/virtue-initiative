@@ -11,14 +11,6 @@
   border-color: var(--accent);
 }
 
-.vi-card--tight {
-  padding: var(--space-3);
-}
-
-.vi-card--flush {
-  padding: 0;
-}
-
 .vi-card-header {
   display: flex;
   align-items: center;

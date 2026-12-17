@@ -1,4 +1,4 @@
-.logs-verify-badge {
+.logs-concern-badge {
   border-radius: 4px;
   padding: 0.1rem 0.45rem;
   font-size: 0.75rem;
@@ -6,12 +6,12 @@
   white-space: nowrap;
 }
 
-.logs-verify-badge--failed {
+.logs-concern-badge--high {
   background: var(--danger);
   color: white; /* literal: text on danger chip */
 }
 
-.logs-verify-badge--moderate {
+.logs-concern-badge--medium {
   background: var(--warning);
   color: white; /* literal: text on warning chip */
 }

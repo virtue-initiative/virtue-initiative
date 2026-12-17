@@ -64,7 +64,7 @@ the leader's worker answers it in steps:
    them 24 at a time: download from R2, unwrap the key (X-Wing or X25519, told apart by the
    wrapped key's length; X25519 uses the browser's own implementation if it has one, see
    `src/utils/api/hpke-native.ts`, and everything else the `@hpke` libraries), then decrypt, decompress,
-   decode and verify (`decryptAndFlattenBatch` in `src/utils/api/batch-materializer.ts`). Each
+   decode (`decryptAndFlattenBatch` in `src/utils/api/batch-materializer.ts`). Each
    batch's events and images are written to SQLite as it finishes.
 4. While that runs it sends small progress ticks every quarter second, and the newly decrypted
    logs every five seconds, so the page fills in as it goes. When it is done it sends the full

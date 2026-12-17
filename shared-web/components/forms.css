@@ -1,5 +1,3 @@
-/* Legacy .field rules removed — use .vi-field from Field/Field.css */
-
 input[type='password']:-webkit-autofill,
 input[type='password']:-webkit-autofill:hover,
 input[type='password']:-webkit-autofill:focus {
