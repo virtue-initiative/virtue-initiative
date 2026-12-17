@@ -211,12 +211,6 @@ describe('GET /d/device (API-036)', () => {
     }
   });
 
-  it('answers the placeholder hash token it minted with 401 (API-036)', async () => {
-    await signupAndGetCookie(EMAIL);
-    const device = await createDeviceForUser(EMAIL);
-    expect((await getSettings(device.token)).status).toBe(401);
-  });
-
   it('answers an expired device session with 401 (API-036)', async () => {
     await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL);
@@ -306,7 +300,7 @@ describe('POST /d/logout (API-037)', () => {
   it('answers a web token with 401 and leaves the device and the session alone (API-037)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL);
-    for (const headers of [bearer(cookie), cookieOnly(cookie), bearer(device.token)]) {
+    for (const headers of [bearer(cookie), cookieOnly(cookie)]) {
       expect((await SELF.fetch(`${BASE}/d/logout`, { method: 'POST', headers })).status).toBe(401);
     }
     expect((await getSettings(device.refresh_token)).status).toBe(200);

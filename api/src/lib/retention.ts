@@ -43,11 +43,12 @@ export async function pruneExpiredBatches(
   return deletedTotal;
 }
 
-export async function pruneExpiredEmailTokens(env: Env, now = Date.now()) {
+/** Runs one limited delete after another until a chunk comes back short, and returns the total. */
+async function drain(chunk: () => Promise<number>) {
   let deletedTotal = 0;
 
   while (true) {
-    const deleted = await deleteExpiredEmailTokensChunk(env.DB, now, PRUNE_CHUNK_LIMIT);
+    const deleted = await chunk();
     deletedTotal += deleted;
     if (deleted < PRUNE_CHUNK_LIMIT) break; // drained
   }
@@ -55,39 +56,19 @@ export async function pruneExpiredEmailTokens(env: Env, now = Date.now()) {
   return deletedTotal;
 }
 
-export async function pruneExpiredUserSessions(env: Env, now = Date.now()) {
-  let deletedTotal = 0;
-
-  while (true) {
-    const deleted = await deleteExpiredUserSessionsChunk(env.DB, now, PRUNE_CHUNK_LIMIT);
-    deletedTotal += deleted;
-    if (deleted < PRUNE_CHUNK_LIMIT) break; // drained
-  }
-
-  return deletedTotal;
+export function pruneExpiredEmailTokens(env: Env, now = Date.now()) {
+  return drain(() => deleteExpiredEmailTokensChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
 }
 
-export async function pruneExpiredDeviceSessions(env: Env, now = Date.now()) {
-  let deletedTotal = 0;
-
-  while (true) {
-    const deleted = await deleteExpiredDeviceSessionsChunk(env.DB, now, PRUNE_CHUNK_LIMIT);
-    deletedTotal += deleted;
-    if (deleted < PRUNE_CHUNK_LIMIT) break; // drained
-  }
-
-  return deletedTotal;
+export function pruneExpiredUserSessions(env: Env, now = Date.now()) {
+  return drain(() => deleteExpiredUserSessionsChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
 }
 
-export async function pruneExpiredLockedPasswords(env: Env, now = Date.now()) {
+export function pruneExpiredDeviceSessions(env: Env, now = Date.now()) {
+  return drain(() => deleteExpiredDeviceSessionsChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
+}
+
+export function pruneExpiredLockedPasswords(env: Env, now = Date.now()) {
   const cutoff = now - LOCKED_PASSWORD_RETENTION_MS;
-  let deletedTotal = 0;
-
-  while (true) {
-    const deleted = await deleteExpiredLockedPasswordsChunk(env.DB, cutoff, PRUNE_CHUNK_LIMIT);
-    deletedTotal += deleted;
-    if (deleted < PRUNE_CHUNK_LIMIT) break; // drained
-  }
-
-  return deletedTotal;
+  return drain(() => deleteExpiredLockedPasswordsChunk(env.DB, cutoff, PRUNE_CHUNK_LIMIT));
 }

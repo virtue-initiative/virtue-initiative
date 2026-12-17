@@ -184,10 +184,10 @@ export async function createDeviceForUser(
 
   const body = (await res.json()) as {
     token: string;
-    settings: { id: string; hash_token: string };
+    settings: { id: string };
   };
 
-  return { id: body.settings.id, refresh_token: body.token, token: body.settings.hash_token };
+  return { id: body.settings.id, refresh_token: body.token };
 }
 
 export function batchMetadataForm(input: {

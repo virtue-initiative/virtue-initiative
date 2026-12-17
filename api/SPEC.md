@@ -11,7 +11,6 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `UUID`: UUIDv4 string
 - `DateTime`: millisecond Unix timestamp
 - `Base64`: base64-encoded binary
-- `SHA256`: lowercase hex-encoded SHA-256 digest
 - `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate`.
 - `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
@@ -123,7 +122,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
       "xwing_pub_key": Base64 | undefined
     }
   ],
-  "hash_base_url": "https://..." | null,
+  "hash_base_url": "https://...",
   "hash_token": HashServerToken, // always "unused" (API-076)
   "feature_flags": ["flag_key", ...],
   "announcement": DeviceAnnouncement | null
@@ -1400,6 +1399,6 @@ An error response MUST carry:
 
 A failed email and password check MUST use `code` `invalid_credentials`.
 
-An error response MAY carry `details` for developers, whose shape is specific to the endpoint, and MAY carry other fields the endpoint needs. Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
+An error response MAY carry `details` for developers, whose shape is specific to the endpoint. Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
 
 Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.

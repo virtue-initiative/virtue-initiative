@@ -10,22 +10,19 @@ interface ApiErrorOptions {
   error: string;
   status: ContentfulStatusCode;
   details?: unknown;
-  /** Extra top-level fields an endpoint has always included in its error body. */
-  fields?: Record<string, unknown>;
 }
 
 /**
- * API-075: the single place every API error response is built. `details` and
- * `fields` keep the shape each endpoint has always returned.
+ * API-075: the single place every API error response is built. `details` keeps
+ * the shape each endpoint has always returned.
  */
 export function apiError(c: ErrorContext, options: ApiErrorOptions) {
-  const { code, error, status, details, fields } = options;
+  const { code, error, status, details } = options;
   return c.json(
     {
       code,
       error,
       ...(details === undefined ? {} : { details }),
-      ...fields,
     },
     status,
   );

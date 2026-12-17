@@ -22,7 +22,7 @@ export interface MockEmailDelivery {
   subject: string;
   text: string;
   html: string;
-  status: 'sent' | 'failed' | 'skipped';
+  status: 'sent';
   metadata: string;
   attachmentFileNames: string[];
   configurationSet?: string;
@@ -180,47 +180,33 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
     return { id: `mock-${id}` };
   }
 
-  try {
-    const response = await getSesClient(input.env).send(
-      new SendEmailCommand({
-        FromEmailAddress: withDisplayName(input.env.AWS_SES_FROM_EMAIL),
-        Destination: { ToAddresses: [input.recipient] },
-        ReplyToAddresses: input.replyTo ? [input.replyTo] : undefined,
-        ConfigurationSetName: input.configurationSet,
-        EmailTags: input.email_token_id
-          ? [{ Name: EMAIL_TOKEN_TAG, Value: input.email_token_id }]
-          : undefined,
-        Content: {
-          Simple: {
-            Subject: { Data: input.subject },
-            Body: {
-              Text: { Data: input.text },
-              Html: { Data: input.html },
-            },
-            Attachments: input.attachments?.map((a) => ({
-              FileName: a.fileName,
-              ContentType: a.contentType,
-              RawContent: a.data,
-            })),
+  const response = await getSesClient(input.env).send(
+    new SendEmailCommand({
+      FromEmailAddress: withDisplayName(input.env.AWS_SES_FROM_EMAIL),
+      Destination: { ToAddresses: [input.recipient] },
+      ReplyToAddresses: input.replyTo ? [input.replyTo] : undefined,
+      ConfigurationSetName: input.configurationSet,
+      EmailTags: input.email_token_id
+        ? [{ Name: EMAIL_TOKEN_TAG, Value: input.email_token_id }]
+        : undefined,
+      Content: {
+        Simple: {
+          Subject: { Data: input.subject },
+          Body: {
+            Text: { Data: input.text },
+            Html: { Data: input.html },
           },
+          Attachments: input.attachments?.map((a) => ({
+            FileName: a.fileName,
+            ContentType: a.contentType,
+            RawContent: a.data,
+          })),
         },
-      }),
-    );
+      },
+    }),
+  );
 
-    return { id: response.MessageId ?? id };
-  } catch (error) {
-    mockEmailOutbox.push({
-      kind: input.kind,
-      recipient_email: input.recipient,
-      subject: input.subject,
-      text: input.text,
-      html: input.html,
-      status: 'failed',
-      metadata: JSON.stringify(input.metadata ?? {}),
-      attachmentFileNames,
-    });
-    throw error;
-  }
+  return { id: response.MessageId ?? id };
 }
 
 export function listMockEmailDeliveries() {

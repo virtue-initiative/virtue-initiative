@@ -145,12 +145,6 @@ export async function recordBounce(email: string, reason: 'permanent' | 'tempora
     .run();
 }
 
-export function decodeJwt(token: string): Record<string, unknown> {
-  const payload = token.split('.')[1] ?? '';
-  const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-  return JSON.parse(atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')));
-}
-
 /** The comparable parts of a response: status, body text and content type. */
 export async function snapshot(res: Response) {
   return {

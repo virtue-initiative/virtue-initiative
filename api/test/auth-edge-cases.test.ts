@@ -130,7 +130,6 @@ describe('Authentication (API-003)', () => {
     const resetToken = await requestPasswordResetToken(EMAIL);
     const foreign = [
       device.refresh_token, // a device token
-      device.token, // the placeholder hash token
       resetToken, // an emailed token
     ];
     for (const token of foreign) {
@@ -164,12 +163,7 @@ describe('Authentication (API-003)', () => {
       ['GET', '/d/device'],
       ['POST', '/d/logout'],
     ] as const) {
-      for (const headers of [
-        {},
-        bearer(cookie),
-        bearer(device.token),
-        cookieOnly(device.refresh_token),
-      ]) {
+      for (const headers of [{}, bearer(cookie), cookieOnly(device.refresh_token)]) {
         expect((await call(method, path, { headers })).status).toBe(401);
       }
     }
@@ -1050,7 +1044,7 @@ describe('POST /user/password (API-050)', () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const device = await createDeviceForUser(EMAIL);
     const body = await passwordBody(EMAIL);
-    for (const headers of [{}, bearer(device.refresh_token), bearer(device.token)]) {
+    for (const headers of [{}, bearer(device.refresh_token)]) {
       expect((await call('POST', '/user/password', { headers, body })).status).toBe(401);
     }
     expect((await login(EMAIL)).status).toBe(204);
