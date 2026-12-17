@@ -1,5 +1,6 @@
 ---
 import { getCollection } from 'astro:content';
+import { getPublishedPosts } from '../lib/blog';
 import RoadmapItem from '../components/RoadmapItem.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { ISSUES_URL, STATUS_INFO, groupRoadmap } from '../lib/roadmap';
@@ -7,7 +8,7 @@ import { ISSUES_URL, STATUS_INFO, groupRoadmap } from '../lib/roadmap';
 // How many shipped items show before the rest fold away (LAND-003).
 const SHIPPED_VISIBLE = 8;
 
-const posts = new Set((await getCollection('blog', ({ data }) => !data.draft)).map((p) => p.id));
+const posts = new Set((await getPublishedPosts()).map((p) => p.id));
 const items = (await getCollection('roadmap')).map((entry) => ({ ...entry.data, id: entry.id }));
 const groups = groupRoadmap(items, posts);
 ---

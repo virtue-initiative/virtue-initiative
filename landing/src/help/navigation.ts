@@ -1,4 +1,6 @@
 import { z } from 'astro/zod';
+import { visible } from '../lib/site-gate';
+import { releaseField } from '../lib/release-gate';
 
 // Help pages are grouped by what the reader is trying to do. The topic lives in each page's
 // frontmatter, not its path, so regrouping never changes a URL: the apps link to several help
@@ -74,6 +76,8 @@ const frontmatterSchema = z.object({
   navTitle: z.string().optional(),
   topic: z.enum(topicIds),
   order: z.number(),
+  // Held back from the production site until this version is the stable release (LAND-015).
+  release: releaseField(z),
 });
 
 type HelpModule = {
@@ -98,17 +102,19 @@ export type HelpLink = {
 
 const modules = import.meta.glob<HelpModule>('../content/help/**/*.{md,mdx}', { eager: true });
 
-export const helpArticles: HelpArticle[] = Object.entries(modules).map(([key, module]) => {
-  const slug = key
-    .replace('../content/help/', '')
-    .replace(/\.mdx?$/, '')
-    .replace(/\/index$/, '');
-  const parsed = frontmatterSchema.safeParse(module.frontmatter);
-  if (!parsed.success) {
-    throw new Error(`Bad frontmatter in ${key}: ${parsed.error.message}`);
-  }
-  return { ...parsed.data, slug, href: `/help/${slug}`, module };
-});
+export const helpArticles: HelpArticle[] = Object.entries(modules)
+  .map(([key, module]) => {
+    const slug = key
+      .replace('../content/help/', '')
+      .replace(/\.mdx?$/, '')
+      .replace(/\/index$/, '');
+    const parsed = frontmatterSchema.safeParse(module.frontmatter);
+    if (!parsed.success) {
+      throw new Error(`Bad frontmatter in ${key}: ${parsed.error.message}`);
+    }
+    return { ...parsed.data, slug, href: `/help/${slug}`, module };
+  })
+  .filter((article) => visible(article.release));
 
 export function topicHref(id: HelpTopicId) {
   return `/help/topics/${id}`;

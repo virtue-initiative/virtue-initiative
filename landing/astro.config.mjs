@@ -11,6 +11,40 @@ import mermaid from 'astro-mermaid';
 import blogAssets from './blog-assets.mjs';
 import { thirdPartyNotices } from '@virtueinitiative/shared-web/notices';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import remarkDirective from 'remark-directive';
+import { gateFor, stableTag } from './src/lib/release-gate.ts';
+import { remarkReleaseDirectives } from './src/lib/release-directives.ts';
+import { checkReleaseLinks } from './src/lib/release-pages.ts';
+
+// LAND-015: which site this build is (Vite's mode: `production`, `staging` or `development`)
+// and which version is stable. Markdown is compiled long after this file loads, so both are
+// worked out when first needed.
+let buildMode = 'production';
+const currentGate = () => {
+  const file = new URL('./src/data/releases.json', import.meta.url);
+  const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
+  return gateFor(buildMode, stableTag(data));
+};
+const releaseGate = {
+  name: 'virtue-release-gate',
+  config: (_config, { mode }) => {
+    buildMode = mode;
+  },
+};
+// LAND-015: a prod build fails when a page it shows links to a page it holds back.
+const releaseLinkCheck = {
+  name: 'virtue-release-link-check',
+  hooks: {
+    'astro:build:start': () => {
+      checkReleaseLinks(
+        fileURLToPath(new URL('./src/content', import.meta.url)),
+        fileURLToPath(new URL('..', import.meta.url)),
+        currentGate(),
+      );
+    },
+  },
+};
 
 // LAND-014: every package in the files the site sends, and the Excalifont font that
 // security-flow.svg embeds.
@@ -82,6 +116,9 @@ export default defineConfig({
     '/help/developer/overrides': `${DOCS}/docs/development.md`,
     '/help/web': '/help/topics/activity',
   },
+  markdown: {
+    remarkPlugins: [remarkDirective, [remarkReleaseDirectives, { gate: currentGate }]],
+  },
   trailingSlash: 'never',
   build: {
     format: 'file',
@@ -120,6 +157,7 @@ export default defineConfig({
       },
     }),
     mdx(),
+    releaseLinkCheck,
     blogAssets(),
     preact({ compat: true }),
     // Writes sitemap-index.xml + sitemap-0.xml against `site`, which
@@ -130,6 +168,7 @@ export default defineConfig({
   ],
   vite: {
     plugins: [
+      releaseGate,
       // Astro also runs a server build; only the one that writes what visitors download counts.
       { ...notices.collect(), applyToEnvironment: (env) => env.name === 'client' },
       { ...notices.emit(), applyToEnvironment: (env) => env.name === 'client' },

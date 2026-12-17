@@ -1,6 +1,6 @@
 # Landing Site
 
-Only the roadmap, the issue report form, the Android update feed, the help pages' contact box and the third party notices are specified so far. Other pages of the site have no sections here yet.
+Only the roadmap, the issue report form, the Android update feed, the help pages' contact box, the third party notices and holding content back for a release are specified so far. Other pages of the site have no sections here yet.
 
 ## LAND-001 Overview
 
@@ -89,3 +89,13 @@ The site MUST give visitors the license notices for the third party material it 
 - The build MUST fail when a package in the file has no license, a license outside the allowed list, or no license text. The allowed licenses are MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, Unlicense, OFL-1.1 and CC0-1.0; for a package that offers a choice (`MIT OR GPL-3.0`) one allowed option is enough. A package whose own files leave out its license or its text MAY be fixed by naming it in the build config with the missing piece.
 - The build MUST also include the web app's notices (WEB-075), made by building the web app, as `web-app-third-party-licenses.txt`, and MUST fail when they are not available.
 - The page `/licenses`, called "Third party licenses", MUST say in one sentence what the notices are and show the contents of both files as preformatted text, the website's under the heading "Website" and the web app's under "Web app". It MUST link to each raw file for visitors without JavaScript. The footer MUST link to the page with the text "Third party licenses". The page MUST be in the sitemap.
+
+## LAND-015 Holding content back for a release
+
+The production site MUST NOT show help or blog content that describes a release before that release is the stable one. The staging site and local development builds MUST show all of it.
+
+- A help page or blog post MAY set `release: "X.Y.Z"` in its frontmatter. While X.Y.Z is later than the stable version, the production site MUST leave the page out of its navigation, help index, topic pages, blog list, home page, search and sitemap, and MUST NOT build a route for it.
+- A help page or blog post MAY wrap text in `:::release{version="X.Y.Z"}` or `:::until{version="X.Y.Z"}`. The production site MUST show `release` text only once X.Y.Z is stable and `until` text only before that. The staging site MUST show `release` text and MUST NOT show `until` text. Other uses of `:` in text MUST render unchanged.
+- The stable version MUST come from the release data the build prepared, and versions MUST be compared as numbers, so 0.1.10 is later than 0.1.9. A production build that needs the stable version and has none MUST fail.
+- A production build MUST fail, naming both files, when a page it shows links to a page it holds back.
+- A script MUST remove the markers of every version up to a given one, keeping the text that is now current, so the pages stay readable after the release.

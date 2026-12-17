@@ -19,7 +19,8 @@
     "test": "vitest run",
     "build-web-notices": "bun ./scripts/build-web-notices.mjs",
     "build-appcast": "bun ./scripts/build-appcast.mjs",
-    "build-android-update": "bun ./scripts/build-android-update.mjs"
+    "build-android-update": "bun ./scripts/build-android-update.mjs",
+    "strip-release-markers": "bun ./scripts/strip-release-markers.mjs"
   },
   "keywords": [],
   "author": "",
@@ -35,7 +36,11 @@
     "mermaid": "^11.17.2",
     "preact": "^10.29.8",
     "preact-render-to-string": "^6.8.2",
-    "sharp": "^0.35.5"
+    "remark-directive": "^4.0.0",
+    "remark-parse": "^11.0.0",
+    "sharp": "^0.35.5",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.9",
@@ -45,6 +50,8 @@
     "pagefind": "1.4.0",
     "prettier": "^3.9.10",
     "prettier-plugin-astro": "^0.14.1",
+    "rehype-stringify": "^10.0.1",
+    "remark-rehype": "^11.1.2",
     "typescript": "^5.9.3",
     "vitest": "3.2.4",
     "wrangler": "^4.165.0",
