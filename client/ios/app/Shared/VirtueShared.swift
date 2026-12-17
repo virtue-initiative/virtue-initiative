@@ -58,6 +58,23 @@ enum VirtueShared {
     /// clears it once it has scheduled the forced tick.
     static let safariForceCaptureRequestedAtKey = "VIRTUE_SAFARI_FORCE_CAPTURE_REQUESTED_AT"
 
+    /// The App Group defaults that describe the signed-in account's Safari
+    /// capture, and so are cleared on sign-out (CLIENT-005). The permission
+    /// keys and the monitoring switch are facts about the device and stay.
+    static let safariAccountStateKeys = [
+        safariLastMessageAtKey,
+        safariLastFrameAtKey,
+        safariLastURLKey,
+        safariLastTitleKey,
+        safariReportedOffAtKey,
+        safariLastErrorKey,
+        safariCaptureStateCodeKey,
+        safariDaemonRunningKey,
+        safariDaemonLastErrorKey,
+        safariPauseStopIssuedKey,
+        safariForceCaptureRequestedAtKey,
+    ]
+
     static let safariHeartbeatStaleThresholdSeconds: TimeInterval = 10
     static let safariFrameFreshnessThresholdSeconds: TimeInterval = 20
 
