@@ -61,7 +61,7 @@ While signed out, no screenshots are taken (CORE-009):
 - Linux, macOS and Windows: the daemon MUST keep running, so signing in again works without restarting anything. The macOS menu bar MUST NOT offer Sign Out; it is in the window only.
 - Android: sign-out MUST also stop the daemon loop and remove the persistent notification.
 - iOS: sign-out MUST also turn the monitoring switch off (CLIENT-032).
-- iOS: sign-out MUST also clear the previous account's Safari capture state, so the next sign-in does not inherit it: the last page and its title, the capture status and errors, a pending Capture Next Safari Page request and the saved frame. It MUST keep the facts about the device: the Safari permissions the extension reported.
+- iOS: sign-out MUST also clear the previous account's Safari capture state, so the next sign-in does not inherit it: the last page and its title, the capture status and errors, a pending Capture Next Safari Page request and the saved frame. It MUST keep the facts about the device: whether the extension is on and the Safari permissions it reported.
 
 If sign-out fails, Android MUST show the error, and MUST leave monitoring running and the remembered email as they were, because the device may still be signed in.
 

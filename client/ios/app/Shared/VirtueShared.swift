@@ -59,14 +59,14 @@ enum VirtueShared {
     static let safariForceCaptureRequestedAtKey = "VIRTUE_SAFARI_FORCE_CAPTURE_REQUESTED_AT"
 
     /// The App Group defaults that describe the signed-in account's Safari
-    /// capture, and so are cleared on sign-out (CLIENT-005). The permission
-    /// keys and the monitoring switch are facts about the device and stay.
+    /// capture, and so are cleared on sign-out (CLIENT-005). Whether the
+    /// extension is on (its last message, or the check page reporting it off),
+    /// the permission keys and the monitoring switch are facts about the device
+    /// and stay, so signing back in does not send the user to setup again.
     static let safariAccountStateKeys = [
-        safariLastMessageAtKey,
         safariLastFrameAtKey,
         safariLastURLKey,
         safariLastTitleKey,
-        safariReportedOffAtKey,
         safariLastErrorKey,
         safariCaptureStateCodeKey,
         safariDaemonRunningKey,
