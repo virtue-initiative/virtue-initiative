@@ -42,9 +42,6 @@ const TOKEN_REFRESH_MARGIN_SECONDS = 60;
 // finishes processing. Retry a 401 this many times with a freshly signed token
 // before believing it. A bad key or revoked access still fails, seconds later.
 const UNAUTHORIZED_RETRIES = 2;
-// How long to keep asking when adding a processed build to the beta group
-// answers 404 (see addBuildToGroup).
-const GROUP_ADD_NOT_FOUND_WAIT_MS = 5 * 60 * 1000;
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -438,33 +435,38 @@ async function addBuildToGroup(client, { group, build }) {
   // partially-failed job hits routinely. Membership is verified below either
   // way, so tolerating it costs nothing and re-runs stay idempotent.
   //
-  // 404 is App Store Connect not yet knowing the build here, although the
-  // builds endpoint has just listed it as processed (#1046). Ask again for a
-  // few minutes before believing it.
-  const deadline = Date.now() + GROUP_ADD_NOT_FOUND_WAIT_MS;
-  let status;
-  let body;
-  for (;;) {
-    ({ status, body } = await client.request(
-      'POST',
-      `/v1/betaGroups/${group.id}/relationships/builds`,
-      { data: [{ type: 'builds', id: build.id }] },
-      { allowStatuses: [404, 409] },
-    ));
-    if (status !== 404) break;
-    if (Date.now() >= deadline) {
-      throw new Error(
-        `POST /v1/betaGroups/${group.id}/relationships/builds still answers 404 after ${GROUP_ADD_NOT_FOUND_WAIT_MS / 60000} minutes: ${formatAscErrors(body) || 'no detail'}`,
-      );
-    }
-    console.log(
-      `Group add answered 404 (${formatAscErrors(body) || 'no detail'}); asking again in 30s.`,
-    );
-    await sleep(30_000);
-  }
+  // Add the group from the build's side. Since 17 December 2026 the group's
+  // side (POST /v1/betaGroups/{id}/relationships/builds) answers 404 "no
+  // resource of type 'builds'" for every new build, for minutes on end, while
+  // the build itself is processed and can be added to the group by hand
+  // (#1046). The group's side stays as a fallback in case this one is refused.
+  const attempts = [
+    {
+      path: `/v1/builds/${build.id}/relationships/betaGroups`,
+      body: { data: [{ type: 'betaGroups', id: group.id }] },
+    },
+    {
+      path: `/v1/betaGroups/${group.id}/relationships/builds`,
+      body: { data: [{ type: 'builds', id: build.id }] },
+    },
+  ];
 
-  if (status === 409) {
-    console.log(`Group add returned 409 (${formatAscErrors(body) || 'no detail'}); verifying.`);
+  for (const [index, { path, body: requestBody }] of attempts.entries()) {
+    const { status, body } = await client.request('POST', path, requestBody, {
+      allowStatuses: [404, 409],
+    });
+    if (status === 409) {
+      console.log(`Group add returned 409 (${formatAscErrors(body) || 'no detail'}); verifying.`);
+      return;
+    }
+    if (status !== 404) {
+      return;
+    }
+    const detail = formatAscErrors(body) || 'no detail';
+    if (index === attempts.length - 1) {
+      throw new Error(`POST ${path} failed: 404 ${detail}`);
+    }
+    console.log(`POST ${path} answered 404 (${detail}); trying the group's side.`);
   }
 }
 
