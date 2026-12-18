@@ -24,6 +24,13 @@ App Store Connect API (altool cannot): wait for processing, record export compli
 write "What to Test", attach the build to the named group, verify the attachment actually
 took, and submit for Beta App Review when the group is external.
 
+The distribute script runs in its own job, `distribute-testflight`, on Linux rather than
+on the Mac that built the app. Since December 2026 App Store Connect has answered 404 to
+the group add for a new build for more than five minutes, while the same call works on a
+build a few hours old (#1046). The script keeps asking once a minute for up to 45 minutes
+(`IOS_GROUP_ADD_WAIT_SECONDS`) and logs how long it took, which would tie up a macOS
+runner for no reason. If it still fails, add the build to the group by hand in TestFlight.
+
 It runs under plain `node` with no dependencies — App Store Connect wants an ES256 JWT,
 and `crypto.sign(..., { dsaEncoding: 'ieee-p1363' })` produces exactly the raw `r||s`
 signature that needs.
