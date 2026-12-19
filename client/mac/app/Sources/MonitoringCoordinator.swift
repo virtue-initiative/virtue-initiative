@@ -21,8 +21,6 @@ final class MonitoringCoordinator: ObservableObject {
     /// The main window's scene id. SwiftUI names its `NSWindow` after it.
     nonisolated static let mainWindowID = "main"
 
-    @Published var email: String = ""
-    @Published var password: String = ""
     @Published var deviceName: String = ""
     /// The sign-in form's "Custom server URL" box, blank for the default
     /// server. Starts from the last sign-in (CLIENT-034).
@@ -40,7 +38,14 @@ final class MonitoringCoordinator: ObservableObject {
     }
 
     @Published private(set) var loggedIn: Bool = false
+    /// A sign-in has started and is waiting for the link to come back, or
+    /// for its approval (CLIENT-004).
     @Published private(set) var isSigningIn: Bool = false
+    /// The link the user has to approve in the browser, while one waits.
+    @Published private(set) var pendingLink: DeviceLink?
+    /// Fires once a sign-in succeeds, so the app can come to the front
+    /// (CLIENT-004).
+    let didSignIn = PassthroughSubject<Void, Never>()
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String?
     @Published private(set) var deviceId: String = "<none>"
@@ -75,6 +80,17 @@ final class MonitoringCoordinator: ObservableObject {
 
     private var statusTimer: Timer?
     private var isPolling = false
+    /// The link in `pendingLink` as the sign-in sees it. A new `linkID` per
+    /// sign-in lets an answer that comes back after Cancel know it is late.
+    private var linkID = UUID()
+    /// The page opened first, which Open Browser Again reopens.
+    private var linkPage: URL?
+    /// What `StartLink` was given, which `FinishLink` must repeat.
+    private var linkDeviceName = ""
+    private var linkServer: String?
+    private var isAskingAboutLink = false
+    private var linkTimer: Timer?
+    private var activeObserver: NSObjectProtocol?
     private var lastScreenRecordingCheck: Date?
     /// `VirtueBuildLabel` as it was on disk when this process launched, for
     /// detecting that the bundle has since been replaced. See
@@ -148,58 +164,127 @@ final class MonitoringCoordinator: ObservableObject {
         }
 
         startStatusTimerIfNeeded()
+
+        // CLIENT-004: ask at once when the user comes back from the browser.
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.askAboutLink() }
+        }
     }
 
     deinit {
         statusTimer?.invalidate()
+        linkTimer?.invalidate()
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
     }
 
     // MARK: - Login / logout
 
-    func login() {
-        // Return can submit while a login is in flight, and a second login
-        // would revoke the device the first one just registered.
+    /// Starts a device link and opens its page: `signup_url` for Create
+    /// Account, `link_url` for Sign In (CLIENT-004).
+    func signIn(createAccount: Bool) {
+        // A second link would leave the first one's code showing for nothing.
         guard !isSigningIn else {
             return
         }
-        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            loginError = "Email is required"
-            return
-        }
-        guard !password.isEmpty else {
-            loginError = "Password is required"
-            return
-        }
         let server = CustomServer.server(fromInput: serverAddress)
-
-        loginError = nil
-        isSigningIn = true
-        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pw = password
         let trimmedDeviceName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedDeviceName =
             trimmedDeviceName.isEmpty
             ? NativeBridge.defaultDeviceName()
             : trimmedDeviceName
 
+        loginError = nil
+        isSigningIn = true
         Task {
             let reply = await Task.detached(priority: .userInitiated) {
-                NativeBridge.login(
-                    email: trimmedEmail, password: pw, deviceName: resolvedDeviceName,
-                    server: server)
+                NativeBridge.startLink(deviceName: resolvedDeviceName, server: server)
             }.value
             // CLIENT-004: the core's sentence as it is, whatever went wrong.
-            if let message = reply.errorMessage {
+            guard case .linkStarted(let link) = reply else {
                 isSigningIn = false
-                loginError = message
+                loginError = reply.errorMessage ?? CoreReply.failedMessage
                 return
             }
-            password = ""
-            // The next sign-in starts open only for a custom server (CLIENT-034).
-            if server == nil { advancedExpanded = false }
-            await refreshSessionState()
-            isSigningIn = false
+            linkID = UUID()
+            linkDeviceName = resolvedDeviceName
+            linkServer = server
+            linkPage = createAccount ? link.signupUrl : link.linkUrl
+            pendingLink = link
+            openLinkPage()
+            // The first answer cannot be "approved" before the user has had a
+            // chance to read the page, so wait a full interval for it.
+            linkTimer = Timer.scheduledTimer(
+                withTimeInterval: link.pollInterval, repeats: true
+            ) { [weak self] _ in
+                Task { @MainActor in self?.askAboutLink() }
+            }
         }
+    }
+
+    /// Open Browser Again: the page that was opened first, as the core gave it.
+    func openLinkPage() {
+        if let linkPage {
+            NSWorkspace.shared.open(linkPage)
+        }
+    }
+
+    /// Cancel: stop asking, with no message. An answer already on its way
+    /// that says the device signed in is still honored (`LinkPoll`).
+    func cancelSignIn() {
+        endLink()
+    }
+
+    /// Asks the core whether the link was approved, one ask at a time. Does
+    /// the work off the main actor, like every call that touches the socket.
+    private func askAboutLink() {
+        guard let link = pendingLink, !isAskingAboutLink else {
+            return
+        }
+        isAskingAboutLink = true
+        let id = linkID
+        let (deviceName, server) = (linkDeviceName, linkServer)
+        Task {
+            let reply = await Task.detached(priority: .userInitiated) {
+                NativeBridge.finishLink(
+                    deviceCode: link.deviceCode, deviceName: deviceName, server: server)
+            }.value
+            isAskingAboutLink = false
+            let decision = LinkPoll.decide(
+                reply, nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+                expiresAtMs: link.expiresAtMs, cancelled: id != linkID)
+            switch decision {
+            case .keepWaiting:
+                break
+            case .signedIn:
+                // Even after Cancel: the device is signed in, so no link is
+                // left to wait on.
+                endLink()
+                // The next sign-in starts open only for a custom server (CLIENT-034).
+                if server == nil { advancedExpanded = false }
+                await refreshSessionState()
+                NSApp.activate(ignoringOtherApps: true)
+                didSignIn.send()
+            case .end(let message):
+                if id == linkID {
+                    endLink()
+                    loginError = message
+                }
+            }
+        }
+    }
+
+    /// Back to the signed-out view, which keeps what the user typed.
+    private func endLink() {
+        linkTimer?.invalidate()
+        linkTimer = nil
+        linkID = UUID()
+        linkPage = nil
+        pendingLink = nil
+        isSigningIn = false
     }
 
     func logout() {

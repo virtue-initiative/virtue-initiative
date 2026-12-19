@@ -86,20 +86,21 @@ enum NativeBridge {
     }
 
     /// `server` is a self-hosted server address, or nil for the default
-    /// server (CLIENT-034). `appTransactionID` lets the API sign this device
-    /// out when a parent withdraws App Store consent (API-072). Empty when
-    /// there isn't one.
-    static func login(
-        email: String, password: String, deviceName: String, server: String?,
-        appTransactionID: String
-    )
-        -> String?
-    {
+    /// server (CLIENT-034).
+    static func startLink(deviceName: String, server: String?) -> CoreReply {
+        request(CoreRequest.startLink(deviceName: deviceName, server: server))
+    }
+
+    /// `deviceCode` is a secret, so the request is never logged.
+    /// `appTransactionID` lets the API sign this device out when a parent
+    /// withdraws App Store consent (API-072). Nil when there isn't one.
+    static func finishLink(
+        deviceCode: String, deviceName: String, server: String?, appTransactionID: String?
+    ) -> CoreReply {
         request(
-            CoreRequest.login(
-                email: email, password: password, deviceName: deviceName, server: server,
-                appTransactionID: appTransactionID.isEmpty ? nil : appTransactionID)
-        ).errorMessage
+            CoreRequest.finishLink(
+                deviceCode: deviceCode, deviceName: deviceName, server: server,
+                appTransactionID: appTransactionID))
     }
 
     static func logout() -> String? {

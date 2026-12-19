@@ -38,24 +38,28 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(parsed(CoreRequest.noteUserStart), example("requests", "note_user_start"))
         XCTAssertEqual(parsed(CoreRequest.forceCapture), example("requests", "force_capture"))
         XCTAssertEqual(
-            parsed(
-                CoreRequest.login(
-                    email: "ada@example.org", password: "correct horse",
-                    deviceName: "Ada's laptop", server: "virtue.example.org")),
-            example("requests", "login"))
+            parsed(CoreRequest.startLink(deviceName: "Ada's laptop", server: "virtue.example.org")),
+            example("requests", "start_link"))
+        XCTAssertEqual(
+            parsed(CoreRequest.startLink(deviceName: "Ada's laptop", server: nil)),
+            example("requests", "start_link_default_server"))
         XCTAssertEqual(
             parsed(
-                CoreRequest.login(
-                    email: "ada@example.org", password: "correct horse",
-                    deviceName: "Ada's laptop", server: nil)),
-            example("requests", "login_default_server"))
+                CoreRequest.finishLink(
+                    deviceCode: "dlt_0123", deviceName: "Ada's laptop",
+                    server: "virtue.example.org")),
+            example("requests", "finish_link"))
         XCTAssertEqual(
             parsed(
-                CoreRequest.login(
-                    email: "ada@example.org", password: "correct horse",
-                    deviceName: "Ada's iPhone", server: nil,
+                CoreRequest.finishLink(
+                    deviceCode: "dlt_0123", deviceName: "Ada's laptop", server: nil)),
+            example("requests", "finish_link_default_server"))
+        XCTAssertEqual(
+            parsed(
+                CoreRequest.finishLink(
+                    deviceCode: "dlt_0123", deviceName: "Ada's iPhone", server: nil,
                     appTransactionID: "2000000123456789")),
-            example("requests", "login_app_store"))
+            example("requests", "finish_link_app_store"))
         XCTAssertEqual(
             parsed(CoreRequest.noteUserStop(source: "tray_stop_monitoring")),
             example("requests", "note_user_stop"))
@@ -78,6 +82,18 @@ final class CoreRequestTests: XCTestCase {
         else { return XCTFail("logged_in") }
         XCTAssertEqual(deviceId, "dev_0123")
 
+        guard case .linkStarted(let link) = CoreReply.decode(fromJson: replyJson("link_started"))
+        else { return XCTFail("link_started") }
+        XCTAssertEqual(link.deviceCode, "dlt_0123")
+        XCTAssertEqual(link.userCode, "WDJB-MJHT")
+        XCTAssertEqual(link.linkUrl.absoluteString, "https://app.example.org/link?code=WDJB-MJHT")
+        XCTAssertEqual(
+            link.signupUrl.absoluteString,
+            "https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT")
+        XCTAssertEqual(link.enterUrl.absoluteString, "https://app.example.org/link")
+        XCTAssertEqual(link.expiresAtMs, 1_765_000_006_000)
+        XCTAssertEqual(link.pollIntervalSeconds, 3)
+
         guard case .ack = CoreReply.decode(fromJson: replyJson("ack")) else {
             return XCTFail("ack")
         }
@@ -90,6 +106,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.monitoringStopped, true)
         XCTAssertEqual(status.monitoringStoppedAtMs, 1_765_000_005_000)
         XCTAssertEqual(status.accountEmail, "ada@example.org")
+        XCTAssertEqual(status.emailUnconfirmed, true)
         XCTAssertEqual(status.deviceId, "dev_0123")
         XCTAssertEqual(status.deviceName, "Ada's laptop")
         XCTAssertEqual(status.partnerCount, 2)
@@ -108,7 +125,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.captureIntervalSeconds, 300)
         XCTAssertEqual(status.batchWindowSeconds, 3600)
         XCTAssertEqual(status.announcement?.level, .urgent)
-        XCTAssertEqual(status.protocolVersion, 4)
+        XCTAssertEqual(status.protocolVersion, 5)
 
         guard
             case .captured(let outcome, let message) = CoreReply.decode(

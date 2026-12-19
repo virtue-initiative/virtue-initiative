@@ -180,13 +180,29 @@ private struct HomeView: View {
 
 private struct SignInForm: View {
     @ObservedObject var coordinator: MonitoringCoordinator
-    @State private var isPasswordVisible = false
     @State private var showSignInConsent = false
+    /// Which button asked, for the consent alert to carry on with.
+    @State private var creatingAccount = false
     @FocusState private var focus: Field?
 
-    private enum Field { case email, password, deviceName, server }
+    private enum Field { case deviceName, server }
 
     var body: some View {
+        if let link = coordinator.pendingLink {
+            DeviceLinkWaitingView(link) {
+                VStack(spacing: 10) {
+                    Button("Open Browser Again", action: coordinator.openLinkPage)
+                        .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                    Button("Cancel", action: coordinator.cancelSignIn)
+                        .buttonStyle(IOSButtonStyle(fullWidth: true))
+                }
+            }
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sign in")
                 .font(.largeTitle.weight(.bold))
@@ -196,55 +212,13 @@ private struct SignInForm: View {
                 .foregroundStyle(VirtueBrand.textMuted)
 
             VStack(spacing: 12) {
-                TextField("Email", text: $coordinator.email)
-                    .textContentType(.username)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
-                    .focused($focus, equals: .email)
-                    .onSubmit { focus = .password }
-                    .fieldStyle()
-
-                // SwiftUI has no reveal affordance on SecureField, so swap
-                // in a plain TextField while the eye toggle is on. Both
-                // bind the same password, so toggling never loses input.
-                HStack(spacing: 8) {
-                    Group {
-                        if isPasswordVisible {
-                            TextField("Password", text: $coordinator.password)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        } else {
-                            SecureField("Password", text: $coordinator.password)
-                        }
-                    }
-                    .textContentType(.password)
-                    .submitLabel(.next)
-                    .focused($focus, equals: .password)
-                    .onSubmit { focus = .deviceName }
-
-                    Button {
-                        isPasswordVisible.toggle()
-                    } label: {
-                        Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                            .foregroundStyle(VirtueBrand.textMuted)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
-                }
-                .fieldStyle(trailingPadding: 0)
-
                 TextField(
                     "Device name (default \"\(UIDevice.current.name)\")",
                     text: $coordinator.deviceName
                 )
                 .autocorrectionDisabled()
-                .submitLabel(.go)
+                .submitLabel(.done)
                 .focused($focus, equals: .deviceName)
-                .onSubmit { signIn() }
                 .fieldStyle()
 
                 // CLIENT-034: the server is chosen here and nowhere else, so
@@ -256,9 +230,8 @@ private struct SignInForm: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .submitLabel(.go)
+                        .submitLabel(.done)
                         .focused($focus, equals: .server)
-                        .onSubmit { signIn() }
                         .fieldStyle()
                         .padding(.top, 8)
                 } label: {
@@ -268,37 +241,29 @@ private struct SignInForm: View {
                 .disclosureGroupStyle(AccordionStyle())
             }
 
-            Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
-                signIn()
+            Button("Sign In") {
+                signIn(createAccount: false)
             }
             .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
             .disabled(coordinator.isSigningIn)
 
-            if let error = coordinator.loginError {
-                Text(error)
-                    .font(.subheadline)
-                    .foregroundStyle(VirtueBrand.bad)
-                    .fixedSize(horizontal: false, vertical: true)
+            Button("Create Account") {
+                signIn(createAccount: true)
             }
+            .buttonStyle(IOSButtonStyle(fullWidth: true))
+            .disabled(coordinator.isSigningIn)
 
-            // A custom server's accounts are made on its own website.
-            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
-                Link(
-                    "Don't have an account? Sign up",
-                    destination: WebAppLink.url("/signup", webAppUrl: nil)
-                )
-                .font(.subheadline)
-                .foregroundStyle(VirtueBrand.link)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            if let error = coordinator.loginError {
+                SignInMessage(error)
             }
         }
         // App Review 2.5.14 requires explicit consent before an app records
-        // user activity, so every sign-in asks first. Keep the description in
-        // step with WhatVirtueMonitorsView.
+        // user activity, so every sign-in and sign-up asks first. Keep the
+        // description in step with WhatVirtueMonitorsView.
         .alert("Allow Virtue to monitor Safari?", isPresented: $showSignInConsent) {
             Button("Cancel", role: .cancel) {}
-            Button("Agree and Sign In") {
-                coordinator.login()
+            Button(creatingAccount ? "Agree and Create Account" : "Agree and Sign In") {
+                coordinator.signIn(createAccount: creatingAccount)
             }
         } message: {
             Text(
@@ -307,8 +272,9 @@ private struct SignInForm: View {
         }
     }
 
-    private func signIn() {
+    private func signIn(createAccount: Bool) {
         focus = nil
+        creatingAccount = createAccount
         showSignInConsent = true
     }
 }
@@ -398,6 +364,13 @@ private struct StatusFocus: View {
             }
             .frame(maxWidth: 300)
             .padding(.top, 8)
+
+            // CLIENT-040: not dismissible, and it changes nothing else.
+            if let reminder = coordinator.coreStatus?.emailReminder {
+                AnnouncementBanner(reminder)
+                    .frame(maxWidth: 300)
+                    .padding(.top, 6)
+            }
 
             // CLIENT-033: below the main actions, while signed in.
             if let announcement = coordinator.coreStatus?.announcement {

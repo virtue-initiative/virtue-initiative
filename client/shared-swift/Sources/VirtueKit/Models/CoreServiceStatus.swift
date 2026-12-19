@@ -56,6 +56,12 @@ public struct CoreAnnouncement: Decodable, Equatable {
     public let message: String
     public let url: String?
     public let level: CoreAnnouncementLevel
+
+    public init(message: String, url: String?, level: CoreAnnouncementLevel) {
+        self.message = message
+        self.url = url
+        self.level = level
+    }
 }
 
 /// The core's part of the CLIENT-006 headline — `virtue_core::StatusHeadline`
@@ -80,6 +86,9 @@ public struct CoreServiceStatus: Decodable {
     public let isAuthenticated: Bool
     public let isRunning: Bool
     public let accountEmail: String?
+    /// The account's email has not been confirmed (CORE-010). Absent
+    /// otherwise.
+    public let emailUnconfirmed: Bool?
     public let deviceId: String?
     public let deviceName: String?
     public let partnerCount: Int?
@@ -114,6 +123,7 @@ public struct CoreServiceStatus: Decodable {
         case isAuthenticated = "is_authenticated"
         case isRunning = "is_running"
         case accountEmail = "account_email"
+        case emailUnconfirmed = "email_unconfirmed"
         case deviceId = "device_id"
         case deviceName = "device_name"
         case partnerCount = "partner_count"
@@ -135,6 +145,18 @@ public struct CoreServiceStatus: Decodable {
         case monitoringStopped = "monitoring_stopped"
         case monitoringStoppedAtMs = "monitoring_stopped_at_ms"
         case protocolVersion = "protocol_version"
+    }
+
+    /// CLIENT-040: the reminder to confirm the email, shown like a
+    /// warning announcement that links to the web app's Settings page. Nil
+    /// unless signed in with an unconfirmed email.
+    public var emailReminder: CoreAnnouncement? {
+        guard isAuthenticated, emailUnconfirmed == true, let email = accountEmail else {
+            return nil
+        }
+        return CoreAnnouncement(
+            message: "Confirm your email. Open the link we sent to \(email).",
+            url: WebAppLink.url("/settings", status: self).absoluteString, level: .warning)
     }
 
     public static func decode(fromJson json: String) -> CoreServiceStatus? {
