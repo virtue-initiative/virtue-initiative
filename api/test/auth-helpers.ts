@@ -1,17 +1,20 @@
 import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
+import { createEmailToken } from '../src/lib/db';
+import { generateOpaqueToken, hashOpaqueToken } from '../src/lib/tokens';
 import type { Env } from '../src/types/bindings';
 import {
   BASE,
   TEST_TURNSTILE_TOKEN,
-  extractTokenFromDelivery,
-  listEmailDeliveries,
   passwordAuthFor,
   passwordSaltFor,
-  privateKeyFor,
   publicKeyFor,
-  uuidToBytes,
+  privateKeyFor,
   xwingKeysFor,
+  uuidToBytes,
+  signupFieldsFor,
+  listEmailDeliveries,
+  extractTokenFromDelivery,
 } from './helpers';
 
 // Helpers shared by auth-edge-cases.test.ts and device-auth.test.ts. They only use HTTP, plus
@@ -47,27 +50,38 @@ export async function loginCookie(email: string, password = 'password123') {
   return cookieFrom(res)!;
 }
 
-/** Sends POST /signup-request and returns the token from the signup link that was emailed. */
-export async function requestSignupToken(email: string): Promise<string> {
-  const before = (await listEmailDeliveries()).length;
-  const res = await postJson('/signup-request', { email, turnstile_token: TEST_TURNSTILE_TOKEN });
-  if (res.status !== 204) throw new Error(`signup-request failed: ${res.status}`);
-  const delivery = (await listEmailDeliveries()).slice(before).at(-1);
-  const token = delivery && extractTokenFromDelivery(delivery, 'signup_token');
-  if (!token) throw new Error('no signup token delivered');
+/**
+ * Plants a signup link as emailed by an earlier version (API-010), which no endpoint sends any
+ * more, and returns its token.
+ */
+export async function oldSignupLinkToken(email: string): Promise<string> {
+  const token = generateOpaqueToken('signup');
+  const now = Date.now();
+  await createEmailToken(env.DB, {
+    id: crypto.randomUUID(),
+    user_id: null,
+    email: email.toLowerCase(),
+    purpose: 'signup',
+    token_hash: hashOpaqueToken(token),
+    expires_at: now + 60_000,
+    created_at: now,
+  });
   return token;
 }
 
+/** The body of a POST /signup for an emailed link from an earlier version. */
 export async function signupBody(email: string, token: string, extra = {}) {
-  return {
-    verification_token: token,
-    password_auth: await passwordAuthFor('password123'),
-    password_salt: await passwordSaltFor(email),
-    pub_key: await publicKeyFor(email),
-    encrypted_priv_key: privateKeyFor(email),
-    ...(await xwingKeysFor(email)),
+  return { verification_token: token, ...(await signupFieldsFor(email)), ...extra };
+}
+
+/** Sends a one-step POST /signup (API-010). */
+export async function signUp(email: string, extra: Record<string, unknown> = {}) {
+  return postJson('/signup', {
+    email,
+    turnstile_token: TEST_TURNSTILE_TOKEN,
+    ...(await signupFieldsFor(email)),
     ...extra,
-  };
+  });
 }
 
 /**

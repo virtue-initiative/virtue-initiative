@@ -1,14 +1,15 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { env, fetchMock, SELF } from 'cloudflare:test';
 import {
-  authHeaders,
   BASE,
-  batchMetadataForm,
-  clearDB,
+  uuidToBytes,
+  signupAndGetCookie,
+  authHeaders,
   createDeviceForUser,
+  batchMetadataForm,
   listEmailDeliveries,
   markUserEmailVerified,
-  signupAndGetCookie,
+  clearDB,
   uploadBatch,
 } from './helpers';
 
@@ -376,9 +377,9 @@ describe('Main device routes', () => {
     ).toBe(true);
   });
 
-  it('sends deletion notifications to accepted partners even if emails are unverified (API-031)', async () => {
+  it('sends no deletion notification to a partner whose email is not confirmed (API-031, API-077)', async () => {
     const { cookie } = await signupAndGetCookie('delete-device-unverified@example.com');
-    const { cookie: partnerCookie } = await signupAndGetCookie(
+    const { cookie: partnerCookie, userId: partnerId } = await signupAndGetCookie(
       'delete-device-unverified-partner@example.com',
     );
     const device = await createDeviceForUser(
@@ -411,6 +412,10 @@ describe('Main device routes', () => {
     });
     expect(acceptRes.status).toBe(200);
 
+    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
+      .bind(uuidToBytes(partnerId))
+      .run();
+
     const deleteRes = await SELF.fetch(`${BASE}/device/${device.id}`, {
       method: 'DELETE',
       headers: authHeaders(cookie),
@@ -424,7 +429,7 @@ describe('Main device routes', () => {
       deletionEmails.some(
         (delivery) => delivery.recipient_email === 'delete-device-unverified-partner@example.com',
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 

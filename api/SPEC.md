@@ -451,7 +451,7 @@ The server MUST respond **HTTP 400** if the token is invalid or not found. It MU
 
 The server MUST update the user with the new information, mark the email as confirmed, since the link was sent to it, and return **HTTP 204**.
 
-If the email was not confirmed before the reset, whoever created the account may not own the address. The server MUST then also, together with the update, end every web session of the account, delete its devices with their sessions and batches (leaving the files in R2 to expire, as API-021 does), and delete its partnerships in both directions, so that nobody keeps access from before the reset. It MUST NOT do any of this for an account whose email was confirmed.
+A reset MUST NOT remove the account's devices, partnerships or sessions, whether or not the email was confirmed before it.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
@@ -1155,7 +1155,7 @@ When the server sends an email for an email token, it SHOULD tag the message wit
 
 The server MUST NOT send any email to an address that has a permanent bounce. If that email was for an email token, the server MUST instead set that bounce on the token immediately.
 
-The server SHOULD delete an email's bounces when a `signup`, `email_change` or `email_verification` token for that email is consumed, since that proves the address receives mail.
+The server SHOULD delete an email's bounces when a `signup` or `email_change` token for that email is consumed, or when it is confirmed (API-077), since that proves the address receives mail.
 
 ### API-072 `POST /app-store/notifications`
 

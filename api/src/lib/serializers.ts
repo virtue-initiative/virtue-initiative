@@ -13,6 +13,7 @@ export function serializeUser(user: UserRow, featureFlags: string[]) {
     email: user.email,
     email_verified: user.email_verified === 1,
     email_bounced_at: user.email_bounced_at,
+    created_at: user.created_at,
     settings: user.settings,
     ...(user.name ? { name: user.name } : {}),
     ...(user.pub_key ? { pub_key: encodeBase64(user.pub_key) } : {}),

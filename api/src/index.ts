@@ -21,6 +21,7 @@ import { isApiVersionGone, stripApiVersion } from './lib/api-version';
 import { stripApiBasePath } from './lib/base-path';
 import {
   pruneExpiredBatches,
+  pruneExpiredDeviceLinks,
   pruneExpiredDeviceSessions,
   pruneExpiredEmailTokens,
   pruneExpiredLockedPasswords,
@@ -158,6 +159,7 @@ export default {
         ctx.waitUntil(pruneExpiredEmailTokens(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredUserSessions(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredDeviceSessions(env, controller.scheduledTime));
+        ctx.waitUntil(pruneExpiredDeviceLinks(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredLockedPasswords(env, controller.scheduledTime));
         break;
       default:

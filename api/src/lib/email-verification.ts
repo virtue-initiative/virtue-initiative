@@ -1,19 +1,28 @@
 import { Context } from 'hono';
+import { confirmUserEmail, deleteEmailBouncesByEmail } from './db';
 import { sendEmail } from './email';
 import { issueEmailToken } from './email-tokens';
-import { EMAIL_VERIFICATION_TTL_MS } from './email-domain';
-import { HELP_EMAIL, renderEmailVerificationTemplate } from './email/templates';
-import { apiError } from './errors';
+import { EMAIL_CONFIRMATION_TTL_MS } from './email-domain';
+import {
+  renderEmailConfirmationTemplate,
+  renderEmailVerificationTemplate,
+} from './email/templates';
+import { addConfirmedNewsletterSignup, requestLocation } from './newsletter';
 import { Env, Variables } from '../types/bindings';
 
+type Recipient = { id: string; email: string; name?: string | null };
+
+/** Emails the link for an email token; `purpose` is the token's own. */
 export async function sendVerificationEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
-  user: { id: string; email: string; name?: string | null },
+  user: Recipient,
   { id: tokenId, token }: { id: string; token: string },
   purpose: 'email_change' | 'email_verification' = 'email_change',
 ) {
   const verifyUrl = `${c.env.APP_URL}/verify-email?token=${encodeURIComponent(token)}`;
-  const email = renderEmailVerificationTemplate({
+  const render =
+    purpose === 'email_change' ? renderEmailVerificationTemplate : renderEmailConfirmationTemplate;
+  const email = render({
     appName: c.env.APP_NAME,
     appUrl: c.env.APP_URL,
     recipientName: user.name,
@@ -34,28 +43,35 @@ export async function sendVerificationEmail(
   });
 }
 
-/** API-016, API-035: the answer to correct credentials on an unverified account. */
-export async function unverifiedLoginResponse(
+/** API-078: emails an account its confirmation link, which replaces any earlier one. */
+export async function sendConfirmationEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
-  user: { id: string; email: string; name?: string | null },
+  user: Recipient,
 ) {
-  const verificationToken = await issueEmailToken(
+  const token = await issueEmailToken(
     c.env.DB,
     user,
     'email_verification',
-    EMAIL_VERIFICATION_TTL_MS,
+    EMAIL_CONFIRMATION_TTL_MS,
   );
-  const sent = await sendVerificationEmail(c, user, verificationToken, 'email_verification');
-  if (sent.bounce_id) {
-    return apiError(c, {
-      code: 'email_bounced',
-      error: `Email to your address bounced, so we could not send a verification email. Email ${HELP_EMAIL} for help.`,
-      status: 403,
-    });
+  return sendVerificationEmail(c, user, token, 'email_verification');
+}
+
+/**
+ * API-077: `email` was proven to reach the account's owner. Returns false, changing nothing, if
+ * the account has another address by now.
+ */
+export async function confirmEmail(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  userId: string,
+  email: string,
+): Promise<boolean> {
+  const confirmed = await confirmUserEmail(c.env.DB, userId, email);
+  if (!confirmed) return false;
+  // API-056: the address receives mail.
+  await deleteEmailBouncesByEmail(c.env.DB, email);
+  if (confirmed.newsletterPending) {
+    await addConfirmedNewsletterSignup(c.env, email, requestLocation(c.req.raw));
   }
-  return apiError(c, {
-    code: 'email_unverified',
-    error: 'Please verify your email before logging in. A verification email has been sent.',
-    status: 403,
-  });
+  return true;
 }

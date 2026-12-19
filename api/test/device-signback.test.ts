@@ -2,16 +2,16 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fetchMock, SELF } from 'cloudflare:test';
 import {
   BASE,
-  acceptPartnerInvite,
-  authHeaders,
-  batchMetadataForm,
-  clearDB,
-  createDeviceForUser,
-  invitePartner,
-  listEmailDeliveries,
-  markUserEmailVerified,
   passwordAuthFor,
   signupAndGetCookie,
+  authHeaders,
+  createDeviceForUser,
+  batchMetadataForm,
+  listEmailDeliveries,
+  markUserEmailVerified,
+  clearDB,
+  invitePartner,
+  acceptPartnerInvite,
   uploadBatch,
 } from './helpers';
 
@@ -167,22 +167,6 @@ describe('POST /d/device with device_id (API-035)', () => {
 
     await signIn('txn@example.com', { device_id: first.id });
     expect(await stored()).toBeNull();
-  });
-
-  it('does not touch the device for an unverified account', async () => {
-    await signupAndGetCookie('unverified-back@example.com');
-    const device = await createDeviceForUser('unverified-back@example.com');
-    await logout(device.refresh_token);
-    const { env } = await import('cloudflare:test');
-    await env.DB.prepare('UPDATE users SET email_verified = 0').run();
-
-    const result = await signIn('unverified-back@example.com', { device_id: device.id });
-    expect(result.status).toBe(403);
-    const row = await env.DB.prepare('SELECT deleted_at FROM devices').first<{
-      deleted_at: number | null;
-    }>();
-    expect(row?.deleted_at).not.toBeNull();
-    expect(await signedBackInEmails()).toHaveLength(0);
   });
 });
 

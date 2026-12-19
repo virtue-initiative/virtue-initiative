@@ -259,6 +259,52 @@ export function renderEmailVerificationTemplate(input: {
   };
 }
 
+/** API-078: for a new account, whose address may have been typed by someone else. */
+export function renderEmailConfirmationTemplate(input: {
+  appName: string;
+  recipientName?: string | null;
+  verifyUrl: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const notYou =
+    'If it was not you, you can ignore this email. The account will not send alerts or reports to your address unless you confirm it.';
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Confirm your email',
+    textLines: [
+      greeting,
+      '',
+      `Someone signed up for ${appName} with this email address. If it was you, confirm the address by opening this link:`,
+      input.verifyUrl,
+      '',
+      notYou,
+    ],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(
+        `Someone signed up for ${appName} with this email address. If it was you, confirm the address.`,
+      ),
+      actionButton(input.verifyUrl, 'Confirm email'),
+      `<p style="${inlineStyle({
+        margin: '0 0 16px 0',
+        color: EMAIL_COLORS.textMuted,
+        'font-size': '13px',
+        'line-height': '1.5',
+      })}">If the button does not work, open this link: ${themedLink(input.verifyUrl, input.verifyUrl)}</p>`,
+      paragraph(notYou),
+    ],
+  });
+
+  return {
+    subject: `Confirm your ${appName.replace('The', '').trim()} email`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 export function renderPasswordResetTemplate(input: {
   appName: string;
   recipientName?: string | null;
@@ -331,52 +377,6 @@ export function renderPasswordChangedTemplate(input: {
   };
 }
 
-export function renderAccountExistsTemplate(input: {
-  appName: string;
-  recipientName?: string | null;
-  loginUrl: string;
-  forgotPasswordUrl: string;
-  appUrl: string;
-}) {
-  const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
-  const footer = withFooter({
-    appName,
-    appUrl: input.appUrl,
-    headline: 'Someone tried to sign up with your email',
-    textLines: [
-      greeting,
-      '',
-      `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
-      '',
-      `If this was you, log in instead: ${input.loginUrl}`,
-      `Forgot your password? Reset it here: ${input.forgotPasswordUrl}`,
-      '',
-      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
-    ],
-    htmlSections: [
-      paragraph(greeting),
-      paragraph(
-        `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
-      ),
-      actionButton(input.loginUrl, 'Log in'),
-      `<p style="${inlineStyle({
-        margin: '0 0 16px 0',
-        color: EMAIL_COLORS.textMuted,
-        'font-size': '13px',
-        'line-height': '1.5',
-      })}">Forgot your password? ${themedLink(input.forgotPasswordUrl, 'Reset it here')}.</p>`,
-      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
-    ],
-  });
-
-  return {
-    subject: `Someone tried to sign up for ${appName.replace('The', '').trim()} with your email`,
-    text: footer.text,
-    html: footer.html,
-  };
-}
-
 export function renderEmailInUseTemplate(input: {
   appName: string;
   recipientName?: string | null;
@@ -418,18 +418,24 @@ export function renderEmailInUseTemplate(input: {
 export function renderPartnerInviteTemplate(input: {
   ownerName?: string | null;
   ownerEmail: string;
+  // API-077: false when the owner has not shown that the address is theirs.
+  ownerEmailConfirmed: boolean;
   appName: string;
   inviteUrl: string;
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
   const inviter = input.ownerName?.trim() || input.ownerEmail;
+  const warning = input.ownerEmailConfirmed
+    ? null
+    : `The sender gave the address ${input.ownerEmail} but has not confirmed that it is theirs. Check with them before you accept.`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
     headline: `${inviter} invited you`,
     textLines: [
       `You were invited by ${inviter} to be their accountability partner on ${appName}.`,
+      ...(warning ? ['', warning] : []),
       '',
       `Open this invite link to sign in or create an account and accept: ${input.inviteUrl}`,
     ],
@@ -437,6 +443,7 @@ export function renderPartnerInviteTemplate(input: {
       paragraph(
         `You were invited by ${inviter} to be their accountability partner on ${appName}. If you accept, you will be able to review their activity on their devices.`,
       ),
+      ...(warning ? [paragraph(warning)] : []),
       actionButton(input.inviteUrl, 'Accept invitation'),
     ],
   });

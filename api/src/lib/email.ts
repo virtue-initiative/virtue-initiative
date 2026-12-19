@@ -141,6 +141,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   if (
     !input.allowUnverified &&
     input.kind !== 'email_verification' &&
+    input.kind !== 'password_reset' &&
     input.kind !== 'partner_invite' &&
     recipientEmailVerified !== undefined &&
     recipientEmailVerified !== 1

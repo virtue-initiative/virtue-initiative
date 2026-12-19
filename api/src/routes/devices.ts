@@ -3,7 +3,9 @@ import { Hono } from 'hono';
 import { authenticateWebSession } from '../middleware/auth';
 import { validateZ } from '../middleware/validation';
 import {
+  approveDeviceLink,
   deleteDeviceById,
+  findDeviceLinkForUser,
   findOwnedDevice,
   findUserById,
   listDevicesForOwners,
@@ -15,8 +17,9 @@ import { notifyWatchersAboutDnsFilterCheck } from '../lib/dns-filter-alerts';
 import { renderDeviceDeletedTemplate } from '../lib/email/templates';
 import { deleteObject } from '../lib/r2';
 import { Env, Variables } from '../types/bindings';
-import { updateDeviceSchema } from '../../../shared-web/types';
-import { notFound } from '../lib/errors';
+import { updateDeviceSchema, type DeviceLink } from '../../../shared-web/types';
+import { apiError, type ErrorContext, notFound } from '../lib/errors';
+import { normalizeUserCode } from '../lib/device-links';
 
 const devices = new Hono<{ Bindings: Env; Variables: Variables }>();
 const ONLINE_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -41,6 +44,35 @@ devices.get('/', authenticateWebSession(), async (c) => {
           : 'offline',
     })),
   );
+});
+
+function linkNotFound(c: ErrorContext) {
+  return apiError(c, {
+    code: 'link_not_found',
+    error: 'This code is wrong or has expired. Start again on your device to get a new one.',
+    status: 404,
+  });
+}
+
+devices.get('/link/:user_code', authenticateWebSession(), async (c) => {
+  const code = normalizeUserCode(c.req.param('user_code'));
+  const link = await findDeviceLinkForUser(c.env.DB, code, c.get('sub'), Date.now());
+  if (!link) {
+    return linkNotFound(c);
+  }
+  return c.json<DeviceLink>({
+    name: link.device_name,
+    platform: link.platform,
+    approved: link.approved === 1,
+  });
+});
+
+devices.post('/link/:user_code/approve', authenticateWebSession(), async (c) => {
+  const code = normalizeUserCode(c.req.param('user_code'));
+  if (!(await approveDeviceLink(c.env.DB, code, c.get('sub'), Date.now()))) {
+    return linkNotFound(c);
+  }
+  return c.body(null, 204);
 });
 
 devices.patch(

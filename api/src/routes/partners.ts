@@ -29,6 +29,7 @@ import {
   type CreatePartnerResponse,
 } from '../../../shared-web/types';
 import { sendEmail } from '../lib/email';
+import { confirmEmail } from '../lib/email-verification';
 import { serializeWatchers, serializeWatching } from '../lib/serializers';
 import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
@@ -112,6 +113,7 @@ partners.post(
     const inviteEmail = renderPartnerInviteTemplate({
       ownerName: currentUser.name,
       ownerEmail: currentUser.email,
+      ownerEmailConfirmed: currentUser.email_verified === 1,
       appName: c.env.APP_NAME,
       appUrl: c.env.APP_URL,
       inviteUrl: `${c.env.APP_URL}/invite-accept?partner_token=${encodeURIComponent(inviteToken)}`,
@@ -269,6 +271,11 @@ partners.post(
         { id: invite.invite_token_id, user_id: null, purpose: 'partner_invite' },
         Date.now(),
       );
+    }
+
+    // API-025: the token was emailed to this address, so whoever holds it reads mail there.
+    if (currentUser.email_verified !== 1 && currentUser.email === invite.watcher_email) {
+      await confirmEmail(c, userId, currentUser.email);
     }
 
     const owner = await findUserById(c.env.DB, invite.watching_user_id);

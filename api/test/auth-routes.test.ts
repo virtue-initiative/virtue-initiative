@@ -1,23 +1,24 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fetchMock, SELF, env } from 'cloudflare:test';
 import {
-  authHeaders,
   BASE,
   TEST_TURNSTILE_TOKEN,
-  batchMetadataForm,
-  clearDB,
-  createDeviceForUser,
-  extractTokenFromDelivery,
-  latestEmailToken,
-  listEmailDeliveries,
-  markUserEmailVerified,
   passwordAuthFor,
   passwordSaltFor,
-  privateKeyFor,
   publicKeyFor,
-  signupAndGetCookie,
-  uuidToBytes,
+  privateKeyFor,
   xwingKeysFor,
+  uuidToBytes,
+  signupFieldsFor,
+  signupAndGetCookie,
+  authHeaders,
+  createDeviceForUser,
+  batchMetadataForm,
+  listEmailDeliveries,
+  latestEmailToken,
+  markUserEmailVerified,
+  extractTokenFromDelivery,
+  clearDB,
 } from './helpers';
 import { postPasswordReset } from './auth-helpers';
 import { CURRENT_HASH_PARAMS, verifyPasswordAuth } from '../src/lib/password';
@@ -76,18 +77,23 @@ describe('Auth routes', () => {
     expect(unknownBody).toHaveProperty('params');
   });
 
-  it('signup-request sends an email with a signup token, and /signup creates a verified user (API-009, API-010)', async () => {
-    const password_auth = await passwordAuthFor('client-derived-auth');
-    const password_salt = await passwordSaltFor('alice@example.com');
-    const pub_key = await publicKeyFor('alice@example.com');
-    const priv_key = privateKeyFor('alice@example.com');
-
-    const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
+  it('creates an unconfirmed user in one step, stores their keys and emails a confirmation link (API-010, API-078)', async () => {
+    const fields = await signupFieldsFor('alice@example.com');
+    const signupRes = await SELF.fetch(`${BASE}/signup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'alice@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
+      body: JSON.stringify({
+        email: 'alice@example.com',
+        turnstile_token: TEST_TURNSTILE_TOKEN,
+        ...fields,
+        name: 'Alice',
+      }),
     });
-    expect(requestRes.status).toBe(204);
+    expect(signupRes.status).toBe(200);
+    expect(signupRes.headers.get('set-cookie')).toContain('refresh_token=');
+    expect(await signupRes.json()).toMatchObject({
+      user: { email: 'alice@example.com', email_verified: false, name: 'Alice' },
+    });
 
     const deliveries = await listEmailDeliveries();
     expect(deliveries).toHaveLength(1);
@@ -97,211 +103,28 @@ describe('Auth routes', () => {
       status: 'sent',
     });
 
-    const signupToken = await latestEmailToken('signup');
-    expect(signupToken?.email).toBe('alice@example.com');
-    expect(signupToken?.user_id).toBeNull();
-
-    const verificationToken = extractTokenFromDelivery(deliveries[0]!, 'signup_token');
-    expect(verificationToken).toBeTruthy();
-
-    const signupRes = await SELF.fetch(`${BASE}/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        verification_token: verificationToken,
-        password_auth,
-        password_salt,
-        pub_key,
-        encrypted_priv_key: priv_key,
-        ...(await xwingKeysFor('alice@example.com')),
-        name: 'Alice',
-      }),
-    });
-    expect(signupRes.status).toBe(200);
-    expect(signupRes.headers.get('set-cookie')).toContain('refresh_token=');
-
-    const signupBody = (await signupRes.json()) as {
-      user: { id: string; email: string; email_verified: boolean; name?: string };
-    };
-    expect(signupBody.user).toMatchObject({
-      email: 'alice@example.com',
-      email_verified: true,
-      name: 'Alice',
-    });
-
     const storedUser = await env.DB.prepare(
-      'SELECT id, email_verified, password_hash, password_salt, pub_key, encrypted_priv_key FROM users WHERE email = ?',
+      'SELECT id, password_hash, password_salt, pub_key, encrypted_priv_key FROM users WHERE email = ?',
     )
       .bind('alice@example.com')
       .first<{
         id: ArrayBuffer;
-        email_verified: number;
         password_hash: string;
         password_salt: ArrayBuffer;
         pub_key: ArrayBuffer;
         encrypted_priv_key: ArrayBuffer;
       }>();
-    expect(storedUser).toBeTruthy();
-    expect(storedUser?.email_verified).toBe(1);
     expect(new Uint8Array(storedUser!.id)).toHaveLength(16);
     expect(
-      await verifyPasswordAuth(Buffer.from(password_auth, 'base64'), storedUser!.password_hash),
+      await verifyPasswordAuth(
+        Buffer.from(fields.password_auth, 'base64'),
+        storedUser!.password_hash,
+      ),
     ).toBe(true);
-    expect(Buffer.from(storedUser!.password_salt).toString('base64')).toBe(password_salt);
-    expect(Buffer.from(storedUser!.pub_key).toString('base64')).toBe(pub_key);
-    expect(Buffer.from(storedUser!.encrypted_priv_key).toString('base64')).toBe(priv_key);
-
-    const consumedToken = await latestEmailToken('signup');
-    expect(consumedToken?.consumed_at).not.toBeNull();
-  });
-
-  it('rejects signup with invalid or reused verification token (API-010)', async () => {
-    const badRes = await SELF.fetch(`${BASE}/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        verification_token: 'not-a-real-token',
-        password_auth: await passwordAuthFor('pw'),
-        password_salt: await passwordSaltFor('nope@example.com'),
-        pub_key: await publicKeyFor('nope@example.com'),
-        encrypted_priv_key: privateKeyFor('nope@example.com'),
-        ...(await xwingKeysFor('nope@example.com')),
-      }),
-    });
-    expect(badRes.status).toBe(400);
-  });
-
-  it('signup-request for an existing account looks identical to a fresh request but notifies the owner instead (API-009)', async () => {
-    await signupAndGetCookie('taken@example.com', 'pw');
-
-    const tokenCountBefore = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM email_tokens WHERE purpose = 'signup' AND email = ?",
-    )
-      .bind('taken@example.com')
-      .first<{ count: number }>();
-
-    const res = await SELF.fetch(`${BASE}/signup-request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'taken@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
-    });
-    expect(res.status).toBe(204);
-
-    const deliveries = await listEmailDeliveries();
-    const notice = deliveries.find((delivery) => delivery.kind === 'account_exists_notice');
-    expect(notice).toMatchObject({
-      recipient_email: 'taken@example.com',
-      status: 'sent',
-    });
-
-    // No new signup token should have been issued for the already-owned email.
-    const tokenCountAfter = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM email_tokens WHERE purpose = 'signup' AND email = ?",
-    )
-      .bind('taken@example.com')
-      .first<{ count: number }>();
-    expect(tokenCountAfter?.count).toBe(tokenCountBefore?.count);
-  });
-
-  it('signup consumes the token and does not leak account existence on a token-redemption race (API-010)', async () => {
-    const password_auth = await passwordAuthFor('client-derived-auth');
-    const password_salt = await passwordSaltFor('racer@example.com');
-    const pub_key = await publicKeyFor('racer@example.com');
-    const priv_key = privateKeyFor('racer@example.com');
-
-    const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'racer@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
-    });
-    expect(requestRes.status).toBe(204);
-
-    const deliveries = await listEmailDeliveries();
-    const signupDelivery = deliveries.find(
-      (delivery) =>
-        delivery.kind === 'email_verification' && delivery.recipient_email === 'racer@example.com',
-    );
-    const verificationToken = extractTokenFromDelivery(signupDelivery!, 'signup_token');
-
-    // Someone else claims the email in the window between /signup-request and /signup.
-    await signupAndGetCookie('racer@example.com', 'someone-else');
-
-    const signupRes = await SELF.fetch(`${BASE}/signup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        verification_token: verificationToken,
-        password_auth,
-        password_salt,
-        pub_key,
-        encrypted_priv_key: priv_key,
-        ...(await xwingKeysFor('racer@example.com')),
-      }),
-    });
-    expect(signupRes.status).toBe(400);
-    expect(await signupRes.json()).toEqual({
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-    });
-
-    const consumedToken = await latestEmailToken('signup');
-    expect(consumedToken?.consumed_at).not.toBeNull();
-  });
-
-  it('signup/validate resolves the email for a pending signup token (API-011)', async () => {
-    const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'pending@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
-    });
-    expect(requestRes.status).toBe(204);
-
-    const deliveries = await listEmailDeliveries();
-    const verificationToken = extractTokenFromDelivery(deliveries[0]!, 'signup_token');
-
-    const validateRes = await SELF.fetch(`${BASE}/signup/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: verificationToken }),
-    });
-    expect(validateRes.status).toBe(200);
-    expect(await validateRes.json()).toEqual({ email: 'pending@example.com' });
-  });
-
-  it('signup/validate rejects an invalid, expired, or already-claimed token (API-011)', async () => {
-    const badRes = await SELF.fetch(`${BASE}/signup/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: 'not-a-real-token' }),
-    });
-    expect(badRes.status).toBe(400);
-    expect(await badRes.json()).toEqual({
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-    });
-
-    const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'claimed@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
-    });
-    expect(requestRes.status).toBe(204);
-    const deliveries = await listEmailDeliveries();
-    const verificationToken = extractTokenFromDelivery(deliveries[0]!, 'signup_token');
-
-    // Someone else claims the email in the window between /signup-request and /signup/validate.
-    await signupAndGetCookie('claimed@example.com', 'someone-else');
-
-    const claimedRes = await SELF.fetch(`${BASE}/signup/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: verificationToken }),
-    });
-    expect(claimedRes.status).toBe(400);
-    expect(await claimedRes.json()).toEqual({
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-    });
+    const base64 = (value: ArrayBuffer) => Buffer.from(value).toString('base64');
+    expect(base64(storedUser!.password_salt)).toBe(fields.password_salt);
+    expect(base64(storedUser!.pub_key)).toBe(fields.pub_key);
+    expect(base64(storedUser!.encrypted_priv_key)).toBe(fields.encrypted_priv_key);
   });
 
   it('logs in with password_auth and sets a refresh cookie (API-016)', async () => {
@@ -327,65 +150,6 @@ describe('Auth routes', () => {
       }),
     });
     expect(badLoginRes.status).toBe(401);
-  });
-
-  it('sends a reverification email and 403s when logging into an unverified account, and the emailed token verifies it (API-016, API-017)', async () => {
-    const { userId } = await signupAndGetCookie('unverified-login@example.com', 'pw');
-    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-      .bind(uuidToBytes(userId))
-      .run();
-
-    const loginRes = await SELF.fetch(`${BASE}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'unverified-login@example.com',
-        password_auth: await passwordAuthFor('pw'),
-      }),
-    });
-    expect(loginRes.status).toBe(403);
-    expect(await loginRes.json()).toEqual({
-      code: 'email_unverified',
-      error: 'Please verify your email before logging in. A verification email has been sent.',
-    });
-
-    const deliveries = await listEmailDeliveries();
-    // The signup flow earlier in this test already sent one `email_verification`-kind
-    // delivery (the initial signup link); this login attempt sends a second one, so take
-    // the most recent match rather than the first.
-    const verifyDelivery = [...deliveries]
-      .reverse()
-      .find(
-        (delivery) =>
-          delivery.kind === 'email_verification' &&
-          delivery.recipient_email === 'unverified-login@example.com',
-      );
-    expect(verifyDelivery).toBeTruthy();
-    const verificationToken = extractTokenFromDelivery(verifyDelivery!, 'token');
-    expect(verificationToken).toBeTruthy();
-
-    const verifyRes = await SELF.fetch(`${BASE}/email-verification/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: verificationToken }),
-    });
-    expect(verifyRes.status).toBe(200);
-    expect(await verifyRes.json()).toEqual({
-      ok: true,
-      email: 'unverified-login@example.com',
-      purpose: 'email_verification',
-    });
-    expect(verifyRes.headers.get('set-cookie')).toContain('refresh_token=');
-
-    const nowVerifiedLoginRes = await SELF.fetch(`${BASE}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'unverified-login@example.com',
-        password_auth: await passwordAuthFor('pw'),
-      }),
-    });
-    expect(nowVerifiedLoginRes.status).toBe(204);
   });
 
   it('stores the timezone sent at signup and falls back to UTC when it is missing or invalid (API-010)', async () => {

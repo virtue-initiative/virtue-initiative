@@ -18,6 +18,10 @@ function parseFlagOverrides(json: string | null): Map<string, boolean> {
   }
 }
 
+// Account settings the API never returns, kept in the same JSON column: whether a signup
+// asked for the newsletter and is waiting for its email to be confirmed (API-010).
+const NEWSLETTER_PENDING = 'newsletter_pending';
+
 function parseUserSettings(json: string | null): { email_frequency: string; timezone: string } {
   try {
     const parsed = JSON.parse(json ?? '{}') as Record<string, unknown>;
@@ -185,6 +189,7 @@ export async function findUserById(db: D1Database, userId: string) {
     name: string | null;
     email_verified: number;
     email_bounced_at: number | null;
+    created_at: number;
     settings: string;
     pub_key: ArrayBuffer | null;
     encrypted_priv_key: ArrayBuffer | null;
@@ -195,7 +200,7 @@ export async function findUserById(db: D1Database, userId: string) {
   }>(
     db
       .prepare(
-        `SELECT id, email, name, email_verified, email_bounced_at, settings,
+        `SELECT id, email, name, email_verified, email_bounced_at, created_at, settings,
                 pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key,
                 feature_flags, dns_filter_domain
          FROM users
@@ -326,16 +331,18 @@ export async function createUser(
     encrypted_xwing_priv_key: ArrayBuffer;
     name?: string;
     email_verified?: boolean;
+    newsletter_pending?: boolean;
     timezone?: string;
   },
 ) {
-  return db
+  const result = await db
     .prepare(
       `INSERT INTO users (
         id, email, password_hash, password_salt, password_params_version,
         name, email_verified, settings,
         pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (email) DO NOTHING`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -345,7 +352,11 @@ export async function createUser(
       input.passwordParamsVersion,
       input.name ?? null,
       input.email_verified ? 1 : 0,
-      JSON.stringify({ email_frequency: 'weekly', timezone: input.timezone ?? 'UTC' }),
+      JSON.stringify({
+        email_frequency: 'weekly',
+        timezone: input.timezone ?? 'UTC',
+        ...(input.newsletter_pending ? { [NEWSLETTER_PENDING]: true } : {}),
+      }),
       input.pub_key,
       input.encrypted_priv_key,
       input.xwing_pub_key,
@@ -353,6 +364,32 @@ export async function createUser(
       Date.now(),
     )
     .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-077: marks the account's email as confirmed, as long as it is still the address that was
+ * proven. Returns null if it is not, and otherwise whether its signup asked for the newsletter
+ * and has been waiting for this (API-010), which is true only once.
+ */
+export async function confirmUserEmail(db: D1Database, userId: string, email: string) {
+  const id = uuidToBytes(userId);
+  const [pending, updated] = await db.batch<{ pending: number | null }>([
+    db
+      .prepare(
+        `SELECT json_extract(settings, '$.${NEWSLETTER_PENDING}') AS pending FROM users WHERE id = ?`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        `UPDATE users SET email_verified = 1, email_bounced_at = NULL,
+                settings = json_remove(settings, '$.${NEWSLETTER_PENDING}')
+         WHERE id = ? AND email = ?`,
+      )
+      .bind(id, email),
+  ]);
+  if (updated.meta.changes === 0) return null;
+  return { newsletterPending: pending.results[0]?.pending === 1 };
 }
 
 export async function updateUser(
@@ -944,6 +981,104 @@ export async function deleteExpiredEmailTokensChunk(db: D1Database, cutoff: numb
   return result.meta.changes;
 }
 
+export async function createDeviceLink(
+  db: D1Database,
+  input: {
+    id: string;
+    device_code_hash: string;
+    user_code: string;
+    device_name: string;
+    platform: string;
+    expires_at: number;
+    created_at: number;
+  },
+) {
+  return db
+    .prepare(
+      `INSERT INTO device_links
+         (id, device_code_hash, user_code, device_name, platform, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      uuidToBytes(input.id),
+      input.device_code_hash,
+      input.user_code,
+      input.device_name,
+      input.platform,
+      input.expires_at,
+      input.created_at,
+    )
+    .run();
+}
+
+/** API-081: an unexpired link that nobody else has approved. */
+export async function findDeviceLinkForUser(
+  db: D1Database,
+  userCode: string,
+  userId: string,
+  now: number,
+) {
+  return db
+    .prepare(
+      `SELECT device_name, platform, approved_by IS NOT NULL AS approved FROM device_links
+       WHERE user_code = ? AND expires_at > ? AND (approved_by IS NULL OR approved_by = ?)`,
+    )
+    .bind(userCode, now, uuidToBytes(userId))
+    .first<{ device_name: string; platform: string; approved: number }>();
+}
+
+/** API-082: one statement, so two accounts can't both approve a link. False if it can't be. */
+export async function approveDeviceLink(
+  db: D1Database,
+  userCode: string,
+  userId: string,
+  now: number,
+) {
+  const result = await db
+    .prepare(
+      `UPDATE device_links SET approved_by = ?1
+       WHERE user_code = ?2 AND expires_at > ?3 AND (approved_by IS NULL OR approved_by = ?1)`,
+    )
+    .bind(uuidToBytes(userId), userCode, now)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-035: takes an approved link, so that it registers one device at most. Returns who approved
+ * it, `pending` while nobody has, or null when there is no such unexpired link.
+ */
+export async function takeDeviceLink(db: D1Database, deviceCodeHash: string, now: number) {
+  const taken = await firstWithUuidFields<{ approved_by: string }>(
+    db
+      .prepare(
+        `DELETE FROM device_links
+         WHERE device_code_hash = ? AND expires_at > ? AND approved_by IS NOT NULL
+         RETURNING approved_by`,
+      )
+      .bind(deviceCodeHash, now),
+    ['approved_by'],
+  );
+  if (taken) return { approvedBy: taken.approved_by };
+  const waiting = await db
+    .prepare('SELECT 1 FROM device_links WHERE device_code_hash = ? AND expires_at > ?')
+    .bind(deviceCodeHash, now)
+    .first();
+  return waiting ? ('pending' as const) : null;
+}
+
+export async function deleteExpiredDeviceLinksChunk(db: D1Database, cutoff: number, limit: number) {
+  const result = await db
+    .prepare(
+      `DELETE FROM device_links WHERE id IN (
+         SELECT id FROM device_links WHERE expires_at < ? ORDER BY expires_at ASC LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+  return result.meta.changes;
+}
+
 export async function deleteExpiredUserSessionsChunk(
   db: D1Database,
   cutoff: number,
@@ -1261,16 +1396,20 @@ type AccessRecipientRow = {
   xwing_pub_key: ArrayBuffer | null;
 };
 
-// Also returns the owner's flag overrides (API-061) and DNS check domain (CORE-029),
-// since the owner's row is already being read here for their public key.
+// Also returns the owner's flag overrides (API-061), DNS check domain (CORE-029) and
+// whether their email is confirmed (API-077), since the owner's row is already being read here for their public key.
 export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId: string) {
   const [owner, partners] = await Promise.all([
     firstWithUuidFields<
-      AccessRecipientRow & { feature_flags: string; dns_filter_domain: string | null }
+      AccessRecipientRow & {
+        feature_flags: string;
+        dns_filter_domain: string | null;
+        email_verified: number;
+      }
     >(
       db
         .prepare(
-          'SELECT id, pub_key, xwing_pub_key, feature_flags, dns_filter_domain FROM users WHERE id = ?',
+          'SELECT id, pub_key, xwing_pub_key, feature_flags, dns_filter_domain, email_verified FROM users WHERE id = ?',
         )
         .bind(uuidToBytes(ownerId)),
       ['id'],
@@ -1295,6 +1434,7 @@ export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId:
     ],
     ownerFlagOverrides: parseFlagOverrides(owner?.feature_flags ?? null),
     ownerDnsFilterDomain: owner?.dns_filter_domain ?? null,
+    ownerEmailVerified: owner?.email_verified === 1,
   };
 }
 
