@@ -267,7 +267,7 @@ private struct SignInForm: View {
         // description in step with WhatVirtueMonitorsView.
         .alert("Allow Virtue to monitor Safari?", isPresented: $showSignInConsent) {
             Button("Cancel", role: .cancel) {}
-            Button(creatingAccount ? "Agree and Create Account" : "Agree and Sign In") {
+            Button("Agree and Continue") {
                 coordinator.signIn(createAccount: creatingAccount)
             }
         } message: {

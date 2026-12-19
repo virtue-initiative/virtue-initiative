@@ -44,7 +44,9 @@ describe('Sign in a device (WEB-076)', () => {
     open('?code=BCDF-GHJK');
     expect(await screen.findByRole('heading', { name: 'Sign in Work Laptop?' })).toBeVisible();
     expect(screen.getByText(/This Windows device/)).toHaveTextContent(TEST_USER.email);
-    expect(screen.getByText(/Only continue if you have this device/)).toBeVisible();
+    expect(screen.getByText(/Only continue if you have this device/)).toHaveTextContent(
+      'Check that your device shows the code BCDF-GHJK.',
+    );
     expect(approvals).toEqual([]);
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Sign in this device' }));
@@ -78,6 +80,7 @@ describe('Sign in a device (WEB-076)', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('heading', { name: 'Sign in Work Laptop?' })).toBeVisible();
     expect(window.location.search).toBe('?code=bcdfghjk');
+    expect(screen.getByText('BCDF-GHJK')).toBeVisible();
   });
 
   it('says a wrong code is wrong and offers the field again (WEB-076)', async () => {

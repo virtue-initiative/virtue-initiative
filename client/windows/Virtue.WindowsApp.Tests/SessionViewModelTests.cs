@@ -210,6 +210,38 @@ public sealed class SessionViewModelTests
         Assert.False(viewModel.LoggedIn);
     }
 
+    // CLIENT-004: a cancelled sign-in that goes through anyway leaves nothing for a newer one to do.
+    [Fact]
+    public async Task SignInAsync_DropsALinkThatStartedBeforeACancelledOneWentThrough()
+    {
+        using var finish = new ManualResetEventSlim();
+        using var start = new ManualResetEventSlim();
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+        var pages = 0;
+        viewModel.OpenPageRequested += (_, _) => pages++;
+
+        var first = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        fakeClient.BeforeFinishLink = finish.Wait;
+        viewModel.CheckLinkNow();
+        await UntilAsync(() => fakeClient.LastFinishLink is not null);
+        viewModel.CancelSignIn();
+
+        fakeClient.BeforeStartLink = start.Wait;
+        var second = viewModel.SignInAsync(createAccount: false);
+        viewModel.AdvancedExpanded = true;
+        finish.Set();
+        // The first sign-in closes Advanced once it has gone through.
+        await UntilAsync(() => !viewModel.AdvancedExpanded);
+        start.Set();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(viewModel.LoggedIn);
+        Assert.Null(viewModel.PendingLink);
+        Assert.Equal(1, pages);
+    }
+
     // CLIENT-004: an expired link returns to the signed-out view with the core's message.
     [Fact]
     public async Task SignInAsync_EndsWhenTheLinkExpires()
@@ -1322,8 +1354,14 @@ public sealed class SessionViewModelTests
         /// <summary>What each <see cref="FinishLink"/> throws, in order, before one succeeds.</summary>
         public Queue<Exception> FinishErrors { get; set; } = new();
 
+        /// <summary>Runs inside a call, to hold it up.</summary>
+        public Action? BeforeStartLink { get; set; }
+
+        public Action? BeforeFinishLink { get; set; }
+
         public DeviceLinkPayload StartLink(string deviceName, string? server = null)
         {
+            BeforeStartLink?.Invoke();
             LastStartLink = (deviceName, server);
             return StartLinkError is null ? Link : throw StartLinkError;
         }
@@ -1331,6 +1369,7 @@ public sealed class SessionViewModelTests
         public void FinishLink(string deviceCode, string deviceName, string? server = null)
         {
             LastFinishLink = (deviceCode, deviceName, server);
+            BeforeFinishLink?.Invoke();
             if (FinishErrors.TryDequeue(out var error))
             {
                 throw error;

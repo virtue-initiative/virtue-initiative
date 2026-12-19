@@ -394,10 +394,23 @@ impl ApiTransport for HttpApiClient {
             poll_interval_seconds: u64,
         }
 
-        let response: StartLinkResponse = self.expect_json(
-            self.post(api_base_url, "/d/link", None)
-                .send_json(StartLinkRequest { name, platform })?,
-        )?;
+        let response: StartLinkResponse = self
+            .expect_json(
+                self.post(api_base_url, "/d/link", None)
+                    .send_json(StartLinkRequest { name, platform })?,
+            )
+            .map_err(|mut err| {
+                // CORE-036: a server from before device links doesn't know the route.
+                if let CoreError::HttpStatus {
+                    status: 404,
+                    message,
+                    ..
+                } = &mut err
+                {
+                    *message = SERVER_TOO_OLD.to_string();
+                }
+                err
+            })?;
 
         let base = api_base_url.unwrap_or(&self.base_url);
         for url in [
@@ -891,6 +904,10 @@ const NOT_SENTENCES: [&str; 3] = ["Bad Request", "Unauthorized", "Not found"];
 /// How much of a body without a code is kept as details: enough to tell a
 /// proxy's page from a server's, without logging a whole HTML page.
 const MAX_BODY_DETAILS: usize = 1_000;
+
+/// CORE-036: the message for a server from before device links.
+const SERVER_TOO_OLD: &str =
+    "This server is too old for this version of Virtue. Update the server and try again.";
 
 /// The error for a non-2xx reply (CORE-026): the server's code and message
 /// when the body has both, or else `server_error` with a generic sentence and
@@ -1411,6 +1428,22 @@ mod tests {
             assert_eq!(err.code(), "bad_server_reply", "{address}");
             server.join().unwrap();
         }
+    }
+
+    // CORE-036: a server from before device links is named as the problem.
+    #[test]
+    fn a_server_without_device_links_is_called_too_old() {
+        let not_found = r#"{"code":"not_found","error":"We couldn't find that."}"#;
+        let (url, server) = serve_replies(vec![("404 Not Found", not_found.to_string())]);
+        let err = client()
+            .start_device_link(Some(&url), "d", "p")
+            .unwrap_err();
+        assert_eq!(err.code(), "not_found");
+        assert_eq!(
+            err.message(),
+            "This server is too old for this version of Virtue. Update the server and try again."
+        );
+        server.join().unwrap();
     }
 
     // CORE-036: plain http is only for a server reached over http.

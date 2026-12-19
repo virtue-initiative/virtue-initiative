@@ -41,6 +41,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private bool _hasLoadedStatus;
     private DeviceLinkPayload? _pendingLink;
     private string? _linkPage;
+    /// <summary>How many sign-ins have gone through.</summary>
+    private int _signIns;
     private TaskCompletionSource _askNow = new();
     private string? _transitionMessage;
     private string? _errorText;
@@ -532,10 +534,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             : DeviceNameInput.Trim();
 
         DeviceLinkPayload? link = null;
+        var signInsAtStart = _signIns;
         await RunBusyAsync(
             async () => link = await Task.Run(() => _interopClient.StartLink(deviceName, server)),
             StartingSignIn);
-        if (link is null)
+        // A cancelled sign-in may have gone through meanwhile. The device is then signed in, so
+        // this link has nothing to do.
+        if (link is null || _signIns != signInsAtStart)
         {
             return;
         }
@@ -604,6 +609,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         }
 
         // Even if the user cancelled while asking, the device is signed in now.
+        _signIns++;
         PendingLink = null;
         ErrorText = null;
         // The next sign-in starts open only for a custom server (CLIENT-034).

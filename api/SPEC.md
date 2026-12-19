@@ -304,8 +304,7 @@ An account is created before its email is confirmed, and confirming MUST NOT be 
 Until then, nobody has shown that the account's owner reads mail at that address, so it may be a typo or someone else's address. The server therefore:
 
 - MUST NOT send the account any email except a confirmation email and a password reset. Mail that does not come from the account, namely a partner invite, a newsletter confirmation (API-058) and the reply to a bug report (API-042), is not affected;
-- MUST say in a partner invite (API-023) from an unconfirmed account that its email has not been confirmed;
-- MUST clear the account when its password is reset, as API-014 describes, so that the address's real owner can take it over.
+- MUST say in a partner invite (API-023) from an unconfirmed account that its email has not been confirmed.
 
 An unconfirmed account MUST NOT expire, since that would delete the logs of someone who only missed an email.
 

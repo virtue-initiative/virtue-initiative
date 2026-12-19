@@ -22,6 +22,13 @@ without building your own.
 - The hash server and web app the API points to. The apps get the hash
   server's address from the API, so there is nothing else to enter.
 
+:::release{version="0.1.12"}
+
+- Version 0.1.12 or later of the server and web app. Apps from 0.1.12 on cannot
+  sign in to an older server.
+
+:::
+
 See the [API README](https://github.com/virtue-initiative/virtue-initiative/blob/main/api/README.md)
 for how to deploy the API.
 

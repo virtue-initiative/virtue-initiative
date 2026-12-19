@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SELF } from 'cloudflare:test';
-import { postPasswordReset } from './auth-helpers';
-import { BASE, clearDB, createDeviceForUser, signupAndGetCookie } from './helpers';
+import { cookieOnly, postPasswordReset } from './auth-helpers';
+import {
+  BASE,
+  clearDB,
+  createDeviceForUser,
+  markUserEmailVerified,
+  signupAndGetCookie,
+} from './helpers';
 
 beforeEach(clearDB);
+
+const postFrom = (ip: string, path: string, body: unknown, headers: Record<string, string> = {}) =>
+  SELF.fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...headers },
+    body: JSON.stringify(body),
+  });
 
 describe('Per-device rate limiting (API-034)', () => {
   it('returns 429 once a device exceeds the configured request rate', async () => {
@@ -95,11 +108,25 @@ describe('Per-IP rate limiting of the account lookup routes (API-012, API-015)',
   // Fires 130 for the reason given in the per-device test above.
   it.each([
     ['POST /password-reset', (ip: string) => postPasswordReset('nobody@example.com', {}, ip), 204],
+    [
+      'POST /d/link (API-080)',
+      (ip: string) => postFrom(ip, '/d/link', { name: 'Desk', platform: 'linux' }),
+      200,
+    ],
+    [
+      'POST /email-verification/send (API-078)',
+      (ip: string, cookie: string) =>
+        postFrom(ip, '/email-verification/send', {}, cookieOnly(cookie)),
+      204,
+    ],
   ] as const)(
     '%s answers 429 once one IP exceeds the rate, without limiting other IPs',
     async (name, send, okStatus) => {
+      // Confirmed, so that a request for another confirmation email sends none.
+      const { cookie, userId } = await signupAndGetCookie('limited@example.com');
+      await markUserEmailVerified(userId);
       const ip = `limited-${name}`;
-      const responses = await Promise.all(Array.from({ length: 130 }, () => send(ip)));
+      const responses = await Promise.all(Array.from({ length: 130 }, () => send(ip, cookie)));
       const statuses = responses.map((res: Response) => res.status);
       expect(statuses).toContain(okStatus);
       expect(statuses).toContain(429);
@@ -110,7 +137,7 @@ describe('Per-IP rate limiting of the account lookup routes (API-012, API-015)',
         error: 'Too many requests. Wait a moment and try again.',
       });
 
-      expect((await send(`other-${name}`)).status).toBe(okStatus);
+      expect((await send(`other-${name}`, cookie)).status).toBe(okStatus);
     },
     20000,
   );

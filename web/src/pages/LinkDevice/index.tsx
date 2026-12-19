@@ -24,6 +24,14 @@ type LinkState =
   | { status: 'ask'; name: string; platform: string }
   | { status: 'done'; name: string };
 
+/** The code as devices show it, whichever way it was typed. */
+function displayCode(code: string) {
+  return code
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .replace(/^(.{4})(.+)$/, '$1-$2');
+}
+
 /** WEB-076: signs in the device that shows this code. */
 export function LinkDevice() {
   useDocumentTitle('Sign in a device');
@@ -122,7 +130,10 @@ export function LinkDevice() {
               <strong>{user?.email ?? 'your account'}</strong>, and its activity will be shared with
               your partners.
             </p>
-            <p>Only continue if you have this device and just started signing in on it.</p>
+            <p>
+              Check that your device shows the code <strong>{displayCode(code)}</strong>. Only
+              continue if you have this device and just started signing in on it.
+            </p>
             {approveError && <Alert variant="error">{approveError}</Alert>}
             <Button
               variant="primary"

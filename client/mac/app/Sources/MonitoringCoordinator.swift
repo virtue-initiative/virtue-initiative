@@ -199,10 +199,16 @@ final class MonitoringCoordinator: ObservableObject {
 
         loginError = nil
         isSigningIn = true
+        let idAtStart = linkID
         Task {
             let reply = await Task.detached(priority: .userInitiated) {
                 NativeBridge.startLink(deviceName: resolvedDeviceName, server: server)
             }.value
+            // A cancelled sign-in went through meanwhile, so the device is
+            // signed in and this link has nothing to do.
+            guard linkID == idAtStart else {
+                return
+            }
             // CLIENT-004: the core's sentence as it is, whatever went wrong.
             guard case .linkStarted(let link) = reply else {
                 isSigningIn = false

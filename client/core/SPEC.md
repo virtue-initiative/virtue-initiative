@@ -191,7 +191,7 @@ A device signs in by way of a link that the user approves in a browser (API-079)
 
 `start_link(device_name?, server?) -> { device_code, user_code, link_url, signup_url, enter_url, expires_at_ms, poll_interval_seconds }`
 
-MUST resolve `server` as `login` does, and ask that server for a link (API-080) in the name the device would register with. It MUST change no state, so the app keeps `device_code` and passes it back. A URL in the reply that is not `https`, or `http` for a server reached over `http` (CORE-028), MUST fail with `bad_server_reply`, since the app will open it.
+MUST resolve `server` as `login` does, and ask that server for a link (API-080) in the name the device would register with. It MUST change no state, so the app keeps `device_code` and passes it back. A URL in the reply that is not `https`, or `http` for a server reached over `http` (CORE-028), MUST fail with `bad_server_reply`, since the app will open it. A server from before device links answers 404, which MUST fail with the server's code and the message "This server is too old for this version of Virtue. Update the server and try again."
 
 `finish_link(device_code, device_name?, server?, app_transaction_id?) -> device_id`
 

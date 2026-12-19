@@ -74,6 +74,9 @@ private object Session {
     /** The sign-in the user is finishing in the browser, or null (CLIENT-004). */
     var attempt: LinkAttempt? = null
 
+    /** How many sign-ins have gone through, so a start in flight can tell that one did meanwhile. */
+    var signIns = 0
+
     /** Shown in the waiting view when nothing could open the page. */
     var linkNotice: String? = null
 
@@ -737,9 +740,13 @@ class MainActivity : AppCompatActivity() {
         signInButtons.forEach { it.isEnabled = false }
         signInButtons.firstOrNull()?.text = getString(R.string.btn_signing_in)
         val app = applicationContext
+        val signInsAtStart = Session.signIns
         Session.scope.launch {
             val reply = withContext(Dispatchers.IO) { NativeBridge.startLink(deviceName, server) }
             Session.startingLink = false
+            // A cancelled sign-in went through meanwhile, so the device is signed in and this link
+            // has nothing to do.
+            if (Session.signIns != signInsAtStart) return@launch
             val link = if (reply.kind == "LinkStarted") PendingLink.fromReplyBody(reply.body) else null
             if (link == null) {
                 // CLIENT-004: the core's sentence as it is; the native layer
@@ -1592,6 +1599,7 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
     }
     if (Session.attempt === attempt) Session.attempt = null
     if (step == LinkStep.SignedIn) {
+        Session.signIns++
         // Cancel came too late to stop this one, so a sign-in started since has nothing to do.
         Session.attempt?.cancelled = true
         Session.attempt = null

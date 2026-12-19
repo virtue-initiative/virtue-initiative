@@ -214,6 +214,7 @@ final class MonitoringCoordinator: ObservableObject {
         let configDirPath = configDir.path
         let dataDirPath = dataDir.path
         let details = platformDetails()
+        let idAtStart = linkID
 
         Task { @MainActor in
             // Only the Virtue Initiative server gets Apple's RESCIND_CONSENT
@@ -235,6 +236,11 @@ final class MonitoringCoordinator: ObservableObject {
                 }
                 return NativeBridge.startLink(deviceName: resolvedDeviceName, server: server)
             }.value
+            // A cancelled sign-in went through meanwhile, so the device is
+            // signed in and this link has nothing to do.
+            guard linkID == idAtStart else {
+                return
+            }
             // CLIENT-004: the core's sentence as it is; its code and details
             // are in the log.
             guard case .linkStarted(let link) = reply else {
