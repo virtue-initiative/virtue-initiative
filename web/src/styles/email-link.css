@@ -28,6 +28,10 @@
   flex: 1;
 }
 
+.email-link-code {
+  white-space: nowrap;
+}
+
 .email-link-form {
   display: flex;
   flex-direction: column;

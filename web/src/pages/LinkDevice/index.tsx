@@ -131,8 +131,9 @@ export function LinkDevice() {
               your partners.
             </p>
             <p>
-              Check that your device shows the code <strong>{displayCode(code)}</strong>. Only
-              continue if you have this device and just started signing in on it.
+              Check that your device shows the code{' '}
+              <strong class="email-link-code">{displayCode(code)}</strong>. Only continue if you
+              have this device and just started signing in on it.
             </p>
             {approveError && <Alert variant="error">{approveError}</Alert>}
             <Button

@@ -1245,10 +1245,7 @@ fn build_send_kind(args: &SendLogArgs) -> Result<UploadKind> {
     }
 }
 
-/// Current UTC time in milliseconds — used as the `utc_ms` for dev-triggered
-/// `system_login`/`system_logout` events, which have no real login/logout
-/// to report.
-#[cfg(debug_assertions)]
+/// Current UTC time in milliseconds.
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
