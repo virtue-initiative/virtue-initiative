@@ -39,10 +39,9 @@ final class CoreServiceStatusTests: XCTestCase {
         XCTAssertEqual(
             reminder?.message, "Confirm your email. Open the link we sent to ada@example.org.")
         XCTAssertEqual(reminder?.url, "https://app.virtueinitiative.org/settings")
-        XCTAssertEqual(
-            decode(extra + ",\"email_unconfirmed\":true,\"web_app_url\":\"https://app.example.org\"")?
-                .emailReminder?.url,
-            "https://app.example.org/settings")
+        let selfHosted =
+            extra + ",\"email_unconfirmed\":true,\"web_app_url\":\"https://app.example.org\""
+        XCTAssertEqual(decode(selfHosted)?.emailReminder?.url, "https://app.example.org/settings")
     }
 
     // CORE-010, CLIENT-034: the server to offer at sign-in decodes from status
