@@ -129,6 +129,11 @@ private struct HomeView: View {
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     focus { proxy.scrollTo(Self.topID, anchor: .top) }
+                    // CLIENT-040: on every signed-in state, setup included. Not
+                    // dismissible, and it changes nothing else.
+                    if let reminder = coordinator.coreStatus?.emailReminder {
+                        AnnouncementBanner(reminder)
+                    }
                     LegalLinks()
                 }
                 .padding(.horizontal, 20)
@@ -364,13 +369,6 @@ private struct StatusFocus: View {
             }
             .frame(maxWidth: 300)
             .padding(.top, 8)
-
-            // CLIENT-040: not dismissible, and it changes nothing else.
-            if let reminder = coordinator.coreStatus?.emailReminder {
-                AnnouncementBanner(reminder)
-                    .frame(maxWidth: 300)
-                    .padding(.top, 6)
-            }
 
             // CLIENT-033: below the main actions, while signed in.
             if let announcement = coordinator.coreStatus?.announcement {

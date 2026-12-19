@@ -267,6 +267,11 @@ final class MonitoringCoordinator: ObservableObject {
                 if server == nil { advancedExpanded = false }
                 await refreshSessionState()
                 NSApp.activate(ignoringOtherApps: true)
+                // macOS may refuse to activate an app whose user is in
+                // another one, but still lets its own window come forward.
+                NSApp.windows.first {
+                    $0.identifier?.rawValue.hasPrefix(Self.mainWindowID) == true
+                }?.orderFrontRegardless()
                 didSignIn.send()
             case .end(let message):
                 if id == linkID {
