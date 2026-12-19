@@ -27,6 +27,12 @@ struct VirtueMacApp: App {
                     openWindow(id: MonitoringCoordinator.mainWindowID)
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                // CLIENT-004: show the signed-in window, even if it was closed
+                // while the browser had the user's attention.
+                .onReceive(coordinator.didSignIn) {
+                    openWindow(id: MonitoringCoordinator.mainWindowID)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
 
         Window("Virtue", id: MonitoringCoordinator.mainWindowID) {

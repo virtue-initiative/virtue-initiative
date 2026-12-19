@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Combine
 import Foundation
 import StoreKit
@@ -70,8 +71,6 @@ enum MonitoringState: Equatable {
 }
 
 final class MonitoringCoordinator: ObservableObject {
-    @Published var email: String = ""
-    @Published var password: String = ""
     @Published var deviceName: String = ""
     /// The sign-in form's "Custom server URL" box, blank for the default
     /// server. Starts from the last sign-in (CLIENT-034).
@@ -93,7 +92,11 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var statusMessage: String = "Not initialized"
     /// A failed Pause or Resume, shown on Home until the next attempt.
     @Published private(set) var actionError: String?
+    /// A sign-in has started and is waiting for the link to come back, or
+    /// for its approval (CLIENT-004).
     @Published private(set) var isSigningIn: Bool = false
+    /// The link the user has to approve in the browser, while one waits.
+    @Published private(set) var pendingLink: DeviceLink?
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
@@ -124,6 +127,21 @@ final class MonitoringCoordinator: ObservableObject {
     private var didBecomeActiveObserver: NSObjectProtocol?
     private var willEnterForegroundObserver: NSObjectProtocol?
     private var statusRefreshTimer: Timer?
+
+    /// The link in `pendingLink` as the sign-in sees it. A new `linkID` per
+    /// sign-in lets an answer that comes back after Cancel know it is late.
+    private var linkID = UUID()
+    /// The page opened first, which Open Browser Again reopens.
+    private var linkPage: URL?
+    /// What `StartLink` was given, which `FinishLink` must repeat.
+    private var linkDeviceName = ""
+    private var linkServer: String?
+    private var linkAppTransactionID: String?
+    private var isAskingAboutLink = false
+    private var linkTimer: Timer?
+    /// Held until it closes, or iOS ends the sign-in page with it.
+    private var webSession: ASWebAuthenticationSession?
+    private let sessionPresenter = SessionPresenter()
 
     private var sharedDefaults: UserDefaults? {
         UserDefaults(suiteName: VirtueShared.appGroupID)
@@ -175,17 +193,14 @@ final class MonitoringCoordinator: ObservableObject {
             NotificationCenter.default.removeObserver(willEnterForegroundObserver)
         }
         stopStatusRefreshTimer()
+        linkTimer?.invalidate()
     }
 
-    func login() {
-        guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            statusMessage = "Email is required"
-            loginError = "Email is required"
-            return
-        }
-        guard !password.isEmpty else {
-            statusMessage = "Password is required"
-            loginError = "Password is required"
+    /// Starts a device link and opens its page: `signup_url` for Create
+    /// Account, `link_url` for Sign In (CLIENT-004).
+    func signIn(createAccount: Bool) {
+        // A second link would leave the first one's code showing for nothing.
+        guard !isSigningIn else {
             return
         }
         let server = CustomServer.server(fromInput: serverAddress)
@@ -193,8 +208,6 @@ final class MonitoringCoordinator: ObservableObject {
         statusMessage = "Signing in..."
         loginError = nil
         isSigningIn = true
-        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pw = password
         let trimmedDeviceName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedDeviceName =
             trimmedDeviceName.isEmpty ? UIDevice.current.name : trimmedDeviceName
@@ -209,7 +222,7 @@ final class MonitoringCoordinator: ObservableObject {
             if server == nil {
                 appTransactionID = await Self.appTransactionID() ?? ""
             }
-            let error = await Task.detached(priority: .userInitiated) { () -> String? in
+            let reply = await Task.detached(priority: .userInitiated) { () -> CoreReply in
                 if let initError = NativeBridge.ensureInitialized(
                     configDir: configDirPath,
                     dataDir: dataDirPath,
@@ -218,33 +231,125 @@ final class MonitoringCoordinator: ObservableObject {
                     // Developer text from the core's setup: log it and show
                     // CORE-032's `failed` sentence instead (CLIENT-015).
                     NSLog("%@", "Virtue could not start the core: \(initError)")
-                    return CoreReply.failedMessage
+                    return .error(code: "failed", message: CoreReply.failedMessage, details: nil)
                 }
-                return NativeBridge.login(
-                    email: trimmedEmail,
-                    password: pw,
-                    deviceName: resolvedDeviceName,
-                    server: server,
-                    appTransactionID: appTransactionID
-                )
+                return NativeBridge.startLink(deviceName: resolvedDeviceName, server: server)
             }.value
-            isSigningIn = false
             // CLIENT-004: the core's sentence as it is; its code and details
             // are in the log.
-            if let error {
-                statusMessage = error
-                loginError = error
+            guard case .linkStarted(let link) = reply else {
+                isSigningIn = false
+                let message = reply.errorMessage ?? CoreReply.failedMessage
+                statusMessage = message
+                loginError = message
                 return
             }
-            password = ""
-            // The next sign-in starts open only for a custom server (CLIENT-034).
-            if server == nil { advancedExpanded = false }
-            setMonitoringEnabled(true)
-            refreshSessionState()
-            refreshCoreStatus()
-            refreshSafariStatus()
-            statusMessage = "Signed in. Enable Virtue Safari extension in Safari settings."
+            linkID = UUID()
+            linkDeviceName = resolvedDeviceName
+            linkServer = server
+            linkAppTransactionID = appTransactionID.isEmpty ? nil : appTransactionID
+            linkPage = createAccount ? link.signupUrl : link.linkUrl
+            pendingLink = link
+            statusMessage = "Waiting for sign-in approval"
+            openLinkPage()
+            linkTimer = Timer.scheduledTimer(
+                withTimeInterval: link.pollInterval, repeats: true
+            ) { [weak self] _ in
+                self?.askAboutLink()
+            }
         }
+    }
+
+    /// Opens the page in a web authentication session, which reuses a Safari
+    /// sign-in (CLIENT-004). Its callback scheme is never used: the page does
+    /// not redirect to the app, so the session only ever ends because the user
+    /// closed it or we did. Neither cancels the sign-in, since the code may
+    /// still be entered elsewhere.
+    func openLinkPage() {
+        guard let page = linkPage else {
+            return
+        }
+        webSession?.cancel()
+        let session = ASWebAuthenticationSession(
+            url: page, callbackURLScheme: "virtueinitiative"
+        ) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.webSession = nil }
+        }
+        session.presentationContextProvider = sessionPresenter
+        session.prefersEphemeralWebBrowserSession = false
+        webSession = session
+        if !session.start() {
+            webSession = nil
+            UIApplication.shared.open(page)
+        }
+    }
+
+    /// Cancel: stop asking, with no message. An answer already on its way
+    /// that says the device signed in is still honored (`LinkPoll`).
+    func cancelSignIn() {
+        endLink()
+        statusMessage = "Sign-in cancelled"
+    }
+
+    /// Asks the core whether the link was approved, one ask at a time, off
+    /// the main actor because it reaches the network (CORE-015).
+    private func askAboutLink() {
+        guard let link = pendingLink, !isAskingAboutLink else {
+            return
+        }
+        isAskingAboutLink = true
+        let id = linkID
+        let (deviceName, server, appTransactionID) = (
+            linkDeviceName, linkServer, linkAppTransactionID
+        )
+        Task { @MainActor in
+            let reply = await Task.detached(priority: .userInitiated) {
+                NativeBridge.finishLink(
+                    deviceCode: link.deviceCode, deviceName: deviceName, server: server,
+                    appTransactionID: appTransactionID)
+            }.value
+            isAskingAboutLink = false
+            let decision = LinkPoll.decide(
+                reply, nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+                expiresAtMs: link.expiresAtMs, cancelled: id != linkID)
+            switch decision {
+            case .keepWaiting:
+                break
+            case .signedIn:
+                // Even after Cancel: the device is signed in, so no link is
+                // left to wait on.
+                endLink()
+                // The next sign-in starts open only for a custom server (CLIENT-034).
+                if server == nil { advancedExpanded = false }
+                // Another account's last page or pending capture must not
+                // carry over into this sign-in (CLIENT-005).
+                clearSafariAccountState()
+                setMonitoringEnabled(true)
+                refreshSessionState()
+                refreshCoreStatus()
+                refreshSafariStatus()
+                statusMessage = "Signed in. Enable Virtue Safari extension in Safari settings."
+            case .end(let message):
+                if id == linkID {
+                    endLink()
+                    loginError = message
+                    statusMessage = message ?? "Sign-in cancelled"
+                }
+            }
+        }
+    }
+
+    /// Back to the signed-out view, which keeps what the user typed. Closes
+    /// the web session ourselves, which is not an error.
+    private func endLink() {
+        linkTimer?.invalidate()
+        linkTimer = nil
+        linkID = UUID()
+        linkPage = nil
+        pendingLink = nil
+        isSigningIn = false
+        webSession?.cancel()
+        webSession = nil
     }
 
     /// The App Store download this install came from, registered with the
@@ -411,6 +516,8 @@ final class MonitoringCoordinator: ObservableObject {
         refreshCoreStatus()
         refreshSafariStatus()
         startStatusRefreshTimerIfNeeded()
+        // CLIENT-004: ask at once when the user comes back from the browser.
+        askAboutLink()
     }
 
     private func startStatusRefreshTimerIfNeeded() {
@@ -763,5 +870,15 @@ final class MonitoringCoordinator: ObservableObject {
                 ? "Waiting for a capturable Safari page"
                 : "Extension state unknown until Safari sends a heartbeat"
         }
+    }
+}
+
+/// Where the web authentication session shows its sheet: the app's key window.
+private final class SessionPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+        return window ?? ASPresentationAnchor()
     }
 }
