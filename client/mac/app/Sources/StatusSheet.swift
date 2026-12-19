@@ -77,7 +77,7 @@ struct StatusDetailsView: View {
     private var summarySentence: String {
         switch state {
         case .needsScreenRecording: return "Allow Screen Recording to start monitoring."
-        case .signedOut: return "Log in to start monitoring."
+        case .signedOut: return "Sign in to start monitoring."
         case .stopped: return stopMessage ?? "The background service is not running."
         case .needsAttention: return "Recent screenshot captures failed."
         case .paused:
