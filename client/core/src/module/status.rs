@@ -25,6 +25,8 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
             .stopped_at_ms
             .filter(|_| state.lifecycle.monitoring_stopped),
         account_email: state.auth.account_email.clone(),
+        email_unconfirmed: (settings.and_then(|s| s.owner_email_verified) == Some(false))
+            .then_some(true),
         device_id: state
             .auth
             .device_credentials
@@ -112,6 +114,7 @@ mod tests {
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,
+            owner_email_verified: None,
         }
     }
 
@@ -169,6 +172,23 @@ mod tests {
         assert_eq!(status.pending_batch_count, 3);
         // CORE-006: the older figure equals the batch count.
         assert_eq!(status.pending_request_count, 3);
+    }
+
+    // CORE-010: only an email the server said is not confirmed is reported.
+    #[test]
+    fn an_unconfirmed_email_is_reported_only_when_the_server_said_so() {
+        let cases = [(Some(false), Some(true)), (Some(true), None), (None, None)];
+        for (verified, expected) in cases {
+            let mut state = authenticated_state();
+            state.upload.settings = Some(DeviceSettings {
+                owner_email_verified: verified,
+                ..settings(0)
+            });
+            let status = build(&state, &config(), true);
+            assert_eq!(status.email_unconfirmed, expected, "verified: {verified:?}");
+        }
+        let status = build(&authenticated_state(), &config(), true);
+        assert_eq!(status.email_unconfirmed, None);
     }
 
     #[test]

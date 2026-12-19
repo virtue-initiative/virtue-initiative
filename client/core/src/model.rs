@@ -345,6 +345,10 @@ pub struct DeviceSettings {
     /// `None` turns the check off.
     #[serde(default)]
     pub dns_filter_domain: Option<String>,
+    /// Whether the owner has confirmed their email (API-002), or `None` when
+    /// the server did not say.
+    #[serde(default)]
+    pub owner_email_verified: Option<bool>,
 }
 
 /// A message for the person using this device, such as a request to update by
@@ -457,6 +461,10 @@ pub struct ServiceStatus {
     pub monitoring_stopped_at_ms: Option<i64>,
     #[serde(default)]
     pub account_email: Option<String>,
+    /// `true` when the owner has not confirmed their email, and absent
+    /// otherwise (CORE-010).
+    #[serde(default)]
+    pub email_unconfirmed: Option<bool>,
     pub device_id: Option<String>,
     #[serde(default)]
     pub device_name: Option<String>,

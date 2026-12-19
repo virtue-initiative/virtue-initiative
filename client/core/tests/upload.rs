@@ -727,6 +727,7 @@ fn settings_with(flags: &[&str], recipients: usize) -> DeviceSettings {
         feature_flags: flags.iter().map(|f| f.to_string()).collect(),
         announcement: None,
         dns_filter_domain: None,
+        owner_email_verified: None,
     }
 }
 

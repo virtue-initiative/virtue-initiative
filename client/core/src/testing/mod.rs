@@ -60,8 +60,10 @@ mod tests {
 
         api.register_device(
             None,
-            "alice@example.org",
-            "secret",
+            &crate::api::SignIn::Password {
+                email: "alice@example.org".into(),
+                password: "secret".into(),
+            },
             "test-device",
             "test-platform",
             None,

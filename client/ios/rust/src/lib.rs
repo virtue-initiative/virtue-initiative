@@ -499,6 +499,7 @@ mod tests {
                 level: virtue_core::AnnouncementLevel::Urgent,
             }),
             dns_filter_domain: None,
+            owner_email_verified: None,
         });
         virtue_core::store_state(&state_path, &state).unwrap();
 
