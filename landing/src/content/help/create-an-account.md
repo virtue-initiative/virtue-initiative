@@ -1,9 +1,11 @@
 ---
 title: 'Creating an account'
-description: 'Sign up with your email and a password, then confirm your email.'
+description: 'Create an account with your email and a password.'
 topic: getting-started
 order: 2
 ---
+
+:::release{version="0.1.12"}
 
 1. Open the [sign-up page](/signup). You can also choose **Create account** in the Virtue app,
    which signs that device in as well.
@@ -13,6 +15,21 @@ order: 2
    You are signed in right away.
 4. Open the email from Virtue and click the link in it to confirm your email. Virtue cannot send
    you alerts or reports until you do.
+
+:::
+
+:::until{version="0.1.12"}
+
+1. Open the [sign-up page](/signup), enter your email, and click **Send verification email**.
+2. Open the email from Virtue and click the link in it. The link takes you back to Virtue to
+   finish signing up.
+3. Enter your name if you want partners to see it, then choose a password of at least 12
+   characters and type it again.
+4. Tick the box to agree to the Terms of Use and Privacy Policy, then click **Create account**.
+
+You are signed in as soon as the account is created.
+
+:::
 
 ## Choose a password you will remember
 
