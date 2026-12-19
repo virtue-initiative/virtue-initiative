@@ -23,6 +23,15 @@
   description: >-
     We are working on applying for IRS 501(c)(3) nonprofit status. We hope to be a 501(c)(3) by the end of 2027.
 
+- id: device-signup
+  title: Sign up from your device
+  status: in-progress
+  issue: 1060
+  description: >-
+    You will be able to install Virtue, create an account and have the device signed in without
+    typing anything twice. The apps will sign in through your browser instead of asking for your
+    password, and you can confirm your email afterwards.
+
 - id: google-play
   title: Publish on Google Play
   status: in-progress

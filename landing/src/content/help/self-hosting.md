@@ -27,11 +27,26 @@ for how to deploy the API.
 
 ## Signing in
 
+:::release{version="0.1.12"}
+
+On the sign-in screen, open **Advanced** and enter your server's address in
+**Custom server URL**, such as `virtue.example.org`. You can enter either the
+API's own address or the address of a web app that serves the API under `/api`.
+The app adds `https://` when you leave it out, and checks that the address
+answers as a Virtue server before it asks for a sign-in. Then select **Sign in**
+or **Create account**, which opens your own server's website.
+
+:::
+
+:::until{version="0.1.12"}
+
 On the sign-in screen, open **Advanced** and enter your server's address in
 **Custom server URL**, such as `virtue.example.org`. You can enter either the
 API's own address or the address of a web app that serves the API under `/api`.
 The app adds `https://` when you leave it out, and checks that the address
 answers as a Virtue server before it sends your email and password.
+
+:::
 
 On Linux, add `--server`:
 
@@ -39,10 +54,20 @@ On Linux, add `--server`:
 virtue login --server virtue.example.org
 ```
 
+:::release{version="0.1.12"}
+
+Leave the box empty to use the Virtue Initiative server. Closing **Advanced** clears it.
+
+:::
+
+:::until{version="0.1.12"}
+
 Create your account on your own server's website first. The sign-up link in
 the apps only goes to the Virtue Initiative server, so the apps hide it while
 **Custom server URL** is filled in. Leave the box empty to use the Virtue
 Initiative server. Closing **Advanced** clears it.
+
+:::
 
 ## Changing servers
 

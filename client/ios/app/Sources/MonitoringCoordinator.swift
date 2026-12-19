@@ -149,6 +149,8 @@ final class MonitoringCoordinator: ObservableObject {
 
     private let configDir: URL
     private let dataDir: URL
+    /// Where the extension saves its latest frame, inside `virtue/`.
+    private let safariFrameFile: URL
 
     init() {
         let root: URL = {
@@ -167,6 +169,7 @@ final class MonitoringCoordinator: ObservableObject {
 
         configDir = root.appendingPathComponent("config", isDirectory: true)
         dataDir = root.appendingPathComponent("data", isDirectory: true)
+        safariFrameFile = root.appendingPathComponent("safari/latest-frame.png", isDirectory: false)
 
         monitoringEnabled = readMonitoringEnabledPreference(
             defaults: sharedDefaults ?? UserDefaults.standard)
@@ -373,6 +376,7 @@ final class MonitoringCoordinator: ObservableObject {
                 return NativeBridge.logout()
             }.value
             isSigningOut = false
+            clearSafariAccountState()
             statusMessage = error.map { "Logout warning: \($0)" } ?? "Signed out"
             refreshSessionState()
             refreshCoreStatus()
@@ -778,6 +782,23 @@ final class MonitoringCoordinator: ObservableObject {
             forKey: VirtueShared.safariForceCaptureRequestedAtKey
         )
         forceCaptureRequested = true
+    }
+
+    /// Forgets the signed-out account's Safari capture state (CLIENT-005), so
+    /// the next sign-in does not show its last page or fire its pending
+    /// request. The permission facts stay: they belong to the device.
+    private func clearSafariAccountState() {
+        // The extension keeps a frame in memory for at most
+        // `safariFrameFreshnessThresholdSeconds`, and drops it at its next
+        // message now that monitoring is off.
+        if let defaults = sharedDefaults {
+            AccountStateReset.clear(
+                keys: VirtueShared.safariAccountStateKeys,
+                from: defaults,
+                frameFile: safariFrameFile
+            )
+        }
+        forceCaptureRequested = false
     }
 
     private func setMonitoringEnabled(_ enabled: Bool) {
