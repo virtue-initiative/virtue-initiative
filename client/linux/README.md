@@ -84,8 +84,8 @@ bun client/linux/scripts/integration-test.ts
 It starts a local API, runs the real daemon under Xvfb, signs in as the seeded dev account and
 checks that hashes and batches reach the database. It needs `bun`, `cargo`, `curl` and
 `xvfb-run` (`apt-get install xvfb`), and runs with its own temporary `HOME` and XDG directories,
-so it doesn't touch a real install. `scripts/ci-login.ts` answers `virtue login`'s password
-prompt through `script(1)`.
+so it doesn't touch a real install. `scripts/ci-login.ts` runs `virtue login` and
+approves the code it prints over the API.
 
 ## Files on a running machine
 
