@@ -21,14 +21,13 @@
     <string name="monitoring_learn_more">Learn more</string>
 
     <!-- Account -->
-    <string name="email_hint">Email</string>
-    <string name="password_hint">Password</string>
     <string name="device_name_hint">Device name</string>
 
     <!-- Buttons -->
     <string name="btn_sign_in">Sign in</string>
     <string name="btn_signing_in">Signing in…</string>
-    <string name="btn_sign_up">Don\'t have an account? Sign up</string>
+    <string name="btn_create_account">Create account</string>
+    <string name="btn_open_browser_again">Open browser again</string>
     <string name="custom_server_hint">Custom server URL</string>
     <string name="btn_sign_out">Sign out</string>
     <string name="btn_status_details">Status details</string>
@@ -45,7 +44,8 @@
     <string name="btn_send_anyway">Send anyway</string>
 
     <!-- Messages -->
-    <string name="msg_sign_in_required_fields">Enter your email and password.</string>
+    <string name="msg_confirm_email">Confirm your email. Open the link we sent to %1$s.</string>
+    <string name="msg_no_browser">No app on this device could open the page. Enter the code on another device instead.</string>
     <string name="btn_open_accessibility_settings">Open Accessibility settings</string>
     <string name="btn_open_app_info">Open app info</string>
     <string name="btn_open_app_list">Open app list</string>
@@ -89,6 +89,8 @@
     <string name="btn_back">Back</string>
     <string name="logo_description">Virtue logo</string>
     <string name="sign_in_title">Sign in</string>
+    <string name="link_waiting_title">Finish signing in in your browser.</string>
+    <string name="link_enter_code">Or enter this code at %1$s on another device where you are signed in.</string>
     <string name="sign_in_sentence">Sign in to register this device and start monitoring.</string>
     <string name="device_name_hint_default">Device name (default \"%1$s\")</string>
     <string name="status_core_failed">Setup failed</string>

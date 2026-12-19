@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// CORE-031: the requests the app builds and the replies it reads match the
+// CORE-031, CORE-036: the requests the app builds and the replies it reads match the
 // shared examples in client/core/vectors/requests.json.
 class CoreRequestTest {
     private val vectors = JSONObject(File("../../core/vectors/requests.json").readText())
@@ -40,13 +40,15 @@ class CoreRequestTest {
         assertSameJson(example("requests", "logout"), CoreRequest.LOGOUT)
         assertSameJson(example("requests", "force_capture"), CoreRequest.FORCE_CAPTURE)
         assertSameJson(example("requests", "note_user_start"), CoreRequest.NOTE_USER_START)
+        assertSameJson(example("requests", "start_link"), CoreRequest.startLink("Ada's laptop", "virtue.example.org"))
+        assertSameJson(example("requests", "start_link_default_server"), CoreRequest.startLink("Ada's laptop", null))
         assertSameJson(
-            example("requests", "login"),
-            CoreRequest.login("ada@example.org", "correct horse", "Ada's laptop", "virtue.example.org"),
+            example("requests", "finish_link"),
+            CoreRequest.finishLink("dlt_0123", "Ada's laptop", "virtue.example.org"),
         )
         assertSameJson(
-            example("requests", "login_default_server"),
-            CoreRequest.login("ada@example.org", "correct horse", "Ada's laptop", null),
+            example("requests", "finish_link_default_server"),
+            CoreRequest.finishLink("dlt_0123", "Ada's laptop", null),
         )
         assertSameJson(example("requests", "note_user_stop"), CoreRequest.noteUserStop("tray_stop_monitoring"))
         assertSameJson(
@@ -63,6 +65,15 @@ class CoreRequestTest {
     fun readsTheExampleReplies() {
         assertEquals("dev_0123", reply("logged_in").body?.getString("device_id"))
 
+        val link = PendingLink.fromReplyBody(reply("link_started").body)!!
+        assertEquals("dlt_0123", link.deviceCode)
+        assertEquals("WDJB-MJHT", link.userCode)
+        assertEquals("https://app.example.org/link?code=WDJB-MJHT", link.linkUrl)
+        assertEquals("https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT", link.signupUrl)
+        assertEquals("https://app.example.org/link", link.enterUrl)
+        assertEquals(1765000006000L, link.expiresAtMs)
+        assertEquals(3000L, link.pollIntervalMs)
+
         val ack = reply("ack")
         assertEquals("Ack", ack.kind)
         assertNull(ack.errorMessage)
@@ -76,9 +87,10 @@ class CoreRequestTest {
         assertEquals("paused", status.getString("headline"))
         assertEquals(1765000002000L, status.getLong("last_screenshot_at_ms"))
         assertEquals("virtue.example.org", status.getString("remembered_server"))
+        assertEquals(true, status.getBoolean("email_unconfirmed"))
         assertEquals("https://app.example.org", status.getString("web_app_url"))
         assertEquals("urgent", status.getJSONObject("announcement").getString("level"))
-        assertEquals(4, status.getInt("protocol_version"))
+        assertEquals(5, status.getInt("protocol_version"))
 
         val captured = reply("captured")
         assertEquals("Captured", captured.kind)

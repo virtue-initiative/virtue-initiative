@@ -55,12 +55,11 @@ object NativeBridge {
 
     fun isLoggedIn(): Boolean = status().optBoolean("is_authenticated", false)
 
-    fun loginReply(email: String, password: String, deviceName: String, server: String?): CoreReply =
-        request(CoreRequest.login(email, password, deviceName, server))
+    fun startLink(deviceName: String, server: String?): CoreReply =
+        request(CoreRequest.startLink(deviceName, server))
 
-    /** Returns the error message, or null on success. */
-    fun login(email: String, password: String, deviceName: String, server: String?): String? =
-        loginReply(email, password, deviceName, server).errorMessage
+    fun finishLink(link: PendingLink, deviceName: String, server: String?): CoreReply =
+        request(CoreRequest.finishLink(link.deviceCode, deviceName, server))
 
     fun logout(): String? = request(CoreRequest.LOGOUT).errorMessage
 
