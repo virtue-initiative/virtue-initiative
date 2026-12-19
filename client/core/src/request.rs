@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::{ApiTransport, BugReportRequest, DeviceLink, SignIn};
+use crate::api::{ApiTransport, BugReportRequest, DeviceLink, LINK_PENDING, SignIn};
 use crate::build_info::BUILD_LABEL;
 use crate::config::Config;
 use crate::daemon::{Daemon, DaemonRequest, DaemonState};
@@ -191,6 +191,16 @@ impl Reply {
             message: err.message(),
             details: err.details(),
         })
+    }
+
+    /// The error to log when the request failed. A link the user has not
+    /// approved yet (CORE-036) is an `Error` too, but an app asks every few
+    /// seconds and waiting is not a failure.
+    pub fn failure(&self) -> Option<&ErrorReply> {
+        match self {
+            Self::Error(error) if error.code != LINK_PENDING => Some(error),
+            _ => None,
+        }
     }
 
     fn from_result(result: CoreResult<()>) -> Self {
@@ -537,6 +547,20 @@ mod tests {
             contact_email: Some(" me@example.org ".to_string()),
             include_logs,
         }
+    }
+
+    // CORE-036: an app waiting for a link's approval has nothing to log.
+    #[test]
+    fn a_pending_link_is_not_a_failure() {
+        let mut error = ErrorReply {
+            code: "link_pending".to_string(),
+            message: "Not approved yet.".to_string(),
+            details: None,
+        };
+        assert_eq!(Reply::Error(error.clone()).failure(), None);
+        assert_eq!(Reply::Ack.failure(), None);
+        error.code = "link_expired".to_string();
+        assert_eq!(Reply::Error(error.clone()).failure(), Some(&error));
     }
 
     /// The saved state for `scenario`, and the mock API its `ReportIssue`

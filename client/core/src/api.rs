@@ -726,7 +726,7 @@ impl HttpApiClient {
 const VIRTUE_API_NAME: &str = "Virtue Initiative API";
 
 /// The server's code for a device link the user has not approved yet (API-035).
-const LINK_PENDING: &str = "link_pending";
+pub(crate) const LINK_PENDING: &str = "link_pending";
 
 /// Whether an app may open `url`, which the API at `api_base_url` sent
 /// (CORE-036): an app hands it to the system, which would as readily start

@@ -501,7 +501,7 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeReque
 /// CLIENT-015: the app shows a failed request's message; the log keeps the
 /// code and details behind it.
 fn log_failure(request: &str, reply: &Reply) {
-    if let Reply::Error(error) = reply {
+    if let Some(error) = reply.failure() {
         tracing::warn!(
             request,
             code = %error.code,
