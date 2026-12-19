@@ -37,6 +37,8 @@ describe('third party notices (LAND-014)', () => {
       cwd: process.cwd(),
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
+      // Pages with release markers need a stable version, which the placeholder data lacks.
+      env: { ...process.env, VIRTUE_STABLE_VERSION: '0.1.10' },
     });
     expect(run.stderr + run.stdout).toContain('Complete!');
     expect(run.status).toBe(0);
