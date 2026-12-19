@@ -1,7 +1,7 @@
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 /**
- * Checks a Cloudflare Turnstile token (API-009, API-058). Fails closed: a missing secret, a
+ * Checks a Cloudflare Turnstile token (API-010, API-058). Fails closed: a missing secret, a
  * missing token or a failed request all count as not verified.
  */
 export async function verifyTurnstile(

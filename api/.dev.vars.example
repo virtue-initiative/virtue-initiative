@@ -23,7 +23,7 @@ DEV_R2_ROUTE=true
 # Can be changed to SES
 EMAIL_DELIVERY_MODE=log
 
-# Cloudflare Turnstile secret for /signup-request and /newsletter. This is Cloudflare's
+# Cloudflare Turnstile secret for /signup and /newsletter. This is Cloudflare's
 # test secret, which always passes and goes with the test site key the web app and
 # landing site use in dev.
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
