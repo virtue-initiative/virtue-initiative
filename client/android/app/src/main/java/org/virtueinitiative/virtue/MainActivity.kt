@@ -1,6 +1,7 @@
 package org.virtueinitiative.virtue
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Paint
@@ -26,6 +27,8 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -42,8 +45,10 @@ import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.virtueinitiative.virtue.databinding.ActivityMainBinding
@@ -53,20 +58,42 @@ import java.util.Date
 /**
  * What must outlive the activity. A rotation recreates it while a native call
  * keeps running, so the guards against a second call and that call's outcome
- * live here (CLIENT-030). The password is here too, because it must not go in
- * the saved instance state.
+ * live here (CLIENT-030). So does the pending sign-in link (CLIENT-004): it
+ * holds the device_code, which must not go in the saved instance state or on
+ * disk.
  */
 private object Session {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var activity: MainActivity? = null
 
-    var passwordDraft = ""
     var loginError: String? = null
-    var signingIn = false
+
+    /** A StartLink request is out, before the link exists. */
+    var startingLink = false
+
+    /** The sign-in the user is finishing in the browser, or null (CLIENT-004). */
+    var attempt: LinkAttempt? = null
+
+    /** Shown in the waiting view when nothing could open the page. */
+    var linkNotice: String? = null
+
+    /** Wakes the poll loop so it asks at once, when the user comes back to the app. */
+    val pollNow = Channel<Unit>(Channel.CONFLATED)
     var capturing = false
     var detailsMessage: String? = null
     var sendingReport = false
     var reportError: String? = null
+}
+
+/** One sign-in in progress. [cancelled] is set by Cancel, which cannot stop a request already in flight. */
+private class LinkAttempt(
+    val link: PendingLink,
+    val deviceName: String,
+    val server: String?,
+    /** The page opened first, which "Open browser again" opens again. */
+    val openedUrl: String,
+) {
+    @Volatile var cancelled = false
 }
 
 class MainActivity : AppCompatActivity() {
@@ -80,14 +107,13 @@ class MainActivity : AppCompatActivity() {
 
     // Sign-in form state. The form is rebuilt when Home refreshes, so what the
     // user typed lives here rather than in the views.
-    private var emailDraft = ""
     private var deviceDraft = ""
     // CLIENT-034: the "Custom server URL" box and the Advanced section holding
     // it. A null draft means the form starts from the last sign-in.
     private var serverDraft: String? = null
     private var signInAdvancedOpen = false
     private var loginErrorView: TextView? = null
-    private var loginButton: com.google.android.material.button.MaterialButton? = null
+    private var signInButtons: List<com.google.android.material.button.MaterialButton> = emptyList()
 
     // Report an Issue form state. A null email means the form was not touched
     // yet, so it starts from the account's email.
@@ -137,7 +163,6 @@ class MainActivity : AppCompatActivity() {
         outState.putString(KEY_SCREEN, screen.name)
         outState.putBoolean(KEY_ADVANCED_OPEN, advancedOpen)
         outState.putBoolean(KEY_SIGN_IN_ADVANCED_OPEN, signInAdvancedOpen)
-        outState.putString(KEY_EMAIL, emailDraft)
         outState.putString(KEY_DEVICE, deviceDraft)
         outState.putString(KEY_SERVER, serverDraft)
         outState.putString(KEY_REPORT_MESSAGE, reportMessageDraft)
@@ -149,7 +174,6 @@ class MainActivity : AppCompatActivity() {
         screen = saved.getString(KEY_SCREEN)?.let { name -> Screen.entries.find { it.name == name } } ?: Screen.HOME
         advancedOpen = saved.getBoolean(KEY_ADVANCED_OPEN)
         signInAdvancedOpen = saved.getBoolean(KEY_SIGN_IN_ADVANCED_OPEN)
-        emailDraft = saved.getString(KEY_EMAIL).orEmpty()
         deviceDraft = saved.getString(KEY_DEVICE).orEmpty()
         serverDraft = saved.getString(KEY_SERVER)
         reportMessageDraft = saved.getString(KEY_REPORT_MESSAGE).orEmpty()
@@ -160,7 +184,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (Session.activity === this) Session.activity = null
-        if (isFinishing) Session.passwordDraft = ""
     }
 
     // Home follows the monitoring state while it is on screen, so "Waiting for
@@ -195,6 +218,8 @@ class MainActivity : AppCompatActivity() {
         // may have stopped meanwhile. A start from the front is allowed, and
         // the service posts the notification again if Android dropped it (CLIENT-030).
         if (signedIn(statusJson())) ScreenshotService.start(this)
+        // CLIENT-004: the user may be back from approving the sign-in.
+        Session.pollNow.trySend(Unit)
         refreshUi()
         // Re-check after short delay in case the accessibility service just connected
         binding.root.postDelayed({ refreshUi() }, 600)
@@ -406,13 +431,13 @@ class MainActivity : AppCompatActivity() {
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
-        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions)
+        val key = homeScreenKey("${state.name}/${focus.name}/${Session.attempt != null}", json, permissions)
         if (lastHomeKey == key && content.childCount > 0) return
         lastHomeKey = key
 
         content.removeAllViews()
         loginErrorView = null
-        loginButton = null
+        signInButtons = emptyList()
 
         when (focus) {
             HomeFocus.SETUP_GUIDE -> {
@@ -478,6 +503,18 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // CLIENT-040: not dismissible, and it changes nothing else on the view.
+        unconfirmedEmail(json)?.let { email ->
+            content.addView(
+                linkText(getString(R.string.msg_confirm_email, email)) {
+                    openPage(webAppUrl(json, "/settings"))
+                }.apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                    gravity = Gravity.CENTER
+                }.topMargin(20)
+            )
+        }
         // CLIENT-033: below the main actions, while signed in.
         Announcement.fromStatus(json)?.let { content.addView(announcementView(it).topMargin(20)) }
     }
@@ -561,42 +598,25 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        Session.attempt?.let { renderWaiting(content, it); return }
+
         content.addView(text(getString(R.string.sign_in_title), 26f, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         }.topMargin(8))
         content.addView(text(getString(R.string.sign_in_sentence), 16f, R.color.ink_3).topMargin(8))
 
-        val (emailLayout, email) = outlinedField(
-            getString(R.string.email_hint),
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-            EditorInfo.IME_ACTION_NEXT,
-            View.AUTOFILL_HINT_EMAIL_ADDRESS,
-        )
-        emailLayout.topMargin(20)
-        val (passwordLayout, password) = outlinedField(
-            getString(R.string.password_hint),
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            EditorInfo.IME_ACTION_NEXT,
-            View.AUTOFILL_HINT_PASSWORD,
-        )
-        passwordLayout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         val (deviceLayout, device) = outlinedField(
             getString(R.string.device_name_hint_default, androidDeviceName()),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
             EditorInfo.IME_ACTION_DONE,
             null,
         )
-        email.setText(emailDraft)
-        password.setText(Session.passwordDraft)
+        deviceLayout.topMargin(20)
         device.setText(deviceDraft)
-        email.doAfterTextChanged { emailDraft = it?.toString().orEmpty(); showLoginError(null) }
-        password.doAfterTextChanged { Session.passwordDraft = it?.toString().orEmpty(); showLoginError(null) }
         device.doAfterTextChanged { deviceDraft = it?.toString().orEmpty() }
         device.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) { login(); true } else false
+            if (actionId == EditorInfo.IME_ACTION_DONE) { signIn(createAccount = false); true } else false
         }
-        content.addView(emailLayout)
-        content.addView(passwordLayout)
         content.addView(deviceLayout)
 
         // CLIENT-034: the server is chosen here and nowhere else, so it can
@@ -613,13 +633,6 @@ class MainActivity : AppCompatActivity() {
             EditorInfo.IME_ACTION_DONE,
             null,
         )
-        val signUp = linkText(getString(R.string.btn_sign_up)) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_WEB_APP_URL/signup")))
-        }.apply { gravity = Gravity.CENTER }
-        // A custom server's accounts are made on its own website.
-        fun showSignUp() {
-            signUp.visibility = if (serverDraft.isNullOrBlank()) View.VISIBLE else View.GONE
-        }
         fun showDeviceAction() {
             device.imeOptions = if (signInAdvancedOpen) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE
         }
@@ -627,10 +640,9 @@ class MainActivity : AppCompatActivity() {
         server.doAfterTextChanged {
             serverDraft = it?.toString().orEmpty()
             showLoginError(null)
-            showSignUp()
         }
         server.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) { login(); true } else false
+            if (actionId == EditorInfo.IME_ACTION_DONE) { signIn(createAccount = false); true } else false
         }
         val (advancedHeader, advancedBody) = advancedSection(signInAdvancedOpen) { open ->
             signInAdvancedOpen = open
@@ -642,20 +654,49 @@ class MainActivity : AppCompatActivity() {
         advancedBody.addView(serverLayout)
         content.addView(advancedHeader)
         content.addView(advancedBody)
-        showSignUp()
         showDeviceAction()
 
-        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
-        button.isEnabled = !Session.signingIn
-        loginButton = button
-        content.addView(button.topMargin(16))
+        val signInButton = filledButton(getString(if (Session.startingLink) R.string.btn_signing_in else R.string.btn_sign_in)) {
+            signIn(createAccount = false)
+        }
+        val createButton = tonalButton(getString(R.string.btn_create_account)) { signIn(createAccount = true) }
+        signInButtons = listOf(signInButton, createButton)
+        signInButtons.forEach { it.isEnabled = !Session.startingLink }
+        content.addView(signInButton.topMargin(16))
+        content.addView(createButton.topMargin(12))
+        // CLIENT-004: directly below the buttons, plain red text, announced when it appears.
         val error = text("", 14f, R.color.bad).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.topMargin(12) as TextView
         loginErrorView = error
         content.addView(error)
         showLoginError(Session.loginError)
-        content.addView(signUp.topMargin(8))
+    }
+
+    /** The view while a link waits for approval in the browser (CLIENT-004). */
+    private fun renderWaiting(content: LinearLayout, attempt: LinkAttempt) {
+        val link = attempt.link
+        content.addView(text(getString(R.string.link_waiting_title), 26f, bold = true).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
+        }.topMargin(8))
+        // Selectable, so it can be copied, and spoken letter by letter.
+        content.addView(text(link.userCode, 40f, bold = true).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setTextIsSelectable(true)
+            contentDescription = DeviceLink.spokenCode(link.userCode)
+        }.topMargin(24))
+        content.addView(
+            text(getString(R.string.link_enter_code, DeviceLink.withoutScheme(link.enterUrl)), 16f, R.color.ink_3)
+                .topMargin(24)
+        )
+        content.addView(filledButton(getString(R.string.btn_open_browser_again)) {
+            openLinkPage(attempt.openedUrl)
+            lastHomeKey = null
+            refreshUi()
+        }.topMargin(24))
+        content.addView(tonalButton(getString(R.string.dialog_cancel)) { cancelSignIn() }.topMargin(12))
+        Session.linkNotice?.let { content.addView(text(it, 14f, R.color.bad).topMargin(12)) }
     }
 
     /** A page of the web app: the self-hosted server's own when the status names one (CLIENT-034). */
@@ -670,17 +711,18 @@ class MainActivity : AppCompatActivity() {
         loginErrorView?.visibility = if (message == null) View.GONE else View.VISIBLE
     }
 
-    private fun login() {
-        // A second login would revoke the first one's new device (CORE-008),
+    /** Starts a device link and opens its page: [createAccount] picks the sign-up page (CLIENT-004). */
+    private fun signIn(createAccount: Boolean) {
+        // A second sign-in would revoke the first one's new device (CORE-036),
         // which partners may be alerted about. The keyboard's Done action gets
-        // here too, not only the button.
-        if (Session.signingIn) return
+        // here too, not only the buttons.
+        if (Session.startingLink || Session.attempt != null) return
 
-        // A login request blocks waiting for a reply from the daemon loop thread,
+        // A request blocks waiting for a reply from the daemon loop thread,
         // so the loop must already be running before we call it. The loop is
         // only ever started by the accessibility service (on connect, or via
         // startLoop() after a sign-out stopped it) — require that first rather
-        // than attempting a login that can only time out.
+        // than attempting a sign-in that can only time out.
         if (!VirtueAccessibilityService.isConnected()) {
             refreshUi()
             return
@@ -689,54 +731,83 @@ class MainActivity : AppCompatActivity() {
             VirtueAccessibilityService.startLoop()
         }
 
-        val email = emailDraft.trim()
-        val password = Session.passwordDraft
         val deviceName = deviceDraft.trim().ifBlank { null } ?: androidDeviceName()
-
-        if (email.isBlank() || password.isBlank()) {
-            showLoginError(getString(R.string.msg_sign_in_required_fields))
-            return
-        }
-        // CLIENT-034: blank means the default server, which the core reads so (CORE-008).
-        val server = serverDraft
+        // CLIENT-034: blank means the default server, so the core gets no `server`.
+        val server = serverDraft?.trim()?.ifBlank { null }
 
         showLoginError(null)
-        Session.signingIn = true
-        loginButton?.isEnabled = false
-        loginButton?.text = getString(R.string.btn_signing_in)
+        Session.startingLink = true
+        signInButtons.forEach { it.isEnabled = false }
+        signInButtons.firstOrNull()?.text = getString(R.string.btn_signing_in)
         val app = applicationContext
         Session.scope.launch {
-            val error = withContext(Dispatchers.IO) {
-                // CLIENT-004: no wipe and retry; the core recovers unreadable state (CORE-017).
-                NativeBridge.loginReply(email, password, deviceName, server).errorMessage
-            }
-            Session.signingIn = false
-            if (error == null) {
-                // Show the notification now, not at the next keep-alive run (CLIENT-030).
-                ScreenshotService.start(app)
-                Session.passwordDraft = ""
-                Session.loginError = null
-            } else {
+            val reply = withContext(Dispatchers.IO) { NativeBridge.startLink(deviceName, server) }
+            Session.startingLink = false
+            val link = if (reply.kind == "LinkStarted") PendingLink.fromReplyBody(reply.body) else null
+            if (link == null) {
                 // CLIENT-004: the core's sentence as it is; the native layer
                 // has logged its code and details.
-                Session.loginError = error
+                Session.loginError = reply.errorMessage ?: CoreReply.FAILED_MESSAGE
+                Session.activity?.showSignedOut()
+                return@launch
             }
-            Session.activity?.onLoginFinished(error == null)
+            val attempt = LinkAttempt(link, deviceName, server, if (createAccount) link.signupUrl else link.linkUrl)
+            Session.attempt = attempt
+            Session.activity?.apply {
+                openLinkPage(attempt.openedUrl)
+                lastHomeKey = null
+                refreshUi()
+            }
+            waitForApproval(app, attempt)
         }
     }
 
-    private fun onLoginFinished(succeeded: Boolean) {
-        loginButton?.isEnabled = true
-        loginButton?.text = getString(R.string.btn_sign_in)
-        if (succeeded) {
-            // The next sign-in form starts from what was just used (CLIENT-034).
-            serverDraft = null
-            lastHomeKey = null
-            configureToolbar()
-            refreshUi()
-        } else {
-            showLoginError(Session.loginError)
+    private fun cancelSignIn() {
+        Session.attempt?.cancelled = true
+        Session.attempt = null
+        Session.loginError = null
+        // An answer already in flight still counts: if it is LoggedIn the device is signed in.
+        Session.pollNow.trySend(Unit)
+        showSignedOut()
+    }
+
+    /** Opens the link's page in a Custom Tab, or the browser, and says so when nothing can (CLIENT-004). */
+    private fun openLinkPage(url: String) {
+        val uri = Uri.parse(url)
+        val opened = try {
+            if (CustomTabsClient.getPackageName(this, null) != null) {
+                CustomTabsIntent.Builder().build().launchUrl(this, uri)
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            android.util.Log.w("MainActivity", "no app can open the sign-in page", e)
+            false
         }
+        Session.linkNotice = if (opened) null else getString(R.string.msg_no_browser)
+    }
+
+    // A monitored phone may have no browser at all; a tap must not crash the app.
+    private fun openPage(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: android.content.ActivityNotFoundException) {
+            android.util.Log.w("MainActivity", "no app can open $url", e)
+        }
+    }
+
+    internal fun showSignedOut() {
+        lastHomeKey = null
+        refreshUi()
+    }
+
+    internal fun onSignedIn() {
+        // The next sign-in form starts from what was just used (CLIENT-034).
+        serverDraft = null
+        lastHomeKey = null
+        configureToolbar()
+        refreshUi()
     }
 
     // ---- Sign out, pause, resume -----------------------------------------
@@ -767,10 +838,8 @@ class MainActivity : AppCompatActivity() {
                             signedOut = {
                                 VirtueAccessibilityService.stopLoop()
                                 ScreenshotService.stop(app)
-                                Session.passwordDraft = ""
                                 Session.activity?.apply {
                                     lastHomeKey = null
-                                    emailDraft = ""
                                     configureToolbar()
                                     refreshUi()
                                 }
@@ -1495,7 +1564,6 @@ class MainActivity : AppCompatActivity() {
         const val TEST_SCREENSHOT_DELAY_SECONDS = 10
         const val KEY_ADVANCED_OPEN = "advanced_open"
         const val KEY_SIGN_IN_ADVANCED_OPEN = "sign_in_advanced_open"
-        const val KEY_EMAIL = "email"
         const val KEY_DEVICE = "device"
         const val KEY_SERVER = "server"
         /** The default server's web app. A self-hosted server names its own (CLIENT-034). */
@@ -1508,10 +1576,62 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+/**
+ * Asks for the result every poll interval, or at once when the user comes
+ * back, one request at a time, until the link ends (CORE-036).
+ */
+private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
+    var step: LinkStep = LinkStep.KeepWaiting
+    while (step == LinkStep.KeepWaiting) {
+        withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+        if (attempt.cancelled) break
+        // Without the service nothing runs the loop, so the request could only fail.
+        // The setup guide takes the place of the waiting view.
+        if (!VirtueAccessibilityService.isConnected()) break
+        if (!VirtueAccessibilityService.isLoopRunning()) VirtueAccessibilityService.startLoop()
+        val reply = withContext(Dispatchers.IO) {
+            NativeBridge.finishLink(attempt.link, attempt.deviceName, attempt.server)
+        }
+        Session.pollNow.tryReceive()
+        step = DeviceLink.nextStep(
+            DeviceLink.answerOf(reply), System.currentTimeMillis(), attempt.link.expiresAtMs, attempt.cancelled
+        )
+        if (step is LinkStep.End) Session.loginError = step.message
+    }
+    if (Session.attempt === attempt) Session.attempt = null
+    if (step == LinkStep.SignedIn) {
+        // Show the notification now, not at the next keep-alive run (CLIENT-030).
+        ScreenshotService.start(app)
+        Session.loginError = null
+        bringAppForward(app)
+    }
+    Session.activity?.apply {
+        if (step == LinkStep.SignedIn) onSignedIn() else showSignedOut()
+    }
+}
+
+/** Closes the browser page by bringing this app's own activity back to the top of its task (CLIENT-004). */
+private fun bringAppForward(app: Context) {
+    val intent = Intent(app, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    try {
+        app.startActivity(intent)
+    } catch (e: RuntimeException) {
+        // Android may refuse a start from the background; the app is still signed in.
+        android.util.Log.w("MainActivity", "could not bring the app forward", e)
+    }
+}
+
 /** Report an Issue's contact email prefill: the status's account email, or blank (CLIENT-016). */
 internal fun accountEmail(status: JSONObject): String =
     // optString alone would read a JSON null as the text "null".
     if (status.isNull("account_email")) "" else status.optString("account_email")
+
+/** The email to confirm while signed in and the account's email is not confirmed (CLIENT-040), or null. */
+internal fun unconfirmedEmail(status: JSONObject): String? =
+    if (status.optBoolean("is_authenticated", false) && status.optBoolean("email_unconfirmed", false))
+        accountEmail(status).ifBlank { null }
+    else null
 
 /** Whether Send must warn first: signed out with no email, no one can reply (CLIENT-016). */
 internal fun needsEmailWarning(signedIn: Boolean, contactEmail: String): Boolean =
@@ -1535,5 +1655,5 @@ internal fun homeScreenKey(
     val lastScreenshot = status.optLong("last_screenshot_at_ms", 0)
     // CLIENT-033: a new announcement shows without waiting for anything else to change.
     val announcement = Announcement.fromStatus(status)
-    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$announcement"
+    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$announcement/${unconfirmedEmail(status)}"
 }
