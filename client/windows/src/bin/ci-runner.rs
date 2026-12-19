@@ -10,8 +10,9 @@
 // `resident_monitor::request`).
 //
 // This binary reproduces exactly what the WinUI app's `SessionViewModel`
-// does at startup and login time -- start monitoring, then log in (see
-// `SessionViewModel.InitializeAsync`/`LoginAsync`) -- then blocks for a
+// does at startup -- start monitoring (see `SessionViewModel.InitializeAsync`)
+// -- then signs in with a password, which the core still takes though the app
+// signs in through the browser (CLIENT-004), then blocks for a
 // fixed run window so the monitor's background thread can actually
 // capture/hash/batch/upload before the process exits (which would
 // otherwise kill that thread immediately).

@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Shapes;
 using Virtue.WindowsApp.Core.Infrastructure;
 using Virtue.WindowsApp.Core.Interop;
 using Virtue.WindowsApp.Core.ViewModels;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.System;
 using WinRT.Interop;
@@ -31,9 +32,6 @@ namespace Virtue.WindowsApp;
 public sealed partial class MainWindow : Window
 {
     private const string WebsiteNavigateUrl = "https://virtueinitiative.org";
-    // A custom server's accounts are made on its own website (CLIENT-034),
-    // so this only shows for the default server.
-    private const string SignUpNavigateUrl = SessionViewModel.DefaultWebAppUrl + "/signup";
 
     // Short summary; the full list is on the linked help page. Keep both in step
     // with what the monitor actually does (core SPEC CORE-003, CORE-004).
@@ -135,15 +133,19 @@ public sealed partial class MainWindow : Window
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
+    private readonly Border _confirmEmailHost = new();
+    private AnnouncementPayload? _shownConfirmEmail;
     private readonly TextBlock _signInError = CreateSignInError();
-    private readonly TextBox _emailTextBox = new();
-    private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
     private readonly TextBox _serverAddressTextBox = new();
     private readonly AccordionButton _signInAdvancedToggle = new();
     private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
-    private HyperlinkButton? _signUpLink;
     private readonly Button _signInButton = CreatePrimaryButton("Sign in");
+    private readonly Button _createAccountButton = CreateSecondaryButton("Create account");
+    private readonly StackPanel _linkPanel = new();
+    private readonly TextBlock _linkCode = new();
+    private readonly TextBlock _linkElsewhere = new();
+    private readonly Button _copyCodeButton = CreateSecondaryButton("Copy code");
     private string? _ringKey;
 
     // Sub-screens. Status Details is built once and updated in place, so the
@@ -184,6 +186,15 @@ public sealed partial class MainWindow : Window
         ConfigureTitleBar();
         ViewModel.PropertyChanged += ViewModelOnPropertyChanged;
         ViewModel.UpdateCheckReported += (_, _) => ShowUpdateNotice();
+        ViewModel.OpenPageRequested += (_, url) => OpenInBrowser(url);
+        ViewModel.SignedInFromBrowser += (_, _) => ShowFromTray();
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                ViewModel.CheckLinkNow();
+            }
+        };
         _appWindow.Closing += AppWindowOnClosing;
         SetInitialBounds();
         SetWindowIcon();
@@ -397,6 +408,7 @@ public sealed partial class MainWindow : Window
 
         var focus = new Grid { Padding = new Thickness(24, 4, 24, 40) };
         focus.Children.Add(BuildSignInPanel());
+        focus.Children.Add(BuildLinkPanel());
         focus.Children.Add(BuildStatusPanel());
 
         var scroll = new ScrollViewer { Content = focus, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -423,25 +435,12 @@ public sealed partial class MainWindow : Window
         });
         _signInPanel.Children.Add(new TextBlock
         {
-            Text = "Sign in to start monitoring on this device.",
+            Text = "Sign in or create an account in your browser to start monitoring on this device.",
             FontSize = 14,
             Foreground = TextMutedBrush,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, -4, 0, 4),
         });
-
-        _emailTextBox.PlaceholderText = "Email";
-        _emailTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.EmailSmtpAddress) } };
-        _emailTextBox.TextChanged += (_, _) =>
-        {
-            ViewModel.EmailInput = _emailTextBox.Text;
-            ClearStaleError();
-        };
-        AutomationProperties.SetName(_emailTextBox, "Email");
-        StyleInput(_emailTextBox);
-        _signInPanel.Children.Add(_emailTextBox);
-
-        _signInPanel.Children.Add(BuildPasswordField());
 
         _deviceNameTextBox.PlaceholderText = $"Device name (default \"{Environment.MachineName}\")";
         _deviceNameTextBox.Text = ViewModel.DeviceNameInput;
@@ -474,72 +473,85 @@ public sealed partial class MainWindow : Window
         StyleInput(_serverAddressTextBox);
         _signInPanel.Children.Add(_serverAddressTextBox);
 
-        foreach (var input in new Control[] { _emailTextBox, _passwordBox, _deviceNameTextBox, _serverAddressTextBox })
+        foreach (var input in new Control[] { _deviceNameTextBox, _serverAddressTextBox })
         {
             input.KeyDown += async (_, e) =>
             {
                 if (e.Key == VirtualKey.Enter)
                 {
                     e.Handled = true;
-                    await ViewModel.LoginAsync();
+                    await ViewModel.SignInAsync(createAccount: false);
                 }
             };
         }
 
         _signInButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         _signInButton.Margin = new Thickness(0, 4, 0, 0);
-        _signInButton.Click += async (_, _) => await ViewModel.LoginAsync();
+        _signInButton.Click += async (_, _) => await ViewModel.SignInAsync(createAccount: false);
         _signInPanel.Children.Add(_signInButton);
-        // CLIENT-004: the error sits directly below the button, as plain red text.
+        _createAccountButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _createAccountButton.Click += async (_, _) => await ViewModel.SignInAsync(createAccount: true);
+        _signInPanel.Children.Add(_createAccountButton);
+        // CLIENT-004: the error sits directly below the buttons, as plain red text.
         _signInPanel.Children.Add(_signInError);
-
-        var signUpLink = CreateLink("Don't have an account? Sign up", SignUpNavigateUrl);
-        signUpLink.HorizontalAlignment = HorizontalAlignment.Center;
-        _signUpLink = signUpLink;
-        _signInPanel.Children.Add(signUpLink);
         return _signInPanel;
     }
 
-    /// <summary>
-    /// The password box with an eye button drawn inside it. `Peek` would draw
-    /// WinUI's own reveal button, but only while the box has focus, so the
-    /// reveal is driven from this button instead.
-    /// </summary>
-    private UIElement BuildPasswordField()
+    /// <summary>What the signed-out view shows while the user finishes in the browser (CLIENT-004).</summary>
+    private UIElement BuildLinkPanel()
     {
-        var field = new Grid();
-        _passwordBox.PlaceholderText = "Password";
-        _passwordBox.PasswordRevealMode = PasswordRevealMode.Hidden;
-        _passwordBox.PasswordChanged += (_, _) =>
-        {
-            ViewModel.PasswordInput = _passwordBox.Password;
-            ClearStaleError();
-        };
-        AutomationProperties.SetName(_passwordBox, "Password");
-        StyleInput(_passwordBox);
-        _passwordBox.Padding = new Thickness(10, 6, 44, 6);
-        field.Children.Add(_passwordBox);
+        _linkPanel.Spacing = 12;
+        _linkPanel.MaxWidth = 400;
+        _linkPanel.VerticalAlignment = VerticalAlignment.Top;
+        _linkPanel.Visibility = Visibility.Collapsed;
 
-        var revealIcon = new FontIcon { Glyph = "", FontSize = 14, Foreground = TextMutedBrush };
-        var revealButton = new Button { Content = revealIcon };
-        StyleIconButton(revealButton, 34, 28);
-        revealButton.HorizontalAlignment = HorizontalAlignment.Right;
-        revealButton.VerticalAlignment = VerticalAlignment.Center;
-        revealButton.Margin = new Thickness(0, 0, 4, 0);
-        revealButton.IsTabStop = true;
-        AutomationProperties.SetName(revealButton, "Show password");
-        ToolTipService.SetToolTip(revealButton, "Show password");
-        revealButton.Click += (_, _) =>
+        var title = new TextBlock
         {
-            var reveal = _passwordBox.PasswordRevealMode != PasswordRevealMode.Visible;
-            _passwordBox.PasswordRevealMode = reveal ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
-            revealIcon.Glyph = reveal ? "" : "";
-            var label = reveal ? "Hide password" : "Show password";
-            AutomationProperties.SetName(revealButton, label);
-            ToolTipService.SetToolTip(revealButton, label);
+            Text = "Finish signing in in your browser.",
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = TextBrush,
+            TextWrapping = TextWrapping.Wrap,
         };
-        field.Children.Add(revealButton);
-        return field;
+        AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
+        AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _linkPanel.Children.Add(title);
+
+        _linkCode.FontFamily = new FontFamily("Consolas");
+        _linkCode.FontSize = 34;
+        _linkCode.FontWeight = FontWeights.SemiBold;
+        _linkCode.Foreground = TextBrush;
+        _linkCode.IsTextSelectionEnabled = true;
+        _linkCode.HorizontalAlignment = HorizontalAlignment.Center;
+        _linkCode.Margin = new Thickness(0, 12, 0, 0);
+        _linkPanel.Children.Add(_linkCode);
+
+        _copyCodeButton.HorizontalAlignment = HorizontalAlignment.Center;
+        _copyCodeButton.Click += (_, _) =>
+        {
+            var data = new DataPackage();
+            data.SetText(_linkCode.Text);
+            Clipboard.SetContent(data);
+            _copyCodeButton.Content = "Copied";
+        };
+        _linkPanel.Children.Add(_copyCodeButton);
+
+        _linkElsewhere.FontSize = 14;
+        _linkElsewhere.Foreground = TextMutedBrush;
+        _linkElsewhere.TextWrapping = TextWrapping.Wrap;
+        _linkElsewhere.Margin = new Thickness(0, 4, 0, 8);
+        _linkPanel.Children.Add(_linkElsewhere);
+
+        var openAgain = CreatePrimaryButton("Open browser again");
+        openAgain.HorizontalAlignment = HorizontalAlignment.Stretch;
+        openAgain.Click += (_, _) => ViewModel.OpenLinkPage();
+        _linkPanel.Children.Add(openAgain);
+
+        var cancel = CreateSecondaryButton("Cancel");
+        cancel.HorizontalAlignment = HorizontalAlignment.Stretch;
+        cancel.Click += (_, _) => ViewModel.CancelSignIn();
+        _linkPanel.Children.Add(cancel);
+        return _linkPanel;
     }
 
     private UIElement BuildStatusPanel()
@@ -601,6 +613,12 @@ public sealed partial class MainWindow : Window
         _announcementHost.Margin = new Thickness(0, 6, 0, 0);
         _announcementHost.Visibility = Visibility.Collapsed;
         _statusPanel.Children.Add(_announcementHost);
+
+        // CLIENT-040.
+        _confirmEmailHost.Width = 280;
+        _confirmEmailHost.Margin = new Thickness(0, 6, 0, 0);
+        _confirmEmailHost.Visibility = Visibility.Collapsed;
+        _statusPanel.Children.Add(_confirmEmailHost);
 
         _homeError.Margin = new Thickness(0, 6, 0, 0);
         _homeError.Width = 320;
@@ -933,7 +951,7 @@ public sealed partial class MainWindow : Window
         switch (_screen)
         {
             case Screen.Home when _signInPanel.Visibility == Visibility.Visible:
-                _emailTextBox.Focus(FocusState.Programmatic);
+                _signInButton.Focus(state);
                 break;
             case Screen.Home:
                 _menuButton.Focus(state);
@@ -1051,7 +1069,18 @@ public sealed partial class MainWindow : Window
         _restartNowButton.IsEnabled = !ViewModel.UpdateInstalling;
 
         var signedOut = ViewModel.HasLoadedStatus && !ViewModel.LoggedIn;
-        _signInPanel.Visibility = VisibleIf(signedOut);
+        var link = signedOut ? ViewModel.PendingLink : null;
+        _signInPanel.Visibility = VisibleIf(signedOut && link is null);
+        _linkPanel.Visibility = VisibleIf(link is not null);
+        if (link is not null && _linkCode.Text != link.UserCode)
+        {
+            _linkCode.Text = link.UserCode;
+            // CLIENT-004: read letter by letter, not as a word.
+            AutomationProperties.SetName(_linkCode, "Code: " + string.Join(", ", link.UserCode.Where(char.IsLetter)));
+            _copyCodeButton.Content = "Copy code";
+            _linkElsewhere.Text =
+                $"Or enter this code at {SessionViewModel.ShortAddress(link.EnterUrl)} on another device where you are signed in.";
+        }
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();
@@ -1084,15 +1113,23 @@ public sealed partial class MainWindow : Window
         }
         _announcementHost.Visibility = VisibleIf(announcement is not null);
 
+        var confirmEmail = ViewModel.ConfirmEmailReminder is { } reminder
+            ? new AnnouncementPayload(reminder, ViewModel.WebAppUrl("/settings"), "warning")
+            : null;
+        if (confirmEmail != _shownConfirmEmail)
+        {
+            _shownConfirmEmail = confirmEmail;
+            _confirmEmailHost.Child = confirmEmail is null ? null : CreateAnnouncement(confirmEmail);
+        }
+        _confirmEmailHost.Visibility = VisibleIf(confirmEmail is not null);
+
         var busy = ViewModel.IsBusy;
         // While an action runs others are ignored (CLIENT-027).
         _stopButton.IsEnabled = !busy;
         _resumeButton.IsEnabled = !busy;
-        _emailTextBox.IsEnabled = !busy;
-        _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
         _signInButton.IsEnabled = !busy;
-        _signInButton.Content = busy && ViewModel.TransitionMessage == "Signing in..." ? "Signing in..." : "Sign in";
+        _createAccountButton.IsEnabled = !busy;
         _sendReportButton.IsEnabled = !busy;
         _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send report";
 
@@ -1102,18 +1139,13 @@ public sealed partial class MainWindow : Window
         SetError(_detailsError, _screen == Screen.Details ? error : null);
         SetError(_reportError, _screen == Screen.Report ? _reportValidationError ?? error : null);
 
-        // The sign-in and report buttons already say what they are doing.
+        // The report button already says what it is doing.
         var transition = ViewModel.TransitionMessage;
-        var toast = transition is not null && transition != "Signing in..." && transition != "Sending report..."
+        var toast = transition is not null && transition != "Sending report..."
             ? transition
             : _updateNotice;
         _toastText.Text = toast ?? string.Empty;
         _toast.Visibility = VisibleIf(toast is not null);
-
-        if (_emailTextBox.Text != ViewModel.EmailInput)
-        {
-            _emailTextBox.Text = ViewModel.EmailInput;
-        }
 
         var advanced = ViewModel.AdvancedExpanded;
         _serverAddressTextBox.Visibility = VisibleIf(advanced);
@@ -1121,19 +1153,9 @@ public sealed partial class MainWindow : Window
         _signInAdvancedChevron.Glyph = Accordion.Glyph(advanced);
         _signInAdvancedToggle.Expanded = advanced;
 
-        if (_signUpLink is not null)
-        {
-            _signUpLink.Visibility = VisibleIf(!ViewModel.HasCustomServer);
-        }
-
         if (_serverAddressTextBox.Text != ViewModel.ServerAddressInput)
         {
             _serverAddressTextBox.Text = ViewModel.ServerAddressInput;
-        }
-
-        if (_passwordBox.Password != ViewModel.PasswordInput)
-        {
-            _passwordBox.Password = ViewModel.PasswordInput;
         }
 
         if (_deviceNameTextBox.Text != ViewModel.DeviceNameInput)
@@ -2050,7 +2072,7 @@ public sealed partial class MainWindow : Window
         return button;
     }
 
-    // Borderless until hovered: the menu, back and reveal buttons.
+    // Borderless until hovered: the menu and back buttons.
     private static void StyleIconButton(Button button, double width, double height)
     {
         button.Width = width;

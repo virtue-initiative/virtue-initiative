@@ -142,8 +142,8 @@ notice card gets a live countdown immediately rather than the generic "will inst
 Its whole body is marshalled onto the UI thread, since it reads `MainWindow.IsVisibleToUser`
 (written there) but is called from the countdown pool thread.
 
-If the window is hidden and no login/logout is in progress (`SessionViewModel.IsBusy`), it
-restarts right away. If the window is visible, it instead updates an in-window notice card with a
+If the window is hidden and no sign-in or sign-out is in progress (`SessionViewModel.IsBusy`, or
+`PendingLink` while the user finishes signing in in the browser), it restarts right away. If the window is visible, it instead updates an in-window notice card with a
 countdown (`UpdateRestartPolicy.GetDeadlineUtc`/`FormatCountdown`,
 `Virtue.WindowsApp.Core/Interop/UpdateRestartPolicy.cs`, unit-tested) reading "Virtue will restart
 to update in ...", with a "Restart now to update" button below it. Once the 6-hour deferral cap is

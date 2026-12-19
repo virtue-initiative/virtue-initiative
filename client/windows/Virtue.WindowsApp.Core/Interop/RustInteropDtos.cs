@@ -7,6 +7,22 @@ public sealed record SessionStatusPayload(
     string BuildLabel,
     string? RememberedServer = null);
 
+/// <summary>
+/// A sign-in waiting for the user's approval in a browser (CORE-036).
+/// <c>DeviceCode</c> finishes it, so it is never shown or logged.
+/// </summary>
+public sealed record DeviceLinkPayload(
+    string DeviceCode,
+    string UserCode,
+    string LinkUrl,
+    string SignupUrl,
+    string EnterUrl,
+    long ExpiresAtMs,
+    int PollIntervalSeconds)
+{
+    public override string ToString() => $"DeviceLink {UserCode}";
+}
+
 public sealed record StatusErrorPayload(
     long AtMs,
     string Context,
@@ -52,7 +68,8 @@ public sealed record MonitorStatusPayload(
     AnnouncementPayload? Announcement = null,
     bool MonitoringStopped = false,
     long? MonitoringStoppedAtMs = null,
-    string Headline = "waiting");
+    string Headline = "waiting",
+    bool EmailUnconfirmed = false);
 
 /// <summary>
 /// What a "Test Screenshot" run actually did, once its batch has had a chance
@@ -100,5 +117,6 @@ public static class StatusPayloads
             Announcement: status.Announcement,
             MonitoringStopped: status.MonitoringStopped,
             MonitoringStoppedAtMs: status.MonitoringStopped ? status.MonitoringStoppedAtMs : null,
-            Headline: status.Headline);
+            Headline: status.Headline,
+            EmailUnconfirmed: status.EmailUnconfirmed ?? false);
 }
