@@ -321,6 +321,9 @@ final class MonitoringCoordinator: ObservableObject {
                 endLink()
                 // The next sign-in starts open only for a custom server (CLIENT-034).
                 if server == nil { advancedExpanded = false }
+                // Another account's last page or pending capture must not
+                // carry over into this sign-in (CLIENT-005).
+                clearSafariAccountState()
                 setMonitoringEnabled(true)
                 refreshSessionState()
                 refreshCoreStatus()
