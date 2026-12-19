@@ -42,6 +42,10 @@ const TOKEN_REFRESH_MARGIN_SECONDS = 60;
 // finishes processing. Retry a 401 this many times with a freshly signed token
 // before believing it. A bad key or revoked access still fails, seconds later.
 const UNAUTHORIZED_RETRIES = 2;
+// How long to keep retrying the group add while App Store Connect answers 404
+// for a build it has processed (#1046), and how often.
+const DEFAULT_GROUP_ADD_WAIT_SECONDS = 45 * 60;
+const GROUP_ADD_POLL_INTERVAL_MS = 60 * 1000;
 
 function requireEnv(name) {
   const value = process.env[name];
@@ -430,16 +434,16 @@ async function resolveBetaGroup(client, { appId, groupName }) {
   return { group: { id: match.id, name: groupName, isInternal }, groups };
 }
 
-async function addBuildToGroup(client, { group, build }) {
+async function addBuildToGroup(client, { group, build, waitMs }) {
   // 409 here is the "build is already in this group" case, which a re-run of a
   // partially-failed job hits routinely. Membership is verified below either
   // way, so tolerating it costs nothing and re-runs stay idempotent.
   //
-  // Add the group from the build's side. Since 17 December 2026 the group's
-  // side (POST /v1/betaGroups/{id}/relationships/builds) answers 404 "no
-  // resource of type 'builds'" for every new build, for minutes on end, while
-  // the build itself is processed and can be added to the group by hand
-  // (#1046). The group's side stays as a fallback in case this one is refused.
+  // Since 17 December 2026 App Store Connect answers 404 "no resource of type
+  // 'builds'" to both sides of this link for a newly processed build, for more
+  // than five minutes, while the same call works on a build a few hours old
+  // (#1046). So keep asking until it takes or waitMs runs out. That is why this
+  // runs in its own Linux job and not on the Mac that built the app.
   const attempts = [
     {
       path: `/v1/builds/${build.id}/relationships/betaGroups`,
@@ -451,22 +455,38 @@ async function addBuildToGroup(client, { group, build }) {
     },
   ];
 
-  for (const [index, { path, body: requestBody }] of attempts.entries()) {
-    const { status, body } = await client.request('POST', path, requestBody, {
-      allowStatuses: [404, 409],
-    });
-    if (status === 409) {
-      console.log(`Group add returned 409 (${formatAscErrors(body) || 'no detail'}); verifying.`);
-      return;
+  const started = Date.now();
+  for (let round = 1; ; round += 1) {
+    let detail = 'no detail';
+    for (const { path, body: requestBody } of attempts) {
+      const { status, body } = await client.request('POST', path, requestBody, {
+        allowStatuses: [404, 409],
+      });
+      if (status === 409) {
+        console.log(`Group add returned 409 (${formatAscErrors(body) || 'no detail'}); verifying.`);
+        return;
+      }
+      if (status !== 404) {
+        if (round > 1) {
+          const minutes = Math.round((Date.now() - started) / 60000);
+          console.log(`Group add went through after ${minutes} min of 404s.`);
+        }
+        return;
+      }
+      detail = formatAscErrors(body) || 'no detail';
     }
-    if (status !== 404) {
-      return;
+    const elapsedMs = Date.now() - started;
+    if (elapsedMs + GROUP_ADD_POLL_INTERVAL_MS > waitMs) {
+      throw new Error(
+        `Both sides of the group link still answer 404 (${detail}) after ` +
+          `${Math.round(elapsedMs / 60000)} min. Add the build to the group by hand in TestFlight.`,
+      );
     }
-    const detail = formatAscErrors(body) || 'no detail';
-    if (index === attempts.length - 1) {
-      throw new Error(`POST ${path} failed: 404 ${detail}`);
-    }
-    console.log(`POST ${path} answered 404 (${detail}); trying the group's side.`);
+    console.log(
+      `Group add answered 404 on both sides (${detail}); asking again in a minute ` +
+        `(${Math.round(elapsedMs / 60000)} of ${Math.round(waitMs / 60000)} min).`,
+    );
+    await sleep(GROUP_ADD_POLL_INTERVAL_MS);
   }
 }
 
@@ -534,6 +554,8 @@ async function main() {
     process.env.IOS_WHATS_NEW?.trim() || `Build ${marketingVersion} (${buildVersion})`;
   const timeoutMs =
     Number(process.env.IOS_PROCESSING_TIMEOUT_SECONDS || DEFAULT_PROCESSING_TIMEOUT_SECONDS) * 1000;
+  const groupAddWaitMs =
+    Number(process.env.IOS_GROUP_ADD_WAIT_SECONDS || DEFAULT_GROUP_ADD_WAIT_SECONDS) * 1000;
 
   const client = new AppStoreConnectClient({
     privateKeyPem: await readFile(apiKeyPath, 'utf8'),
@@ -574,7 +596,7 @@ async function main() {
   }
 
   await setWhatToTest(client, { build, whatsNew });
-  await addBuildToGroup(client, { group, build });
+  await addBuildToGroup(client, { group, build, waitMs: groupAddWaitMs });
   await verifyGroupMembership(client, { appId, group, build, buildVersion, marketingVersion });
 
   if (group.isInternal) {
