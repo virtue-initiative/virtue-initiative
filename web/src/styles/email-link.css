@@ -27,3 +27,9 @@
 .email-link-frequency .vi-segmented-control__item {
   flex: 1;
 }
+
+.email-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}

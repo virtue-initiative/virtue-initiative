@@ -70,6 +70,18 @@ export function Settings() {
     setDnsOn((prev) => !!user.dns_filter_domain || prev);
   }, [user]);
 
+  // WEB-077: "Change email" opens /settings#email, also from this page.
+  const loaded = user !== null;
+  useEffect(() => {
+    if (!loaded) return;
+    const focusEmail = () => {
+      if (window.location.hash === '#email') document.getElementById('email')?.focus();
+    };
+    focusEmail();
+    window.addEventListener('popstate', focusEmail);
+    return () => window.removeEventListener('popstate', focusEmail);
+  }, [loaded]);
+
   useEffect(() => {
     if (dnsOn && focusDnsField.current) {
       focusDnsField.current = false;
@@ -332,8 +344,9 @@ export function Settings() {
 
       <Card class="settings-section">
         <form class="settings-form" onSubmit={saveEmail}>
-          <Field label="Email">
+          <Field label="Email" id="email">
             <Input
+              id="email"
               type="email"
               value={email}
               onInput={(e) => {

@@ -407,7 +407,7 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
       ? invalidSignupToken(c)
       : apiError(c, {
           code: 'account_exists',
-          error: 'An account with this email already exists. Log in instead.',
+          error: 'An account with this email already exists.',
           status: 409,
         });
   }

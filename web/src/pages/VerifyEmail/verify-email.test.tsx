@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/preact';
+import { render, screen, waitFor } from '@testing-library/preact';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import { server } from '../../mocks/server';
+import { TEST_USER } from '../../mocks/fixtures';
+import { makeFakeSession, renderWithClient } from '../../test-utils';
 import { VerifyEmail } from './index';
 
 const API = `http://localhost:8787/${CURRENT_API_VERSION}`;
@@ -88,4 +91,65 @@ describe('Email verification (WEB-033)', () => {
       expect(asked).toBe(false);
     },
   );
+});
+
+describe('Confirming a new account (WEB-033, WEB-077)', () => {
+  const unconfirmed = { ...TEST_USER, email_verified: false };
+  const refuse = () =>
+    HttpResponse.json({ code: 'sign_in_to_confirm', error: 'Sign in.' }, { status: 403 });
+
+  function openSignedIn(search: string, session = makeFakeSession()) {
+    window.history.replaceState({}, '', `/verify-email${search}`);
+    renderWithClient(<VerifyEmail />, undefined, session);
+  }
+
+  it('says the email is confirmed (WEB-033)', async () => {
+    server.use(
+      http.post(`${API}/email-verification/validate`, () =>
+        HttpResponse.json({ ok: true, purpose: 'email_verification' }),
+      ),
+    );
+    openSignedIn('?token=abc');
+    expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to Virtue' })).toBeEnabled();
+  });
+
+  it('asks a signed-out reader to log in, and says others can ignore the email (WEB-033)', async () => {
+    server.use(http.post(`${API}/email-verification/validate`, refuse));
+    openLink('?token=abc');
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to confirm your email' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeEnabled();
+    expect(screen.getByText(/you can ignore the email/)).toBeInTheDocument();
+  });
+
+  it('names the other account that is signed in and offers to log out (WEB-033)', async () => {
+    server.use(http.post(`${API}/email-verification/validate`, refuse));
+    const session = makeFakeSession();
+    openSignedIn('?token=abc', session);
+    expect(await screen.findByText(TEST_USER.email)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }));
+    await waitFor(() => expect(session.logout).toHaveBeenCalled());
+  });
+
+  it('offers a new link to an unconfirmed account whose link expired (WEB-033)', async () => {
+    let sent = 0;
+    server.use(
+      http.get(`${API}/user`, () => HttpResponse.json(unconfirmed)),
+      http.post(`${API}/email-verification/validate`, () =>
+        HttpResponse.json({ code: 'invalid_token', error: 'Invalid.' }, { status: 400 }),
+      ),
+      http.post(`${API}/email-verification/send`, () => {
+        sent += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    openSignedIn('?token=old');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Resend email' }));
+    expect(
+      await screen.findByText('Email sent. Check your inbox and spam folder.'),
+    ).toBeInTheDocument();
+    expect(sent).toBe(1);
+  });
 });

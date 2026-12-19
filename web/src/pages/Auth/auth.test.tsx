@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/preact';
+import { render, screen, waitFor, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { LocationProvider } from 'preact-iso';
 import { ToastProvider } from '@virtueinitiative/shared-web';
@@ -82,31 +82,89 @@ describe('Auth — login (WEB-029)', () => {
 });
 
 describe('Auth — signup (WEB-030)', () => {
-  it('renders email field for signup mode', () => {
-    renderAuth('signup');
-    expect(screen.getByPlaceholderText('you@example.com')).toBeInTheDocument();
-  });
+  const submit = () => screen.getByRole('button', { name: /create account/i });
 
-  it('shows "Check your email" dialog after signup request', async () => {
+  async function fillIn(user: ReturnType<typeof userEvent.setup>, email = 'new@example.com') {
+    await user.type(screen.getByPlaceholderText('you@example.com'), email);
+    await user.type(screen.getByPlaceholderText('Choose a password'), 'a-long-enough-password');
+    await user.type(screen.getByPlaceholderText('Retype your password'), 'a-long-enough-password');
+    await user.click(termsCheckbox());
+  }
+
+  it('creates the account in one step, with both key pairs and the browser timezone (WEB-030)', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${BASE}/signup`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          user: { id: 'new-user', email: 'new@example.com', email_verified: false },
+        });
+      }),
+    );
     const user = userEvent.setup();
     renderAuth('signup');
+    expect(submit()).toBeDisabled();
+    await user.type(screen.getByPlaceholderText('Your name (optional)'), 'Nia');
+    await fillIn(user);
+    await user.click(submit());
 
-    await user.type(screen.getByPlaceholderText('you@example.com'), 'new@example.com');
-    await user.click(screen.getByRole('button', { name: /send verification email/i }));
-
-    await waitFor(() => {
-      // The dialog's children render even while it is closed, so assert on the
-      // <dialog> itself rather than merely on the presence of its heading.
-      expect(screen.getByText('Check your email').closest('dialog')).toHaveAttribute('open');
+    await waitFor(() => expect(body).toBeDefined(), { timeout: 10000 });
+    expect(body).toMatchObject({
+      email: 'new@example.com',
+      name: 'Nia',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
-  });
+    expect(body).not.toHaveProperty('newsletter_opt_in');
+    expect(body).not.toHaveProperty('verification_token');
+    expectBothKeyPairs(body!);
+  }, 15000);
 
-  it('does not gate the request step on accepting the terms', () => {
+  it('shows the message for an address with an account, with links that keep "to" (WEB-030)', async () => {
+    server.use(
+      http.post(`${BASE}/signup`, () =>
+        HttpResponse.json(
+          { code: 'account_exists', error: 'An account with this email already exists.' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/signup?to=%2Fpartners');
     renderAuth('signup');
+    await fillIn(user);
+    await user.click(submit());
 
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /send verification email/i })).toBeEnabled();
-  });
+    const alert = await screen.findByText(
+      /An account with this email already exists\./,
+      undefined,
+      {
+        timeout: 10000,
+      },
+    );
+    const link = (name: string) => within(alert).getByRole('link', { name });
+    expect(link('Log in')).toHaveAttribute('href', '/login?to=%2Fpartners');
+    expect(link('reset your password')).toHaveAttribute('href', '/forgot-password?to=%2Fpartners');
+    window.history.pushState({}, '', '/');
+  }, 15000);
+
+  it('sends the token of the partner invite it returns to (WEB-030)', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${BASE}/signup`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ code: 'x', error: 'Stop here.' }, { status: 400 });
+      }),
+    );
+    const user = userEvent.setup();
+    const to = encodeURIComponent('/invite-accept?partner_token=pit_abc');
+    window.history.pushState({}, '', `/signup?to=${to}`);
+    renderAuth('signup');
+    await fillIn(user);
+    await user.click(submit());
+    await waitFor(() => expect(body).toBeDefined(), { timeout: 10000 });
+    expect(body).toMatchObject({ partner_invite_token: 'pit_abc' });
+    window.history.pushState({}, '', '/');
+  }, 15000);
 });
 
 describe('Auth — finish signup', () => {

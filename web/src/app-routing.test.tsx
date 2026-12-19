@@ -249,6 +249,7 @@ describe('Signed-out access (WEB-005)', () => {
     ['/logs/list?range=week&type=Alert', '/logs/list?range=week&type=Alert'],
     ['/report/user-9?period=weekly', '/report/user-9?period=weekly'],
     ['/invite-accept?partner_token=abc', '/invite-accept?partner_token=abc'],
+    ['/link?code=BCDF-GHJK', '/link?code=BCDF-GHJK'],
     ['/nope', '/nope'],
   ])(
     'sends a signed-out visitor from %s to the login page, remembering it (WEB-005)',
@@ -378,22 +379,73 @@ describe('Logging in and returning (WEB-005)', () => {
     expect(to()).toBe('/partners');
   });
 
-  it('passes "to" to the server in the sign-up request, so the emailed link returns there (WEB-005)', async () => {
-    let body: Record<string, unknown> | undefined;
-    server.use(
-      http.post(`${API}/signup-request`, async ({ request }) => {
-        body = (await request.json()) as Record<string, unknown>;
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
+  async function signUpAt(url: string) {
+    vi.spyOn(Session, 'fromSignup').mockResolvedValue(makeFakeSession({ userId: TEST_USER.id }));
     const user = userEvent.setup();
-    visit('/signup?to=%2Fpartners');
+    visit(url);
     render(<App />);
     await screen.findByRole('heading', { name: 'The Virtue Initiative' });
     await user.type(screen.getByPlaceholderText('you@example.com'), 'new@example.com');
-    await user.click(screen.getByRole('button', { name: /send verification email/i }));
-    await waitFor(() => expect(body).toBeDefined());
-    expect(body).toMatchObject({ email: 'new@example.com', to: '/partners' });
+    await user.type(screen.getByPlaceholderText('Choose a password'), 'a long enough password');
+    await user.type(screen.getByPlaceholderText('Retype your password'), 'a long enough password');
+    await user.click(screen.getByRole('checkbox', { name: /terms of use/i }));
+    await user.click(screen.getByRole('button', { name: /create account/i }));
+  }
+
+  it('is signed in at the "to" page as soon as the account is made (WEB-005, WEB-030)', async () => {
+    await signUpAt('/signup?to=%2Fpartners');
+    expect(await h1('Partners')).toBeInTheDocument();
+    expect(location()).toBe('/partners');
+  });
+
+  it('signs in the device that sent the user to sign up, without asking again (WEB-030, WEB-076)', async () => {
+    const asked: string[] = [];
+    let approved = false;
+    server.use(
+      http.get(`${API}/device/link/:code`, ({ params }) => {
+        asked.push(String(params.code));
+        // The server forgets the link once the device has signed in.
+        return approved
+          ? HttpResponse.json({ code: 'link_not_found', error: 'Gone.' }, { status: 404 })
+          : HttpResponse.json({ name: 'Desk', platform: 'linux', approved: false });
+      }),
+      http.post(`${API}/device/link/:code/approve`, () => {
+        approved = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await signUpAt(`/signup?to=${encodeURIComponent('/link?code=BCDF-GHJK')}`);
+    expect(await screen.findByText(/^Desk is signed in\./)).toBeInTheDocument();
+    expect(approved).toBe(true);
+    expect(asked).toEqual(['BCDF-GHJK']);
+    expect(location()).toBe('/link?code=BCDF-GHJK');
+  });
+
+  it('still shows the device page when approving it after sign-up fails (WEB-030, WEB-076)', async () => {
+    server.use(
+      http.post(`${API}/device/link/:code/approve`, () =>
+        HttpResponse.json({ code: 'x', error: 'No.' }, { status: 400 }),
+      ),
+    );
+    await signUpAt(`/signup?to=${encodeURIComponent('/link?code=BCDF-GHJK')}`);
+    expect(await screen.findByRole('button', { name: 'Sign in this device' })).toBeEnabled();
+  });
+
+  it('confirms an email once after logging in from its link (WEB-033)', async () => {
+    vi.spyOn(Session, 'fromLogin').mockResolvedValue(makeFakeSession({ userId: TEST_USER.id }));
+    let calls = 0;
+    server.use(
+      http.post(`${API}/email-verification/validate`, () => {
+        calls += 1;
+        return HttpResponse.json({ ok: true, purpose: 'email_verification' });
+      }),
+    );
+    visit(`/login?to=${encodeURIComponent('/verify-email?token=abc')}`);
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Virtue Initiative' });
+    await logIn();
+    expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeInTheDocument();
+    expect(calls).toBe(1);
   });
 });
 
@@ -485,7 +537,7 @@ describe('Messages across a reload (WEB-008)', () => {
       // Moving on to another page does not show it again.
       window.history.pushState({}, '', '/signup');
       window.dispatchEvent(new PopStateEvent('popstate'));
-      await screen.findByRole('button', { name: /send verification email/i });
+      await screen.findByRole('button', { name: /create account/i });
       expect(screen.getAllByText(message)).toHaveLength(1);
 
       // Nor does a reload.

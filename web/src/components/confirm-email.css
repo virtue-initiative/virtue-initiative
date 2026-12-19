@@ -1,0 +1,27 @@
+.confirm-email-banner.vi-alert {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  border-radius: 0;
+}
+
+.confirm-email-text {
+  flex: 1 1 20rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-email-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.confirm-email-result {
+  flex-basis: 100%;
+  margin: 0;
+}

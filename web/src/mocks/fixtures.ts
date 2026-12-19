@@ -14,6 +14,7 @@ export const TEST_USER: User = {
   email: 'test@example.com',
   email_verified: true,
   email_bounced_at: null,
+  created_at: 1_700_000_000_000,
   name: 'Test User',
   pub_key: undefined,
   encrypted_priv_key: undefined,

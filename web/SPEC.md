@@ -209,7 +209,7 @@ The login, sign-up and password reset pages MUST show the product name, the line
 - If Turnstile cannot load or errors, the page MUST say "The verification check could not load. Reload the page and try again." Each attempt MUST get a fresh Turnstile check, since a token works once.
 - A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
 - The page MUST explain that sign-up creates an end-to-end encryption key for the account. The account MUST be created with both key pairs (API-010), and its timezone MUST be the browser's, or UTC.
-- Errors, such as a bounced address or a failed check, MUST show the server's message. For an address that already has an account (`account_exists`), the page MUST also link to **Log in** and **Forgot your password?**, keeping `to`.
+- Errors, such as a bounced address or a failed check, MUST show the server's message. For an address that already has an account (`account_exists`), the page MUST also link to logging in and to resetting the password, keeping `to`.
 - On success the user MUST be signed in and taken to `to` or `/`, without waiting for their email to be confirmed (WEB-077).
 - When `to` is a partner invite (WEB-053), the page MUST send its token, so that an account at the invited address starts confirmed (API-010).
 - When `to` is a device link (WEB-076), the page MUST say that creating the account also signs in the device. After creating the account it MUST approve that link without asking again, and go to `to`, which shows the result.
@@ -241,9 +241,10 @@ A signup link emailed by an earlier version opens `/signup?signup_token=…`. Th
 
 While the signed-in user's `email_verified` is false:
 
-- Every page with the sidebar MUST show a banner at the top saying "Confirm your email. We sent a link to <email>. Until you open it, we can't send you alerts or reports." It MUST offer **Resend email** (API-078) and **Change email**, which opens Settings at the email form (WEB-060), and MUST NOT be possible to dismiss. When the address has bounced, it MUST instead say that email to it bounced and offer only **Change email**.
+- Every page with the sidebar MUST show a banner at the top saying "Confirm your email. We sent a link to <email>. Until you open it, we can't send you alerts or reports." It MUST offer **Resend email** (API-078) and **Change email**, which opens Settings with the email field focused (WEB-060), and MUST NOT be possible to dismiss. When the address has bounced, it MUST instead say that email to it bounced and offer only **Change email**.
 - Once the account is 24 hours old (`created_at`), the same message MUST also open as a dialog each time the app loads, and again 10 minutes after it was closed. The dialog MUST be possible to close, and MUST NOT open on top of another dialog.
 - The reminder MUST NOT show on `/link`, `/verify-email` or `/invite-accept`, where it would interrupt what the user came to do. It MUST NOT block anything else.
+- It SHOULD go away when the user returns to a tab after confirming in another one.
 - After **Resend email** succeeds, it MUST say "Email sent. Check your inbox and spam folder." A failure MUST show the server's message.
 
 ## WEB-034 Devices
@@ -401,6 +402,7 @@ A device asks to sign in with a code (API-079). Its app opens `/link?code=…`, 
 - Without a code, the page MUST ask for one in a single field. It MUST accept a code typed in lower case and with or without the hyphen.
 - With a code, the page MUST look it up (API-081) and ask "Sign in <device name>?", naming the platform and the account it would be signed in to. It MUST say to continue only if the user has this device and just started signing in on it. **Sign in this device** MUST approve it (API-082). Opening the page MUST NOT approve anything.
 - Once it is approved, the page MUST say "<device name> is signed in. Go back to Virtue on that device to finish setting it up." and offer **Invite a partner**, which opens the Partners page.
+- A browser tab that approved a link MUST keep showing that result for it after a reload, although the server forgets the link once the device has signed in (API-079).
 - An unknown or expired code MUST say "This code is wrong or has expired. Start again on your device to get a new one." and offer the field again.
 
 ## WEB-049 Partners

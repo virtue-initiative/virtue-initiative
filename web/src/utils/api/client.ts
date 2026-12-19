@@ -149,6 +149,11 @@ export class APIClient {
     notify(this.userSubscribers, null);
   }
 
+  /** Fetches the user again after something outside this client changed them (WEB-077). */
+  async refreshUser(): Promise<void> {
+    await this.fetchUser(true);
+  }
+
   private async fetchUser(force = false): Promise<User | null> {
     if (this.userFetchInFlight && !force) return this.userFetchInFlight;
     const p = (async () => {
