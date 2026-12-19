@@ -435,7 +435,7 @@ public sealed partial class MainWindow : Window
         });
         _signInPanel.Children.Add(new TextBlock
         {
-            Text = "Sign in or create an account in your browser to start monitoring on this device.",
+            Text = "Sign in to start monitoring on this device.",
             FontSize = 14,
             Foreground = TextMutedBrush,
             TextWrapping = TextWrapping.Wrap,

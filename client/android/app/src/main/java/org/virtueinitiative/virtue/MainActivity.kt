@@ -505,15 +505,12 @@ class MainActivity : AppCompatActivity() {
 
         // CLIENT-040: not dismissible, and it changes nothing else on the view.
         unconfirmedEmail(json)?.let { email ->
-            content.addView(
-                linkText(getString(R.string.msg_confirm_email, email)) {
-                    openPage(webAppUrl(json, "/settings"))
-                }.apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
-                    gravity = Gravity.CENTER
-                }.topMargin(20)
+            val reminder = Announcement(
+                getString(R.string.msg_confirm_email, email),
+                webAppUrl(json, "/settings"),
+                Announcement.Level.WARNING,
             )
+            content.addView(announcementView(reminder).topMargin(20))
         }
         // CLIENT-033: below the main actions, while signed in.
         Announcement.fromStatus(json)?.let { content.addView(announcementView(it).topMargin(20)) }
@@ -786,15 +783,6 @@ class MainActivity : AppCompatActivity() {
             false
         }
         Session.linkNotice = if (opened) null else getString(R.string.msg_no_browser)
-    }
-
-    // A monitored phone may have no browser at all; a tap must not crash the app.
-    private fun openPage(url: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (e: android.content.ActivityNotFoundException) {
-            android.util.Log.w("MainActivity", "no app can open $url", e)
-        }
     }
 
     internal fun showSignedOut() {
@@ -1585,9 +1573,13 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
     while (step == LinkStep.KeepWaiting) {
         withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
         if (attempt.cancelled) break
-        // Without the service nothing runs the loop, so the request could only fail.
-        // The setup guide takes the place of the waiting view.
-        if (!VirtueAccessibilityService.isConnected()) break
+        // Without the service nothing runs the loop, so the request could only fail. The setup
+        // guide shows meanwhile, and the wait goes on once the service is back.
+        if (!VirtueAccessibilityService.isConnected()) {
+            if (System.currentTimeMillis() < attempt.link.expiresAtMs) continue
+            Session.loginError = DeviceLink.EXPIRED_MESSAGE
+            break
+        }
         if (!VirtueAccessibilityService.isLoopRunning()) VirtueAccessibilityService.startLoop()
         val reply = withContext(Dispatchers.IO) {
             NativeBridge.finishLink(attempt.link, attempt.deviceName, attempt.server)
@@ -1600,6 +1592,9 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
     }
     if (Session.attempt === attempt) Session.attempt = null
     if (step == LinkStep.SignedIn) {
+        // Cancel came too late to stop this one, so a sign-in started since has nothing to do.
+        Session.attempt?.cancelled = true
+        Session.attempt = null
         // Show the notification now, not at the next keep-alive run (CLIENT-030).
         ScreenshotService.start(app)
         Session.loginError = null
