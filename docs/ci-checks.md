@@ -117,7 +117,7 @@ CI first runs the script's own test, `./client/scripts/check-version-bump-test.s
 
 ## TestFlight "What to Test" (`.github/workflows/testflight-notes-check.yml`)
 
-Pull requests into `main` must have a `# What to Test (iOS)` section in the PR body, with plain sentences for TestFlight testers. The check fails without it. The section is read by `client/scripts/extract-testflight-notes.sh`, which prints the text under the heading up to the next heading of the same or higher level. The `client-ios.yml` distribution step on `main` uses that text as the build's "What to Test". Staging builds keep the version label.
+Pull requests into `main` must have a `# What to Test (iOS)` section in the PR body, with plain sentences for TestFlight testers. The check fails without it. The section is read by `client/scripts/extract-testflight-notes.sh`, which prints the text under the heading up to the next heading of the same or higher level. The `client-ios.yml` distribution job on `main` uses that text as the build's "What to Test". Staging builds keep the version label.
 
 ## Rust client workspace
 
@@ -276,7 +276,7 @@ Notes:
 
 - The build also needs Bun and `cargo-about` 0.9.3, which write the third party notices that a build phase bundles (CLIENT-038). `check-notices.sh` checks the app contains the file.
 - CI's PR-time smoke test is the unsigned device build above.
-- Pushes to `staging` and `main` add `--configuration Release`, then package the app and upload it to TestFlight with `client/ios/scripts/build-and-upload-testflight.sh`.
+- Pushes to `staging` and `main` add `--configuration Release`, then package the app and upload it to TestFlight with `client/ios/scripts/build-and-upload-testflight.sh`. A separate Linux job, `distribute-testflight`, then adds the build to its TestFlight group with `client/ios/scripts/distribute-testflight-build.mjs` (see `client/ios/RELEASING.md`).
 
 ### Swift style (`.github/workflows/swift-format.yml`)
 
