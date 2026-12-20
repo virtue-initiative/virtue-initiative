@@ -25,25 +25,20 @@ beforeEach(clearDB);
 
 /**
  * POST /d/device with an optional `device_id`, as a client signing in again. Waits for the emails
- * it sends after the reply.
+ * the reply does not wait for.
  */
 async function signIn(
   email: string,
   extra: Record<string, unknown> = {},
   fields: { name?: string; platform?: string } = {},
-  atReply?: () => Promise<void>,
 ) {
-  const res = await postAndSettle(
-    '/d/device',
-    {
-      email,
-      password_auth: await passwordAuthFor('password123'),
-      name: fields.name ?? 'Laptop',
-      platform: fields.platform ?? 'linux',
-      ...extra,
-    },
-    { atReply },
-  );
+  const res = await postAndSettle('/d/device', {
+    email,
+    password_auth: await passwordAuthFor('password123'),
+    name: fields.name ?? 'Laptop',
+    platform: fields.platform ?? 'linux',
+    ...extra,
+  });
   const body = (await res.json()) as { token: string; settings: { id: string } };
   return { status: res.status, token: body.token, id: body.settings?.id };
 }
@@ -205,15 +200,36 @@ describe('device signed back in email (API-035)', () => {
     expect(partnerMail.text).toContain('It signed out on');
   });
 
-  it('is sent after the reply, so it cannot delay the sign-in (API-035)', async () => {
+  it('does not hold up the reply when the mail service is slow (API-035)', async () => {
     await signupAndGetCookie('mail-late@example.com');
     const device = await createDeviceForUser('mail-late@example.com');
-    let sentAtReply: number | undefined;
-    await signIn('mail-late@example.com', { device_id: device.id }, {}, async () => {
-      sentAtReply = (await signedBackInEmails()).length;
-    });
-    expect(sentAtReply).toBe(0);
-    expect(await signedBackInEmails()).toHaveLength(1);
+    fetchMock
+      .get('https://email.us-east-1.amazonaws.com')
+      .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+      .reply(200, JSON.stringify({ MessageId: 'slow' }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+      .delay(1000);
+    let repliedAt = 0;
+    const res = await postAndSettle(
+      '/d/device',
+      {
+        email: 'mail-late@example.com',
+        password_auth: await passwordAuthFor('password123'),
+        name: 'Laptop',
+        platform: 'linux',
+        device_id: device.id,
+      },
+      {
+        bindings: { EMAIL_DELIVERY_MODE: 'ses' },
+        atReply: async () => {
+          repliedAt = Date.now();
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(Date.now() - repliedAt).toBeGreaterThan(500);
+    fetchMock.assertNoPendingInterceptors();
   });
 
   it('says when the device last uploaded if it was never signed out', async () => {

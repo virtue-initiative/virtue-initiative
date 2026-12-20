@@ -844,6 +844,16 @@ describe('POST /email-verification/send (API-078)', () => {
     expect((await validate(newer)).status).toBe(200);
   });
 
+  it('leaves exactly one link working when several are sent at once (API-078)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    // Enough to overlap, and within the day's limit (API-077).
+    await Promise.all(Array.from({ length: 8 }, () => send(cookie)));
+    const unused = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM email_tokens WHERE purpose = 'email_verification' AND consumed_at IS NULL",
+    ).first<{ count: number }>();
+    expect(unused?.count).toBe(1);
+  });
+
   it('does not repeat the name typed at signup, which may reach a stranger (API-078)', async () => {
     const { cookie } = await signupUnconfirmed('stranger@example.com', 'password123', {
       name: 'Buy at evil.example',

@@ -276,6 +276,7 @@ async function registrationFor(
  * session of its own.
  */
 deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) => {
+  const requestedAt = Date.now();
   const body = c.req.valid('json');
   const registration = await registrationFor(c, body);
   if (registration instanceof Response) {
@@ -312,7 +313,19 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   const version = clientVersion(c);
   const fields = { name, platform, app_version: version, app_transaction_id };
   if (restorable) {
-    await restoreDevice(c.env.DB, id, fields);
+    const undeleted = await restoreDevice(c.env.DB, id, fields, requestedAt);
+    // API-035: of the requests made with one link, the one that brought the device back says so.
+    const { deleted_at, last_batch_at } = restorable;
+    if (deleted_at != null ? undeleted : !repeated) {
+      // The reply doesn't wait for it, and it starts here so that a failure below can't lose it.
+      c.executionCtx.waitUntil(
+        notifyAboutDeviceSignedBackIn(
+          c.env,
+          { id, owner, name, platform },
+          { awaySince: deleted_at ?? last_batch_at, signedOut: deleted_at != null },
+        ).catch((err) => console.error(`[device] failed to email about device ${id}`, err)),
+      );
+    }
   } else {
     await createDevice(c.env.DB, { id, owner, ...fields });
   }
@@ -322,20 +335,6 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
     { id, owner, name, platform, dns_filter_disabled: restorable?.dns_filter_disabled ?? 0 },
     version,
   );
-
-  if (restorable && !repeated) {
-    // API-035: after the reply, which a client waits only a few seconds for.
-    c.executionCtx.waitUntil(
-      notifyAboutDeviceSignedBackIn(
-        c.env,
-        { id, owner, name, platform },
-        {
-          awaySince: restorable.deleted_at ?? restorable.last_batch_at,
-          signedOut: restorable.deleted_at != null,
-        },
-      ).catch((err) => console.error(`[device] failed to email about device ${id}`, err)),
-    );
-  }
   return c.json({ token: refreshToken, email, settings }, 200);
 });
 

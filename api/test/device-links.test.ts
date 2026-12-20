@@ -223,6 +223,39 @@ describe('POST /d/device with a device_code (API-035)', () => {
     expect(await emails()).toHaveLength(1);
   });
 
+  it('keeps the token a retry got when the request before it finishes later (API-035)', async () => {
+    const { cookie } = await signupAndGetCookie('late@example.com');
+    const link = await startLink();
+    await approve(link.user_code, cookie);
+    const retry = await registered(await register(link.device_code));
+    // To the request below, this token was made after it arrived.
+    await env.DB.prepare('UPDATE device_sessions SET created_at = created_at + 60000').run();
+    await registered(await register(link.device_code));
+    expect((await getDevice(retry.token)).status).toBe(200);
+  });
+
+  it('still emails about a returning device when the first request broke off (API-035)', async () => {
+    const { cookie } = await signupAndGetCookie('broken@example.com');
+    const returning = async () =>
+      (await listEmailDeliveries()).filter((d) => d.kind === 'device_signed_back_in').length;
+    const first = await startLink();
+    await approve(first.user_code, cookie);
+    const device = await registered(await register(first.device_code));
+    await postJson('/d/logout', {}, bearer(device.token));
+
+    const link = await startLink();
+    await approve(link.user_code, cookie);
+    // As left by a request that stopped right after claiming the link.
+    await env.DB.prepare(
+      'UPDATE device_links SET device_id = (SELECT id FROM devices) WHERE device_id IS NULL',
+    ).run();
+    const replies = await Promise.all([register(link.device_code), register(link.device_code)]);
+    for (const reply of replies) {
+      expect((await registered(reply)).settings.id).toBe(device.settings.id);
+    }
+    expect(await returning()).toBe(1);
+  });
+
   it('gives nothing more once its device has signed out or been deleted (API-035, API-031, API-037)', async () => {
     const { cookie } = await signupAndGetCookie('owner@example.com');
     const signedIn = async () => {

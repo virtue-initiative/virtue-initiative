@@ -683,18 +683,24 @@ export async function restoreDevice(
     app_version: string | null;
     app_transaction_id?: string | null;
   },
-) {
+  requestedAt: number,
+): Promise<boolean> {
   const id = uuidToBytes(deviceId);
-  await db.batch([
-    db.prepare('DELETE FROM device_sessions WHERE device_id = ?').bind(id),
+  const [undeleted] = await db.batch([
+    db
+      .prepare('UPDATE devices SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL')
+      .bind(id),
+    db
+      .prepare('DELETE FROM device_sessions WHERE device_id = ? AND created_at <= ?')
+      .bind(id, requestedAt),
     db
       .prepare(
-        `UPDATE devices SET deleted_at = NULL, name = ?, platform = ?, app_version = ?,
-                app_transaction_id = ?
+        `UPDATE devices SET name = ?, platform = ?, app_version = ?, app_transaction_id = ?
          WHERE id = ?`,
       )
       .bind(input.name, input.platform, input.app_version, input.app_transaction_id ?? null, id),
   ]);
+  return undeleted.meta.changes > 0;
 }
 
 // API-036: callers write only when the version changed, so a settings fetch
@@ -1493,18 +1499,48 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export async function createEmailToken(
   db: D1Database,
-  input: {
-    id: string;
-    user_id?: string | null;
-    email: string;
-    purpose: string;
-    token_hash: string;
-    expires_at: number;
-    created_at: number;
-  },
+  input: EmailTokenInput,
   limited = false,
 ): Promise<boolean> {
-  const result = await db
+  const result = await insertEmailToken(db, input, limited).run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * Creates a token as createEmailToken does, and ends the user's earlier ones of its purpose. One
+ * transaction, so that of two made at once the later one stays valid.
+ */
+export async function replaceEmailToken(
+  db: D1Database,
+  input: EmailTokenInput & { user_id: string },
+  limited = false,
+): Promise<boolean> {
+  const id = uuidToBytes(input.id);
+  const [created] = await db.batch([
+    insertEmailToken(db, input, limited),
+    db
+      .prepare(
+        `UPDATE email_tokens SET consumed_at = ?1
+         WHERE user_id = ?2 AND purpose = ?3 AND consumed_at IS NULL AND id <> ?4
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ?4)`,
+      )
+      .bind(input.created_at, uuidToBytes(input.user_id), input.purpose, id),
+  ]);
+  return created.meta.changes > 0;
+}
+
+interface EmailTokenInput {
+  id: string;
+  user_id?: string | null;
+  email: string;
+  purpose: string;
+  token_hash: string;
+  expires_at: number;
+  created_at: number;
+}
+
+function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boolean) {
+  return db
     .prepare(
       `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
@@ -1525,24 +1561,17 @@ export async function createEmailToken(
       limited ? 1 : 0,
       input.created_at - DAY_MS,
       UNCONFIRMED_DAILY_EMAILS,
-    )
-    .run();
-  return result.meta.changes > 0;
+    );
 }
 
-/** Ends a user's tokens of one purpose, except `exceptId`. */
-export async function invalidateEmailTokens(
-  db: D1Database,
-  userId: string,
-  purpose: string,
-  exceptId?: string,
-) {
+/** Ends a user's tokens of one purpose. */
+export async function invalidateEmailTokens(db: D1Database, userId: string, purpose: string) {
   return db
     .prepare(
       `UPDATE email_tokens SET consumed_at = ?
-       WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL AND id IS NOT ?`,
+       WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL`,
     )
-    .bind(Date.now(), uuidToBytes(userId), purpose, exceptId ? uuidToBytes(exceptId) : null)
+    .bind(Date.now(), uuidToBytes(userId), purpose)
     .run();
 }
 

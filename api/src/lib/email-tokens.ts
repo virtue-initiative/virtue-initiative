@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { createEmailToken, invalidateEmailTokens } from './db';
+import { replaceEmailToken } from './db';
 import { generateOpaqueToken, hashOpaqueToken } from './tokens';
 
 /**
@@ -17,7 +17,7 @@ export async function issueEmailToken(
   const id = uuidv4();
   const now = Date.now();
 
-  const created = await createEmailToken(
+  const created = await replaceEmailToken(
     db,
     {
       id,
@@ -30,8 +30,6 @@ export async function issueEmailToken(
     },
     limited,
   );
-  if (!created) return null;
-  await invalidateEmailTokens(db, user.id, purpose, id);
 
-  return { id, token };
+  return created ? { id, token } : null;
 }
