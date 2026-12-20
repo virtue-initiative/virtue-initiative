@@ -260,22 +260,21 @@ export function renderEmailVerificationTemplate(input: {
 }
 
 /** API-078: for a new account, whose address may have been typed by someone else. */
+/** API-078: without the account's name, which a stranger may have typed. */
 export function renderEmailConfirmationTemplate(input: {
   appName: string;
-  recipientName?: string | null;
   verifyUrl: string;
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
   const notYou =
     'If it was not you, you can ignore this email. The account will not send alerts or reports to your address unless you confirm it.';
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
     headline: 'Confirm your email',
     textLines: [
-      greeting,
+      'Hi,',
       '',
       `Someone signed up for ${appName} with this email address. If it was you, confirm the address by opening this link:`,
       input.verifyUrl,
@@ -283,7 +282,7 @@ export function renderEmailConfirmationTemplate(input: {
       notYou,
     ],
     htmlSections: [
-      paragraph(greeting),
+      paragraph('Hi,'),
       paragraph(
         `Someone signed up for ${appName} with this email address. If it was you, confirm the address.`,
       ),

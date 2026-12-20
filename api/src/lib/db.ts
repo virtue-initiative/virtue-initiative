@@ -313,10 +313,6 @@ export async function setBounceOnOutstandingEmailTokens(
     .run();
 }
 
-export async function deleteEmailTokenById(db: D1Database, tokenId: string) {
-  return db.prepare('DELETE FROM email_tokens WHERE id = ?').bind(uuidToBytes(tokenId)).run();
-}
-
 export async function createUser(
   db: D1Database,
   input: {
@@ -577,6 +573,7 @@ export async function changeUserPassword(
   return true;
 }
 
+/** Does nothing if the device exists, which is a link's second request overtaking its first. */
 export async function createDevice(
   db: D1Database,
   input: {
@@ -591,7 +588,8 @@ export async function createDevice(
   return db
     .prepare(
       `INSERT INTO devices (id, owner, name, platform, app_version, app_transaction_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO NOTHING`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -755,11 +753,13 @@ export async function updateDevice(
     .run();
 }
 
+/** Signs a device out, and ends the link that could sign it in again (API-035, API-037). */
 export async function markDeviceDeleted(db: D1Database, deviceId: string, deletedAt: number) {
-  return db
-    .prepare('UPDATE devices SET deleted_at = ? WHERE id = ?')
-    .bind(deletedAt, uuidToBytes(deviceId))
-    .run();
+  const id = uuidToBytes(deviceId);
+  await db.batch([
+    db.prepare('DELETE FROM device_links WHERE device_id = ?').bind(id),
+    db.prepare('UPDATE devices SET deleted_at = ? WHERE id = ?').bind(deletedAt, id),
+  ]);
 }
 
 export async function deleteDeviceSessionsByDeviceId(db: D1Database, deviceId: string) {
@@ -782,6 +782,7 @@ export async function deleteDeviceById(db: D1Database, deviceId: string, ownerId
         'DELETE FROM batches WHERE user_id = ? AND device_id = ? RETURNING id, user_id, version',
       )
       .bind(uuidToBytes(ownerId), deviceIdBytes),
+    db.prepare('DELETE FROM device_links WHERE device_id = ?').bind(deviceIdBytes),
     db.prepare('DELETE FROM devices WHERE id = ?').bind(deviceIdBytes),
   ]);
   return (deleted.results as { id: unknown; user_id: unknown; version: string }[]).map((row) => ({
@@ -1044,27 +1045,40 @@ export async function approveDeviceLink(
   return result.meta.changes > 0;
 }
 
-/**
- * API-035: takes an approved link, so that it registers one device at most. Returns who approved
- * it, `pending` while nobody has, or null when there is no such unexpired link.
- */
-export async function takeDeviceLink(db: D1Database, deviceCodeHash: string, now: number) {
-  const taken = await firstWithUuidFields<{ approved_by: string }>(
+/** API-035: the unexpired link with this device code. `approved_by` is null until it is approved. */
+export async function findDeviceLinkByCode(db: D1Database, deviceCodeHash: string, now: number) {
+  return firstWithUuidFields<{
+    id: string;
+    device_name: string;
+    platform: string;
+    approved_by: string | null;
+  }>(
     db
       .prepare(
-        `DELETE FROM device_links
-         WHERE device_code_hash = ? AND expires_at > ? AND approved_by IS NOT NULL
-         RETURNING approved_by`,
+        `SELECT id, device_name, platform, approved_by FROM device_links
+         WHERE device_code_hash = ? AND expires_at > ?`,
       )
       .bind(deviceCodeHash, now),
-    ['approved_by'],
+    ['id', 'approved_by'],
   );
-  if (taken) return { approvedBy: taken.approved_by };
-  const waiting = await db
-    .prepare('SELECT 1 FROM device_links WHERE device_code_hash = ? AND expires_at > ?')
-    .bind(deviceCodeHash, now)
-    .first();
-  return waiting ? ('pending' as const) : null;
+}
+
+/**
+ * API-079: gives a link the one device it registers, which is `deviceId` unless an earlier request
+ * chose another. `first` is whether this request chose it. Null if the link is gone by now.
+ */
+export async function claimDeviceLink(db: D1Database, linkId: string, deviceId: string) {
+  const id = uuidToBytes(linkId);
+  const claimed = await db
+    .prepare('UPDATE device_links SET device_id = ? WHERE id = ? AND device_id IS NULL')
+    .bind(uuidToBytes(deviceId), id)
+    .run();
+  if (claimed.meta.changes > 0) return { deviceId, first: true };
+  const link = await firstWithUuidFields<{ device_id: string }>(
+    db.prepare('SELECT device_id FROM device_links WHERE id = ?').bind(id),
+    ['device_id'],
+  );
+  return link && { deviceId: link.device_id, first: false };
 }
 
 export async function deleteExpiredDeviceLinksChunk(db: D1Database, cutoff: number, limit: number) {
@@ -1468,6 +1482,15 @@ export async function listAcceptedNotificationTargetsForUser(db: D1Database, use
     .filter((row) => row.settings.email_frequency !== 'none');
 }
 
+/** API-077: how many emails an unconfirmed account may cause in 24 hours. */
+const UNCONFIRMED_DAILY_EMAILS = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Stores a token. With `limited`, it stores nothing and returns false once the user has caused as
+ * many emails as an unconfirmed account may (API-077). Every token lasts at least a day, so the
+ * rows are the count, and one statement keeps requests sent at once from passing it together.
+ */
 export async function createEmailToken(
   db: D1Database,
   input: {
@@ -1479,11 +1502,17 @@ export async function createEmailToken(
     expires_at: number;
     created_at: number;
   },
-) {
-  return db
+  limited = false,
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+       WHERE ?8 = 0 OR (
+         SELECT COUNT(*) FROM email_tokens
+         WHERE user_id = ?2 AND created_at > ?9
+           AND purpose IN ('email_verification', 'email_change', 'partner_invite')
+       ) < ?10`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -1493,16 +1522,27 @@ export async function createEmailToken(
       input.token_hash,
       input.expires_at,
       input.created_at,
+      limited ? 1 : 0,
+      input.created_at - DAY_MS,
+      UNCONFIRMED_DAILY_EMAILS,
     )
     .run();
+  return result.meta.changes > 0;
 }
 
-export async function invalidateEmailTokens(db: D1Database, userId: string, purpose: string) {
+/** Ends a user's tokens of one purpose, except `exceptId`. */
+export async function invalidateEmailTokens(
+  db: D1Database,
+  userId: string,
+  purpose: string,
+  exceptId?: string,
+) {
   return db
     .prepare(
-      'UPDATE email_tokens SET consumed_at = ? WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL',
+      `UPDATE email_tokens SET consumed_at = ?
+       WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL AND id IS NOT ?`,
     )
-    .bind(Date.now(), uuidToBytes(userId), purpose)
+    .bind(Date.now(), uuidToBytes(userId), purpose, exceptId ? uuidToBytes(exceptId) : null)
     .run();
 }
 

@@ -74,7 +74,7 @@ A device never asks for the password. It signs in with a **device link** (API-07
    approves it without asking. The user can also type the code into a browser on another device.
 3. Meanwhile the app sends its `device_code` to `POST /d/device` (API-035, CORE-036) every few
    seconds. Once the link is approved, the server returns a device refresh token and the device
-   settings, and deletes the link.
+   settings. If that reply is lost, asking again gets the same device until the link expires.
 
 Apps from before version 0.1.12 send the email and a `password_auth` derived in Rust instead
 (`derive_password_auth` in `client/core/src/crypto.rs`, contract 2 in

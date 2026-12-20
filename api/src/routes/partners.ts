@@ -7,7 +7,6 @@ import {
   consumeEmailToken,
   createPartner,
   createEmailToken,
-  deleteEmailTokenById,
   deletePartnerById,
   findPartnerByInviteTokenHash,
   findPartnerById,
@@ -33,9 +32,18 @@ import { confirmEmail } from '../lib/email-verification';
 import { serializeWatchers, serializeWatching } from '../lib/serializers';
 import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
-import { apiError, notFound } from '../lib/errors';
+import { apiError, emailLimitReached, notFound } from '../lib/errors';
 
 const partners = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+/** Ends one invite's token, and not its owner's other invites. It stays counted (API-077). */
+function endPartnerInvite(db: D1Database, tokenId: string) {
+  return consumeEmailToken(
+    db,
+    { id: tokenId, user_id: null, purpose: 'partner_invite' },
+    Date.now(),
+  );
+}
 
 partners.post(
   '/partner',
@@ -79,28 +87,36 @@ partners.post(
       });
     }
 
-    if (replaced) {
-      await deletePartnerById(c.env.DB, replaced.id);
-      if (replaced.invite_token_id) {
-        await deleteEmailTokenById(c.env.DB, replaced.invite_token_id);
-      }
-    }
-
     const id = uuidv4();
     const inviteTokenId = uuidv4();
     const now = Date.now();
     const inviteToken = generateOpaqueToken('partner_invite');
     const inviteTokenHash = hashOpaqueToken(inviteToken);
 
-    await createEmailToken(c.env.DB, {
-      id: inviteTokenId,
-      user_id: null,
-      email,
-      purpose: 'partner_invite',
-      token_hash: inviteTokenHash,
-      expires_at: now + PARTNER_INVITE_TTL_MS,
-      created_at: now,
-    });
+    const created = await createEmailToken(
+      c.env.DB,
+      {
+        id: inviteTokenId,
+        // Whoever invites, so that their invites can be counted (API-077).
+        user_id: userId,
+        email,
+        purpose: 'partner_invite',
+        token_hash: inviteTokenHash,
+        expires_at: now + PARTNER_INVITE_TTL_MS,
+        created_at: now,
+      },
+      currentUser.email_verified !== 1,
+    );
+    if (!created) {
+      return emailLimitReached(c);
+    }
+
+    if (replaced) {
+      await deletePartnerById(c.env.DB, replaced.id);
+      if (replaced.invite_token_id) {
+        await endPartnerInvite(c.env.DB, replaced.invite_token_id);
+      }
+    }
 
     await createPartner(c.env.DB, {
       id,
@@ -266,11 +282,7 @@ partners.post(
       updated_at: Date.now(),
     });
     if (invite.invite_token_id) {
-      await consumeEmailToken(
-        c.env.DB,
-        { id: invite.invite_token_id, user_id: null, purpose: 'partner_invite' },
-        Date.now(),
-      );
+      await endPartnerInvite(c.env.DB, invite.invite_token_id);
     }
 
     // API-025: the token was emailed to this address, so whoever holds it reads mail there.

@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS device_links (
   device_name TEXT NOT NULL,
   platform TEXT NOT NULL,
   approved_by BLOB,
+  device_id BLOB,
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE CASCADE

@@ -20,14 +20,11 @@ export async function sendVerificationEmail(
   purpose: 'email_change' | 'email_verification' = 'email_change',
 ) {
   const verifyUrl = `${c.env.APP_URL}/verify-email?token=${encodeURIComponent(token)}`;
-  const render =
-    purpose === 'email_change' ? renderEmailVerificationTemplate : renderEmailConfirmationTemplate;
-  const email = render({
-    appName: c.env.APP_NAME,
-    appUrl: c.env.APP_URL,
-    recipientName: user.name,
-    verifyUrl,
-  });
+  const fields = { appName: c.env.APP_NAME, appUrl: c.env.APP_URL, verifyUrl };
+  const email =
+    purpose === 'email_change'
+      ? renderEmailVerificationTemplate({ ...fields, recipientName: user.name })
+      : renderEmailConfirmationTemplate(fields);
 
   return sendEmail({
     env: c.env,
@@ -43,18 +40,22 @@ export async function sendVerificationEmail(
   });
 }
 
-/** API-078: emails an account its confirmation link, which replaces any earlier one. */
+/**
+ * API-078: emails an unconfirmed account its confirmation link, which replaces any earlier one.
+ * Returns null, sending nothing, when the account has reached its daily limit (API-077).
+ */
 export async function sendConfirmationEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
-  user: Recipient,
+  user: { id: string; email: string },
 ) {
   const token = await issueEmailToken(
     c.env.DB,
     user,
     'email_verification',
     EMAIL_CONFIRMATION_TTL_MS,
+    true,
   );
-  return sendVerificationEmail(c, user, token, 'email_verification');
+  return token && sendVerificationEmail(c, user, token, 'email_verification');
 }
 
 /**

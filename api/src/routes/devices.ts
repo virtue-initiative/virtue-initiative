@@ -1,6 +1,7 @@
 import { sendDeviceEmails } from '../lib/device-emails';
 import { Hono } from 'hono';
 import { authenticateWebSession } from '../middleware/auth';
+import { rateLimitBySubject } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
   approveDeviceLink,
@@ -54,7 +55,7 @@ function linkNotFound(c: ErrorContext) {
   });
 }
 
-devices.get('/link/:user_code', authenticateWebSession(), async (c) => {
+devices.get('/link/:user_code', authenticateWebSession(), rateLimitBySubject(), async (c) => {
   const code = normalizeUserCode(c.req.param('user_code'));
   const link = await findDeviceLinkForUser(c.env.DB, code, c.get('sub'), Date.now());
   if (!link) {
@@ -67,13 +68,18 @@ devices.get('/link/:user_code', authenticateWebSession(), async (c) => {
   });
 });
 
-devices.post('/link/:user_code/approve', authenticateWebSession(), async (c) => {
-  const code = normalizeUserCode(c.req.param('user_code'));
-  if (!(await approveDeviceLink(c.env.DB, code, c.get('sub'), Date.now()))) {
-    return linkNotFound(c);
-  }
-  return c.body(null, 204);
-});
+devices.post(
+  '/link/:user_code/approve',
+  authenticateWebSession(),
+  rateLimitBySubject(),
+  async (c) => {
+    const code = normalizeUserCode(c.req.param('user_code'));
+    if (!(await approveDeviceLink(c.env.DB, code, c.get('sub'), Date.now()))) {
+      return linkNotFound(c);
+    }
+    return c.body(null, 204);
+  },
+);
 
 devices.patch(
   '/:id',

@@ -402,7 +402,7 @@ A device asks to sign in with a code (API-079). Its app opens `/link?code=…`, 
 - Without a code, the page MUST ask for one in a single field. It MUST accept a code typed in lower case and with or without the hyphen.
 - With a code, the page MUST look it up (API-081) and ask "Sign in <device name>?", naming the platform and the account it would be signed in to. It MUST show the code, as the device does, and say to check that the two match. It MUST say to continue only if the user has this device and just started signing in on it. **Sign in this device** MUST approve it (API-082). Opening the page MUST NOT approve anything.
 - Once it is approved, the page MUST say "<device name> is signed in. Go back to Virtue on that device to finish setting it up." and offer **Invite a partner**, which opens the Partners page.
-- A browser tab that approved a link MUST keep showing that result for it after a reload, although the server forgets the link once the device has signed in (API-079).
+- A browser tab that approved a link MUST keep showing that result for it after a reload, although the server forgets the link when it expires (API-079).
 - An unknown or expired code MUST say "This code is wrong or has expired. Start again on your device to get a new one." and offer the field again.
 
 ## WEB-049 Partners

@@ -304,7 +304,8 @@ An account is created before its email is confirmed, and confirming MUST NOT be 
 Until then, nobody has shown that the account's owner reads mail at that address, so it may be a typo or someone else's address. The server therefore:
 
 - MUST NOT send the account any email except a confirmation email and a password reset. Mail that does not come from the account, namely a partner invite, a newsletter confirmation (API-058) and the reply to a bug report (API-042), is not affected;
-- MUST say in a partner invite (API-023) from an unconfirmed account that its email has not been confirmed.
+- MUST say in a partner invite (API-023) from an unconfirmed account that its email has not been confirmed;
+- MUST NOT let an unconfirmed account cause more than 10 emails in any 24 hours, counting confirmation emails (the one sent at signup included), email changes (API-020) and partner invites together, whether or not the account withdrew the invite since. A request that would send another MUST change nothing and get **HTTP 429** with `code` `email_limit_reached`.
 
 An unconfirmed account MUST NOT expire, since that would delete the logs of someone who only missed an email.
 
@@ -534,9 +535,9 @@ The server MUST respond with **HTTP 200**:
 
 The client MUST authenticate with a **Web Token**.
 
-The server MUST send the user a confirmation email with a new `email_verification` token, linking to `/verify-email` (WEB-033) and saying that someone signed up with this address and that the mail can be ignored if it was not the reader. The token MUST last 7 days. Sending one MUST invalidate the account's earlier ones.
+The server MUST send the user a confirmation email with a new `email_verification` token, linking to `/verify-email` (WEB-033) and saying that someone signed up with this address and that the mail can be ignored if it was not the reader. It MUST NOT contain the account's name, since whoever signed up chose that text and may have typed a stranger's address. The token MUST last 7 days. Sending one MUST invalidate the account's earlier ones.
 
-The server MUST rate limit this endpoint by client IP, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
+The server MUST rate limit this endpoint by client IP, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The daily limit of API-077 applies too.
 
 The server MUST respond **HTTP 204**, including when the email is already confirmed, in which case it MUST send nothing. If the email was not sent because the address has a permanent bounce (see API-056), it MUST respond **HTTP 422** with `code` `email_bounced`.
 
@@ -584,7 +585,7 @@ If `settings.timezone` is not a valid IANA time zone name, the server MUST retur
 
 The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
 
-The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
+The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email. For an unconfirmed account the daily limit of API-077 applies to both.
 
 The server SHOULD always update all the other fields in the database.
 
@@ -656,11 +657,11 @@ The client MUST authenticate with a **Web Token** and send
 }
 ```
 
-The server SHOULD send a partner request email to the provided email address. If the user's own email is not confirmed, the invite MUST say so (API-077).
+The server SHOULD send a partner request email to the provided email address. If the user's own email is not confirmed, the invite MUST say so, and the daily limit of API-077 applies.
 
 The server MUST compare and store `email` trimmed and lowercased. If it is the user's own email, the server MUST respond **HTTP 400**.
 
-If `replace_id` is provided, it MUST name a partnership the user owns that has not been accepted, otherwise the server MUST respond **HTTP 404**. The server MUST delete that partnership and its invite token before creating the new one. This is how a failed invite is resent.
+If `replace_id` is provided, it MUST name a partnership the user owns that has not been accepted, otherwise the server MUST respond **HTTP 404**. The server MUST delete that partnership and end its invite token before creating the new one. This is how a failed invite is resent.
 
 The server SHOULD then respond **HTTP 200**
 
@@ -879,13 +880,15 @@ A device signs in without a password by way of a **device link**. The device ask
 - `device_code` is a secret opaque string that only the device holds. The server MUST store only its hash.
 - `user_code` is what a person can type. It MUST be 8 letters drawn at random from `BCDFGHJKLMNPQRSTVWXZ`, shown as two groups of four joined by a hyphen. The server MUST read it without regard to case, spaces or hyphens.
 - A link MUST expire 30 minutes after it is created, and the server SHOULD delete expired links hourly.
-- A link MUST register at most one device.
+- A link MUST register at most one device, under the name and platform it was created with, since those are what its approver was shown.
 
 A link gives its approver's account a device, and gives the device nothing but what API-035 returns: a device token and public keys. It MUST NOT give the device access to anything the account can read.
 
 ### API-081 `GET /device/link/:user_code`
 
 The client MUST be authenticated with a **Web Token**.
+
+The server MUST rate limit this endpoint and API-082 per account, so that nobody can find a waiting code by guessing, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds.
 
 The server MUST respond **HTTP 404** with `code` `link_not_found` if no unexpired link has that code, or another account has approved it.
 
@@ -970,25 +973,27 @@ The client MUST send
 ```js
 {
   "device_code": "opaque-string", // from API-080
-  "name": "My Laptop",
-  "platform": "linux",
   "app_transaction_id": "..." | undefined,
   "device_id": UUID | undefined // the id this install was given when it last signed in
 }
 ```
 
+The device is registered under the name and platform of its link (API-079). The server MUST ignore a `name` or `platform` sent with a `device_code`.
+
 `app_transaction_id` is the App Store app transaction ID of the app that registers the device. Only an App Store client sends it. The server MUST store it with the device so `RESCIND_CONSENT` can find the device (see API-072).
 
-The server MUST register the device for the account that approved the link (API-082), create a long lived refresh token, and delete the link. Until then it MUST NOT register a device, and MUST respond:
+The server MUST register the device for the account that approved the link (API-082), and create a long lived refresh token. Until then it MUST NOT register a device, and MUST respond:
 
 - **HTTP 409** with `code` `link_pending` while the link is waiting for approval. The client SHOULD ask again after `poll_interval_seconds`.
-- **HTTP 400** with `code` `link_expired` if the code is unknown, expired or already used.
+- **HTTP 400** with `code` `link_expired` if the code is unknown or expired, or if its device has since signed out (API-037) or been deleted (API-031).
 
-Instead of `device_code`, clients before version 0.1.12 send `"email"` and `"password_auth"`. The server MUST accept these, MUST validate them as `POST /login` does, and MUST respond **HTTP 400** to a request that has neither form. Like `POST /login`, it SHOULD fill in a missing newsletter location either way.
+A reply can be lost on its way, so until the link expires the same `device_code` MUST get the same device again, with a new refresh token in place of the earlier one. Asking again MUST NOT create another device or send another email.
+
+Instead of `device_code`, clients before version 0.1.12 send `"email"`, `"password_auth"`, `"name"` and `"platform"`. The server MUST accept these, MUST validate them as `POST /login` does, and MUST respond **HTTP 400** to a request that has neither form. Like `POST /login`, it SHOULD fill in a missing newsletter location either way.
 
 If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device still has (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the sign-in and the ownership check both pass first, the id is not a secret.
 
-When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request. The emails MUST be sent after the reply, so that they cannot delay it past the client's timeout.
 
 It should also return the device settings (see `GET /d/device`)
 

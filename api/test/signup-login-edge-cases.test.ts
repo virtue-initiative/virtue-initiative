@@ -844,6 +844,20 @@ describe('POST /email-verification/send (API-078)', () => {
     expect((await validate(newer)).status).toBe(200);
   });
 
+  it('does not repeat the name typed at signup, which may reach a stranger (API-078)', async () => {
+    const { cookie } = await signupUnconfirmed('stranger@example.com', 'password123', {
+      name: 'Buy at evil.example',
+    });
+    expect((await send(cookie)).status).toBe(204);
+    const sent = (await deliveriesOfKind('email_verification')).filter(
+      (d) => d.recipient_email === 'stranger@example.com',
+    );
+    expect(sent).toHaveLength(2);
+    for (const { subject, text, html } of sent) {
+      expect(subject + text + html).not.toContain('evil.example');
+    }
+  });
+
   it('sends nothing for an account that is already confirmed, and needs a session (API-078)', async () => {
     const { cookie } = await signupAndGetCookie('done@example.com');
     const before = (await listEmailDeliveries()).length;
@@ -854,6 +868,85 @@ describe('POST /email-verification/send (API-078)', () => {
 });
 
 describe('An unconfirmed account (API-077)', () => {
+  const resend = (cookie: string) =>
+    postJson(
+      '/email-verification/send',
+      {},
+      {
+        ...cookieOnly(cookie),
+        'CF-Connecting-IP': crypto.randomUUID(),
+      },
+    );
+  const invite = (cookie: string, email: string, replace_id?: string) =>
+    postJson('/partner', { email, replace_id }, cookieOnly(cookie));
+  const changeUser = (cookie: string, fields: Record<string, unknown>) =>
+    SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify(fields),
+    });
+  const ageTokens = (ms: number) =>
+    env.DB.prepare('UPDATE email_tokens SET created_at = created_at - ?').bind(ms).run();
+  async function expectLimited(res: Response) {
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ code: 'email_limit_reached' });
+  }
+
+  it('can cause 10 emails a day of every kind together, and one past that changes nothing (API-020, API-023, API-077, API-078)', async () => {
+    await signupAndGetCookie('taken@example.com');
+    const before = (await listEmailDeliveries()).length;
+    const { cookie } = await unconfirmedAccount(); // 1
+    for (let i = 0; i < 3; i++) expect((await resend(cookie)).status).toBe(204); // 4
+    expect((await changeUser(cookie, { email: 'next@example.com' })).status).toBe(200); // 5
+    expect((await changeUser(cookie, { email: 'taken@example.com' })).status).toBe(200); // 6
+    const first = await invite(cookie, 'one@example.com'); // 7
+    const { id } = (await first.json()) as { id: string };
+    const second = await invite(cookie, 'one@example.com', id); // 8, which replaces the first
+    const { id: current } = (await second.json()) as { id: string };
+    const withdrawn = await invite(cookie, 'two@example.com'); // 9
+    const { id: gone } = (await withdrawn.json()) as { id: string };
+    await SELF.fetch(`${BASE}/partner/${gone}`, {
+      method: 'DELETE',
+      headers: cookieOnly(cookie),
+    });
+    expect((await resend(cookie)).status).toBe(204); // 10
+    expect(await listEmailDeliveries()).toHaveLength(before + 10);
+
+    await expectLimited(await resend(cookie));
+    await expectLimited(await invite(cookie, 'three@example.com'));
+    await expectLimited(await invite(cookie, 'one@example.com', current));
+    for (const email of ['third@example.com', 'taken@example.com']) {
+      await expectLimited(await changeUser(cookie, { email, name: 'Changed' }));
+    }
+    expect(await listEmailDeliveries()).toHaveLength(before + 10);
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    expect(await me.json()).not.toMatchObject({ name: 'Changed' });
+    const partners = await SELF.fetch(`${BASE}/partner`, { headers: authHeaders(cookie) });
+    expect(await partners.json()).toMatchObject({ watchers: [{ id: current }] });
+
+    // What sends no email still works, and so does everything a day later.
+    expect((await changeUser(cookie, { name: 'Changed' })).status).toBe(200);
+    await ageTokens(24 * 60 * 60 * 1000);
+    expect((await resend(cookie)).status).toBe(204);
+  });
+
+  it('keeps its newest confirmation link when another one is refused, and has no limit once confirmed (API-077)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    // All at once, which must not get past the limit either.
+    const results = await Promise.all(Array.from({ length: 15 }, () => resend(cookie)));
+    expect(results.filter((res) => res.status === 204)).toHaveLength(9);
+
+    await ageTokens(24 * 60 * 60 * 1000);
+    for (let i = 0; i < 10; i++) expect((await resend(cookie)).status).toBe(204);
+    await expectLimited(await resend(cookie));
+    const token = confirmationTokenFor('unconfirmed@example.com');
+    const confirm = await postJson('/email-verification/validate', { token }, cookieOnly(cookie));
+    expect(confirm.status).toBe(200);
+    for (let i = 0; i < 12; i++) {
+      expect((await invite(cookie, `friend${i}@example.com`)).status).toBe(200);
+    }
+  });
+
   it('can reset its password, which confirms the email and keeps its devices and sessions (API-012, API-014, API-077)', async () => {
     const { cookie } = await unconfirmedAccount();
     const device = await createDeviceForUser('unconfirmed@example.com');

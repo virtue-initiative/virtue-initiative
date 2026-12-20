@@ -343,13 +343,8 @@ describe('Auth routes', () => {
     const notice = deliveries.find((delivery) => delivery.kind === 'email_in_use_notice');
     expect(notice).toMatchObject({ recipient_email: 'owner@example.com', status: 'sent' });
 
-    // No email_change token should have been issued for the requester's attempt.
-    const tokenCount = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM email_tokens WHERE purpose = 'email_change' AND email = ?",
-    )
-      .bind('owner@example.com')
-      .first<{ count: number }>();
-    expect(tokenCount?.count).toBe(0);
+    // Nobody is sent a link that would move the address.
+    expect(deliveries.some((d) => d.text.includes('/verify-email?token=ect_'))).toBe(false);
 
     const requesterRes = await SELF.fetch(`${BASE}/user`, {
       headers: authHeaders(cookie),

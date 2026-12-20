@@ -2,8 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { pruneExpiredDeviceLinks } from '../src/lib/retention';
 import type { Env } from '../src/types/bindings';
-import { BASE, clearDB, signupAndGetCookie, signupUnconfirmed } from './helpers';
-import { bearer, cookieOnly, postJson } from './auth-helpers';
+import {
+  BASE,
+  clearDB,
+  listEmailDeliveries,
+  signupAndGetCookie,
+  signupUnconfirmed,
+} from './helpers';
+import { bearer, cookieOnly, postAndSettle, postJson } from './auth-helpers';
 
 beforeEach(clearDB);
 
@@ -34,7 +40,16 @@ const approve = (code: string, cookie?: string) =>
     cookie ? cookieOnly(cookie) : {},
   );
 const register = (device_code: string, extra: Record<string, unknown> = {}) =>
-  postJson('/d/device', { device_code, name: 'Desk', platform: 'linux', ...extra });
+  postAndSettle('/d/device', { device_code, ...extra });
+const registered = async (res: Response) => {
+  expect(res.status).toBe(200);
+  return (await res.json()) as {
+    token: string;
+    email: string;
+    settings: { id: string; name: string; platform: string };
+  };
+};
+const getDevice = (token: string) => SELF.fetch(`${BASE}/d/device`, { headers: bearer(token) });
 const expireLinks = () => env.DB.prepare('UPDATE device_links SET expires_at = 1').run();
 
 async function expectError(res: Response, status: number, code: string) {
@@ -105,13 +120,13 @@ describe('GET /device/link/:code (API-081)', () => {
     expect((await approve(user_code)).status).toBe(401);
   });
 
-  it('answers the same 404 for an unknown, expired or used code and for one another account approved (API-081, API-082)', async () => {
+  it('answers the same 404 for an unknown or expired code and for one another account approved, used or not (API-081, API-082)', async () => {
     const { cookie } = await signupAndGetCookie('owner@example.com');
     const { cookie: other } = await signupAndGetCookie('other@example.com');
     const taken = await startLink();
     expect((await approve(taken.user_code, other)).status).toBe(204);
     const used = await startLink();
-    await approve(used.user_code, cookie);
+    await approve(used.user_code, other);
     expect((await register(used.device_code)).status).toBe(200);
 
     for (const code of ['BBBB-BBBB', 'nonsense', taken.user_code, used.user_code]) {
@@ -153,24 +168,79 @@ describe('POST /d/device with a device_code (API-035)', () => {
     await expectError(await register(link.device_code), 409, 'link_pending');
 
     await approve(link.user_code, cookie);
-    const res = await register(link.device_code, { name: 'Renamed' });
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { token: string; email: string; settings: { name: string } };
-    expect(body).toMatchObject({ email: 'owner@example.com', settings: { name: 'Renamed' } });
-    expect((await SELF.fetch(`${BASE}/d/device`, { headers: bearer(body.token) })).status).toBe(
-      200,
-    );
-    expect(await deviceNames(cookie)).toEqual(['Renamed']);
+    const { email, token } = await registered(await register(link.device_code));
+    expect(email).toBe('owner@example.com');
+    expect((await getDevice(token)).status).toBe(200);
+    expect(await deviceNames(cookie)).toEqual(['Desk']);
+  });
+
+  it('registers the name and platform its approver was shown, whatever else is sent (API-035, API-079)', async () => {
+    const { cookie } = await signupAndGetCookie('owner@example.com');
+    const link = await startLink('Desk', 'linux');
+    await approve(link.user_code, cookie);
+    const sent = { name: 'Renamed', platform: 'windows' };
+    const { settings } = await registered(await register(link.device_code, sent));
+    expect(settings).toMatchObject({ name: 'Desk', platform: 'linux' });
+    expect(await deviceNames(cookie)).toEqual(['Desk']);
+  });
+
+  it('gives the same device again when the reply was lost, with only the newest token working (API-035)', async () => {
+    const { cookie } = await signupAndGetCookie('owner@example.com');
+    const link = await startLink();
+    await approve(link.user_code, cookie);
+    const lost = await registered(await register(link.device_code));
+    const again = await registered(await register(link.device_code));
+    expect(again.settings.id).toBe(lost.settings.id);
+    expect((await getDevice(lost.token)).status).toBe(401);
+    expect((await getDevice(again.token)).status).toBe(200);
+    expect(await deviceNames(cookie)).toEqual(['Desk']);
   });
 
   it('registers one device per link, even when asked twice at once (API-079)', async () => {
     const { cookie } = await signupAndGetCookie('owner@example.com');
     const link = await startLink();
     await approve(link.user_code, cookie);
-    const results = await Promise.all([register(link.device_code), register(link.device_code)]);
-    expect(results.map((res) => res.status).sort()).toEqual([200, 400]);
-    await expectError(await register(link.device_code), 400, 'link_expired');
+    const [one, two] = await Promise.all(
+      (await Promise.all([register(link.device_code), register(link.device_code)])).map(registered),
+    );
+    expect(one.settings.id).toBe(two.settings.id);
     expect(await deviceNames(cookie)).toHaveLength(1);
+  });
+
+  it('emails about a returning device once, however often its reply was lost (API-035)', async () => {
+    const { cookie } = await signupAndGetCookie('owner@example.com');
+    const signIn = async (extra: Record<string, unknown>) => {
+      const link = await startLink();
+      await approve(link.user_code, cookie);
+      await register(link.device_code, extra);
+      return registered(await register(link.device_code, extra));
+    };
+    const device_id = (await signIn({})).settings.id;
+    const emails = async () =>
+      (await listEmailDeliveries()).filter((d) => d.kind === 'device_signed_back_in');
+    expect(await emails()).toHaveLength(0);
+    expect((await signIn({ device_id })).settings.id).toBe(device_id);
+    expect(await emails()).toHaveLength(1);
+  });
+
+  it('gives nothing more once its device has signed out or been deleted (API-035, API-031, API-037)', async () => {
+    const { cookie } = await signupAndGetCookie('owner@example.com');
+    const signedIn = async () => {
+      const link = await startLink();
+      await approve(link.user_code, cookie);
+      return { code: link.device_code, ...(await registered(await register(link.device_code))) };
+    };
+    const out = await signedIn();
+    expect((await postJson('/d/logout', {}, bearer(out.token))).status).toBe(204);
+    const deleted = await signedIn();
+    const res = await SELF.fetch(`${BASE}/device/${deleted.settings.id}`, {
+      method: 'DELETE',
+      headers: cookieOnly(cookie),
+    });
+    expect(res.status).toBe(204);
+    for (const { code } of [out, deleted]) {
+      await expectError(await register(code), 400, 'link_expired');
+    }
   });
 
   it('refuses the code people see, an unknown code and an expired link, approved or not (API-035, API-079)', async () => {
@@ -223,4 +293,31 @@ describe('Expired device links (API-079)', () => {
     const { results } = await env.DB.prepare('SELECT device_name FROM device_links').all();
     expect(results).toEqual([{ device_name: 'New' }]);
   });
+});
+
+describe('Per-account rate limiting of device codes (API-081, API-082)', () => {
+  it.each([
+    ['GET /device/link/:code (API-081)', 'GET', ''],
+    ['POST /device/link/:code/approve (API-082)', 'POST', '/approve'],
+  ])(
+    '%s answers 429 once one account exceeds the rate, from any IP, without limiting others',
+    async (_name, method, suffix) => {
+      const { cookie } = await signupAndGetCookie('guesser@example.com');
+      const { cookie: other } = await signupAndGetCookie('other@example.com');
+      const guess = (session: string, ip = crypto.randomUUID()) =>
+        SELF.fetch(`${BASE}/device/link/BBBB-BBBB${suffix}`, {
+          method,
+          headers: { ...cookieOnly(session), 'CF-Connecting-IP': ip },
+        });
+      // 130 for the reason given in rate-limit.test.ts's per-device test. Last in this file, since
+      // the simulated database is slow for a while after such a burst.
+      const responses = await Promise.all(Array.from({ length: 130 }, () => guess(cookie)));
+      const statuses = responses.map((res: Response) => res.status);
+      expect(new Set(statuses)).toEqual(new Set([404, 429]));
+      const limited = responses.find((res: Response) => res.status === 429)!;
+      expect(await limited.json()).toMatchObject({ code: 'too_many_requests' });
+      expect((await guess(other)).status).toBe(404);
+    },
+    20000,
+  );
 });

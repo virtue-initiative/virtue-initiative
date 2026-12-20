@@ -8,8 +8,8 @@ interface ApprovedLink {
 }
 
 /**
- * API-082, and remembers the result for this tab: the server forgets a link as soon as its device
- * has signed in, which can be before the page showing the result has loaded (WEB-076).
+ * API-082, and remembers the result for this tab: the server forgets a link when it expires, and
+ * the page showing the result may be reloaded after that (WEB-076).
  */
 export async function approveDeviceLink(code: string, name: string): Promise<void> {
   await api.approveDeviceLink(code);

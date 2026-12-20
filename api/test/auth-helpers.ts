@@ -85,30 +85,51 @@ export async function signUp(email: string, extra: Record<string, unknown> = {})
 }
 
 /**
- * Sends POST /password-reset straight to the worker and waits for the work it does after
- * responding (API-012), so the test can check what was sent. Each call gets its own IP, because
- * the rate limiter's window outlives a single test.
+ * Sends a POST straight to the worker and waits for the work it does after responding, so the
+ * test can check what was sent. `atReply` runs when the response is ready, before that wait.
  */
-export async function postPasswordReset(
-  email: string,
-  bindings: Partial<Env> = {},
-  ip: string = crypto.randomUUID(),
+export async function postAndSettle(
+  path: string,
+  body: unknown,
+  {
+    headers = {},
+    bindings = {},
+    atReply,
+  }: {
+    headers?: Record<string, string>;
+    bindings?: Partial<Env>;
+    atReply?: () => Promise<void>;
+  } = {},
 ) {
   const ctx = createExecutionContext();
   const res = await worker.fetch(
-    new Request(`${BASE}/password-reset`, {
+    new Request(`${BASE}${path}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'CF-Connecting-IP': ip,
-      },
-      body: JSON.stringify({ email }),
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
     }),
     { ...env, ...bindings },
     ctx,
   );
+  await atReply?.();
   await waitOnExecutionContext(ctx);
   return res;
+}
+
+/**
+ * POST /password-reset, which sends its email after responding (API-012). Each call gets its own
+ * IP, because the rate limiter's window outlives a single test.
+ */
+export function postPasswordReset(
+  email: string,
+  bindings: Partial<Env> = {},
+  ip: string = crypto.randomUUID(),
+) {
+  return postAndSettle(
+    '/password-reset',
+    { email },
+    { headers: { 'CF-Connecting-IP': ip }, bindings },
+  );
 }
 
 /** Sends POST /password-reset and returns the token from the reset link, if one was emailed. */

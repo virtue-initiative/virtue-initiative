@@ -14,6 +14,7 @@ import {
   acceptPartnerInvite,
   uploadBatch,
 } from './helpers';
+import { postAndSettle } from './auth-helpers';
 
 beforeAll(() => {
   fetchMock.activate();
@@ -22,23 +23,27 @@ beforeAll(() => {
 
 beforeEach(clearDB);
 
-/** POST /d/device with an optional `device_id`, as a client signing in again. */
+/**
+ * POST /d/device with an optional `device_id`, as a client signing in again. Waits for the emails
+ * it sends after the reply.
+ */
 async function signIn(
   email: string,
   extra: Record<string, unknown> = {},
   fields: { name?: string; platform?: string } = {},
+  atReply?: () => Promise<void>,
 ) {
-  const res = await SELF.fetch(`${BASE}/d/device`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const res = await postAndSettle(
+    '/d/device',
+    {
       email,
       password_auth: await passwordAuthFor('password123'),
       name: fields.name ?? 'Laptop',
       platform: fields.platform ?? 'linux',
       ...extra,
-    }),
-  });
+    },
+    { atReply },
+  );
   const body = (await res.json()) as { token: string; settings: { id: string } };
   return { status: res.status, token: body.token, id: body.settings?.id };
 }
@@ -198,6 +203,17 @@ describe('device signed back in email (API-035)', () => {
     const partnerMail = emails.find((e) => e.recipient_email === 'mail-partner@example.com')!;
     expect(partnerMail.text).toContain('signed the device "Den PC" (linux) back in');
     expect(partnerMail.text).toContain('It signed out on');
+  });
+
+  it('is sent after the reply, so it cannot delay the sign-in (API-035)', async () => {
+    await signupAndGetCookie('mail-late@example.com');
+    const device = await createDeviceForUser('mail-late@example.com');
+    let sentAtReply: number | undefined;
+    await signIn('mail-late@example.com', { device_id: device.id }, {}, async () => {
+      sentAtReply = (await signedBackInEmails()).length;
+    });
+    expect(sentAtReply).toBe(0);
+    expect(await signedBackInEmails()).toHaveLength(1);
   });
 
   it('says when the device last uploaded if it was never signed out', async () => {

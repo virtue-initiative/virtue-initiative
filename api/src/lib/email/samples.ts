@@ -344,7 +344,6 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       to: viewer,
       email: renderEmailConfirmationTemplate({
         appName,
-        recipientName: 'Jordan',
         verifyUrl: link('/verify-email?token=abc123'),
         appUrl,
       }),

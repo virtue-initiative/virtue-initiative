@@ -73,6 +73,16 @@ export function rateLimited(c: ErrorContext) {
   });
 }
 
+/** API-077: an unconfirmed account has caused as many emails as it may in a day. */
+export function emailLimitReached(c: ErrorContext) {
+  return apiError(c, {
+    code: 'email_limit_reached',
+    error:
+      'We can send only 10 emails a day for you until you confirm your email address. Open the link we sent you, or try again tomorrow.',
+    status: 429,
+  });
+}
+
 export const INVALID_REQUEST_MESSAGE =
   'The request is not valid. Check what you entered and try again.';
 

@@ -3,22 +3,23 @@ import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { authenticateDeviceSession } from '../middleware/auth';
 import { CURRENT_API_VERSION } from '../lib/api-version';
-import { rateLimitByDevice, rateLimitByIp } from '../middleware/rate-limit';
+import { rateLimitBySubject, rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
+  claimDeviceLink,
   createBatch,
   createDevice,
   createDeviceLink,
   createSessionRecord,
   deleteDeviceSessionsByDeviceId,
   findDeviceById,
+  findDeviceLinkByCode,
   findOwnedDeviceForRestore,
   restoreDevice,
   findUserById,
   listBatchAccessRecipientsForOwner,
   markDeviceDeleted,
   setDeviceAppVersion,
-  takeDeviceLink,
 } from '../lib/db';
 import { encodeAccessKeys } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
@@ -45,7 +46,7 @@ import {
   formatUserCode,
   generateUserCode,
 } from '../lib/device-links';
-import { apiError, deviceNotFound } from '../lib/errors';
+import { apiError, deviceNotFound, type ErrorContext } from '../lib/errors';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -59,8 +60,6 @@ const createLinkSchema = z.object({
 });
 
 const registrationSchema = z.object({
-  name: z.string().min(1),
-  platform: z.string().min(1),
   // API-035: only an App Store client sends this.
   app_transaction_id: z.string().min(1).max(64).optional(),
   // API-035: any other value is ignored rather than rejected.
@@ -68,9 +67,15 @@ const registrationSchema = z.object({
 });
 
 const registerDeviceSchema = z.union([
+  // API-079: the link has the name and platform, so any sent here are dropped.
   registrationSchema.extend({ device_code: z.string().min(1) }),
   // API-035: how clients before 0.1.12 sign in.
-  registrationSchema.extend({ email: z.email(), password_auth: z.base64() }),
+  registrationSchema.extend({
+    email: z.email(),
+    password_auth: z.base64(),
+    name: z.string().min(1),
+    platform: z.string().min(1),
+  }),
 ]);
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -219,17 +224,31 @@ deviceOnly.post('/link', rateLimitByIp(), validateZ('json', createLinkSchema), a
   });
 });
 
-type Owner = { id: string; email: string };
+function linkExpired(c: ErrorContext) {
+  return apiError(c, {
+    code: 'link_expired',
+    error: 'The sign-in code expired. Start again.',
+    status: 400,
+  });
+}
 
-/** The account a registration signs in to (API-035), or the error to answer with. */
-async function registrationOwner(
+interface Registration {
+  account: { id: string; email: string };
+  name: string;
+  platform: string;
+  /** The link it signs in with, if it isn't an older client's email and password. */
+  linkId?: string;
+}
+
+/** Who a registration signs in as what (API-035), or the error to answer with. */
+async function registrationFor(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   body: z.infer<typeof registerDeviceSchema>,
-): Promise<Owner | Response> {
+): Promise<Registration | Response> {
   if (!('device_code' in body)) {
     const result = await verifyUserCredentials(c.env.DB, body.email, body.password_auth);
     return result.status === 'ok'
-      ? result.user
+      ? { account: result.user, name: body.name, platform: body.platform }
       : apiError(c, {
           code: 'invalid_credentials',
           error: 'Wrong email or password.',
@@ -237,23 +256,18 @@ async function registrationOwner(
         });
   }
 
-  const link = await takeDeviceLink(c.env.DB, hashOpaqueToken(body.device_code), Date.now());
-  if (link === 'pending') {
+  const link = await findDeviceLinkByCode(c.env.DB, hashOpaqueToken(body.device_code), Date.now());
+  if (link && !link.approved_by) {
     return apiError(c, {
       code: 'link_pending',
       error: 'Finish signing in in your browser.',
       status: 409,
     });
   }
-  const owner = link && (await findUserById(c.env.DB, link.approvedBy));
-  return (
-    owner ||
-    apiError(c, {
-      code: 'link_expired',
-      error: 'The sign-in code expired. Start again.',
-      status: 400,
-    })
-  );
+  const account = link?.approved_by && (await findUserById(c.env.DB, link.approved_by));
+  return link && account
+    ? { account, name: link.device_name, platform: link.platform, linkId: link.id }
+    : linkExpired(c);
 }
 
 /**
@@ -263,80 +277,72 @@ async function registrationOwner(
  */
 deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) => {
   const body = c.req.valid('json');
-  const { name, platform, app_transaction_id, device_id } = body;
-  const account = await registrationOwner(c, body);
-  if (account instanceof Response) {
-    return account;
+  const registration = await registrationFor(c, body);
+  if (registration instanceof Response) {
+    return registration;
   }
 
+  const { account, name, platform, linkId } = registration;
   const { id: owner, email } = account;
+  const { app_transaction_id, device_id } = body;
 
   await fillNewsletterLocation(c.env, email, requestLocation(c.req.raw));
 
-  const version = clientVersion(c);
-
   // API-035: an install that remembers its device asks to be that device again.
-  const restorable =
+  let restorable =
     typeof device_id === 'string' && UUID_PATTERN.test(device_id)
       ? await findOwnedDeviceForRestore(c.env.DB, device_id.toLowerCase(), owner)
       : null;
+  let id = restorable?.id ?? uuidv4();
+
+  // API-035: a link whose reply was lost asks again, and gets the device it already registered.
+  let repeated = false;
+  if (linkId) {
+    const claim = await claimDeviceLink(c.env.DB, linkId, id);
+    if (!claim) {
+      return linkExpired(c);
+    }
+    repeated = !claim.first;
+    if (claim.deviceId !== id) {
+      id = claim.deviceId;
+      restorable = await findOwnedDeviceForRestore(c.env.DB, id, owner);
+    }
+  }
+
+  const version = clientVersion(c);
+  const fields = { name, platform, app_version: version, app_transaction_id };
   if (restorable) {
-    await restoreDevice(c.env.DB, restorable.id, {
-      name,
-      platform,
-      app_version: version,
-      app_transaction_id,
-    });
-    const refreshToken = await createDeviceSession(c, restorable.id);
-    const settings = await buildDeviceSettings(
-      c,
-      {
-        id: restorable.id,
-        owner,
-        name,
-        platform,
-        dns_filter_disabled: restorable.dns_filter_disabled,
-      },
-      version,
-    );
-    try {
-      await notifyAboutDeviceSignedBackIn(
-        c,
-        { id: restorable.id, owner, name, platform },
+    await restoreDevice(c.env.DB, id, fields);
+  } else {
+    await createDevice(c.env.DB, { id, owner, ...fields });
+  }
+  const refreshToken = await createDeviceSession(c, id);
+  const settings = await buildDeviceSettings(
+    c,
+    { id, owner, name, platform, dns_filter_disabled: restorable?.dns_filter_disabled ?? 0 },
+    version,
+  );
+
+  if (restorable && !repeated) {
+    // API-035: after the reply, which a client waits only a few seconds for.
+    c.executionCtx.waitUntil(
+      notifyAboutDeviceSignedBackIn(
+        c.env,
+        { id, owner, name, platform },
         {
           awaySince: restorable.deleted_at ?? restorable.last_batch_at,
           signedOut: restorable.deleted_at != null,
         },
-      );
-    } catch {
-      // Best-effort: the device is already restored.
-    }
-    return c.json({ token: refreshToken, email, settings }, 200);
+      ).catch((err) => console.error(`[device] failed to email about device ${id}`, err)),
+    );
   }
-
-  const id = uuidv4();
-  await createDevice(c.env.DB, {
-    id,
-    owner,
-    name,
-    platform,
-    app_version: version,
-    app_transaction_id,
-  });
-  const refreshToken = await createDeviceSession(c, id);
-
-  const settings = await buildDeviceSettings(
-    c,
-    { id, owner, name, platform, dns_filter_disabled: 0 },
-    version,
-  );
   return c.json({ token: refreshToken, email, settings }, 200);
 });
 
 /**
  * GET /d/device - Refresh settings for the authenticated device.
  */
-deviceOnly.get('/device', authenticateDeviceSession(), rateLimitByDevice(), async (c) => {
+deviceOnly.get('/device', authenticateDeviceSession(), rateLimitBySubject(), async (c) => {
   const device = await findDeviceById(c.env.DB, c.get('sub'));
 
   if (!device) {
@@ -393,15 +399,15 @@ export async function logOutDevice(env: Env, deviceId: string) {
  * and how long it was away.
  */
 async function notifyAboutDeviceSignedBackIn(
-  c: Context<{ Bindings: Env; Variables: Variables }>,
+  env: Env,
   device: { id: string; owner: string; name: string; platform: string },
   away: { awaySince: number | null; signedOut: boolean },
 ) {
-  const owner = await findUserById(c.env.DB, device.owner);
-  await sendDeviceEmails(c.env, device, owner, 'device_signed_back_in', (recipient) =>
+  const owner = await findUserById(env.DB, device.owner);
+  await sendDeviceEmails(env, device, owner, 'device_signed_back_in', (recipient) =>
     renderDeviceSignedBackInTemplate({
-      appName: c.env.APP_NAME,
-      appUrl: c.env.APP_URL,
+      appName: env.APP_NAME,
+      appUrl: env.APP_URL,
       deviceName: device.name,
       devicePlatform: device.platform,
       awaySince: away.awaySince,
@@ -437,7 +443,7 @@ async function notifyAboutDeviceLogout(
 deviceOnly.post(
   '/batch',
   authenticateDeviceSession(),
-  rateLimitByDevice(),
+  rateLimitBySubject(),
   validateZ('form', uploadBatchSchema),
   async (c) => {
     const device = await findDeviceById(c.env.DB, c.get('sub'));

@@ -3,7 +3,7 @@ import { getCookie, deleteCookie, setCookie } from 'hono/cookie';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { authenticateWebSession, bearerToken, findSession } from '../middleware/auth';
-import { rateLimitByDevice, rateLimitByIp } from '../middleware/rate-limit';
+import { rateLimitBySubject, rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
   addXWingKeyIfMissing,
@@ -73,7 +73,13 @@ import {
   requestLocation,
 } from '../lib/newsletter';
 import { verifyTurnstile } from '../lib/turnstile';
-import { apiError, type ErrorContext, internalError, invalidRequest } from '../lib/errors';
+import {
+  apiError,
+  emailLimitReached,
+  type ErrorContext,
+  internalError,
+  invalidRequest,
+} from '../lib/errors';
 
 function accountNotFound(c: ErrorContext) {
   return apiError(c, {
@@ -215,12 +221,9 @@ async function sendPasswordResetEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   user: { id: string; email: string; name?: string | null },
 ) {
-  const { id: tokenId, token } = await issueEmailToken(
-    c.env.DB,
-    user,
-    'password_reset',
-    PASSWORD_RESET_TTL_MS,
-  );
+  const issued = await issueEmailToken(c.env.DB, user, 'password_reset', PASSWORD_RESET_TTL_MS);
+  // Never null without a limit.
+  const { id: tokenId, token } = issued!;
   const resetUrl = `${c.env.APP_URL}/forgot-password?token=${encodeURIComponent(token)}`;
   const email = renderPasswordResetTemplate({
     appName: c.env.APP_NAME,
@@ -419,7 +422,7 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     }
   } else {
     try {
-      await sendConfirmationEmail(c, { id: userId, email, name });
+      await sendConfirmationEmail(c, { id: userId, email });
     } catch (err) {
       // API-010: the account exists, and the app offers to send it again.
       console.error('[signup] failed to send confirmation email', err);
@@ -524,6 +527,22 @@ auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema
     });
   }
 
+  const emailChanged = Boolean(normalizedEmail && normalizedEmail !== user.email);
+  // API-077: before anything is saved. An address with an account counts too, though its token is
+  // never sent, or a limited answer would tell which addresses have one.
+  const changeToken = emailChanged
+    ? await issueEmailToken(
+        c.env.DB,
+        { id: userId, email: normalizedEmail! },
+        'email_change',
+        EMAIL_VERIFICATION_TTL_MS,
+        user.email_verified !== 1,
+      )
+    : null;
+  if (emailChanged && !changeToken) {
+    return emailLimitReached(c);
+  }
+
   await updateUser(c.env.DB, userId, { name, settings, dns_filter_domain });
 
   // API-020: clearing or replacing the check domain alerts partners at once.
@@ -539,22 +558,15 @@ auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema
     );
   }
 
-  const emailChanged = Boolean(normalizedEmail && normalizedEmail !== user.email);
   let emailBounced = false;
-  if (emailChanged) {
+  if (changeToken) {
     const existingUser = await findUserByEmail(c.env.DB, normalizedEmail!);
     if (existingUser && existingUser.id !== userId) {
-      // Don't issue a real verification token — just let the actual owner
-      // know, and tell the requester the same thing a successful request
-      // would say (mirrors POST /password-reset's generic 204 pattern).
+      // Don't send the token — just let the actual owner know, and tell the
+      // requester the same thing a successful request would say (mirrors
+      // POST /password-reset's generic 204 pattern).
       await sendEmailInUseNotice(c, existingUser);
     } else {
-      const verificationToken = await issueEmailToken(
-        c.env.DB,
-        { id: userId, email: normalizedEmail! },
-        'email_change',
-        EMAIL_VERIFICATION_TTL_MS,
-      );
       const sent = await sendVerificationEmail(
         c,
         {
@@ -562,7 +574,7 @@ auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema
           email: normalizedEmail!,
           name: name ?? user.name,
         },
-        verificationToken,
+        changeToken,
       );
       emailBounced = Boolean(sent.bounce_id);
     }
@@ -585,7 +597,7 @@ auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema
 auth.post(
   '/user/password',
   authenticateWebSession(),
-  rateLimitByDevice(),
+  rateLimitBySubject(),
   validateZ('json', changePasswordRequestSchema),
   async (c) => {
     const userId = c.get('sub');
@@ -734,8 +746,10 @@ auth.post('/email-verification/send', authenticateWebSession(), rateLimitByIp(),
   if (!user) {
     return accountNotFound(c);
   }
-  if (user.email_verified !== 1 && (await sendConfirmationEmail(c, user)).bounce_id) {
-    return emailBounced(c);
+  if (user.email_verified !== 1) {
+    const sent = await sendConfirmationEmail(c, user);
+    if (!sent) return emailLimitReached(c);
+    if (sent.bounce_id) return emailBounced(c);
   }
   return c.body(null, 204);
 });
