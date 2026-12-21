@@ -247,7 +247,7 @@ async function sendEmailInUseNotice(
     forgotPasswordUrl,
   });
 
-  await sendEmail({
+  return sendEmail({
     env: c.env,
     db: c.env.DB,
     kind: 'email_in_use_notice',
@@ -728,7 +728,8 @@ auth.patch(
       } else if (emailOwner) {
         // Just let the actual owner know, and tell the requester the same thing a successful
         // request would say (mirrors POST /password-reset's generic 204 pattern).
-        await sendEmailInUseNotice(c, emailOwner);
+        const sent = await sendEmailInUseNotice(c, emailOwner);
+        emailBounced = Boolean(sent.bounce_id);
       }
     }
 
