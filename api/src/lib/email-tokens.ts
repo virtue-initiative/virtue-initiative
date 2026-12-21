@@ -5,7 +5,8 @@ import { generateOpaqueToken, hashOpaqueToken } from './tokens';
 /**
  * Replaces the user's earlier token of this purpose. Returns null, changing nothing, when
  * `limited` and the account may not cause another email today (API-077), or when `passwordHash` is
- * no longer the user's password (API-020).
+ * no longer the user's password (API-020), or for a reset when `user.email` is no longer their
+ * address (API-012).
  */
 export async function issueEmailToken(
   db: D1Database,

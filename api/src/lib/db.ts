@@ -1550,7 +1550,8 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
          WHERE user_id = ?2 AND created_at > ?9
            AND purpose IN ('email_verification', 'email_change', 'partner_invite')
        ) < ?10)
-         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))`,
+         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))
+         AND (?4 <> 'password_reset' OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND email = ?3))`,
     )
     .bind(
       uuidToBytes(input.id),
