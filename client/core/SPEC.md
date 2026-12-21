@@ -197,7 +197,7 @@ MUST resolve `server` as `login` does, and ask that server for a link (API-080) 
 
 MUST behave exactly as `login` (CORE-008), except that it registers with `device_code` in place of an email and password (API-035) and takes the account's email from the reply. While the link waits for approval it MUST fail with the server's `link_pending` and change nothing, and the app asks again after `poll_interval_seconds`. `link_pending` MUST NOT be logged as a failure or added to `recent_errors`. `link_expired` means the app has to start again.
 
-An app MUST stop calling `finish_link` once it gets any reply but `link_pending`, except that it SHOULD keep trying after `cannot_reach_server` until the link expires.
+An app MUST stop calling `finish_link` once the device is signed in, the user cancels, or the link ends (`link_expired`, or any other error but `link_pending` once `expires_at_ms` has passed). It MUST ask by itself, every `poll_interval_seconds`, for at most 2 minutes from the start of the link, whatever the answers are, so that an app left open does not keep calling the server. After that it MUST keep the link and call `finish_link` only when the user acts (CLIENT-004).
 
 ### CORE-009 logout
 

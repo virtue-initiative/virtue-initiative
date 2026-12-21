@@ -8,6 +8,7 @@ import { TEST_USER } from '../../mocks/fixtures';
 import { FakeWebAuthn } from '../../mocks/webauthn';
 import { makeFakeSession, renderWithClient } from '../../test-utils';
 import type { Passkey } from '../../utils/api/api';
+import { Session } from '../../utils/api/session';
 import { PasskeyAlreadyAdded, PasskeyCancelled, PasskeyWithoutPrf } from '../../utils/passkey';
 import { Settings } from './index';
 
@@ -35,6 +36,55 @@ function passkey(overrides: Partial<Passkey> = {}): Passkey {
     ...overrides,
   };
 }
+
+describe('Settings: change email with no password (WEB-060)', () => {
+  async function verifyNewEmail() {
+    serveUser({ has_password: false, passkeys: [passkey()] });
+    const user = userEvent.setup();
+    renderWithClient(<Settings />);
+    const field = await screen.findByPlaceholderText('you@example.com');
+    await waitFor(() => expect(field).toHaveValue(TEST_USER.email));
+    await user.clear(field);
+    await user.type(field, 'new@example.com');
+    const form = within(field.closest('form')!);
+    expect(form.getByText('Your browser will ask for one of your passkeys.')).toBeInTheDocument();
+    expect(form.queryByLabelText('Current password')).toBeNull();
+    await user.click(form.getByRole('button', { name: 'Verify' }));
+    return form;
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('asks for a passkey and sends its check (WEB-060, API-020)', async () => {
+    const check = { passkey_check: { credential: { id: 'cred-1' } } };
+    vi.spyOn(Session, 'passkeyCheck').mockResolvedValue(check as never);
+    let body: unknown;
+    server.use(
+      http.patch(`${BASE}/user`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          ok: true,
+          email_verification_required: true,
+          pending_email: 'new@example.com',
+        });
+      }),
+    );
+    await verifyNewEmail();
+    expect(await screen.findByText(/We sent a verification link to/)).toBeInTheDocument();
+    expect(body).toEqual({ email: 'new@example.com', ...check });
+  });
+
+  it('shows and sends nothing when the user closes the passkey prompt (WEB-060)', async () => {
+    const check = vi.spyOn(Session, 'passkeyCheck').mockRejectedValue(new PasskeyCancelled());
+    const patched = vi.fn();
+    server.use(http.patch(`${BASE}/user`, () => (patched(), HttpResponse.json({ ok: true }))));
+    const form = await verifyNewEmail();
+    await waitFor(() => expect(check).toHaveBeenCalled());
+    await waitFor(() => expect(form.getByRole('button', { name: 'Verify' })).toBeEnabled());
+    expect(form.queryByRole('alert')).toBeNull();
+    expect(patched).not.toHaveBeenCalled();
+  });
+});
 
 function serveUser(fields: { has_password: boolean; passkeys: Passkey[] }) {
   server.use(http.get(`${BASE}/user`, () => HttpResponse.json({ ...TEST_USER, ...fields })));

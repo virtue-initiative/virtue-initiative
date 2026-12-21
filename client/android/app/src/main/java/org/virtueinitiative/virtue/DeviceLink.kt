@@ -42,8 +42,8 @@ sealed interface LinkAnswer {
 
 /** What to do after an answer (CORE-036). */
 sealed interface LinkStep {
-    /** Ask again after the poll interval. */
-    data object KeepWaiting : LinkStep
+    /** Not signed in yet, or an error that may pass: [problem] is its message, or null if the link only waits. */
+    data class KeepWaiting(val problem: String?) : LinkStep
 
     /** The device is signed in. */
     data object SignedIn : LinkStep
@@ -55,20 +55,23 @@ sealed interface LinkStep {
 object DeviceLink {
     const val EXPIRED_MESSAGE = "The sign-in code expired. Start again."
 
+    /** How long the app asks by itself, so that one left open does not keep calling the server. */
+    const val AUTO_ASK_MS = 120_000L
+
     /**
      * CLIENT-004, CORE-036: the decision after each FinishLink. An answer of
      * `LoggedIn` always wins, even after Cancel, because the device is then
      * signed in and the app must show that. A cancelled wait ends quietly on
-     * anything else. `cannot_reach_server` is waited out until the link expires.
+     * anything else. No other error ends the wait before the link expires.
      */
     fun nextStep(answer: LinkAnswer, nowMs: Long, expiresAtMs: Long, cancelled: Boolean): LinkStep =
         when {
             answer is LinkAnswer.LoggedIn -> LinkStep.SignedIn
             cancelled -> LinkStep.End(null)
-            answer is LinkAnswer.Failed && answer.code == "link_pending" -> LinkStep.KeepWaiting
-            answer is LinkAnswer.Failed && answer.code == "cannot_reach_server" ->
-                if (nowMs >= expiresAtMs) LinkStep.End(EXPIRED_MESSAGE) else LinkStep.KeepWaiting
-            answer is LinkAnswer.Failed -> LinkStep.End(answer.message)
+            answer is LinkAnswer.Failed && answer.code == "link_pending" -> LinkStep.KeepWaiting(null)
+            answer is LinkAnswer.Failed && answer.code == "link_expired" -> LinkStep.End(answer.message)
+            nowMs >= expiresAtMs -> LinkStep.End(EXPIRED_MESSAGE)
+            answer is LinkAnswer.Failed -> LinkStep.KeepWaiting(answer.message)
             else -> error("unreachable")
         }
 

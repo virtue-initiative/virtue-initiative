@@ -3,14 +3,21 @@ import { env } from 'cloudflare:test';
 import { pruneExpiredPasskeyChallenges } from '../src/lib/retention';
 import { addPasskey } from '../src/lib/db';
 import {
+  BASE,
   clearDB,
+  extractTokenFromDelivery,
   listEmailDeliveries,
   passwordAuthFor,
   passwordSaltFor,
   signupAndGetCookie,
   signupFieldsFor,
 } from './helpers';
-import { newPasswordMaterial, requestPasswordResetToken } from './auth-helpers';
+import {
+  cookieOnly,
+  newPasswordMaterial,
+  requestPasswordResetToken,
+  sendWithRequestInBetween,
+} from './auth-helpers';
 import {
   GOOGLE_AAGUID,
   SoftPasskey,
@@ -389,6 +396,99 @@ describe('Logging in with a passkey (API-016, API-083)', () => {
       password_auth: await passwordAuthFor(''),
     });
     expect(res.status).toBe(401);
+  });
+});
+
+describe('Changing the email of an account with passkeys (API-020)', () => {
+  const EMAIL = 'mover@example.com';
+  const NEW_EMAIL = 'moved@example.com';
+  const changeEmail = (cookie: string, proof: object) =>
+    request('PATCH', '/user', { email: NEW_EMAIL, ...proof }, cookie);
+  const linkSent = async () => {
+    const sent = (await listEmailDeliveries()).filter((d) => d.recipient_email === NEW_EMAIL);
+    return sent.length ? extractTokenFromDelivery(sent.at(-1)!, 'token') : null;
+  };
+  const jsonRequest = (method: string, path: string, body: unknown, cookie?: string) =>
+    new Request(`${BASE}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie ? cookieOnly(cookie) : {}) },
+      body: JSON.stringify(body),
+    });
+  const resetPassword = async () =>
+    postJson('/password-reset/finalize', {
+      token: await requestPasswordResetToken(EMAIL),
+      ...(await newPasswordMaterial(EMAIL, 'brand-new')),
+    });
+
+  it('takes a passkey in place of the password, and nothing less (API-020)', async () => {
+    const { passkey, cookie } = await signUpWithPasskey(EMAIL);
+    const loginCheck = {
+      passkey_check: { credential: await passkey.get(await challenge('login')) },
+    };
+    const strangers = await signUpWithPasskey('stranger@example.com');
+    const check = await passkeyCheck(cookie, passkey);
+    for (const proof of [
+      {},
+      { current_password_auth: await passwordAuthFor('') },
+      loginCheck,
+      await passkeyCheck(strangers.cookie, strangers.passkey),
+      { ...check, current_password_auth: await passwordAuthFor('password123') },
+    ]) {
+      const res = await changeEmail(cookie, proof);
+      expect(res.status).toBe(403);
+      expect(await codeOf(res)).toBe('incorrect_password');
+    }
+    expect(await linkSent()).toBeNull();
+
+    expect((await changeEmail(cookie, check)).status).toBe(200);
+    const token = await linkSent();
+    expect((await postJson('/email-verification/validate', { token })).status).toBe(200);
+    expect((await getUser(cookie)).email).toBe(NEW_EMAIL);
+
+    // Each check works once.
+    const again = { email: 'third@example.com', ...check };
+    expect((await request('PATCH', '/user', again, cookie)).status).toBe(403);
+  });
+
+  it('issues no link if the account is reset after the passkey was checked (API-020)', async () => {
+    const { passkey, cookie } = await signUpWithPasskey(EMAIL);
+    const body = { email: NEW_EMAIL, ...(await passkeyCheck(cookie, passkey)) };
+    const res = await sendWithRequestInBetween(
+      jsonRequest('PATCH', '/user', body, cookie),
+      /INSERT INTO email_tokens/,
+      async () => expect((await resetPassword()).status).toBe(204),
+    );
+    expect(res.status).toBe(403);
+    expect(await linkSent()).toBeNull();
+  });
+
+  it('a passkey login starts no session if the account is reset after the check (API-016)', async () => {
+    const { passkey } = await signUpWithPasskey(EMAIL);
+    const credential = await passkey.get(await challenge('login'));
+    const res = await sendWithRequestInBetween(
+      jsonRequest('POST', '/login', { passkey: { credential } }),
+      /INSERT INTO user_sessions/,
+      async () => expect((await resetPassword()).status).toBe(204),
+    );
+    expect(res.status).toBe(401);
+    expect(cookieFrom(res)).toBeUndefined();
+  });
+
+  it('removing a passkey ends an email change still waiting for its link (API-087)', async () => {
+    const { passkey, cookie } = await signUpWithPasskey(EMAIL);
+    const body = await addPasskeyBody(
+      cookie,
+      new SoftPasskey(),
+      await passkeyCheck(cookie, passkey),
+    );
+    expect((await postJson('/passkey', body, cookie)).status).toBe(200);
+    expect((await changeEmail(cookie, await passkeyCheck(cookie, passkey))).status).toBe(200);
+    const token = await linkSent();
+
+    const used = (await getUser(cookie)).passkeys.find((p) => p.credential_id === passkey.id)!;
+    expect((await request('DELETE', `/passkey/${used.id}`, undefined, cookie)).status).toBe(204);
+    expect((await postJson('/email-verification/validate', { token })).status).toBe(400);
+    expect((await getUser(cookie)).email).toBe(EMAIL);
   });
 });
 
@@ -805,7 +905,13 @@ describe('Passwords on passkey accounts (API-050, API-014)', () => {
       ...(await newPasswordMaterial('reset@example.com', 'brand new password')),
     });
     expect(res.status).toBe(204);
-    expect((await getUser(cookie)).passkeys).toEqual([]);
+    // The reset logged this browser out too.
+    expect((await request('GET', '/user', undefined, cookie)).status).toBe(401);
     expect((await loginWithPasskey(passkey)).status).toBe(401);
+    const session = await postJson('/login', {
+      email: 'reset@example.com',
+      password_auth: await passwordAuthFor('brand new password'),
+    });
+    expect((await getUser(cookieFrom(session)!)).passkeys).toEqual([]);
   });
 });

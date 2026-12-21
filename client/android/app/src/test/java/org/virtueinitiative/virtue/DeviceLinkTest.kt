@@ -18,27 +18,28 @@ class DeviceLinkTest {
     // CLIENT-004: a pending link keeps waiting.
     @Test
     fun linkPendingKeepsWaiting() {
-        assertEquals(LinkStep.KeepWaiting, step(failed("link_pending")))
-        assertEquals(LinkStep.KeepWaiting, step(failed("link_pending"), now = expires + 1))
+        assertEquals(LinkStep.KeepWaiting(null), step(failed("link_pending")))
+        assertEquals(LinkStep.KeepWaiting(null), step(failed("link_pending"), now = expires + 1))
     }
 
-    // CORE-036: an unreachable server is waited out until the link expires.
+    // CLIENT-004: no other error ends the wait before the link has expired.
     @Test
-    fun unreachableServerKeepsWaitingUntilTheLinkExpires() {
-        assertEquals(LinkStep.KeepWaiting, step(failed("cannot_reach_server"), now = expires - 1))
-        assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(failed("cannot_reach_server"), now = expires))
+    fun otherErrorsKeepWaitingUntilTheLinkExpires() {
+        for (code in listOf("cannot_reach_server", "internal_error")) {
+            val down = failed(code, "Server error.")
+            assertEquals(LinkStep.KeepWaiting("Server error."), step(down, now = expires - 1))
+            assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(down, now = expires))
+        }
         assertEquals("The sign-in code expired. Start again.", DeviceLink.EXPIRED_MESSAGE)
     }
 
-    // CLIENT-004: an expired link and any other error end the wait with the core's message.
+    // CLIENT-004: an expired link ends the wait with the core's message.
     @Test
-    fun otherErrorsEndWithTheCoresMessage() {
+    fun anExpiredLinkEndsWithTheCoresMessage() {
         assertEquals(
             LinkStep.End("The sign-in code expired. Start again."),
             step(failed("link_expired", "The sign-in code expired. Start again.")),
         )
-        assertEquals(LinkStep.End("Server error."), step(failed("server_error", "Server error.")))
-        assertEquals(LinkStep.End("Not running."), step(failed("not_running", "Not running.")))
     }
 
     @Test

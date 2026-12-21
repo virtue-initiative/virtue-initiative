@@ -43,6 +43,10 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var isSigningIn: Bool = false
     /// The link the user has to approve in the browser, while one waits.
     @Published private(set) var pendingLink: DeviceLink?
+    /// What the last check found, shown under the code (CLIENT-004).
+    @Published private(set) var linkNote: String?
+    /// Whether `linkNote` is an error.
+    @Published private(set) var linkNoteIsError = false
     /// Fires once a sign-in succeeds, so the app can come to the front
     /// (CLIENT-004).
     let didSignIn = PassthroughSubject<Void, Never>()
@@ -89,6 +93,12 @@ final class MonitoringCoordinator: ObservableObject {
     private var linkDeviceName = ""
     private var linkServer: String?
     private var isAskingAboutLink = false
+    /// When to stop asking without the user (CORE-036).
+    private var linkAutoAskUntil = Date.distantPast
+    /// The last answer's error, or nil if it was not one.
+    private var linkProblem: String?
+    /// The user asked with Check if Approved and has had no answer yet.
+    private var linkCheckedByUser = false
     private var linkTimer: Timer?
     private var activeObserver: NSObjectProtocol?
     private var lastScreenRecordingCheck: Date?
@@ -223,10 +233,11 @@ final class MonitoringCoordinator: ObservableObject {
             openLinkPage()
             // The first answer cannot be "approved" before the user has had a
             // chance to read the page, so wait a full interval for it.
+            linkAutoAskUntil = Date().addingTimeInterval(LinkPoll.autoAskSeconds)
             linkTimer = Timer.scheduledTimer(
                 withTimeInterval: link.pollInterval, repeats: true
             ) { [weak self] _ in
-                Task { @MainActor in self?.askAboutLink() }
+                Task { @MainActor in self?.askAboutLinkOrStop() }
             }
         }
     }
@@ -242,6 +253,25 @@ final class MonitoringCoordinator: ObservableObject {
     /// that says the device signed in is still honored (`LinkPoll`).
     func cancelSignIn() {
         endLink()
+    }
+
+    /// Check if Approved.
+    func checkLink() {
+        linkCheckedByUser = true
+        askAboutLink()
+    }
+
+    /// Every poll interval: asks, or stops the timer once the app has asked
+    /// by itself for long enough. The code stays on screen.
+    private func askAboutLinkOrStop() {
+        if Date() < linkAutoAskUntil {
+            askAboutLink()
+        } else {
+            linkTimer?.invalidate()
+            linkTimer = nil
+            linkNote = linkProblem ?? LinkPoll.stoppedMessage
+            linkNoteIsError = linkProblem != nil
+        }
     }
 
     /// Asks the core whether the link was approved, one ask at a time. Does
@@ -263,8 +293,13 @@ final class MonitoringCoordinator: ObservableObject {
                 reply, nowMs: Int64(Date().timeIntervalSince1970 * 1000),
                 expiresAtMs: link.expiresAtMs, cancelled: id != linkID)
             switch decision {
-            case .keepWaiting:
-                break
+            case .keepWaiting(let problem):
+                linkProblem = problem
+                if linkCheckedByUser {
+                    linkNote = problem ?? LinkPoll.notApprovedMessage
+                    linkNoteIsError = problem != nil
+                    linkCheckedByUser = false
+                }
             case .signedIn:
                 // Even after Cancel: the device is signed in, so no link is
                 // left to wait on.
@@ -295,6 +330,10 @@ final class MonitoringCoordinator: ObservableObject {
         linkID = UUID()
         linkPage = nil
         pendingLink = nil
+        linkNote = nil
+        linkNoteIsError = false
+        linkProblem = nil
+        linkCheckedByUser = false
         isSigningIn = false
     }
 

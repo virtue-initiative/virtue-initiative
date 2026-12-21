@@ -75,6 +75,57 @@ describe('Settings — save name (WEB-059)', () => {
   });
 });
 
+describe('Settings — change email (WEB-060)', () => {
+  async function typeNewEmail() {
+    const user = userEvent.setup();
+    renderWithClient(<Settings />);
+    const field = await screen.findByPlaceholderText('you@example.com');
+    await waitFor(() => expect(field).toHaveValue(TEST_USER.email));
+    const verify = screen.getByRole('button', { name: 'Verify' });
+    const form = within(field.closest('form')!);
+    expect(form.queryByLabelText('Current password')).not.toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, 'new@example.com');
+    expect(verify).toBeDisabled();
+    await user.type(form.getByLabelText('Current password'), 'my password');
+    expect(verify).toBeEnabled();
+    return { user, field, verify };
+  }
+
+  it('asks for the current password, and sends proof of it but not the password (WEB-060)', async () => {
+    let body: Record<string, unknown> = {};
+    server.use(
+      http.patch(`${BASE}/user`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          ok: true,
+          email_verification_required: true,
+          pending_email: 'new@example.com',
+        });
+      }),
+    );
+    const { user, verify } = await typeNewEmail();
+    await user.click(verify);
+    expect(await screen.findByText(/We sent a verification link to/)).toBeInTheDocument();
+    await waitFor(() => expect(body.email).toBe('new@example.com'));
+    expect(Uint8Array.fromBase64(body.current_password_auth as string)).toHaveLength(32);
+    expect(JSON.stringify(body)).not.toContain('my password');
+  });
+
+  it('says when the password is wrong, and keeps the new email in the field (WEB-060)', async () => {
+    const error = 'Current password is incorrect. Check it and try again.';
+    server.use(
+      http.patch(`${BASE}/user`, () =>
+        HttpResponse.json({ code: 'incorrect_password', error }, { status: 403 }),
+      ),
+    );
+    const { user, field, verify } = await typeNewEmail();
+    await user.click(verify);
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(field).toHaveValue('new@example.com');
+  });
+});
+
 describe('Settings — email frequency (WEB-059)', () => {
   it('sends PATCH /user with updated email frequency', async () => {
     let patchBody: unknown;

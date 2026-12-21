@@ -42,6 +42,7 @@ export function Settings() {
   const [dnsOffError, setDnsOffError] = useState<string | null>(null);
   const focusDnsField = useRef(false);
   const [emailStatus, setEmailStatus] = useState<string | null>(null);
+  const [emailPassword, setEmailPassword] = useState('');
   const [emailSaving, setEmailSave] = usePromise();
   const [emailFrequency, setEmailFrequency] =
     useState<User['settings']['email_frequency']>('daily');
@@ -202,12 +203,13 @@ export function Settings() {
 
   function saveEmail(e: Event) {
     e.preventDefault();
-    if (!api || !hasEmailChanged) return;
+    if (!api || !user || !hasEmailChanged) return;
     setEmailStatus(null);
     setEmailSave(() =>
       api
-        .updateSettings({ email: normalizedEmail })
+        .changeEmail(normalizedEmail, user.has_password ? emailPassword : null)
         .then((result) => {
+          setEmailPassword('');
           if (result.email_bounced) {
             setEmailStatus(
               `Email to ${result.pending_email ?? normalizedEmail} bounced, so we did not send a verification link. Use a different email address.`,
@@ -220,6 +222,7 @@ export function Settings() {
           }
         })
         .catch((err: unknown) => {
+          if (err instanceof PasskeyCancelled) return;
           setEmailStatus(describeError(err, 'Failed to update email'));
         }),
     );
@@ -389,11 +392,31 @@ export function Settings() {
               required
             />
           </Field>
+          {hasEmailChanged && !user.has_password && (
+            <p>Your browser will ask for one of your passkeys.</p>
+          )}
+          {hasEmailChanged && user.has_password && (
+            <PasswordField
+              label="Current password"
+              id="email-current-password"
+              name="email-current-password"
+              value={emailPassword}
+              onInput={(e) => {
+                setEmailPassword((e.target as HTMLInputElement).value);
+                setEmailStatus(null);
+              }}
+              autoComplete="current-password"
+              required
+              disabled={emailSaving}
+            />
+          )}
           {emailStatus && <Alert variant="error">{emailStatus}</Alert>}
           <Button
             variant="primary"
             type="submit"
-            disabled={!api || emailSaving || !hasEmailChanged}
+            disabled={
+              !api || emailSaving || !hasEmailChanged || (user.has_password && !emailPassword)
+            }
           >
             {emailSaving ? 'Sending verification email…' : 'Verify'}
           </Button>

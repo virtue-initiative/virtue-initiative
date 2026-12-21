@@ -23,9 +23,10 @@ import {
   findUserForPasswordChange,
   listPasskeys,
   NO_PASSWORD_HASH,
-  resetUserPasswordAndKeys,
   updateUser,
+  changeUserEmail,
   consumeEmailToken,
+  resetUserPassword,
 } from '../lib/db';
 import {
   checkUserPresence,
@@ -37,6 +38,7 @@ import {
 import { passkeyInvalid, presenceProofFailed, presenceProofInvalid } from './passkeys';
 import {
   renderEmailInUseTemplate,
+  renderEmailChangeRequestedTemplate,
   renderPasswordChangedTemplate,
   renderPasswordResetTemplate,
 } from '../lib/email/templates';
@@ -188,20 +190,24 @@ const changePasswordRequestSchema = changePasswordSchema.extend({
   encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
 });
 
+/** With `proof`, creates nothing if that password or passkey is no longer the account's. */
 async function createSession(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   userId: string,
-): Promise<string> {
+  proof: { password_hash?: string; passkey_id?: string } = {},
+): Promise<string | null> {
   const refreshToken = generateOpaqueToken('web_session');
   const now = Date.now();
 
-  await createSessionRecord(c.env.DB, {
+  const created = await createSessionRecord(c.env.DB, {
     session_type: 'web',
     user_id: userId,
     refresh_token_hash: hashOpaqueToken(refreshToken),
     expires_at: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
     created_at: now,
+    ...proof,
   });
+  if (created.meta.changes === 0) return null;
 
   setCookie(c, 'refresh_token', refreshToken, {
     httpOnly: true,
@@ -291,6 +297,34 @@ async function sendPasswordChangedEmail(
     html: email.html,
     related_user_id: user.id,
     metadata: { purpose: 'password_changed', forgotPasswordUrl },
+  });
+}
+
+/** API-020: tells the address an account is about to leave, while its owner can still stop it. */
+async function sendEmailChangeRequestedEmail(
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  user: { id: string; email: string; name?: string | null },
+  newEmail: string,
+) {
+  const forgotPasswordUrl = `${c.env.APP_URL}/forgot-password`;
+  const email = renderEmailChangeRequestedTemplate({
+    appName: c.env.APP_NAME,
+    appUrl: c.env.APP_URL,
+    recipientName: user.name,
+    newEmail,
+    forgotPasswordUrl,
+  });
+
+  await sendEmail({
+    env: c.env,
+    db: c.env.DB,
+    kind: 'email_change_requested',
+    recipient: user.email,
+    subject: email.subject,
+    text: email.text,
+    html: email.html,
+    related_user_id: user.id,
+    metadata: { purpose: 'email_change_requested', forgotPasswordUrl },
   });
 }
 
@@ -551,27 +585,32 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
   const { email, password_auth, passkey, timezone, xwing_pub_key, encrypted_xwing_priv_key } =
     c.req.valid('json');
 
-  let user: { id: string; email: string; password_hash: string } | null = null;
+  let user: { id: string; email: string } | null = null;
+  let proof: { password_hash: string } | { passkey_id: string } | null = null;
   if (passkey) {
     const used = await verifyAuthentication(c.env, passkey.credential, 'login');
     const owner = used && (await findUserById(c.env.DB, used.user_id));
     if (owner) {
-      user = { id: owner.id, email: owner.email, password_hash: '' };
+      user = owner;
+      proof = { passkey_id: used.id };
     }
   } else {
     const result = await verifyUserCredentials(c.env.DB, email!, password_auth!);
-    if (result.status === 'ok') user = result.user;
+    if (result.status === 'ok') {
+      user = result.user;
+      proof = { password_hash: result.user.password_hash };
+    }
   }
 
-  if (!user) {
-    return apiError(c, {
+  const refused = () =>
+    apiError(c, {
       code: 'invalid_credentials',
       error: passkey
         ? 'That passkey could not sign you in. Try again.'
         : 'Wrong email or password.',
       status: 401,
     });
-  }
+  if (!user || !proof) return refused();
 
   // API-016: an unknown timezone is ignored rather than failing the login.
   if (isValidTimezone(timezone)) {
@@ -579,8 +618,8 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
   }
 
   // API-016: gives an account from before X-Wing its key, now that the password is proven.
-  if (!passkey && xwing_pub_key && encrypted_xwing_priv_key) {
-    await addXWingKeyIfMissing(c.env.DB, user.id, user.password_hash, {
+  if ('password_hash' in proof && xwing_pub_key && encrypted_xwing_priv_key) {
+    await addXWingKeyIfMissing(c.env.DB, user.id, proof.password_hash, {
       xwing_pub_key,
       encrypted_xwing_priv_key,
     });
@@ -588,7 +627,8 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
 
   await fillNewsletterLocation(c.env, user.email, requestLocation(c.req.raw));
 
-  await createSession(c, user.id);
+  // A reset, a password change or removing the passkey since the check ended every session.
+  if (!(await createSession(c, user.id, proof))) return refused();
   return c.body(null, 204);
 });
 
@@ -626,94 +666,115 @@ auth.get('/user', authenticateWebSession(), async (c) => {
   return c.json(serializeUser(user, flags, passkeys.map(serializePasskey)));
 });
 
-auth.patch('/user', authenticateWebSession(), validateZ('json', updateUserSchema), async (c) => {
-  const userId = c.get('sub');
-  // API-020: key material is deliberately not accepted here; see POST /user/password.
-  const { email, name, settings, dns_filter_domain } = c.req.valid('json');
-  const normalizedEmail = email?.trim().toLowerCase();
-  const user = await findUserById(c.env.DB, userId);
+auth.patch(
+  '/user',
+  authenticateWebSession(),
+  rateLimitBySubject(),
+  validateZ('json', updateUserSchema),
+  async (c) => {
+    const userId = c.get('sub');
+    // API-020: key material is deliberately not accepted here; see POST /user/password.
+    const body = c.req.valid('json');
+    const { email, name, settings, dns_filter_domain } = body;
+    const normalizedEmail = email?.trim().toLowerCase();
+    const user = await findUserById(c.env.DB, userId);
 
-  if (!user) {
-    return accountNotFound(c);
-  }
+    if (!user) {
+      return accountNotFound(c);
+    }
 
-  // API-020: a new domain must have a website, or no device check on it would ever alert.
-  if (
-    dns_filter_domain &&
-    dns_filter_domain !== user.dns_filter_domain &&
-    !(await servesHttps(dns_filter_domain))
-  ) {
-    return apiError(c, {
-      code: 'invalid_dns_filter_domain',
-      error: `Virtue could not open https://${dns_filter_domain}. Use a domain with a working website, such as example.net.`,
-      status: 400,
-    });
-  }
+    // API-020: a new domain must have a website, or no device check on it would ever alert.
+    if (
+      dns_filter_domain &&
+      dns_filter_domain !== user.dns_filter_domain &&
+      !(await servesHttps(dns_filter_domain))
+    ) {
+      return apiError(c, {
+        code: 'invalid_dns_filter_domain',
+        error: `Virtue could not open https://${dns_filter_domain}. Use a domain with a working website, such as example.net.`,
+        status: 400,
+      });
+    }
 
-  const emailChanged = Boolean(normalizedEmail && normalizedEmail !== user.email);
-  // API-077: before anything is saved. An address with an account counts too, though its token is
-  // never sent, or a limited answer would tell which addresses have one.
-  const changeToken = emailChanged
-    ? await issueEmailToken(
+    const emailChanged = Boolean(normalizedEmail && normalizedEmail !== user.email);
+    let changeToken: Awaited<ReturnType<typeof issueEmailToken>> = null;
+    if (emailChanged) {
+      // API-020: whoever controls the email can reset the password, so a session is not enough.
+      const account = await findUserForPasswordChange(c.env.DB, userId);
+      if (!account || (await checkUserPresence(c.env, account, body)) !== 'ok') {
+        return presenceProofFailed(c);
+      }
+      // API-077: before anything is saved. An address with an account counts too, though its token
+      // is never sent, or a limited answer would tell which addresses have one.
+      changeToken = await issueEmailToken(
         c.env.DB,
         { id: userId, email: normalizedEmail! },
         'email_change',
         EMAIL_VERIFICATION_TTL_MS,
-        user.email_verified !== 1,
-      )
-    : null;
-  if (emailChanged && !changeToken) {
-    return emailLimitReached(c);
-  }
-
-  await updateUser(c.env.DB, userId, { name, settings, dns_filter_domain });
-
-  // API-020: clearing or replacing the check domain alerts partners at once.
-  const previousDomain = user.dns_filter_domain;
-  if (dns_filter_domain !== undefined && previousDomain && dns_filter_domain !== previousDomain) {
-    await notifyWatchersAboutDnsFilterCheck(
-      c.env.DB,
-      c.env,
-      userId,
-      dns_filter_domain === null
-        ? { kind: 'cleared', domain: previousDomain }
-        : { kind: 'changed', domain: previousDomain, newDomain: dns_filter_domain },
-    );
-  }
-
-  let emailBounced = false;
-  if (changeToken) {
-    const existingUser = await findUserByEmail(c.env.DB, normalizedEmail!);
-    if (existingUser && existingUser.id !== userId) {
-      // Don't send the token — just let the actual owner know, and tell the
-      // requester the same thing a successful request would say (mirrors
-      // POST /password-reset's generic 204 pattern).
-      await sendEmailInUseNotice(c, existingUser);
-    } else {
-      const sent = await sendVerificationEmail(
-        c,
-        {
-          id: userId,
-          email: normalizedEmail!,
-          name: name ?? user.name,
-        },
-        changeToken,
+        { limited: user.email_verified !== 1, passwordHash: account.password_hash },
       );
-      emailBounced = Boolean(sent.bounce_id);
+      if (!changeToken) {
+        // Either the limit, or the password was changed or reset since the check above.
+        const current = await findUserForPasswordChange(c.env.DB, userId);
+        return current?.password_hash === account.password_hash
+          ? emailLimitReached(c)
+          : presenceProofFailed(c);
+      }
     }
-  }
 
-  return c.json<UpdateUserResponse>({
-    ok: true,
-    ...(emailChanged
-      ? {
-          email_verification_required: true,
-          pending_email: normalizedEmail,
-          ...(emailBounced ? { email_bounced: true } : {}),
+    await updateUser(c.env.DB, userId, { name, settings, dns_filter_domain });
+
+    // API-020: clearing or replacing the check domain alerts partners at once.
+    const previousDomain = user.dns_filter_domain;
+    if (dns_filter_domain !== undefined && previousDomain && dns_filter_domain !== previousDomain) {
+      await notifyWatchersAboutDnsFilterCheck(
+        c.env.DB,
+        c.env,
+        userId,
+        dns_filter_domain === null
+          ? { kind: 'cleared', domain: previousDomain }
+          : { kind: 'changed', domain: previousDomain, newDomain: dns_filter_domain },
+      );
+    }
+
+    let emailBounced = false;
+    if (changeToken) {
+      // First, so that a client that hangs up can't get the link without the warning.
+      if (user.email_verified === 1) {
+        try {
+          await sendEmailChangeRequestedEmail(c, user, normalizedEmail!);
+        } catch (err) {
+          console.error('[auth] failed to send the email change notice', err);
         }
-      : {}),
-  });
-});
+      }
+      const existingUser = await findUserByEmail(c.env.DB, normalizedEmail!);
+      if (existingUser && existingUser.id !== userId) {
+        // Don't send the token — just let the actual owner know, and tell the
+        // requester the same thing a successful request would say (mirrors
+        // POST /password-reset's generic 204 pattern).
+        await sendEmailInUseNotice(c, existingUser);
+      } else {
+        const sent = await sendVerificationEmail(
+          c,
+          { id: userId, email: normalizedEmail!, name: name ?? user.name },
+          changeToken,
+        );
+        emailBounced = Boolean(sent.bounce_id);
+      }
+    }
+
+    return c.json<UpdateUserResponse>({
+      ok: true,
+      ...(emailChanged
+        ? {
+            email_verification_required: true,
+            pending_email: normalizedEmail,
+            ...(emailBounced ? { email_bounced: true } : {}),
+          }
+        : {}),
+    });
+  },
+);
 
 // API-050: change the password while keeping the user's key pair, so batches
 // wrapped for the existing pub_key stay readable.
@@ -847,10 +908,16 @@ auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), 
       status: 400,
     });
   }
+  // A password change or reset, or a second click, may have used up the link just now.
+  if (!(await changeUserEmail(c.env.DB, { id: record.id, user_id: userId, email: record.email }))) {
+    return apiError(c, {
+      code: 'invalid_token',
+      error: 'Invalid or expired token. Request a new one and try again.',
+      status: 400,
+    });
+  }
 
-  await updateUser(c.env.DB, userId, { email: record.email });
   await confirmEmail(c, userId, record.email);
-  await consumeEmailToken(c.env.DB, record, Date.now());
 
   await createSession(c, userId);
 
@@ -963,19 +1030,24 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
     return invalidRequest(c, decoded.error);
   }
 
-  // API-014: also deletes every passkey, whose copies hold only the old keys.
-  await resetUserPasswordAndKeys(c.env.DB, user.id, {
-    password_hash: await hashPasswordAuth(decoded.data.password_auth),
-    password_salt: decoded.data.password_salt,
-    password_params_version: HASH_PARAMS_VERSION,
-    pub_key: decoded.data.pub_key,
-    encrypted_priv_key: decoded.data.encrypted_priv_key,
-    xwing_pub_key: decoded.data.xwing_pub_key,
-    encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
-  });
+  const reset = await resetUserPassword(
+    c.env.DB,
+    { id: record.id, user_id: user.id },
+    {
+      ...decoded.data,
+      password_hash: await hashPasswordAuth(decoded.data.password_auth),
+      password_params_version: HASH_PARAMS_VERSION,
+    },
+  );
+  if (!reset) {
+    return apiError(c, {
+      code: 'invalid_token',
+      error: 'Invalid or expired token. Request a new one and try again.',
+      status: 400,
+    });
+  }
   // API-014: the link was sent to this address.
   await confirmEmail(c, user.id, record.email);
-  await consumeEmailToken(c.env.DB, record, Date.now());
 
   return c.body(null, 204);
 });

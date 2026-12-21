@@ -74,9 +74,20 @@ extension DeviceLink: CustomStringConvertible, CustomDebugStringConvertible {
 public enum LinkPoll {
     public static let expiredMessage = "The sign-in code expired. Start again."
 
+    public static let notApprovedMessage =
+        "Not approved yet. Finish in your browser, then check again."
+
+    public static let stoppedMessage =
+        "When you have finished in your browser, select \"Check if approved\"."
+
+    /// How long the app asks by itself, so that one left open does not keep
+    /// calling the server.
+    public static let autoAskSeconds: TimeInterval = 120
+
     public enum Decision: Equatable {
-        /// Ask again after the poll interval.
-        case keepWaiting
+        /// Not signed in yet, or an error that may pass. `problem` is the
+        /// error's message, or nil if the link is only waiting.
+        case keepWaiting(problem: String?)
         /// The device is signed in. Refresh the status.
         case signedIn
         /// Stop asking and return to the signed-out view. `message` is shown
@@ -93,19 +104,14 @@ public enum LinkPoll {
     ) -> Decision {
         if case .loggedIn = reply { return .signedIn }
         if cancelled { return .end(message: nil) }
-        guard let code = reply.errorCode else {
-            // Nothing but `LoggedIn` or an error answers `FinishLink`.
-            return .end(message: CoreReply.failedMessage)
-        }
-        switch code {
+        switch reply.errorCode {
         case "link_pending":
-            return .keepWaiting
-        case "cannot_reach_server":
-            // The network may come back before the code runs out.
-            return nowMs < expiresAtMs ? .keepWaiting : .end(message: expiredMessage)
-        default:
-            // `link_expired` included: the core's own message says so.
+            return .keepWaiting(problem: nil)
+        case "link_expired":
             return .end(message: reply.errorMessage)
+        default:
+            if nowMs >= expiresAtMs { return .end(message: expiredMessage) }
+            return .keepWaiting(problem: reply.errorMessage ?? CoreReply.failedMessage)
         }
     }
 }

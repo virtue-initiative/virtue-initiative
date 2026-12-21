@@ -281,6 +281,66 @@ public sealed class SessionViewModelTests
         Assert.Equal("The sign-in code expired. Start again.", expired.ErrorText);
     }
 
+    // CORE-036: whatever the answers, only the user's own checks ask after two minutes (CLIENT-004).
+    [Theory]
+    [InlineData("link_pending", "When you have finished in your browser, select \"Check if approved\".")]
+    [InlineData("internal_error", "Server error.")]
+    [InlineData("cannot_reach_server", "Server error.")]
+    public async Task SignInAsync_StopsAskingByItselfAfterTwoMinutes(string code, string note)
+    {
+        var answer = new CoreErrorException(code, "Server error.", null);
+        var now = 0L;
+        var fakeClient = new FakeRustInteropClient
+        {
+            FinishErrors = new(Enumerable.Repeat(answer, 60).Append(Pending())),
+        };
+        var viewModel = new SessionViewModel(
+            fakeClient,
+            "0.0.5.1234",
+            wait =>
+            {
+                now += (long)wait.TotalMilliseconds;
+                return Task.CompletedTask;
+            },
+            () => now);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.LinkNote is not null);
+        Assert.Equal(note, viewModel.LinkNote);
+        Assert.Equal(code != "link_pending", viewModel.LinkNoteIsError);
+        Assert.NotNull(viewModel.PendingLink);
+        var asked = 61 - fakeClient.FinishErrors.Count;
+        Assert.Equal(120 / FakeRustInteropClient.Link.PollIntervalSeconds, asked);
+
+        // One check is one question.
+        viewModel.CheckLinkByUser();
+        await UntilAsync(() => fakeClient.FinishErrors.Count == 60 - asked);
+        await Task.Delay(50);
+        Assert.Equal(60 - asked, fakeClient.FinishErrors.Count);
+
+        fakeClient.FinishErrors.Clear();
+        viewModel.CheckLinkByUser();
+        await signIn.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(viewModel.LoggedIn);
+    }
+
+    // CLIENT-004: a check by the user says that the link is still waiting.
+    [Fact]
+    public async Task CheckLinkByUser_SaysWhenTheLinkIsNotApprovedYet()
+    {
+        var fakeClient = new FakeRustInteropClient { FinishErrors = new([Pending()]) };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        viewModel.CheckLinkByUser();
+        await UntilAsync(() => viewModel.LinkNote is not null);
+        Assert.Equal("Not approved yet. Finish in your browser, then check again.", viewModel.LinkNote);
+
+        viewModel.CancelSignIn();
+        await signIn;
+    }
+
     // CLIENT-040: an unconfirmed email shows the reminder while signed in, and only then.
     [Theory]
     [InlineData(true, true, "Confirm your email. Open the link we sent to ada@example.org.")]

@@ -46,7 +46,7 @@ function navigate(path: string, replace = false) {
  * `/\`, and no control characters (browsers strip them, which could turn `/\t/x` into `//x`).
  * Anything else is dropped, which sends the user to `/`.
  */
-function sameSitePath(to: string | null): string {
+export function sameSitePath(to: string | null): string {
   if (!to || !to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) return '';
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(to)) return '';

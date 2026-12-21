@@ -1,12 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  createExecutionContext,
-  env,
-  fetchMock,
-  SELF,
-  waitOnExecutionContext,
-} from 'cloudflare:test';
-import worker from '../src/index';
+import { env, fetchMock, SELF } from 'cloudflare:test';
 import endWebSessions from '../src/schema/migrations/0026_end_web_sessions.sql?raw';
 import {
   BASE,
@@ -33,6 +26,7 @@ import {
   signupBody,
   requestPasswordResetToken,
   newPasswordMaterial,
+  sendWithRequestInBetween,
 } from './auth-helpers';
 
 beforeAll(() => {
@@ -41,48 +35,6 @@ beforeAll(() => {
 });
 
 beforeEach(clearDB);
-
-/**
- * Sends `request` with `meanwhile` run just before the first statement matching `sql` is
- * executed, which is how a second request lands in the middle of the first.
- */
-async function sendWithRequestInBetween(
-  request: Request,
-  sql: RegExp,
-  meanwhile: () => Promise<void>,
-) {
-  let pending: (() => Promise<void>) | null = meanwhile;
-  const hooked = (statement: D1PreparedStatement, query: string): D1PreparedStatement =>
-    new Proxy(statement, {
-      get(target, name) {
-        if (name === 'bind') {
-          return (...args: unknown[]) => hooked(target.bind(...args), query);
-        }
-        if (name === 'run' && sql.test(query)) {
-          return async () => {
-            const run = pending;
-            pending = null;
-            await run?.();
-            return target.run();
-          };
-        }
-        const value = Reflect.get(target, name);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
-  const db = new Proxy(env.DB, {
-    get(target, name) {
-      if (name === 'prepare') return (query: string) => hooked(target.prepare(query), query);
-      const value = Reflect.get(target, name);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  const ctx = createExecutionContext();
-  const res = await worker.fetch(request, { ...env, DB: db }, ctx);
-  await waitOnExecutionContext(ctx);
-  expect(pending).toBeNull();
-  return res;
-}
 
 const jsonRequest = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   new Request(`${BASE}${path}`, {

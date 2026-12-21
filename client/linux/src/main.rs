@@ -341,13 +341,21 @@ fn login(
     println!();
     println!("Waiting for you to finish in the browser...");
 
-    let end_of_input = watch_for_end_of_input();
+    let input = watch_input();
     let pause = Duration::from_secs(link.poll_interval_seconds.max(1));
     let device_id = wait_for_approval(
+        now_ms(),
         link.expires_at_ms,
-        || match end_of_input.recv_timeout(pause) {
-            Ok(()) => Err(anyhow::anyhow!("Login cancelled.")),
-            Err(_) => Ok(now_ms()),
+        |for_user| {
+            let typed = if for_user {
+                input.recv().ok()
+            } else {
+                input.recv_timeout(pause).ok()
+            };
+            match typed {
+                Some(Input::End) => Err(anyhow::anyhow!("Login cancelled.")),
+                Some(Input::Enter) | None => Ok(now_ms()),
+            }
         },
         || {
             let finish = Request::FinishLink {
@@ -357,6 +365,15 @@ fn login(
                 app_transaction_id: None,
             };
             request(&paths, finish)
+        },
+        |message| {
+            // With no terminal, nobody can press Enter.
+            if !io::stdin().is_terminal() {
+                anyhow::bail!("{message}");
+            }
+            println!("{}", style::warn(message));
+            println!("When you have finished in your browser, press Enter to check again.");
+            Ok(())
         },
     )?;
     let status = load_service_status(&paths);
@@ -425,14 +442,21 @@ fn open_in_browser(url: &str) {
     }
 }
 
-/// Sends once when the user presses Ctrl+D (CLIENT-004). Ctrl+C needs no help:
+enum Input {
+    Enter,
+    End,
+}
+
+/// Sends each Enter, and Ctrl+D as the end (CLIENT-004). Ctrl+C needs no help:
 /// it ends the process. Piped input ends at once, so only a terminal counts.
-fn watch_for_end_of_input() -> mpsc::Receiver<()> {
-    let (ended, receiver) = mpsc::channel();
+fn watch_input() -> mpsc::Receiver<Input> {
+    let (typed, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         if io::stdin().is_terminal() {
-            while io::stdin().read_line(&mut String::new()).unwrap_or(0) > 0 {}
-            let _ = ended.send(());
+            while io::stdin().read_line(&mut String::new()).unwrap_or(0) > 0 {
+                let _ = typed.send(Input::Enter);
+            }
+            let _ = typed.send(Input::End);
         } else {
             // Keeps the channel open, so `recv_timeout` still waits.
             loop {
@@ -445,28 +469,41 @@ fn watch_for_end_of_input() -> mpsc::Receiver<()> {
 
 const LINK_EXPIRED: &str = "The sign-in code expired. Start again.";
 
-/// Asks `finish` for the result until it is something other than waiting, and
-/// returns the new device's id (CORE-036). `pause` waits before each question
-/// and returns the time, or an error to give up.
+/// How long login asks by itself, so that one left open does not keep calling
+/// the server.
+const AUTO_ASK_MS: i64 = 120_000;
+
+/// Asks `finish` for the result until the device is signed in or the link ends,
+/// and returns the new device's id (CORE-036). `pause` waits before each
+/// question and returns the time, or an error to give up. After two minutes it
+/// gets true and waits for the user, and `not_yet` is told what each answer was.
 fn wait_for_approval(
+    started_at_ms: i64,
     expires_at_ms: i64,
-    mut pause: impl FnMut() -> Result<i64>,
+    mut pause: impl FnMut(bool) -> Result<i64>,
     mut finish: impl FnMut() -> Reply,
+    mut not_yet: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
+    let mut for_user = false;
     loop {
-        let now_ms = pause()?;
-        match finish() {
+        let now_ms = pause(for_user)?;
+        let answer = match finish() {
             Reply::LoggedIn { device_id } => return Ok(device_id),
-            Reply::Error(error) if error.code == "link_pending" => {}
-            Reply::Error(error) if error.is(ErrorCode::CannotReachServer) => {
+            Reply::Error(error) if error.code == "link_pending" => "Not approved yet.".to_owned(),
+            Reply::Error(error) if error.code != "link_expired" => {
                 if now_ms >= expires_at_ms {
                     anyhow::bail!(LINK_EXPIRED);
                 }
+                error.message
             }
             reply => {
                 reply_or_error(reply, "login")?;
                 anyhow::bail!("unexpected reply to login");
             }
+        };
+        for_user = for_user || now_ms - started_at_ms >= AUTO_ASK_MS;
+        if for_user {
+            not_yet(&answer)?;
         }
     }
 }
@@ -1771,49 +1808,79 @@ mod tests {
         })
     }
 
-    /// Waits on a link that expires at 10 and gets `replies` in order, one
-    /// each time `pause` counts up. Returns the result and how many were asked for.
-    fn wait_on(replies: Vec<Reply>) -> (Result<String, String>, i64) {
+    /// Waits on a link that expires after 30 minutes and gets `replies` in
+    /// order, three seconds apart. Returns the result, how many it asked for
+    /// before it left the asking to the user, and what it then said.
+    fn wait_on(replies: Vec<Reply>) -> (Result<String, String>, usize, Vec<String>) {
         let mut replies = replies.into_iter();
-        let mut now = 0;
+        let (mut now, mut by_itself, mut said) = (0, 0, Vec::new());
         let result = super::wait_for_approval(
-            10,
-            || {
-                now += 1;
+            0,
+            1_800_000,
+            |for_user| {
+                if for_user {
+                    now += 600_000;
+                } else {
+                    now += 3_000;
+                    by_itself += 1;
+                }
                 Ok(now)
             },
             || replies.next().expect("asked again after the last reply"),
+            |answer| {
+                said.push(answer.to_owned());
+                Ok(())
+            },
         );
-        (result.map_err(|err| err.to_string()), now)
+        (result.map_err(|err| err.to_string()), by_itself, said)
     }
 
-    // CORE-036: login keeps asking while the link is pending or the server is
-    // out of reach, and stops at any other reply.
+    fn approved() -> Reply {
+        Reply::LoggedIn {
+            device_id: "dev_0123".into(),
+        }
+    }
+
+    // CORE-036, CLIENT-004: login keeps asking whatever the answer is, and
+    // stops when the link has expired.
     #[test]
     fn login_waits_until_the_link_is_approved() {
-        let approved = || Reply::LoggedIn {
-            device_id: "dev_0123".into(),
-        };
-        let (result, asked) = wait_on(vec![
+        let (result, asked, _) = wait_on(vec![
             error("link_pending"),
             error("cannot_reach_server"),
-            error("link_pending"),
+            error("internal_error"),
             approved(),
         ]);
         assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 4));
 
-        let (result, asked) = wait_on(vec![error("link_pending"), error("link_expired")]);
+        let (result, asked, _) = wait_on(vec![error("link_pending"), error("link_expired")]);
         assert_eq!((result, asked), (Err("link_expired.".into()), 2));
     }
 
-    // CORE-036, CLIENT-004: a server that stays out of reach is given up on
-    // when the code expires.
+    // CORE-036: whatever the answers, login asks by itself for two minutes at
+    // most, and then once each time the user does (CLIENT-004).
     #[test]
-    fn login_stops_at_the_links_end_when_the_server_is_out_of_reach() {
-        let (result, asked) = wait_on((0..20).map(|_| error("cannot_reach_server")).collect());
+    fn login_leaves_the_asking_to_the_user_after_two_minutes() {
+        for (code, message) in [
+            ("link_pending", "Not approved yet."),
+            ("cannot_reach_server", "cannot_reach_server."),
+            ("internal_error", "internal_error."),
+        ] {
+            let mut replies: Vec<_> = (0..41).map(|_| error(code)).collect();
+            replies.push(approved());
+            let (result, asked, said) = wait_on(replies);
+            assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 40), "{code}");
+            assert_eq!(said, [message, message]);
+        }
+    }
+
+    // CLIENT-004: a server that still fails once the code has expired ends it.
+    #[test]
+    fn login_ends_with_an_error_after_the_link_expires() {
+        let (result, asked, _) = wait_on((0..43).map(|_| error("cannot_reach_server")).collect());
         assert_eq!(
             (result, asked),
-            (Err("The sign-in code expired. Start again.".into()), 10)
+            (Err("The sign-in code expired. Start again.".into()), 40)
         );
     }
 
@@ -1821,9 +1888,11 @@ mod tests {
     #[test]
     fn login_stops_when_the_user_gives_up() {
         let result = super::wait_for_approval(
+            0,
             10,
-            || Err(anyhow::anyhow!("Login cancelled.")),
+            |_| Err(anyhow::anyhow!("Login cancelled.")),
             || panic!("must not ask"),
+            |_| panic!("must not say anything"),
         );
         assert_eq!(result.unwrap_err().to_string(), "Login cancelled.");
     }

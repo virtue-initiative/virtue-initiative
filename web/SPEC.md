@@ -49,7 +49,8 @@ A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` a
 
 - After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`. It MUST use `to` exactly as the query gives it, and only when it is a path on this site (a single leading `/`); any other `to` MUST be treated as `/`.
 - Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`.
-- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`.
+- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`, except as follows.
+- A signed-in user who opens `/signup` with a device link in `to` (WEB-076) came from **Create account** on a device. The app MUST NOT redirect them. It MUST name the account that is signed in, and offer to log out and create an account, which MUST keep `to`, or to go to `to` and sign in the device to the current account.
 
 > OPEN: the redirect for signed-in users also swallows emailed sign-up links (`/signup?signup_token=…`) and reset links (`/forgot-password?token=…`), with no message — should those links instead say that another account is signed in?
 
@@ -475,7 +476,7 @@ The form MUST start with the user's current values. The display name and email f
 
 ### WEB-060 Email
 
-The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
+The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). Once it differs, the form MUST ask for the current password, which the change needs (API-020), and **Verify** MUST stay disabled until one is typed. For an account with no password, the form MUST instead say that it will ask for a passkey, and **Verify** MUST ask for one of the account's passkeys (API-084 `reauth`). If the user cancels that, the form MUST show nothing new and send nothing. A wrong password MUST show an error and keep what was typed in the email field. When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
 
 > OPEN: when no verification is required, success is shown as "Saved" on the Profile form's button, not on the Email form — should the Email form confirm it?
 

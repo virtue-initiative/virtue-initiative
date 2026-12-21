@@ -90,6 +90,9 @@
     <string name="logo_description">Virtue logo</string>
     <string name="sign_in_title">Sign in</string>
     <string name="link_waiting_title">Finish signing in in your browser.</string>
+    <string name="btn_check_approved">Check if approved</string>
+    <string name="link_not_approved">Not approved yet. Finish in your browser, then check again.</string>
+    <string name="link_stopped_asking">When you have finished in your browser, select \"Check if approved\".</string>
     <string name="link_enter_code">Or enter this code at %1$s on another device where you are signed in.</string>
     <string name="sign_in_sentence">Sign in to register this device and start monitoring.</string>
     <string name="device_name_hint_default">Device name (default \"%1$s\")</string>

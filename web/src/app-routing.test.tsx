@@ -431,6 +431,35 @@ describe('Logging in and returning (WEB-005)', () => {
     expect(await screen.findByRole('button', { name: 'Sign in this device' })).toBeEnabled();
   });
 
+  describe('when "Create account" on a device opens a signed-in browser', () => {
+    const path = `/signup?to=${encodeURIComponent('/link?code=BCDF-GHJK')}`;
+
+    it('names the account and can use it for the device (WEB-005, WEB-076)', async () => {
+      saveSession();
+      visit(path);
+      render(<App />);
+      const user = userEvent.setup();
+      expect(await screen.findByText(TEST_USER.email, { selector: 'strong' })).toBeVisible();
+      expect(location()).toBe(path);
+      await user.click(screen.getByRole('button', { name: 'Use this account' }));
+      expect(await screen.findByRole('button', { name: 'Sign in this device' })).toBeEnabled();
+      expect(location()).toBe('/link?code=BCDF-GHJK');
+    });
+
+    it('can log out to create an account, keeping the device link (WEB-005, WEB-030)', async () => {
+      saveSession();
+      visit(path);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.click(
+        await screen.findByRole('button', { name: 'Log out and create an account' }),
+      );
+      expect(await screen.findByText(/also signs in your device/)).toBeVisible();
+      expect(screen.getByRole('button', { name: /create account/i })).toBeInTheDocument();
+      expect(location()).toBe(path);
+    });
+  });
+
   it('confirms an email once after logging in from its link (WEB-033)', async () => {
     vi.spyOn(Session, 'fromLogin').mockResolvedValue(makeFakeSession({ userId: TEST_USER.id }));
     let calls = 0;

@@ -8,18 +8,21 @@ import SwiftUI
 
 /// A failed sign-in, below the Sign in and Create account buttons: plain red
 /// text, no banner and no icon. A screen reader announces it when it appears
-/// or changes (CLIENT-004).
+/// or changes (CLIENT-004). A waiting sign-in shows what a check found the same
+/// way, in a quieter color when it is not an error.
 public struct SignInMessage: View {
     private let text: String
+    private let color: Color
 
-    public init(_ text: String) {
+    public init(_ text: String, color: Color = VirtueBrand.bad) {
         self.text = text
+        self.color = color
     }
 
     public var body: some View {
         Text(text)
             .font(.subheadline)
-            .foregroundStyle(VirtueBrand.bad)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onAppear { announce() }

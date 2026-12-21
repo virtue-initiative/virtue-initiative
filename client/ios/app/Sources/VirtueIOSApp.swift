@@ -194,10 +194,14 @@ private struct SignInForm: View {
 
     var body: some View {
         if let link = coordinator.pendingLink {
-            DeviceLinkWaitingView(link) {
+            DeviceLinkWaitingView(
+                link, note: coordinator.linkNote, isError: coordinator.linkNoteIsError
+            ) {
                 VStack(spacing: 10) {
                     Button("Open Browser Again", action: coordinator.openLinkPage)
                         .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
+                    Button("Check if Approved", action: coordinator.checkLink)
+                        .buttonStyle(IOSButtonStyle(fullWidth: true))
                     Button("Cancel", action: coordinator.cancelSignIn)
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
                 }

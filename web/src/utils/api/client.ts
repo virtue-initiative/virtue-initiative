@@ -11,12 +11,16 @@ import {
   WatcherPartner,
   WatchingPartner,
 } from './api';
+import type { UpdateUserPayload } from '../../../../shared-web/types';
 import { FeedLog } from '../../pages/Logs/types';
-import { Session } from './session';
+import { currentPasswordAuth, Session } from './session';
 import { cacheClient, type CacheQueryError } from '../cache/client';
 
 export interface UserSettings {
   email?: string;
+  /** API-020: goes with `email`. */
+  current_password_auth?: string;
+  passkey_check?: UpdateUserPayload['passkey_check'];
   name?: string;
   settings?: { email_frequency?: User['settings']['email_frequency']; timezone?: string };
   dns_filter_domain?: string | null;
@@ -128,6 +132,16 @@ export class APIClient {
       pending_email: result.pending_email,
       email_bounced: result.email_bounced,
     };
+  }
+
+  /** API-020: asks to change the email, after the current password or, with none, a passkey. */
+  async changeEmail(email: string, currentPassword: string | null): Promise<UpdateSettingsResult> {
+    if (currentPassword === null) {
+      return this.updateSettings({ email, ...(await Session.passkeyCheck()) });
+    }
+    const user = this.userCache ?? (await api.getUser());
+    const current_password_auth = await currentPasswordAuth(user.email, currentPassword);
+    return this.updateSettings({ email, current_password_auth });
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {

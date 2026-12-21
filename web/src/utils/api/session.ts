@@ -116,6 +116,17 @@ export async function newAccountKeys(wrappingKey: CryptoKey) {
   };
 }
 
+/** Proof of an account's current password, for a change that needs it (API-020). */
+export async function currentPasswordAuth(email: string, password: string): Promise<string> {
+  const material = await api.getLoginMaterial(email);
+  const { passwordAuth } = await derivePasswordMaterial(
+    password,
+    Uint8Array.fromBase64(material.password_salt),
+    material.params,
+  );
+  return passwordAuth.toBase64();
+}
+
 /** The password material and key pairs a new account, or a password reset, is created with. */
 export async function newAccountMaterial(password: string) {
   const params = await api.getCurrentHashParams();
@@ -432,8 +443,8 @@ export class Session {
     };
   }
 
-  /** API-050, API-085: one of the account's passkeys, answering a new `reauth` challenge. */
-  private static async passkeyCheck() {
+  /** API-020, API-050, API-085: one of the account's passkeys, answering a new `reauth` challenge. */
+  static async passkeyCheck() {
     const options = await api.passkeyChallenge<PublicKeyCredentialRequestOptionsJSON>({
       purpose: 'reauth',
     });

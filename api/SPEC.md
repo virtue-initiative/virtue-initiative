@@ -489,7 +489,7 @@ The server MUST respond **HTTP 400** if the token is invalid or not found. It MU
 
 The server MUST update the user with the new information, mark the email as confirmed, since the link was sent to it, and return **HTTP 204**.
 
-A reset MUST NOT remove the account's devices, partnerships or sessions, whether or not the email was confirmed before it. It MUST delete every passkey of the account (API-083) in the same update, since their copies of the private keys hold only the old key pairs.
+In the same step as the new password, a reset MUST end every web session of the account and invalidate every outstanding `password_reset` and `email_change` token, so that nothing begun with the old password outlives it. Whoever holds a session may not be the person who reads mail at its address: someone else can have made the account before its email was confirmed (API-077). A reset MUST NOT remove the account's devices or partnerships, or end its device sessions, whether or not the email was confirmed before it. It MUST also delete every passkey of the account (API-083), since their copies of the private keys hold only the old key pairs.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
@@ -549,7 +549,7 @@ The server MUST check if the user exists and then check the `password_auth` agai
 
 The server MUST NOT refuse a login because the email is not confirmed (API-077).
 
-If it matches, the server MUST send **HTTP 204** and set the `refresh_token` cookie.
+If it matches, the server MUST send **HTTP 204** and set the `refresh_token` cookie. It MUST NOT create the session if the password was changed or reset, or the passkey was removed, while the login ran.
 
 If `timezone` is a valid IANA time zone name, the server SHOULD save it as the user's `settings.timezone`. Otherwise the server MUST ignore it and MUST NOT reject the login.
 
@@ -569,7 +569,7 @@ The server MUST return **HTTP 400** on an unknown or expired token. It MUST NOT 
 
 For an `email_verification` token, the client MUST also be signed in, with a **Web Token**, to the account the token belongs to. If it is not, the server MUST respond **HTTP 403** with `code` `sign_in_to_confirm`, change nothing and leave the token valid. Otherwise someone could sign up with another person's address, and that person's click would confirm it for them. The server MUST NOT open a session for this token, and MUST NOT confirm an address the account no longer has.
 
-The server MUST mark the email as verified and, if it is a email change request, change the email. An `email_change` token needs no session.
+The server MUST mark the email as verified and, if it is a email change request, change the email. In the same step as an email change, the server MUST invalidate every outstanding `password_reset` and `email_change` token of the user, since a reset link went to the old address. An `email_change` token needs no session.
 
 The server MUST respond with **HTTP 200**:
 
@@ -617,6 +617,8 @@ The client MUST provide a request in this shape.
 ```js
 {
   "email": "new@example.com" | undefined,
+  "current_password_auth": Base64 | undefined,
+  "passkey_check": { "credential": AuthenticationResponseJSON } | undefined,
   "name": "New Name" | undefined,
   "settings": {
     "email_frequency": "none" | "alerts-only" | "daily" | "weekly" | undefined,
@@ -633,6 +635,10 @@ If the request clears a set `dns_filter_domain` or replaces it with a different 
 If `settings.timezone` is not a valid IANA time zone name, the server MUST return **HTTP 400** and change nothing.
 
 The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
+
+A request whose `email` differs from the current one MUST prove that the user is present with exactly one of `current_password_auth`, derived as for `POST /user/password` (API-050), or `passkey_check`, answering a `reauth` challenge (API-084) with one of the account's passkeys. If that proof is missing or fails, or the password changes before the `email_change` token is issued, the server MUST respond **HTTP 403** with `code` `incorrect_password` and change nothing, since whoever controls the email can reset the password (API-012). It MUST NOT use **HTTP 401** for this. The server MUST ignore both when the email does not change. The server SHOULD limit how often a user may call this endpoint.
+
+When it accepts such a request, the server SHOULD email the current address that a change was asked for, if that address is confirmed. It MUST do so before it emails the new address, so that a client that hangs up cannot get the link without the warning. The email names the new address and says how to stop the change. The server MUST send it whether or not the new address is in use, so that it does not tell the requester which. A failure to send it MUST NOT fail the request.
 
 The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email. For an unconfirmed account the daily limit of API-077 applies to both.
 
@@ -687,7 +693,7 @@ On success, the server MUST:
 
 - update the password hash, salt, hash params version, `encrypted_priv_key` and, for an account with an X-Wing key, `encrypted_xwing_priv_key` together;
 - revoke every other web session of the user, keeping the session that made the request;
-- invalidate any outstanding password-reset tokens for the user.
+- invalidate any outstanding password-reset and `email_change` tokens for the user.
 
 The server MUST NOT revoke device sessions.
 
@@ -772,7 +778,7 @@ The client MUST be authenticated with a **Web Token**, and the server MUST rate 
 
 The client MUST be authenticated with a **Web Token**. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account, and **HTTP 409** with `code` `last_sign_in_method` if it is the account's only way to sign in (API-083). Two requests at once MUST NOT together remove the last one.
 
-On success the server MUST delete the passkey, revoke every other web session of the user, keeping the session that made the request, and respond **HTTP 204**. It MUST NOT revoke device sessions.
+On success the server MUST delete the passkey, revoke every other web session of the user, keeping the session that made the request, invalidate any outstanding `email_change` token, which the passkey may have confirmed (API-020), and respond **HTTP 204**. It MUST NOT revoke device sessions.
 
 ## API-022 Partners
 

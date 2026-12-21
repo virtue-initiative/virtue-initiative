@@ -22,6 +22,7 @@ import {
 import {
   postJson,
   cookieFrom,
+  bearer,
   cookieOnly,
   login,
   loginCookie,
@@ -704,7 +705,10 @@ describe('POST /email-verification/validate (API-017)', () => {
     const res = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: to }),
+      body: JSON.stringify({
+        email: to,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
     });
     expect(res.status).toBe(200);
     return extractTokenFromDelivery(
@@ -889,11 +893,14 @@ describe('An unconfirmed account (API-077)', () => {
     );
   const invite = (cookie: string, email: string, replace_id?: string) =>
     postJson('/partner', { email, replace_id }, cookieOnly(cookie));
-  const changeUser = (cookie: string, fields: Record<string, unknown>) =>
+  const changeUser = async (cookie: string, fields: Record<string, unknown>) =>
     SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify(fields),
+      body: JSON.stringify({
+        ...fields,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
     });
   const ageTokens = (ms: number) =>
     env.DB.prepare('UPDATE email_tokens SET created_at = created_at - ?').bind(ms).run();
@@ -957,19 +964,29 @@ describe('An unconfirmed account (API-077)', () => {
     }
   });
 
-  it('can reset its password, which confirms the email and keeps its devices and sessions (API-012, API-014, API-077)', async () => {
+  it('can reset its password, which confirms the email, logs out every browser and keeps its devices and partners (API-012, API-014, API-077)', async () => {
     const { cookie } = await unconfirmedAccount();
+    const { cookie: other } = await signupAndGetCookie('other@example.com');
     const device = await createDeviceForUser('unconfirmed@example.com');
+    await postJson('/partner', { email: 'other@example.com' }, cookieOnly(cookie));
     const res = await postJson('/password-reset/finalize', {
       token: await requestPasswordResetToken('unconfirmed@example.com'),
       ...(await newPasswordMaterial('unconfirmed@example.com', 'brand-new')),
     });
     expect(res.status).toBe(204);
 
-    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
-    expect(await me.json()).toMatchObject({ email_verified: true });
-    const list = await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) });
-    expect(((await list.json()) as { id: string }[]).map((d) => d.id)).toEqual([device.id]);
+    const get = (path: string, headers: Record<string, string>) =>
+      SELF.fetch(`${BASE}${path}`, { headers });
+    expect((await get('/user', authHeaders(cookie))).status).toBe(401);
+    expect((await get('/user', authHeaders(other))).status).toBe(200);
+    expect((await get('/d/device', bearer(device.refresh_token))).status).toBe(200);
+
+    const again = authHeaders(await loginCookie('unconfirmed@example.com', 'brand-new'));
+    expect(await (await get('/user', again)).json()).toMatchObject({ email_verified: true });
+    const devices = (await (await get('/device', again)).json()) as { id: string }[];
+    expect(devices.map((d) => d.id)).toEqual([device.id]);
+    const { watchers } = (await (await get('/partner', again)).json()) as { watchers: unknown[] };
+    expect(watchers).toHaveLength(1);
   });
 
   it('sends invites that say its address is not confirmed, and a confirmed one does not (API-023, API-077)', async () => {

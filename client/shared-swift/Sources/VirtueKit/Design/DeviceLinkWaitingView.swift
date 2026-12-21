@@ -2,13 +2,20 @@ import SwiftUI
 
 /// What the app shows while a device link waits for approval (CLIENT-004):
 /// the instruction, the code and where else it can be entered. The app adds
-/// its own buttons (Open browser again, Cancel) in its own style.
+/// its own buttons (Open browser again, Check if approved, Cancel) in its own
+/// style. `note` says what the last check found, in red if it `isError`.
 public struct DeviceLinkWaitingView<Buttons: View>: View {
     private let link: DeviceLink
+    private let note: String?
+    private let isError: Bool
     private let buttons: Buttons
 
-    public init(_ link: DeviceLink, @ViewBuilder buttons: () -> Buttons) {
+    public init(
+        _ link: DeviceLink, note: String?, isError: Bool, @ViewBuilder buttons: () -> Buttons
+    ) {
         self.link = link
+        self.note = note
+        self.isError = isError
         self.buttons = buttons()
     }
 
@@ -43,6 +50,10 @@ public struct DeviceLinkWaitingView<Buttons: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             buttons
+
+            if let note {
+                SignInMessage(note, color: isError ? VirtueBrand.bad : VirtueBrand.textMuted)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

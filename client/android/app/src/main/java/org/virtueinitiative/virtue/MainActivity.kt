@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
@@ -97,6 +98,15 @@ private class LinkAttempt(
     val openedUrl: String,
 ) {
     @Volatile var cancelled = false
+
+    /** What the last check found, shown under the code (CLIENT-004). */
+    var note: String? = null
+
+    /** Whether [note] is an error. */
+    var noteIsError = false
+
+    /** The user asked with "Check if approved" and has had no answer yet. */
+    var checkedByUser = false
 }
 
 class MainActivity : AppCompatActivity() {
@@ -695,7 +705,16 @@ class MainActivity : AppCompatActivity() {
             lastHomeKey = null
             refreshUi()
         }.topMargin(24))
+        content.addView(tonalButton(getString(R.string.btn_check_approved)) {
+            attempt.checkedByUser = true
+            Session.pollNow.trySend(Unit)
+        }.topMargin(12))
         content.addView(tonalButton(getString(R.string.dialog_cancel)) { cancelSignIn() }.topMargin(12))
+        attempt.note?.let {
+            content.addView(text(it, 14f, if (attempt.noteIsError) R.color.bad else R.color.ink_3).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }.topMargin(12))
+        }
         Session.linkNotice?.let { content.addView(text(it, 14f, R.color.bad).topMargin(12)) }
     }
 
@@ -1572,13 +1591,27 @@ class MainActivity : AppCompatActivity() {
 }
 
 /**
- * Asks for the result every poll interval, or at once when the user comes
- * back, one request at a time, until the link ends (CORE-036).
+ * Asks for the result every poll interval for the first two minutes, and when
+ * the user comes back or checks, one request at a time, until the link ends
+ * (CORE-036).
  */
 private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
-    var step: LinkStep = LinkStep.KeepWaiting
-    while (step == LinkStep.KeepWaiting) {
-        withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+    var step: LinkStep = LinkStep.KeepWaiting(null)
+    var problem: String? = null
+    var asksByItself = true
+    val stopAt = SystemClock.elapsedRealtime() + DeviceLink.AUTO_ASK_MS
+    fun show(note: String, isError: Boolean) {
+        attempt.note = note
+        attempt.noteIsError = isError
+        if (Session.attempt === attempt) Session.activity?.showSignedOut()
+    }
+    while (step is LinkStep.KeepWaiting) {
+        if (asksByItself && SystemClock.elapsedRealtime() >= stopAt) {
+            asksByItself = false
+            show(problem ?: app.getString(R.string.link_stopped_asking), problem != null)
+        }
+        if (asksByItself) withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+        else Session.pollNow.receive()
         if (attempt.cancelled) break
         // Without the service nothing runs the loop, so the request could only fail. The setup
         // guide shows meanwhile, and the wait goes on once the service is back.
@@ -1596,6 +1629,13 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
             DeviceLink.answerOf(reply), System.currentTimeMillis(), attempt.link.expiresAtMs, attempt.cancelled
         )
         if (step is LinkStep.End) Session.loginError = step.message
+        if (step is LinkStep.KeepWaiting) {
+            problem = step.problem
+            if (attempt.checkedByUser) {
+                attempt.checkedByUser = false
+                show(problem ?: app.getString(R.string.link_not_approved), problem != null)
+            }
+        }
     }
     if (Session.attempt === attempt) Session.attempt = null
     if (step == LinkStep.SignedIn) {
