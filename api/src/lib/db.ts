@@ -1248,15 +1248,31 @@ export async function findPasskeyByCredentialId(db: D1Database, credentialId: st
  * API-085: stores the passkey unless its account already has MAX_PASSKEYS or its credential ID is
  * stored. Returns whether it was stored.
  */
-export async function addPasskey(db: D1Database, passkey: NewPasskey) {
+/**
+ * API-085: stores a passkey unless the account is at its limit, the credential ID is taken, or the
+ * password hash is no longer `expectedPasswordHash`, the one the request's proof was checked
+ * against. That last condition keeps a passkey added during a reset from outliving it (API-014).
+ */
+export async function addPasskey(
+  db: D1Database,
+  passkey: NewPasskey,
+  expectedPasswordHash: string,
+) {
   const result = await db
     .prepare(
       `INSERT INTO passkeys (${PASSKEY_INSERT_COLUMNS})
        SELECT ${placeholders(PASSKEY_INSERT_COLUMN_COUNT)}
        WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) < ?
+         AND (SELECT password_hash FROM users WHERE id = ?) = ?
        ON CONFLICT (credential_id) DO NOTHING`,
     )
-    .bind(...passkeyInsertValues(passkey), uuidToBytes(passkey.user_id), MAX_PASSKEYS)
+    .bind(
+      ...passkeyInsertValues(passkey),
+      uuidToBytes(passkey.user_id),
+      MAX_PASSKEYS,
+      uuidToBytes(passkey.user_id),
+      expectedPasswordHash,
+    )
     .run();
   return result.meta.changes > 0;
 }

@@ -150,11 +150,18 @@ export type VerifiedRegistration = {
 };
 
 /** API-083: checks a new passkey against a challenge for `purpose`. Null if it fails. */
+/** API-083: PRF output must never reach the server, so a credential carrying it is refused. */
+function carriesPrfOutput(credential: { clientExtensionResults?: unknown }) {
+  const results = credential.clientExtensionResults as { prf?: { results?: unknown } } | undefined;
+  return results?.prf?.results !== undefined;
+}
+
 export async function verifyRegistration(
   env: Env,
   credential: RegistrationCredential,
   purpose: 'signup' | 'add',
 ): Promise<VerifiedRegistration | null> {
+  if (carriesPrfOutput(credential)) return null;
   const rp = relyingParty(env);
   const challenge = challengeConsumer(env, purpose);
   try {
@@ -194,6 +201,7 @@ export async function verifyAuthentication(
   purpose: 'login' | 'reauth',
   userId?: string,
 ): Promise<PasskeyRow | null> {
+  if (carriesPrfOutput(credential)) return null;
   const passkey = await findPasskeyByCredentialId(env.DB, credential.id);
   if (!passkey) return null;
   if (purpose === 'reauth' && passkey.user_id !== userId) return null;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import { pruneExpiredPasskeyChallenges } from '../src/lib/retention';
+import { addPasskey } from '../src/lib/db';
 import {
   clearDB,
   passwordAuthFor,
@@ -489,7 +490,76 @@ describe('POST /passkey (API-085)', () => {
   });
 });
 
+describe('Passkeys and a reset at the same time (API-014, API-085)', () => {
+  // The route checks the proof, then stores the passkey. A reset that commits in between must win,
+  // so the store is conditional on the password hash the proof was checked against.
+  it('stores no passkey once the password hash it was checked against has changed (API-085, API-014)', async () => {
+    const { userId } = await signUpWithPasskey('reset-race@example.com');
+    const passkey = (id: string) => ({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      credential_id: id,
+      public_key: new Uint8Array([1, 2, 3]),
+      counter: 0,
+      transports: undefined,
+      backed_up: false,
+      name: 'Passkey',
+      encrypted_priv_key: new Uint8Array([4]).buffer,
+      encrypted_xwing_priv_key: null,
+      created_at: Date.now(),
+    });
+    // The account has no password, so its hash is empty until a reset gives it one.
+    expect(await addPasskey(env.DB, passkey('after-reset'), 'a hash from a reset')).toBe(false);
+    expect(await addPasskey(env.DB, passkey('unchanged'), '')).toBe(true);
+    const ids = await env.DB.prepare(
+      'SELECT credential_id FROM passkeys WHERE credential_id IN (?, ?)',
+    )
+      .bind('after-reset', 'unchanged')
+      .all<{ credential_id: string }>();
+    expect(ids.results.map((r) => r.credential_id)).toEqual(['unchanged']);
+  });
+});
+
+describe('PRF output sent to the server (API-083)', () => {
+  it('refuses a credential that carries PRF results, at sign-up and at login (API-083)', async () => {
+    const prf = { prf: { results: { first: base64url(new Uint8Array(32)) } } };
+    const fresh = new SoftPasskey();
+    const options = await challenge('signup', { email: 'prf@example.com' });
+    const body = await passkeySignupBody('prf@example.com', await fresh.create(options));
+    const credential = body.passkey.credential as Record<string, unknown>;
+    credential.clientExtensionResults = prf;
+    const signup = await postJson('/signup', body);
+    expect(signup.status).toBe(400);
+    expect(await codeOf(signup)).toBe('passkey_invalid');
+
+    const { passkey } = await signUpWithPasskey('prf-login@example.com');
+    const login = await postJson('/login', {
+      passkey: {
+        credential: {
+          ...(await passkey.get(await challenge('login'))),
+          clientExtensionResults: prf,
+        },
+      },
+    });
+    expect(login.status).toBe(401);
+  });
+});
+
 describe('Renaming and removing passkeys (API-086, API-087)', () => {
+  it('rate limits renaming per account (API-086)', async () => {
+    const { cookie } = await signUpWithPasskey('rename-limit@example.com');
+    const id = (await getUser(cookie)).passkeys[0]!.id;
+    // 130 is over twice the limit of 60 a minute, so a window boundary mid-burst still trips it.
+    const statuses = await Promise.all(
+      Array.from(
+        { length: 130 },
+        async () => (await request('PATCH', `/passkey/${id}`, { name: 'Laptop' }, cookie)).status,
+      ),
+    );
+    expect(statuses).toContain(204);
+    expect(statuses).toContain(429);
+  }, 20000);
+
   it("renames a passkey of the account, trimmed, and nobody else's (API-086)", async () => {
     const { cookie } = await signUpWithPasskey('rename@example.com');
     const other = await signUpWithPasskey('notmine@example.com');

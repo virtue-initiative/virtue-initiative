@@ -39,7 +39,7 @@ Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse i
 
 ## WEB-004 Session and authentication
 
-A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. After a passkey sign-in or sign-up, that key is the passkey's wrapping key (API-083), and the app MUST also keep the passkey's credential ID, so that a reload opens that passkey's copy of the private keys from `GET /user` (API-019). While the app checks for a saved session at startup, it MUST show only "Loading…".
+A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. After a passkey sign-in or sign-up, that key is the passkey's wrapping key (API-083), and the app MUST also keep the passkey's credential ID, so that a reload opens that passkey's copy of the private keys from `GET /user` (API-019). If that passkey is no longer on the account, for example after a reset elsewhere (API-014), the reload MUST treat the browser as logged out. While the app checks for a saved session at startup, it MUST show only "Loading…".
 
 > OPEN: startup treats any failure of `GET /user` (API-019), including being offline, as signed out and shows the login page — should a network failure at startup show an error and keep the session instead?
 

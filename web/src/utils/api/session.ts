@@ -301,6 +301,15 @@ export class Session {
       return null;
     }
     const passkeyCredentialId = loadPasskeyCredential();
+    // WEB-004: the passkey this browser used is gone (removed, or a reset deleted it), and with it
+    // the only copy of the keys its wrapping key opens.
+    if (
+      passkeyCredentialId &&
+      !user.passkeys.some((p) => p.credential_id === passkeyCredentialId)
+    ) {
+      clearWrappingKey();
+      return null;
+    }
     const keys = await decryptStoredPrivateKeys(user, wrappingKey, passkeyCredentialId);
     await claimCache(user.id);
     const session = new Session(user.id, wrappingKey, keys, user);

@@ -700,7 +700,7 @@ The server MUST respond **HTTP 204**.
 An account MAY have passkeys (WebAuthn credentials) as well as, or instead of, a password. A passkey both signs the user in and unlocks their private keys, by way of the WebAuthn PRF extension:
 
 - The client MUST evaluate PRF with the fixed input `SHA-256("virtue-initiative passkey prf v1")` and derive the passkey's wrapping key as HKDF-SHA256 over the PRF output, with an empty salt and the info `passkey-key`. It encrypts each private key under that key in the same way as under the password wrapping key (API-002).
-- The client MUST NOT send the PRF output, or the wrapping key, to the server. A passkey whose authenticator gives no PRF output MUST NOT be added.
+- The client MUST NOT send the PRF output, or the wrapping key, to the server. The server MUST refuse a credential whose `clientExtensionResults` carry PRF results, as failing the checks of this section. A passkey whose authenticator gives no PRF output MUST NOT be added.
 - Each passkey holds its own copy of the private keys (`Passkey` in API-002). The password's copy stays on the user.
 
 The relying party ID MUST be the host of `APP_URL`, and the server MUST accept a response only from the origin of `APP_URL`. Changing either makes every existing passkey stop working.
@@ -760,11 +760,11 @@ Adds a passkey to the account. The client MUST be authenticated with a **Web Tok
 
 `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be the account's current private keys, encrypted with the new passkey's wrapping key (API-083). The client SHOULD confirm that each decrypts and matches its public key before sending. For an account with an X-Wing key the request MUST carry `encrypted_xwing_priv_key`, and otherwise the server MUST ignore it.
 
-The server MUST respond **HTTP 400** with `code` `passkey_invalid` if `credential` fails the checks of API-083, **HTTP 409** with `code` `passkey_exists` if its credential ID is already stored, and **HTTP 409** with `code` `passkey_limit` if the account already has 20 passkeys. If `name` is absent or blank, the server MUST name the passkey "Passkey". On success it MUST store the passkey and respond **HTTP 200** with the new `Passkey` (API-002).
+The server MUST respond **HTTP 400** with `code` `passkey_invalid` if `credential` fails the checks of API-083, **HTTP 409** with `code` `passkey_exists` if its credential ID is already stored, and **HTTP 409** with `code` `passkey_limit` if the account already has 20 passkeys. If `name` is absent or blank, the server SHOULD name the passkey after its provider when it knows the authenticator's AAGUID, and MUST otherwise name it "Passkey". If the account's password or keys changed after the proof was checked, for example by a reset (API-014), the server MUST NOT store the passkey and MUST respond **HTTP 409** with `code` `stale_key_material`. On success it MUST store the passkey and respond **HTTP 200** with the new `Passkey` (API-002).
 
 ### API-086 `PATCH /passkey/:id`
 
-The client MUST be authenticated with a **Web Token** and send `{ "name": "iCloud Keychain" }`, which MUST be 1 to 100 characters after trimming. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account. Otherwise it MUST store the trimmed name and respond **HTTP 204**.
+The client MUST be authenticated with a **Web Token**, and the server MUST rate limit this endpoint, API-085 and API-087 per account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The client MUST send `{ "name": "iCloud Keychain" }`, which MUST be 1 to 100 characters after trimming. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account. Otherwise it MUST store the trimmed name and respond **HTTP 204**.
 
 ### API-087 `DELETE /passkey/:id`
 

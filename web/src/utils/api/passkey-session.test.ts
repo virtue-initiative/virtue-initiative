@@ -248,6 +248,13 @@ describe('Logging in with a passkey (WEB-029, WEB-004)', () => {
     await expectKeysOpen(restored!);
   });
 
+  it('treats a reload as logged out once its passkey is gone from the account (WEB-004)', async () => {
+    await Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE);
+    // A reset in another browser deletes every passkey (API-014).
+    account.passkeys = [];
+    expect(await Session.restore()).toBeNull();
+  });
+
   it('does not sign in with a passkey that gives no PRF output (WEB-029)', async () => {
     await Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE);
     FakeWebAuthn.uninstall();

@@ -213,10 +213,19 @@ passkeys.post(
       encrypted_xwing_priv_key: user.xwing_pub_key ? encryptedXWingPrivKey : null,
       created_at: Date.now(),
     };
-    if (!(await addPasskey(c.env.DB, passkey))) {
+    if (!(await addPasskey(c.env.DB, passkey, user.password_hash))) {
       // Another request stored the same credential ID since the check above.
       if (await findPasskeyByCredentialId(c.env.DB, verified.credentialId)) {
         return passkeyExists();
+      }
+      // A reset or password change since the proof was checked: these keys may be stale.
+      const now = await findUserForPasswordChange(c.env.DB, userId);
+      if (now?.password_hash !== user.password_hash) {
+        return apiError(c, {
+          code: 'stale_key_material',
+          error: 'Your password or keys changed. Reload this page, then add the passkey again.',
+          status: 409,
+        });
       }
       return apiError(c, {
         code: 'passkey_limit',
@@ -241,6 +250,7 @@ passkeys.post(
 passkeys.patch(
   '/:id',
   authenticateWebSession(),
+  rateLimitBySubject(),
   validateZ('json', renamePasskeySchema),
   async (c) => {
     const id = c.req.param('id');
@@ -254,7 +264,7 @@ passkeys.patch(
 );
 
 // API-087
-passkeys.delete('/:id', authenticateWebSession(), async (c) => {
+passkeys.delete('/:id', authenticateWebSession(), rateLimitBySubject(), async (c) => {
   const id = c.req.param('id');
   if (!isUuid(id)) return passkeyNotFound(c);
   const result = await deletePasskey(c.env.DB, c.get('sub'), id, c.get('sessionTokenHash'));
