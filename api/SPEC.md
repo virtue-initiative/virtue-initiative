@@ -339,7 +339,7 @@ The client MUST provide this request shape.
 
 The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST respond **HTTP 400** to a request without either X-Wing field.
 
-The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid.
+The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid. It MUST respond **HTTP 400** to a public key that a device cannot seal a batch key to (BATCH-005), and change nothing: an X25519 key of small order, or an X-Wing key with an ML-KEM-768 coefficient that is not below 3329. It MUST also refuse an X-Wing key whose X25519 part is of small order, which a device would accept but which gets no protection from X25519.
 
 If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account, already confirmed, because the signup verified the address. An existing unconfirmed row for the email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
 

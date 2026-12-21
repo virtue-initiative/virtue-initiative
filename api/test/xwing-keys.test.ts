@@ -99,6 +99,10 @@ const badXWingFields: Array<[string, Record<string, string | undefined>]> = [
   ['no encrypted_xwing_priv_key', { encrypted_xwing_priv_key: undefined }],
   ['an X25519-sized xwing_pub_key', { xwing_pub_key: Buffer.alloc(32, 1).toString('base64') }],
   ['an empty encrypted_xwing_priv_key', { encrypted_xwing_priv_key: '' }],
+  [
+    'an xwing_pub_key with ML-KEM coefficients out of range',
+    { xwing_pub_key: Buffer.alloc(1216, 0xff).toString('base64') },
+  ],
 ];
 
 async function getUser(cookie: string) {
@@ -238,11 +242,14 @@ describe('POST /login X-Wing fields (API-016)', () => {
     },
   );
 
-  it('rejects an xwing_pub_key of the wrong length with 400 (API-016)', async () => {
+  it.each([
+    ['of the wrong length', Buffer.alloc(32, 1)],
+    ['that no device could seal to', Buffer.alloc(1216, 0xff)],
+  ])('rejects an xwing_pub_key %s with 400 (API-016)', async (_name, key) => {
     const { cookie } = await legacyAccount();
     const res = await login(EMAIL, 'password123', {
       ...(await xwingKeysFor('bad')),
-      xwing_pub_key: Buffer.alloc(32, 1).toString('base64'),
+      xwing_pub_key: key.toString('base64'),
     });
     expect(res.status).toBe(400);
     expect(await getUser(cookie)).not.toHaveProperty('xwing_pub_key');
