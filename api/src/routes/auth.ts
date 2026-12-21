@@ -22,6 +22,7 @@ import {
   findUserById,
   findUserForPasswordChange,
   listPasskeys,
+  proofHolds,
   NO_PASSWORD_HASH,
   updateUser,
   changeUserEmail,
@@ -250,8 +251,9 @@ async function sendPasswordResetEmail(
   user: { id: string; email: string; name?: string | null },
 ) {
   const issued = await issueEmailToken(c.env.DB, user, 'password_reset', PASSWORD_RESET_TTL_MS);
-  // Never null without a limit.
-  const { id: tokenId, token } = issued!;
+  // The account moved to another address since it was looked up.
+  if (!issued) return;
+  const { id: tokenId, token } = issued;
   const resetUrl = `${c.env.APP_URL}/forgot-password?token=${encodeURIComponent(token)}`;
   const email = renderPasswordResetTemplate({
     appName: c.env.APP_NAME,
@@ -701,22 +703,21 @@ auth.patch(
     if (emailChanged) {
       // API-020: whoever controls the email can reset the password, so a session is not enough.
       const account = await findUserForPasswordChange(c.env.DB, userId);
-      if (!account || (await checkUserPresence(c.env, account, body)) !== 'ok') {
-        return presenceProofFailed(c);
-      }
+      const proof = account ? await checkUserPresence(c.env, account, body) : 'failed';
+      if (proof === 'invalid' || proof === 'failed') return presenceProofFailed(c);
       // API-077: before anything is saved. An address with an account counts too, though its token
       // is never sent, or a limited answer would tell which addresses have one.
+      const limited = user.email_verified !== 1;
       changeToken = await issueEmailToken(
         c.env.DB,
         { id: userId, email: normalizedEmail! },
         'email_change',
         EMAIL_VERIFICATION_TTL_MS,
-        { limited: user.email_verified !== 1, passwordHash: account.password_hash },
+        { limited, proof },
       );
       if (!changeToken) {
-        // Either the limit, or the password was changed or reset since the check above.
-        const current = await findUserForPasswordChange(c.env.DB, userId);
-        return current?.password_hash === account.password_hash
+        // Either the limit, or the password or passkey is no longer the account's.
+        return limited && (await proofHolds(c.env.DB, userId, proof))
           ? emailLimitReached(c)
           : presenceProofFailed(c);
       }
@@ -793,9 +794,9 @@ auth.post(
     }
 
     // API-050: the current password, or one of the account's passkeys.
-    const presence = await checkUserPresence(c.env, user, body);
-    if (presence === 'invalid') return presenceProofInvalid(c);
-    if (presence === 'failed') return presenceProofFailed(c);
+    const proof = await checkUserPresence(c.env, user, body);
+    if (proof === 'invalid') return presenceProofInvalid(c);
+    if (proof === 'failed') return presenceProofFailed(c);
 
     // API-050: without it, that private key would stay under the old password and be lost.
     if (user.xwing_pub_key && !body.encrypted_xwing_priv_key) {
@@ -807,7 +808,7 @@ auth.post(
     }
 
     const changed = await changeUserPassword(c.env.DB, userId, {
-      expected_password_hash: user.password_hash,
+      proof,
       password_hash: await hashPasswordAuth(body.password_auth),
       password_salt: body.password_salt,
       password_params_version: HASH_PARAMS_VERSION,
@@ -816,7 +817,7 @@ auth.post(
       keep_refresh_token_hash: c.get('sessionTokenHash'),
     });
     if (!changed) {
-      // Another request changed the password between our check and the update.
+      // Another request changed the password, or removed the passkey, since our check.
       return apiError(c, {
         code: 'incorrect_password',
         error: 'Current password is incorrect. Check it and try again.',

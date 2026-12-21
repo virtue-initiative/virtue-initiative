@@ -697,6 +697,23 @@ describe('PATCH /user (API-020)', () => {
     expect((await login(EMAIL, 'brand-new')).status).toBe(204);
   });
 
+  it('sends no reset link to an address the account leaves meanwhile (API-012)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    await changeEmail(cookie, NEW_EMAIL);
+    const token = await changeLink();
+    const before = (await emailsTo(EMAIL)).length;
+    const res = await sendWithRequestInBetween(
+      request('POST', '/password-reset', { email: EMAIL }),
+      /INSERT INTO email_tokens/,
+      async () => {
+        const used = await call('POST', '/email-verification/validate', { body: { token } });
+        expect(used.status).toBe(200);
+      },
+    );
+    expect(res.status).toBe(204);
+    expect(await emailsTo(EMAIL)).toHaveLength(before);
+  });
+
   it('an email change ends reset links sent to the old address (API-017)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await changeEmail(cookie, NEW_EMAIL);

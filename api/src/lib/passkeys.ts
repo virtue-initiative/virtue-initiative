@@ -20,6 +20,7 @@ import {
   recordPasskeyUse,
   uuidToBytes,
   type PasskeyRow,
+  type PresenceProof,
 } from './db';
 import { decodeBase64, encodeBase64 } from './encoding';
 import { verifyPasswordAuth } from './password';
@@ -294,8 +295,8 @@ export function serializePasskey(passkey: PasskeyRow) {
 }
 
 /**
- * API-050, API-085: whether the request proves the user is present, by their password or by one
- * of their passkeys answering a `reauth` challenge. `invalid` when it carries both or neither.
+ * API-050, API-085: the proof that the user is present, by their password or by one of
+ * their passkeys answering a `reauth` challenge. `invalid` when it carries both or neither.
  */
 export async function checkUserPresence(
   env: Env,
@@ -304,7 +305,7 @@ export async function checkUserPresence(
     current_password_auth?: string;
     passkey_check?: { credential: AuthenticationCredential };
   },
-): Promise<'ok' | 'failed' | 'invalid'> {
+): Promise<PresenceProof | 'failed' | 'invalid'> {
   const hasPassword = proof.current_password_auth !== undefined;
   const hasPasskey = proof.passkey_check !== undefined;
   if (hasPassword === hasPasskey) return 'invalid';
@@ -315,11 +316,11 @@ export async function checkUserPresence(
       'reauth',
       user.id,
     );
-    return passkey ? 'ok' : 'failed';
+    return passkey ? { password_hash: user.password_hash, passkey_id: passkey.id } : 'failed';
   }
   const passwordAuth = decodeBase64(proof.current_password_auth!);
   return new Uint8Array(passwordAuth).byteLength === 32 &&
     (await verifyPasswordAuth(passwordAuth, user.password_hash))
-    ? 'ok'
+    ? { password_hash: user.password_hash }
     : 'failed';
 }

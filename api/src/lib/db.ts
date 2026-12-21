@@ -545,11 +545,30 @@ export async function addXWingKeyIfMissing(
 // key, so a key a login just added isn't left without its private half. Returns false if
 // either no longer holds.
 // On success, revokes every other web session and any pending reset link.
+/**
+ * What proved that the user is present: the password hash the account had then and, if it was a
+ * passkey, its ID. A write that needs the proof checks again that both are still the account's.
+ */
+export interface PresenceProof {
+  password_hash: string;
+  passkey_id?: string;
+}
+
+/** Whether the proof's password and passkey are both still the account's. */
+export async function proofHolds(db: D1Database, userId: string, proof: PresenceProof) {
+  const account = await findUserForPasswordChange(db, userId);
+  if (account?.password_hash !== proof.password_hash) return false;
+  return (
+    !proof.passkey_id ||
+    (await listPasskeys(db, userId)).some((passkey) => passkey.id === proof.passkey_id)
+  );
+}
+
 export async function changeUserPassword(
   db: D1Database,
   userId: string,
   input: {
-    expected_password_hash: string;
+    proof: PresenceProof;
     password_hash: string;
     password_salt: ArrayBuffer;
     password_params_version: string;
@@ -568,7 +587,8 @@ export async function changeUserPassword(
         `UPDATE users
          SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
              encrypted_xwing_priv_key = ?
-         WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
+         WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?
+           AND (? IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ? AND user_id = users.id))`,
       )
       .bind(
         input.password_hash,
@@ -577,8 +597,10 @@ export async function changeUserPassword(
         input.encrypted_priv_key,
         input.encrypted_xwing_priv_key,
         userIdBytes,
-        input.expected_password_hash,
+        input.proof.password_hash,
         input.encrypted_xwing_priv_key ? 1 : 0,
+        input.proof.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
+        input.proof.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
       ),
     db
       .prepare(
@@ -1252,17 +1274,14 @@ export async function findPasskeyByCredentialId(db: D1Database, credentialId: st
  * password hash is no longer `expectedPasswordHash`, the one the request's proof was checked
  * against. That last condition keeps a passkey added during a reset from outliving it (API-014).
  */
-export async function addPasskey(
-  db: D1Database,
-  passkey: NewPasskey,
-  expectedPasswordHash: string,
-) {
+export async function addPasskey(db: D1Database, passkey: NewPasskey, proof: PresenceProof) {
   const result = await db
     .prepare(
       `INSERT INTO passkeys (${PASSKEY_INSERT_COLUMNS})
        SELECT ${placeholders(PASSKEY_INSERT_COLUMN_COUNT)}
        WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) < ?
          AND (SELECT password_hash FROM users WHERE id = ?) = ?
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?))
        ON CONFLICT (credential_id) DO NOTHING`,
     )
     .bind(
@@ -1270,7 +1289,10 @@ export async function addPasskey(
       uuidToBytes(passkey.user_id),
       MAX_PASSKEYS,
       uuidToBytes(passkey.user_id),
-      expectedPasswordHash,
+      proof.password_hash,
+      proof.passkey_id ? uuidToBytes(proof.passkey_id) : null,
+      proof.passkey_id ? uuidToBytes(proof.passkey_id) : null,
+      uuidToBytes(passkey.user_id),
     )
     .run();
   return result.meta.changes > 0;
@@ -1310,7 +1332,7 @@ export async function renamePasskey(db: D1Database, userId: string, id: string, 
 
 /**
  * API-087: deletes the passkey unless it is the account's only way to sign in, checked in the
- * same statement so that two requests at once can't remove the last one, then ends the
+ * same transaction so that two requests at once can't remove the last one, then ends the
  * account's other web sessions and any email change still waiting for its link.
  */
 export async function deletePasskey(
@@ -1321,33 +1343,33 @@ export async function deletePasskey(
 ): Promise<'deleted' | 'not_found' | 'last_sign_in_method'> {
   const userIdBytes = uuidToBytes(userId);
   const idBytes = uuidToBytes(id);
-  const result = await db
-    .prepare(
-      `DELETE FROM passkeys
-       WHERE id = ? AND user_id = ?
-         AND ((SELECT password_hash FROM users WHERE id = ?) != ?
-              OR (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) > 1)`,
-    )
-    .bind(idBytes, userIdBytes, userIdBytes, NO_PASSWORD_HASH, userIdBytes)
-    .run();
-  if (result.meta.changes === 0) {
+  const removable = `EXISTS (
+    SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?
+      AND ((SELECT password_hash FROM users WHERE id = ?) != ?
+           OR (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) > 1))`;
+  const ifRemovable = [idBytes, userIdBytes, userIdBytes, NO_PASSWORD_HASH, userIdBytes];
+  // Deletes the passkey last, since the others look at whether it can be.
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM user_sessions WHERE user_id = ? AND refresh_token_hash != ? AND ${removable}`,
+      )
+      .bind(userIdBytes, keepRefreshTokenHash, ...ifRemovable),
+    db
+      .prepare(
+        `UPDATE email_tokens SET consumed_at = ?
+         WHERE user_id = ? AND purpose = 'email_change' AND consumed_at IS NULL AND ${removable}`,
+      )
+      .bind(Date.now(), userIdBytes, ...ifRemovable),
+    db.prepare(`DELETE FROM passkeys WHERE id = ? AND ${removable}`).bind(idBytes, ...ifRemovable),
+  ]);
+  if (results[2]!.meta.changes === 0) {
     const exists = await db
       .prepare('SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?')
       .bind(idBytes, userIdBytes)
       .first();
     return exists ? 'last_sign_in_method' : 'not_found';
   }
-  await db.batch([
-    db
-      .prepare('DELETE FROM user_sessions WHERE user_id = ? AND refresh_token_hash != ?')
-      .bind(userIdBytes, keepRefreshTokenHash),
-    db
-      .prepare(
-        `UPDATE email_tokens SET consumed_at = ?
-         WHERE user_id = ? AND purpose = 'email_change' AND consumed_at IS NULL`,
-      )
-      .bind(Date.now(), userIdBytes),
-  ]);
   return 'deleted';
 }
 
@@ -1801,8 +1823,8 @@ interface EmailTokenInput {
   token_hash: string;
   expires_at: number;
   created_at: number;
-  /** Creates nothing if this is no longer the user's password. */
-  password_hash?: string;
+  /** Creates nothing if this is no longer the account's password and passkey. */
+  proof?: PresenceProof;
 }
 
 function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boolean) {
@@ -1815,7 +1837,9 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
          WHERE user_id = ?2 AND created_at > ?9
            AND purpose IN ('email_verification', 'email_change', 'partner_invite')
        ) < ?10)
-         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))`,
+         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))
+         AND (?12 IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ?12 AND user_id = ?2))
+         AND (?4 <> 'password_reset' OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND email = ?3))`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -1828,14 +1852,16 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
       limited ? 1 : 0,
       input.created_at - DAY_MS,
       UNCONFIRMED_DAILY_EMAILS,
-      input.password_hash ?? null,
+      input.proof?.password_hash ?? null,
+      input.proof?.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
     );
 }
 
 /**
  * API-014: gives the account the new password and key pairs, deletes its passkeys, whose copies hold
- * only the old keys, ends its web sessions, and uses up the reset link with any other reset or email change link. One transaction, and only while the link is
- * unused, so that nothing begun with the old password outlives the reset. False if it was used.
+ * only the old keys, ends its web sessions, and uses up the reset link with any other reset or email
+ * change link. One transaction, and only while the link is unused, so that nothing begun with the
+ * old password outlives the reset. False if it was used.
  */
 export async function resetUserPassword(
   db: D1Database,

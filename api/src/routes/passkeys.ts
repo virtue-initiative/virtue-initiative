@@ -15,6 +15,7 @@ import {
   findPasskeyByCredentialId,
   findUserById,
   findUserForPasswordChange,
+  proofHolds,
   renamePasskey,
   uuidToBytes,
 } from '../lib/db';
@@ -170,9 +171,9 @@ passkeys.post(
       return accountNotFound(c);
     }
 
-    const presence = await checkUserPresence(c.env, user, body);
-    if (presence === 'invalid') return presenceProofInvalid(c);
-    if (presence === 'failed') return presenceProofFailed(c);
+    const proof = await checkUserPresence(c.env, user, body);
+    if (proof === 'invalid') return presenceProofInvalid(c);
+    if (proof === 'failed') return presenceProofFailed(c);
 
     const encryptedPrivKey = nonEmptyBytes(body.encrypted_priv_key);
     const encryptedXWingPrivKey = body.encrypted_xwing_priv_key
@@ -215,7 +216,7 @@ passkeys.post(
       encrypted_xwing_priv_key: user.xwing_pub_key ? encryptedXWingPrivKey : null,
       created_at: Date.now(),
     };
-    if (!(await addPasskey(c.env.DB, passkey, user.password_hash))) {
+    if (!(await addPasskey(c.env.DB, passkey, proof))) {
       // Another request stored the same credential ID since the check above.
       if (await findPasskeyByCredentialId(c.env.DB, verified.credentialId)) {
         return passkeyExists();
@@ -229,6 +230,8 @@ passkeys.post(
           status: 409,
         });
       }
+      // The passkey that confirmed this was removed since.
+      if (!(await proofHolds(c.env.DB, userId, proof))) return presenceProofFailed(c);
       return apiError(c, {
         code: 'passkey_limit',
         error: 'Your account already has 20 passkeys. Remove one, then add this one again.',

@@ -474,6 +474,73 @@ describe('Changing the email of an account with passkeys (API-020)', () => {
     expect(cookieFrom(res)).toBeUndefined();
   });
 
+  it.each([
+    ['PATCH', '/user', /INSERT INTO email_tokens/],
+    ['POST', '/user/password', /UPDATE users\s+SET password_hash/],
+    ['POST', '/passkey', /INSERT INTO passkeys/],
+  ])(
+    'refuses %s %s if its passkey is removed after the check (API-020, API-050, API-085)',
+    async (method, path, write) => {
+      const { passkey: thiefs, cookie } = await signUpWithPasskey(EMAIL);
+      const owners = new SoftPasskey();
+      const proof = await passkeyCheck(cookie, thiefs);
+      await postJson('/passkey', await addPasskeyBody(cookie, owners, proof), cookie);
+      const { id } = (await getUser(cookie)).passkeys.find((p) => p.credential_id === thiefs.id)!;
+      const ownersCookie = cookieFrom(await loginWithPasskey(owners))!;
+
+      const check = await passkeyCheck(cookie, thiefs);
+      const added = new SoftPasskey();
+      const { password_auth, password_salt, encrypted_priv_key, encrypted_xwing_priv_key } =
+        await newPasswordMaterial(EMAIL, 'the-thiefs');
+      const bodies: Record<string, object> = {
+        '/user': { email: NEW_EMAIL, ...check },
+        '/user/password': {
+          ...{ password_auth, password_salt, encrypted_priv_key, encrypted_xwing_priv_key },
+          ...check,
+        },
+        '/passkey': await addPasskeyBody(cookie, added, check),
+      };
+      const res = await sendWithRequestInBetween(
+        jsonRequest(method, path, bodies[path], cookie),
+        write,
+        async () => {
+          const removed = await request('DELETE', `/passkey/${id}`, undefined, ownersCookie);
+          expect(removed.status).toBe(204);
+        },
+      );
+      expect(res.status).toBe(403);
+      expect(await linkSent()).toBeNull();
+      const me = await getUser(ownersCookie);
+      expect(me).toMatchObject({ email: EMAIL, has_password: false });
+      expect(me.passkeys.map((p) => p.credential_id)).toEqual([owners.id]);
+    },
+  );
+
+  it('removes a passkey together with the sessions and links it could leave, or not at all (API-087)', async () => {
+    const { passkey, cookie } = await signUpWithPasskey(EMAIL);
+    const second = new SoftPasskey();
+    const proof = await passkeyCheck(cookie, passkey);
+    await postJson('/passkey', await addPasskeyBody(cookie, second, proof), cookie);
+    const ownersCookie = cookieFrom(await loginWithPasskey(second))!;
+    await changeEmail(cookie, await passkeyCheck(cookie, passkey));
+    const { id } = (await getUser(cookie)).passkeys.find((p) => p.credential_id === passkey.id)!;
+    const remove = () => request('DELETE', `/passkey/${id}`, undefined, ownersCookie);
+
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_link_update BEFORE UPDATE ON email_tokens
+       BEGIN SELECT RAISE(ABORT, 'no'); END`,
+    ).run();
+    try {
+      expect((await remove()).status).toBe(500);
+    } finally {
+      await env.DB.prepare('DROP TRIGGER fail_link_update').run();
+    }
+    expect((await getUser(cookie)).passkeys).toHaveLength(2);
+
+    expect((await remove()).status).toBe(204);
+    expect((await request('GET', '/user', undefined, cookie)).status).toBe(401);
+  });
+
   it('removing a passkey ends an email change still waiting for its link (API-087)', async () => {
     const { passkey, cookie } = await signUpWithPasskey(EMAIL);
     const body = await addPasskeyBody(
@@ -672,8 +739,10 @@ describe('Passkeys and a reset at the same time (API-014, API-085)', () => {
       created_at: Date.now(),
     });
     // The account has no password, so its hash is empty until a reset gives it one.
-    expect(await addPasskey(env.DB, passkey('after-reset'), 'a hash from a reset')).toBe(false);
-    expect(await addPasskey(env.DB, passkey('unchanged'), '')).toBe(true);
+    expect(
+      await addPasskey(env.DB, passkey('after-reset'), { password_hash: 'a hash from a reset' }),
+    ).toBe(false);
+    expect(await addPasskey(env.DB, passkey('unchanged'), { password_hash: '' })).toBe(true);
     const ids = await env.DB.prepare(
       'SELECT credential_id FROM passkeys WHERE credential_id IN (?, ?)',
     )

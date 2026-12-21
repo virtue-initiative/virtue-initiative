@@ -440,7 +440,7 @@ If the account exists, the server SHOULD send a password reset email. It MUST NO
 
 The reset email MUST also be sent to an account whose email is not confirmed (API-077).
 
-The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response.
+The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response. It MUST NOT issue the token if the account's email changed after the lookup, since the link would go to the old address (API-017).
 
 The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
@@ -636,7 +636,7 @@ If `settings.timezone` is not a valid IANA time zone name, the server MUST retur
 
 The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
 
-A request whose `email` differs from the current one MUST prove that the user is present with exactly one of `current_password_auth`, derived as for `POST /user/password` (API-050), or `passkey_check`, answering a `reauth` challenge (API-084) with one of the account's passkeys. If that proof is missing or fails, or the password changes before the `email_change` token is issued, the server MUST respond **HTTP 403** with `code` `incorrect_password` and change nothing, since whoever controls the email can reset the password (API-012). It MUST NOT use **HTTP 401** for this. The server MUST ignore both when the email does not change. The server SHOULD limit how often a user may call this endpoint.
+A request whose `email` differs from the current one MUST prove that the user is present with exactly one of `current_password_auth`, derived as for `POST /user/password` (API-050), or `passkey_check`, answering a `reauth` challenge (API-084) with one of the account's passkeys. If that proof is missing or fails, or the password changes or that passkey is removed before the `email_change` token is issued, the server MUST respond **HTTP 403** with `code` `incorrect_password` and change nothing, since whoever controls the email can reset the password (API-012). It MUST NOT use **HTTP 401** for this. The server MUST ignore both when the email does not change. The server SHOULD limit how often a user may call this endpoint.
 
 When it accepts such a request, the server SHOULD email the current address that a change was asked for, if that address is confirmed. It MUST do so before it emails the new address, so that a client that hangs up cannot get the link without the warning. The email names the new address and says how to stop the change. The server MUST send it whether or not the new address is in use, so that it does not tell the requester which. A failure to send it MUST NOT fail the request.
 
@@ -679,7 +679,7 @@ The client MUST authenticate with a **Web Token** and send
 }
 ```
 
-In place of `current_password_auth`, the client MAY send `"passkey_check": { "credential": AuthenticationResponseJSON }`, answering a `reauth` challenge (API-084) with one of the account's passkeys. An account with no password (API-083) MUST use it, and this is how such an account adds a password. The request MUST carry exactly one of the two. A `passkey_check` that fails as API-083 says MUST get the same answer as a wrong `current_password_auth`.
+In place of `current_password_auth`, the client MAY send `"passkey_check": { "credential": AuthenticationResponseJSON }`, answering a `reauth` challenge (API-084) with one of the account's passkeys. An account with no password (API-083) MUST use it, and this is how such an account adds a password. The request MUST carry exactly one of the two. A `passkey_check` that fails as API-083 says, or whose passkey is removed before the new password is stored, MUST get the same answer as a wrong `current_password_auth`.
 
 `current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth`, `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
 
@@ -762,7 +762,7 @@ Adds a passkey to the account. The client MUST be authenticated with a **Web Tok
 }
 ```
 
-`credential` MUST answer an `add` challenge (API-084) issued to this account. The request MUST prove that the user is present with exactly one of `current_password_auth`, derived as for API-050, or `passkey_check`, answering a `reauth` challenge with one of the account's passkeys. The server MUST respond **HTTP 403** with `code` `incorrect_password` if that proof fails, and MUST NOT use **HTTP 401** for it.
+`credential` MUST answer an `add` challenge (API-084) issued to this account. The request MUST prove that the user is present with exactly one of `current_password_auth`, derived as for API-050, or `passkey_check`, answering a `reauth` challenge with one of the account's passkeys. The server MUST respond **HTTP 403** with `code` `incorrect_password` if that proof fails, or its passkey is removed before the new one is stored, and MUST NOT use **HTTP 401** for it.
 
 `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be the account's current private keys, encrypted with the new passkey's wrapping key (API-083). The client SHOULD confirm that each decrypts and matches its public key before sending. For an account with an X-Wing key the request MUST carry `encrypted_xwing_priv_key`, and otherwise the server MUST ignore it.
 
@@ -778,7 +778,7 @@ The client MUST be authenticated with a **Web Token**, and the server MUST rate 
 
 The client MUST be authenticated with a **Web Token**. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account, and **HTTP 409** with `code` `last_sign_in_method` if it is the account's only way to sign in (API-083). Two requests at once MUST NOT together remove the last one.
 
-On success the server MUST delete the passkey, revoke every other web session of the user, keeping the session that made the request, invalidate any outstanding `email_change` token, which the passkey may have confirmed (API-020), and respond **HTTP 204**. It MUST NOT revoke device sessions.
+On success the server MUST, in one step, delete the passkey, revoke every other web session of the user, keeping the session that made the request, invalidate any outstanding `email_change` token, which the passkey may have confirmed (API-020). It MUST then respond **HTTP 204**. It MUST NOT revoke device sessions.
 
 ## API-022 Partners
 
