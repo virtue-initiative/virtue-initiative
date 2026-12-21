@@ -1327,6 +1327,7 @@ export async function listAcceptedNotificationTargetsForUser(db: D1Database, use
     .filter((row) => row.settings.email_frequency !== 'none');
 }
 
+/** Creates no reset link for an address the account has moved away from (API-012). */
 export async function createEmailToken(
   db: D1Database,
   input: {
@@ -1345,7 +1346,8 @@ export async function createEmailToken(
     .prepare(
       `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-       WHERE ?8 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?8)`,
+       WHERE (?8 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?8))
+         AND (?4 <> 'password_reset' OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND email = ?3))`,
     )
     .bind(
       uuidToBytes(input.id),

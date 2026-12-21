@@ -11,16 +11,19 @@ interface IssuedToken {
 export function issueEmailToken(
   db: D1Database,
   user: { id: string; email: string },
-  purpose: Purpose,
+  purpose: 'email_verification',
   ttlMs: number,
 ): Promise<IssuedToken>;
-/** API-020: returns null if `passwordHash` is no longer the user's password. */
+/**
+ * Returns null if `passwordHash` is no longer the user's password (API-020), or for a reset if
+ * `user.email` is no longer their address (API-012).
+ */
 export function issueEmailToken(
   db: D1Database,
   user: { id: string; email: string },
   purpose: Purpose,
   ttlMs: number,
-  passwordHash: string,
+  passwordHash?: string,
 ): Promise<IssuedToken | null>;
 export async function issueEmailToken(
   db: D1Database,

@@ -264,12 +264,10 @@ async function sendPasswordResetEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   user: { id: string; email: string; name?: string | null },
 ) {
-  const { id: tokenId, token } = await issueEmailToken(
-    c.env.DB,
-    user,
-    'password_reset',
-    PASSWORD_RESET_TTL_MS,
-  );
+  const issued = await issueEmailToken(c.env.DB, user, 'password_reset', PASSWORD_RESET_TTL_MS);
+  // The account moved to another address since it was looked up.
+  if (!issued) return;
+  const { id: tokenId, token } = issued;
   const resetUrl = `${c.env.APP_URL}/forgot-password?token=${encodeURIComponent(token)}`;
   const email = renderPasswordResetTemplate({
     appName: c.env.APP_NAME,
