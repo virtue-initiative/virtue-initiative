@@ -4,6 +4,7 @@ import { pruneExpiredPasskeyChallenges } from '../src/lib/retention';
 import { addPasskey } from '../src/lib/db';
 import {
   clearDB,
+  listEmailDeliveries,
   passwordAuthFor,
   passwordSaltFor,
   signupAndGetCookie,
@@ -23,9 +24,13 @@ import {
   postJson,
   request,
   signUpWithPasskey,
+  useNewClientIp,
 } from './passkey-helpers';
 
-beforeEach(clearDB);
+beforeEach(async () => {
+  useNewClientIp();
+  await clearDB();
+});
 
 type UserBody = {
   id: string;
@@ -247,6 +252,22 @@ describe('Signing up with a passkey (API-010, API-083)', () => {
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first('n')).toBe(0);
   });
 
+  it('refuses a new passkey for another relying party, or made without user verification (API-083)', async () => {
+    for (const overrides of [{ rpId: 'evil.example' }, { userVerified: false }]) {
+      const options = await challenge('signup', { email: 'checks@example.com' });
+      const res = await postJson(
+        '/signup',
+        await passkeySignupBody(
+          'checks@example.com',
+          await new SoftPasskey().create(options, overrides),
+        ),
+      );
+      expect(res.status).toBe(400);
+      expect(await codeOf(res)).toBe('passkey_invalid');
+    }
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first('n')).toBe(0);
+  });
+
   it('answers account_exists for a taken address without using the challenge (API-010)', async () => {
     await signupAndGetCookie('taken@example.com');
     const options = await challenge('signup', { email: 'taken@example.com' });
@@ -310,6 +331,20 @@ describe('Logging in with a passkey (API-016, API-083)', () => {
     const replay = await postJson('/login', { passkey: { credential } });
     expect(replay.status).toBe(401);
     expect(await codeOf(replay)).toBe('invalid_credentials');
+  });
+
+  // Each of these differs from a login that works in one way only, so that nothing else refuses it.
+  it.each([
+    ['a signature from another key', () => ({ signedBy: new SoftPasskey() })],
+    ['another relying party', () => ({ rpId: 'evil.example' })],
+    ['no user verification', () => ({ userVerified: false })],
+  ])('refuses a login with %s (API-083)', async (_, overrides) => {
+    const { passkey } = await signUpWithPasskey('forged@example.com');
+    const res = await loginWithPasskey(passkey, overrides());
+    expect(res.status).toBe(401);
+    expect(await codeOf(res)).toBe('invalid_credentials');
+    expect(cookieFrom(res)).toBeUndefined();
+    expect((await loginWithPasskey(passkey)).status).toBe(204);
   });
 
   it('refuses a passkey whose user handle names another account (API-083)', async () => {
@@ -391,6 +426,34 @@ describe('POST /passkey (API-085)', () => {
     );
     expect(res.status).toBe(200);
     expect((await getUser(cookie)).passkeys.map((p) => p.name)).toEqual(['Passkey', 'Phone']);
+  });
+
+  it('emails the user the name of an added passkey, and nothing when none was added (API-085)', async () => {
+    const { cookie } = await signupAndGetCookie('notice@example.com');
+    const notices = async () =>
+      (await listEmailDeliveries()).filter((d) => d.kind === 'passkey_added');
+    const add = async (password: string) =>
+      postJson(
+        '/passkey',
+        await addPasskeyBody(
+          cookie,
+          new SoftPasskey(),
+          { current_password_auth: await passwordAuthFor(password) },
+          { name: 'Phone <1>' },
+        ),
+        cookie,
+      );
+
+    expect((await add('not it')).status).toBe(403);
+    expect(await notices()).toEqual([]);
+
+    expect((await add('password123')).status).toBe(200);
+    const sent = await notices();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ recipient_email: 'notice@example.com' });
+    expect(sent[0]!.text).toContain('"Phone <1>"');
+    expect(sent[0]!.html).toContain('Phone &lt;1&gt;');
+    expect(sent[0]!.text).toContain('/settings');
   });
 
   it('refuses a wrong password or a failed passkey check with 403, and both or neither with 400 (API-085)', async () => {
@@ -664,6 +727,43 @@ describe('Passwords on passkey accounts (API-050, API-014)', () => {
       password_auth: await passwordAuthFor('a new password'),
     });
     expect(login.status).toBe(204);
+  });
+
+  it('names the passkeys that still work in the password-changed email (API-050)', async () => {
+    const { cookie } = await signupAndGetCookie('stillworks@example.com');
+    const change = async (from: string, to: string) => {
+      const res = await postJson(
+        '/user/password',
+        {
+          current_password_auth: await passwordAuthFor(from),
+          password_auth: await passwordAuthFor(to),
+          password_salt: await passwordSaltFor(to),
+          encrypted_priv_key: Buffer.from('p').toString('base64'),
+          encrypted_xwing_priv_key: Buffer.from('x').toString('base64'),
+        },
+        cookie,
+      );
+      expect(res.status).toBe(204);
+      return (await listEmailDeliveries()).filter((d) => d.kind === 'password_changed').at(-1)!;
+    };
+    expect((await change('password123', 'second one')).text).not.toMatch(/passkey/i);
+
+    const passkey = new SoftPasskey();
+    const added = await postJson(
+      '/passkey',
+      await addPasskeyBody(
+        cookie,
+        passkey,
+        { current_password_auth: await passwordAuthFor('second one') },
+        { name: 'Work laptop' },
+      ),
+      cookie,
+    );
+    expect(added.status).toBe(200);
+    const notice = await change('second one', 'third one');
+    expect(notice.text).toContain('can still sign in');
+    expect(notice.text).toContain('"Work laptop"');
+    expect((await loginWithPasskey(passkey)).status).toBe(204);
   });
 
   it('refuses a failed passkey check like a wrong password, and both proofs with 400 (API-050)', async () => {

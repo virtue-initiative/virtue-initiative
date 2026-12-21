@@ -1,4 +1,4 @@
-import { api, setUnauthorizedHandler, type KeySuite, type User } from './api';
+import { api, errorCode, setUnauthorizedHandler, type KeySuite, type User } from './api';
 import { cacheClient } from '../cache/client';
 import {
   decryptBatch,
@@ -45,6 +45,15 @@ async function loadWrappingKey(): Promise<CryptoKey | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * WEB-030, WEB-078: whether the API refused a new passkey for certain, so no account holds it. A
+ * lost answer or a 5xx may come after the passkey was stored, and `passkey_exists` says one is.
+ */
+function passkeyWasRefused(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status ?? 0;
+  return status >= 400 && status < 500 && errorCode(err) !== 'passkey_exists';
 }
 
 const CACHE_OWNER_STORAGE = 'virtue_cache_owner';
@@ -248,7 +257,7 @@ export class Session {
 
   /**
    * WEB-030, API-010: makes an account with a new passkey and no password. If the account can't
-   * be made, tells the browser to forget the passkey it just made.
+   * be made for certain, tells the browser to forget the passkey it just made.
    */
   static async fromPasskeySignup(
     proof: SignupProof,
@@ -279,7 +288,7 @@ export class Session {
         ...profile,
       });
     } catch (err) {
-      await forgetPasskey(created.rpId, created.credentialId);
+      if (passkeyWasRefused(err)) await forgetPasskey(created.rpId, created.credentialId);
       throw err;
     }
     await saveWrappingKey(created.wrappingKey);
@@ -470,7 +479,13 @@ export class Session {
         ...presence,
       });
     } catch (err) {
-      await forgetPasskey(created.rpId, created.credentialId);
+      if (passkeyWasRefused(err)) {
+        await forgetPasskey(created.rpId, created.credentialId);
+        throw err;
+      }
+      const current = await api.getUser().catch(() => null);
+      const added = current?.passkeys.find((p) => p.credential_id === created.credentialId);
+      if (added) return added;
       throw err;
     }
   }

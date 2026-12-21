@@ -50,6 +50,9 @@ let account: Account;
 let requests: { path: string; body: Record<string, unknown> }[];
 let webauthn: FakeWebAuthn;
 let signupStatus: number;
+// What becomes of the answer to a request the API has already acted on.
+let afterStoring: 'answer' | 'lose' | 'fail';
+let addRefusal: string | null;
 
 function userBody() {
   return {
@@ -81,6 +84,13 @@ function credentialOf(body: Record<string, unknown>, path: string[]) {
     id: string;
     clientExtensionResults: Record<string, unknown>;
   };
+}
+
+/** The answer lost on the way, or a 5xx, after the API stored what was asked. */
+function brokenAnswer() {
+  if (afterStoring === 'lose') return HttpResponse.error();
+  if (afterStoring === 'fail') return HttpResponse.json({ error: 'Oops.' }, { status: 500 });
+  return null;
 }
 
 function installHandlers() {
@@ -116,6 +126,8 @@ function installHandlers() {
       account.pub_key = body.pub_key as string;
       account.xwing_pub_key = body.xwing_pub_key as string;
       storePasskey(credentialOf(body, ['passkey', 'credential']).id, passkey);
+      const broken = brokenAnswer();
+      if (broken) return broken;
       return HttpResponse.json({ user: { id: TEST_USER.id, email: EMAIL, email_verified: false } });
     }),
     http.post(`${BASE}/login`, async ({ request }) => {
@@ -133,7 +145,12 @@ function installHandlers() {
     http.get(`${BASE}/user`, () => HttpResponse.json(userBody())),
     http.post(`${BASE}/passkey`, async ({ request }) => {
       const body = await record('/passkey', request);
+      if (addRefusal) {
+        return HttpResponse.json({ code: addRefusal, error: 'No.' }, { status: 409 });
+      }
       storePasskey(credentialOf(body, ['credential']).id, body);
+      const broken = brokenAnswer();
+      if (broken) return broken;
       return HttpResponse.json(account.passkeys[account.passkeys.length - 1]);
     }),
     http.post(`${BASE}/user/password`, async ({ request }) => {
@@ -152,6 +169,8 @@ beforeEach(() => {
   account = { passkeys: [] };
   requests = [];
   signupStatus = 200;
+  afterStoring = 'answer';
+  addRefusal = null;
   webauthn = new FakeWebAuthn().install();
   installHandlers();
 });
@@ -231,6 +250,16 @@ describe('Signing up with a passkey (WEB-030, API-083)', () => {
       credentialOf(sent('/signup')[0]!, ['passkey', 'credential']).id,
     ]);
   });
+
+  it.each(['lose', 'fail'] as const)(
+    'keeps the passkey when the account may have been made (%s the answer), and it signs in (WEB-030)',
+    async (outcome) => {
+      afterStoring = outcome;
+      await expect(Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE)).rejects.toThrow();
+      expect(webauthn.forgotten).toEqual([]);
+      await expectKeysOpen(await Session.fromPasskeyLogin());
+    },
+  );
 });
 
 describe('Logging in with a passkey (WEB-029, WEB-004)', () => {
@@ -281,6 +310,35 @@ describe('Adding passkeys and passwords (WEB-078, WEB-061)', () => {
     localStorage.clear();
     webauthn.chosen = 1;
     await expectKeysOpen(await Session.fromPasskeyLogin());
+  });
+
+  it.each(['lose', 'fail'] as const)(
+    'counts a passkey the account lists as added, though the API %ss the answer (WEB-078)',
+    async (outcome) => {
+      const session = await Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE);
+      afterStoring = outcome;
+      const added = await session.addPasskey({ passkey: true });
+      expect(added.credential_id).toBe(account.passkeys[1]!.credential_id);
+      expect(webauthn.forgotten).toEqual([]);
+    },
+  );
+
+  it('keeps the passkey, and reports the error, when it cannot tell whether it was added (WEB-078)', async () => {
+    const session = await Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE);
+    server.use(http.post(`${BASE}/passkey`, () => HttpResponse.error()));
+    await expect(session.addPasskey({ passkey: true })).rejects.toThrow();
+    expect(webauthn.forgotten).toEqual([]);
+  });
+
+  it('has the browser forget a passkey the API refused, but not one an account holds (WEB-078)', async () => {
+    const session = await Session.fromPasskeySignup({ email: EMAIL }, EMAIL, PROFILE);
+    addRefusal = 'passkey_exists';
+    await expect(session.addPasskey({ passkey: true })).rejects.toThrow('No.');
+    expect(webauthn.forgotten).toEqual([]);
+
+    addRefusal = 'passkey_limit';
+    await expect(session.addPasskey({ passkey: true })).rejects.toThrow('No.');
+    expect(webauthn.forgotten).toEqual([credentialOf(sent('/passkey')[1]!, ['credential']).id]);
   });
 
   it('adds a password after a passkey check, which then opens the keys (WEB-061, API-050)', async () => {

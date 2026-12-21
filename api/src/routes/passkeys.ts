@@ -18,6 +18,8 @@ import {
   renamePasskey,
   uuidToBytes,
 } from '../lib/db';
+import { sendEmail } from '../lib/email';
+import { renderPasskeyAddedTemplate } from '../lib/email/templates';
 import { decodeBase64 } from '../lib/encoding';
 import { apiError, invalidSession, rateLimited, type ErrorContext } from '../lib/errors';
 import {
@@ -232,6 +234,28 @@ passkeys.post(
         error: 'Your account already has 20 passkeys. Remove one, then add this one again.',
         status: 409,
       });
+    }
+
+    try {
+      const email = renderPasskeyAddedTemplate({
+        appName: c.env.APP_NAME,
+        appUrl: c.env.APP_URL,
+        recipientName: user.name,
+        passkeyName: passkey.name,
+      });
+      await sendEmail({
+        env: c.env,
+        db: c.env.DB,
+        kind: 'passkey_added',
+        recipient: user.email,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+        related_user_id: userId,
+        metadata: { purpose: 'passkey_added' },
+      });
+    } catch (error) {
+      console.error('failed to send passkey-added email', error);
     }
 
     return c.json(

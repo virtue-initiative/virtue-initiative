@@ -105,9 +105,9 @@ export class SoftPasskey {
     return base64url(this.credentialId);
   }
 
-  private flags(attested: boolean) {
+  private flags(attested: boolean, userVerified = true) {
     // UP, UV, and BE + BS for a synced passkey; AT when credential data follows.
-    let flags = 0x01 | 0x04;
+    let flags = 0x01 | (userVerified ? 0x04 : 0);
     if (this.options.backedUp !== false) flags |= 0x08 | 0x10;
     if (attested) flags |= 0x40;
     return flags;
@@ -120,7 +120,10 @@ export class SoftPasskey {
   }
 
   /** Answers creation options as `navigator.credentials.create` would. */
-  async create(options: CreationOptions, overrides: { origin?: string; type?: string } = {}) {
+  async create(
+    options: CreationOptions,
+    overrides: { origin?: string; type?: string; rpId?: string; userVerified?: boolean } = {},
+  ) {
     const { origin, rpId } = appOrigin();
     this.userHandle = options.user.id;
     const clientDataJSON = new TextEncoder().encode(
@@ -147,8 +150,8 @@ export class SoftPasskey {
     );
     const idLength = new Uint8Array([0, this.credentialId.length]);
     const authData = concat(
-      await sha256(new TextEncoder().encode(options.rp.id ?? rpId)),
-      new Uint8Array([this.flags(true)]),
+      await sha256(new TextEncoder().encode(overrides.rpId ?? options.rp.id ?? rpId)),
+      new Uint8Array([this.flags(true, overrides.userVerified)]),
       this.counterBytes(),
       aaguid,
       idLength,
@@ -181,7 +184,15 @@ export class SoftPasskey {
   /** Answers request options as `navigator.credentials.get` would, counting one more use. */
   async get(
     options: RequestOptions,
-    overrides: { origin?: string; userHandle?: string | null; counter?: number } = {},
+    overrides: {
+      origin?: string;
+      userHandle?: string | null;
+      counter?: number;
+      rpId?: string;
+      userVerified?: boolean;
+      /** Signs with this passkey's key instead, as a forger without the real one would. */
+      signedBy?: SoftPasskey;
+    } = {},
   ) {
     const { origin, rpId } = appOrigin();
     this.counter = overrides.counter ?? (this.counter > 0 ? this.counter + 1 : 0);
@@ -194,15 +205,15 @@ export class SoftPasskey {
       }),
     );
     const authData = concat(
-      await sha256(new TextEncoder().encode(options.rpId ?? rpId)),
-      new Uint8Array([this.flags(false)]),
+      await sha256(new TextEncoder().encode(overrides.rpId ?? options.rpId ?? rpId)),
+      new Uint8Array([this.flags(false, overrides.userVerified)]),
       this.counterBytes(),
     );
     const signed = concat(authData, await sha256(clientDataJSON));
     const raw = new Uint8Array(
       await crypto.subtle.sign(
         { name: 'ECDSA', hash: 'SHA-256' },
-        (await this.keyPair).privateKey,
+        (await (overrides.signedBy ?? this).keyPair).privateKey,
         signed,
       ),
     );
@@ -223,11 +234,19 @@ export class SoftPasskey {
   }
 }
 
+let clientNumber = 0;
+
+/** Sends what follows from another address, so that tests don't share one per-IP rate limit. */
+export function useNewClientIp() {
+  clientNumber += 1;
+}
+
 export function request(method: string, path: string, body?: unknown, cookie?: string) {
   return SELF.fetch(`${BASE}${path}`, {
     method,
     headers: {
       'Content-Type': 'application/json',
+      'CF-Connecting-IP': `198.51.100.${clientNumber}`,
       ...(cookie ? { Cookie: `refresh_token=${cookie}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

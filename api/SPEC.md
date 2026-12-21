@@ -691,7 +691,7 @@ On success, the server MUST:
 
 The server MUST NOT revoke device sessions.
 
-The server SHOULD email the user that their password changed. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+The server SHOULD email the user that their password changed. A password change leaves the account's passkeys working, so for an account with any, the email MUST name them and say that they can still sign in. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
 The server MUST respond **HTTP 204**.
 
@@ -761,6 +761,8 @@ Adds a passkey to the account. The client MUST be authenticated with a **Web Tok
 `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be the account's current private keys, encrypted with the new passkey's wrapping key (API-083). The client SHOULD confirm that each decrypts and matches its public key before sending. For an account with an X-Wing key the request MUST carry `encrypted_xwing_priv_key`, and otherwise the server MUST ignore it.
 
 The server MUST respond **HTTP 400** with `code` `passkey_invalid` if `credential` fails the checks of API-083, **HTTP 409** with `code` `passkey_exists` if its credential ID is already stored, and **HTTP 409** with `code` `passkey_limit` if the account already has 20 passkeys. If `name` is absent or blank, the server SHOULD name the passkey after its provider when it knows the authenticator's AAGUID, and MUST otherwise name it "Passkey". If the account's password or keys changed after the proof was checked, for example by a reset (API-014), the server MUST NOT store the passkey and MUST respond **HTTP 409** with `code` `stale_key_material`. On success it MUST store the passkey and respond **HTTP 200** with the new `Passkey` (API-002).
+
+The server SHOULD email the user that a passkey was added, with its name and how to remove it. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
 ### API-086 `PATCH /passkey/:id`
 

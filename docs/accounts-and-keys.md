@@ -82,7 +82,8 @@ copy. An account made with a passkey has no password, `password_hash` is empty a
 (API-050). The server refuses to remove the last way in (API-087). The browser keeps the passkey's
 wrapping key and credential ID, so a reload opens the right copy (WEB-004). Removing the passkey
 this browser used logs it out (WEB-078). A password reset deletes every passkey with the keys they
-wrapped (API-014).
+wrapped (API-014). A password change leaves passkeys working, so the email about it names them, and
+adding a passkey emails the owner too (API-050, API-085).
 
 Passkeys sign in to the web app only. The apps sign in through the browser with a device link, so
 they never need the PRF.

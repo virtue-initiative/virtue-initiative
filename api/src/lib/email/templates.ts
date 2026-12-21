@@ -339,14 +339,57 @@ export function renderPasswordResetTemplate(input: {
   };
 }
 
+function settingsUrl(appUrl: string) {
+  return `${appUrl}/settings`;
+}
+
+/** API-085 */
+export function renderPasskeyAddedTemplate(input: {
+  appName: string;
+  recipientName?: string | null;
+  passkeyName: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const summary = `A passkey named "${input.passkeyName}" was just added to your account. It can sign in to your account and read your logs.`;
+  const warning =
+    'If you did not add it, remove it in Settings now. If your account has a password, change that too.';
+  const url = settingsUrl(input.appUrl);
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'A passkey was added',
+    textLines: [greeting, '', summary, '', warning, url, HELP_LINE],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(summary),
+      paragraph(`${warning} ${HELP_LINE}`),
+      actionButton(url, 'Open Settings'),
+    ],
+  });
+
+  return {
+    subject: `A passkey was added to your ${appName.replace('The', '').trim()} account`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 export function renderPasswordChangedTemplate(input: {
   appName: string;
   recipientName?: string | null;
   forgotPasswordUrl: string;
   appUrl: string;
+  // API-050: the passkeys the change left working, by name.
+  passkeyNames: string[];
 }) {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const names = input.passkeyNames.map((name) => `"${name}"`).join(', ');
+  const passkeys = names
+    ? `These passkeys can still sign in to your account: ${names}. If you do not recognize one, remove it in Settings: ${settingsUrl(input.appUrl)}`
+    : null;
   const summary =
     'The password for your account was just changed. Any other browsers signed in to your account were logged out. Your devices are still being monitored.';
   const footer = withFooter({
@@ -358,12 +401,14 @@ export function renderPasswordChangedTemplate(input: {
       '',
       summary,
       '',
+      ...(passkeys ? [passkeys, ''] : []),
       `If you did not do this, reset your password now: ${input.forgotPasswordUrl}`,
       HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
+      ...(passkeys ? [paragraph(passkeys)] : []),
       paragraph(`If you did not do this, reset your password now. ${HELP_LINE}`),
       actionButton(input.forgotPasswordUrl, 'Reset password'),
     ],

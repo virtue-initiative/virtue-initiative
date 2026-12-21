@@ -278,6 +278,7 @@ async function sendPasswordChangedEmail(
     appUrl: c.env.APP_URL,
     recipientName: user.name,
     forgotPasswordUrl,
+    passkeyNames: (await listPasskeys(c.env.DB, user.id)).map((passkey) => passkey.name),
   });
 
   await sendEmail({
