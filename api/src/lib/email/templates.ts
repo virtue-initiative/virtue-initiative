@@ -376,6 +376,46 @@ export function renderPasswordChangedTemplate(input: {
   };
 }
 
+export function renderEmailChangeRequestedTemplate(input: {
+  appName: string;
+  recipientName?: string | null;
+  newEmail: string;
+  forgotPasswordUrl: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const summary = `Someone signed in to your account asked to change its email address to ${input.newEmail}. The change happens once the link sent to that address is opened.`;
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Your email address is about to change',
+    textLines: [
+      greeting,
+      '',
+      summary,
+      '',
+      'If you did this, you do not need to do anything here.',
+      `If you did not do this, reset your password now to stop the change: ${input.forgotPasswordUrl}`,
+      HELP_LINE,
+    ],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(summary),
+      paragraph(
+        `If you did this, you do not need to do anything here. If you did not, reset your password now to stop the change. ${HELP_LINE}`,
+      ),
+      actionButton(input.forgotPasswordUrl, 'Reset password'),
+    ],
+  });
+
+  return {
+    subject: `A request to change your ${appName.replace('The', '').trim()} email address`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 export function renderEmailInUseTemplate(input: {
   appName: string;
   recipientName?: string | null;

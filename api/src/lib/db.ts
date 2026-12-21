@@ -536,46 +536,40 @@ export async function changeUserPassword(
   },
 ) {
   const userIdBytes = uuidToBytes(userId);
-  const result = await db
-    .prepare(
-      `UPDATE users
-       SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
-           encrypted_xwing_priv_key = ?
-       WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
-    )
-    .bind(
-      input.password_hash,
-      input.password_salt,
-      input.password_params_version,
-      input.encrypted_priv_key,
-      input.encrypted_xwing_priv_key,
-      userIdBytes,
-      input.expected_password_hash,
-      input.encrypted_xwing_priv_key ? 1 : 0,
-    )
-    .run();
-
-  if (result.meta.changes === 0) {
-    return false;
-  }
-
-  await db.batch([
-    db
-      .prepare('DELETE FROM user_sessions WHERE user_id = ? AND refresh_token_hash != ?')
-      .bind(userIdBytes, input.keep_refresh_token_hash),
+  // One transaction. The rest runs only if the first statement set the new password.
+  const changed = 'EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ?)';
+  const [updated] = await db.batch([
     db
       .prepare(
-        "UPDATE email_tokens SET consumed_at = ? WHERE user_id = ? AND purpose = 'password_reset' AND consumed_at IS NULL",
+        `UPDATE users
+         SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
+             encrypted_xwing_priv_key = ?
+         WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
       )
-      .bind(Date.now(), userIdBytes),
+      .bind(
+        input.password_hash,
+        input.password_salt,
+        input.password_params_version,
+        input.encrypted_priv_key,
+        input.encrypted_xwing_priv_key,
+        userIdBytes,
+        input.expected_password_hash,
+        input.encrypted_xwing_priv_key ? 1 : 0,
+      ),
+    db
+      .prepare(
+        `DELETE FROM user_sessions WHERE user_id = ? AND refresh_token_hash != ? AND ${changed}`,
+      )
+      .bind(userIdBytes, input.keep_refresh_token_hash, userIdBytes, input.password_hash),
+    db
+      .prepare(
+        `UPDATE email_tokens SET consumed_at = ?
+         WHERE user_id = ? AND purpose IN ('password_reset', 'email_change') AND consumed_at IS NULL
+           AND ${changed}`,
+      )
+      .bind(Date.now(), userIdBytes, userIdBytes, input.password_hash),
   ]);
-
-  return true;
-}
-
-/** Logs the user out of every browser. Device sessions are kept. */
-export async function deleteWebSessions(db: D1Database, userId: string) {
-  await db.prepare('DELETE FROM user_sessions WHERE user_id = ?').bind(uuidToBytes(userId)).run();
+  return updated.meta.changes > 0;
 }
 
 /** Does nothing if the device exists, which is a link's second request overtaking its first. */
@@ -1542,6 +1536,8 @@ interface EmailTokenInput {
   token_hash: string;
   expires_at: number;
   created_at: number;
+  /** Creates nothing if this is no longer the user's password. */
+  password_hash?: string;
 }
 
 function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boolean) {
@@ -1549,11 +1545,12 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
     .prepare(
       `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-       WHERE ?8 = 0 OR (
+       WHERE (?8 = 0 OR (
          SELECT COUNT(*) FROM email_tokens
          WHERE user_id = ?2 AND created_at > ?9
            AND purpose IN ('email_verification', 'email_change', 'partner_invite')
-       ) < ?10`,
+       ) < ?10)
+         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -1566,7 +1563,91 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
       limited ? 1 : 0,
       input.created_at - DAY_MS,
       UNCONFIRMED_DAILY_EMAILS,
+      input.password_hash ?? null,
     );
+}
+
+/**
+ * API-014: gives the account the new password and key pairs, ends its web sessions, and uses up the
+ * reset link with any other reset or email change link. One transaction, and only while the link is
+ * unused, so that nothing begun with the old password outlives the reset. False if it was used.
+ */
+export async function resetUserPassword(
+  db: D1Database,
+  token: { id: string; user_id: string },
+  input: {
+    password_hash: string;
+    password_salt: ArrayBuffer;
+    password_params_version: string;
+    pub_key: ArrayBuffer;
+    encrypted_priv_key: ArrayBuffer;
+    xwing_pub_key: ArrayBuffer;
+    encrypted_xwing_priv_key: ArrayBuffer;
+  },
+): Promise<boolean> {
+  const userId = uuidToBytes(token.user_id);
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE users
+         SET password_hash = ?, password_salt = ?, password_params_version = ?, pub_key = ?,
+             encrypted_priv_key = ?, xwing_pub_key = ?, encrypted_xwing_priv_key = ?
+         WHERE id = ?
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ? AND consumed_at IS NULL)`,
+      )
+      .bind(
+        input.password_hash,
+        input.password_salt,
+        input.password_params_version,
+        input.pub_key,
+        input.encrypted_priv_key,
+        input.xwing_pub_key,
+        input.encrypted_xwing_priv_key,
+        userId,
+        uuidToBytes(token.id),
+      ),
+    db
+      .prepare(
+        `DELETE FROM user_sessions
+         WHERE user_id = ?
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ? AND consumed_at IS NULL)`,
+      )
+      .bind(userId, uuidToBytes(token.id)),
+    useAccountLinks(db, token),
+  ]);
+  return updated.meta.changes > 0;
+}
+
+/**
+ * API-017: moves the account to the address its email change link was sent to, and uses up that link
+ * with any reset link, which went to the old address. False if the link was already used.
+ */
+export async function changeUserEmail(
+  db: D1Database,
+  token: { id: string; user_id: string; email: string },
+): Promise<boolean> {
+  const [updated] = await db.batch([
+    db
+      .prepare(
+        `UPDATE users SET email = ?, email_verified = 1, email_bounced_at = NULL
+         WHERE id = ?
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ? AND consumed_at IS NULL)`,
+      )
+      .bind(token.email, uuidToBytes(token.user_id), uuidToBytes(token.id)),
+    useAccountLinks(db, token),
+  ]);
+  return updated.meta.changes > 0;
+}
+
+/** Uses up every link that can take over the account, if `token`, one of them, is still unused. */
+function useAccountLinks(db: D1Database, token: { id: string; user_id: string }) {
+  return db
+    .prepare(
+      `UPDATE email_tokens SET consumed_at = ?1
+       WHERE user_id = ?2 AND purpose IN ('password_reset', 'email_change') AND consumed_at IS NULL
+         AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ?3 AND consumed_at IS NULL)`,
+    )
+    .bind(Date.now(), uuidToBytes(token.user_id), uuidToBytes(token.id));
 }
 
 /** Ends a user's tokens of one purpose. */
@@ -1624,19 +1705,23 @@ export async function createSessionRecord(
     refresh_token_hash: string;
     expires_at: number;
     created_at: number;
+    /** Creates no web session if this is no longer the user's password. */
+    password_hash?: string;
   },
 ) {
   if (input.session_type === 'web') {
     return db
       .prepare(
         `INSERT INTO user_sessions (refresh_token_hash, user_id, expires_at, created_at)
-         VALUES (?, ?, ?, ?)`,
+         SELECT ?1, ?2, ?3, ?4
+         WHERE ?5 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?5)`,
       )
       .bind(
         input.refresh_token_hash,
         uuidToBytes(input.user_id!),
         input.expires_at,
         input.created_at,
+        input.password_hash ?? null,
       )
       .run();
   }

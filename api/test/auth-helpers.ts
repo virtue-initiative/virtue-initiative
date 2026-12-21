@@ -1,3 +1,4 @@
+import { expect } from 'vitest';
 import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
 import { createEmailToken } from '../src/lib/db';
@@ -187,4 +188,60 @@ export async function snapshot(res: Response) {
     contentType: res.headers.get('content-type'),
     body: await res.text(),
   };
+}
+
+/**
+ * Sends `request` with `meanwhile` run just before the first statement matching `sql` is
+ * executed, which is how a second request lands in the middle of the first.
+ */
+export async function sendWithRequestInBetween(
+  request: Request,
+  sql: RegExp,
+  meanwhile: () => Promise<void>,
+) {
+  let pending: (() => Promise<void>) | null = meanwhile;
+  const originals = new WeakMap<object, { target: D1PreparedStatement; query: string }>();
+  const interrupt = async () => {
+    const run = pending;
+    pending = null;
+    await run?.();
+  };
+  const hooked = (statement: D1PreparedStatement, query: string): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
+      get(target, name) {
+        if (name === 'bind') {
+          return (...args: unknown[]) => hooked(target.bind(...args), query);
+        }
+        if (name === 'run' && sql.test(query)) {
+          return async () => {
+            await interrupt();
+            return target.run();
+          };
+        }
+        const value = Reflect.get(target, name);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    originals.set(proxy, { target: statement, query });
+    return proxy;
+  };
+  const db = new Proxy(env.DB, {
+    get(target, name) {
+      if (name === 'prepare') return (query: string) => hooked(target.prepare(query), query);
+      if (name === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          const plain = statements.map((statement) => originals.get(statement)!);
+          if (plain.some(({ query }) => sql.test(query))) await interrupt();
+          return target.batch(plain.map((statement) => statement.target));
+        };
+      }
+      const value = Reflect.get(target, name);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request, { ...env, DB: db }, ctx);
+  await waitOnExecutionContext(ctx);
+  expect(pending).toBeNull();
+  return res;
 }

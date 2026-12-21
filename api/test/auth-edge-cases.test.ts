@@ -10,6 +10,7 @@ import {
   xwingKeysFor,
   signupAndGetCookie,
   createDeviceForUser,
+  extractTokenFromDelivery,
   listEmailDeliveries,
   setWebsite,
   listWebsiteChecks,
@@ -23,10 +24,13 @@ import {
   login,
   loginCookie,
   signUp,
+  newPasswordMaterial,
+  postJson,
   postPasswordReset,
   requestPasswordResetToken,
   expireWebSessions,
   recordBounce,
+  sendWithRequestInBetween,
   snapshot,
 } from './auth-helpers';
 
@@ -566,6 +570,164 @@ describe('PATCH /user (API-020)', () => {
   const patch = (cookie: string, body: unknown) =>
     call('PATCH', '/user', { headers: cookieOnly(cookie), body });
 
+  const changeEmail = async (cookie: string, email: string, fields = {}) =>
+    patch(cookie, {
+      email,
+      current_password_auth: await passwordAuthFor('password123'),
+      ...fields,
+    });
+  const NEW_EMAIL = 'new@example.com';
+  const emailsTo = async (address: string) =>
+    (await listEmailDeliveries()).filter((d) => d.recipient_email === address);
+
+  it.each([
+    ['no password', undefined],
+    ['a wrong password', 'not-my-password'],
+  ])('refuses an email change with %s and changes nothing (API-020)', async (_name, password) => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    const before = (await listEmailDeliveries()).length;
+    const res = await patch(cookie, {
+      email: NEW_EMAIL,
+      name: 'Changed',
+      ...(password ? { current_password_auth: await passwordAuthFor(password) } : {}),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'incorrect_password' });
+    expect((await getUser(cookie)).body).toMatchObject({ email: EMAIL });
+    expect((await getUser(cookie)).body.name).not.toBe('Changed');
+    expect(await listEmailDeliveries()).toHaveLength(before);
+  });
+
+  it('needs no password when the email sent is the current one (API-020)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    expect((await patch(cookie, { email: ` ${EMAIL.toUpperCase()} `.trim() })).status).toBe(200);
+  });
+
+  it('tells the old address, the same whether or not the new one is in use (API-020)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    await signupAndGetCookie('taken@example.com');
+    for (const email of [NEW_EMAIL, 'taken@example.com']) {
+      expect((await changeEmail(cookie, email)).status).toBe(200);
+      const notice = (await emailsTo(EMAIL)).at(-1)!;
+      expect(notice.kind).toBe('email_change_requested');
+      expect(notice.text).toContain(email);
+      expect(notice.text).toContain('/forgot-password');
+    }
+  });
+
+  it.each(['reset', 'change'])(
+    'a password %s stops an email change asked for before it (API-014, API-050)',
+    async (how) => {
+      const { cookie } = await signupAndGetCookie(EMAIL);
+      const current_password_auth = await passwordAuthFor('password123');
+      await changeEmail(cookie, NEW_EMAIL);
+      const link = extractTokenFromDelivery((await emailsTo(NEW_EMAIL)).at(-1)!, 'token');
+      const material = await newPasswordMaterial(EMAIL, 'brand-new');
+      const done =
+        how === 'reset'
+          ? await call('POST', '/password-reset/finalize', {
+              body: { token: await requestPasswordResetToken(EMAIL), ...material },
+            })
+          : await call('POST', '/user/password', {
+              headers: cookieOnly(cookie),
+              body: { current_password_auth, ...material },
+            });
+      expect(done.status).toBe(204);
+      const res = await call('POST', '/email-verification/validate', { body: { token: link } });
+      expect(res.status).toBe(400);
+      expect((await login(EMAIL, 'brand-new')).status).toBe(204);
+    },
+  );
+
+  const request = (method: string, path: string, body: unknown, headers = {}) =>
+    new Request(`${BASE}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const resetPassword = async (token: string) =>
+    call('POST', '/password-reset/finalize', {
+      body: { token, ...(await newPasswordMaterial(EMAIL, 'brand-new')) },
+    });
+  const changeLink = async () =>
+    extractTokenFromDelivery((await emailsTo(NEW_EMAIL)).at(-1)!, 'token');
+
+  it('issues no link if the password is reset after it was checked (API-020)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    const reset = await requestPasswordResetToken(EMAIL);
+    const body = {
+      email: NEW_EMAIL,
+      current_password_auth: await passwordAuthFor('password123'),
+    };
+    const res = await sendWithRequestInBetween(
+      request('PATCH', '/user', body, cookieOnly(cookie)),
+      /INSERT INTO email_tokens/,
+      async () => expect((await resetPassword(reset)).status).toBe(204),
+    );
+    expect(res.status).toBe(403);
+    expect(await emailsTo(NEW_EMAIL)).toEqual([]);
+  });
+
+  it('a login starts no session if the password is reset after it was checked (API-016)', async () => {
+    await signupAndGetCookie(EMAIL);
+    const reset = await requestPasswordResetToken(EMAIL);
+    const body = { email: EMAIL, password_auth: await passwordAuthFor('password123') };
+    const res = await sendWithRequestInBetween(
+      request('POST', '/login', body),
+      /INSERT INTO user_sessions/,
+      async () => expect((await resetPassword(reset)).status).toBe(204),
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('does not change the email if the password is reset while the link is opened (API-017)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    await changeEmail(cookie, NEW_EMAIL);
+    const reset = await requestPasswordResetToken(EMAIL);
+    const res = await sendWithRequestInBetween(
+      request('POST', '/email-verification/validate', { token: await changeLink() }),
+      /UPDATE users SET email = /,
+      async () => expect((await resetPassword(reset)).status).toBe(204),
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect((await login(EMAIL, 'brand-new')).status).toBe(204);
+  });
+
+  it('an email change ends reset links sent to the old address (API-017)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    await changeEmail(cookie, NEW_EMAIL);
+    const change = await changeLink();
+    const reset = await requestPasswordResetToken(EMAIL);
+    const used = await call('POST', '/email-verification/validate', { body: { token: change } });
+    expect(used.status).toBe(200);
+    const res = await call('POST', '/password-reset/finalize', {
+      body: { token: reset, ...(await newPasswordMaterial(EMAIL, 'brand-new')) },
+    });
+    expect(res.status).toBe(400);
+    expect((await login(NEW_EMAIL)).status).toBe(204);
+  });
+
+  it('a password reset logs out every browser and keeps devices (API-014)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    const second = await loginCookie(EMAIL);
+    const { cookie: other } = await signupAndGetCookie('other@example.com');
+    const device = await createDeviceForUser(EMAIL);
+    const res = await call('POST', '/password-reset/finalize', {
+      body: {
+        token: await requestPasswordResetToken(EMAIL),
+        ...(await newPasswordMaterial(EMAIL, 'brand-new')),
+      },
+    });
+    expect(res.status).toBe(204);
+    expect((await getUser(cookie)).status).toBe(401);
+    expect((await getUser(second)).status).toBe(401);
+    expect((await getUser(other)).status).toBe(200);
+    const settings = await call('GET', '/d/device', { headers: bearer(device.refresh_token) });
+    expect(settings.status).toBe(200);
+  });
+
   it('answers a profile-only change with exactly { ok: true } (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const res = await patch(cookie, { name: 'New Name' });
@@ -747,11 +909,11 @@ describe('PATCH /user (API-020)', () => {
     expect((await login(EMAIL, 'attacker')).status).toBe(401);
   });
 
-  it('does not change the address, and sends the confirmation only to the new address, lowercased (API-020)', async () => {
+  it('does not change the address, and sends the link only to the new address, lowercased (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     const before = (await listEmailDeliveries()).length;
 
-    const res = await patch(cookie, { email: 'Moved@Example.COM' });
+    const res = await changeEmail(cookie, 'Moved@Example.COM');
     expect(await res.json()).toEqual({
       ok: true,
       email_verification_required: true,
@@ -761,17 +923,18 @@ describe('PATCH /user (API-020)', () => {
 
     const sent = (await listEmailDeliveries()).slice(before);
     expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([
+      ['email_change_requested', EMAIL],
       ['email_verification', 'moved@example.com'],
     ]);
   });
 
-  it('answers an address already in use exactly like a free one, and tells only the owner (API-020)', async () => {
+  it('answers an address already in use exactly like a free one, and tells its owner (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await signupAndGetCookie('owner@example.com');
     const before = (await listEmailDeliveries()).length;
 
-    const free = await patch(cookie, { email: 'free@example.com' });
-    const taken = await patch(cookie, { email: 'owner@example.com' });
+    const free = await changeEmail(cookie, 'free@example.com');
+    const taken = await changeEmail(cookie, 'owner@example.com');
     const freeBody = (await snapshot(free)).body.replace('free@example.com', 'X');
     const takenBody = (await snapshot(taken)).body.replace('owner@example.com', 'X');
     expect(taken.status).toBe(free.status);
@@ -779,7 +942,9 @@ describe('PATCH /user (API-020)', () => {
 
     const sent = (await listEmailDeliveries()).slice(before);
     expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([
+      ['email_change_requested', EMAIL],
       ['email_verification', 'free@example.com'],
+      ['email_change_requested', EMAIL],
       ['email_in_use_notice', 'owner@example.com'],
     ]);
   });
@@ -787,8 +952,7 @@ describe('PATCH /user (API-020)', () => {
   it('still updates the other fields when the new address is in use (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await signupAndGetCookie('owner@example.com');
-    const res = await patch(cookie, {
-      email: 'owner@example.com',
+    const res = await changeEmail(cookie, 'owner@example.com', {
       name: 'Still Updated',
       settings: { email_frequency: 'none' },
     });
@@ -800,12 +964,12 @@ describe('PATCH /user (API-020)', () => {
     });
   });
 
-  it('flags email_bounced and sends nothing when the new address has a permanent bounce (API-020)', async () => {
+  it('flags email_bounced and sends nothing there when the new address has a permanent bounce (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await recordBounce('bounced@example.com');
     const before = (await listEmailDeliveries()).length;
 
-    const res = await patch(cookie, { email: 'bounced@example.com' });
+    const res = await changeEmail(cookie, 'bounced@example.com');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       ok: true,
@@ -813,13 +977,16 @@ describe('PATCH /user (API-020)', () => {
       pending_email: 'bounced@example.com',
       email_bounced: true,
     });
-    expect(await listEmailDeliveries()).toHaveLength(before);
+    const sent = (await listEmailDeliveries()).slice(before);
+    expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([
+      ['email_change_requested', EMAIL],
+    ]);
   });
 
   it('does not set email_bounced for a temporary bounce (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await recordBounce('flaky@example.com', 'temporary');
-    const res = await patch(cookie, { email: 'flaky@example.com' });
+    const res = await changeEmail(cookie, 'flaky@example.com');
     expect(await res.json()).not.toHaveProperty('email_bounced');
   });
 

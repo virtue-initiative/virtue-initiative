@@ -53,7 +53,7 @@ export async function sendConfirmationEmail(
     user,
     'email_verification',
     EMAIL_CONFIRMATION_TTL_MS,
-    true,
+    { limited: true },
   );
   return token && sendVerificationEmail(c, user, token, 'email_verification');
 }

@@ -705,7 +705,10 @@ describe('POST /email-verification/validate (API-017)', () => {
     const res = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: to }),
+      body: JSON.stringify({
+        email: to,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
     });
     expect(res.status).toBe(200);
     return extractTokenFromDelivery(
@@ -890,11 +893,14 @@ describe('An unconfirmed account (API-077)', () => {
     );
   const invite = (cookie: string, email: string, replace_id?: string) =>
     postJson('/partner', { email, replace_id }, cookieOnly(cookie));
-  const changeUser = (cookie: string, fields: Record<string, unknown>) =>
+  const changeUser = async (cookie: string, fields: Record<string, unknown>) =>
     SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify(fields),
+      body: JSON.stringify({
+        ...fields,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
     });
   const ageTokens = (ms: number) =>
     env.DB.prepare('UPDATE email_tokens SET created_at = created_at - ?').bind(ms).run();

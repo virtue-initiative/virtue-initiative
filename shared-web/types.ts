@@ -239,6 +239,8 @@ export const dnsFilterDomainSchema = z
 export const updateUserSchema = z
   .object({
     email: z.email().optional(),
+    // API-020: needed to change the email.
+    current_password_auth: z.base64().optional(),
     name: z.string().min(1).optional(),
     settings: z
       .object({
