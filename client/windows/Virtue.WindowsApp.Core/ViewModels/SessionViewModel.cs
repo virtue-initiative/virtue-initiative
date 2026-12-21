@@ -41,6 +41,9 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private bool _hasLoadedStatus;
     private DeviceLinkPayload? _pendingLink;
     private string? _linkPage;
+    private string? _linkNote;
+    private bool _linkPaused;
+    private bool _linkCheckedByUser;
     /// <summary>How many sign-ins have gone through.</summary>
     private int _signIns;
     private TaskCompletionSource _askNow = new();
@@ -513,6 +516,20 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _pendingLink, value);
     }
 
+    /// <summary>What the last check found, shown under the code, or null (CLIENT-004).</summary>
+    public string? LinkNote
+    {
+        get => _linkNote;
+        private set => SetProperty(ref _linkNote, value);
+    }
+
+    /// <summary>Errors went on too long, so only the user's own checks ask (CORE-036).</summary>
+    public bool LinkPaused
+    {
+        get => _linkPaused;
+        private set => SetProperty(ref _linkPaused, value);
+    }
+
     /// <summary>What <see cref="TransitionMessage"/> says while a sign-in starts.</summary>
     public const string StartingSignIn = "Opening your browser...";
 
@@ -563,6 +580,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     /// <summary>Asks at once whether the link was approved, for when the user comes back to the app.</summary>
     public void CheckLinkNow() => _askNow.TrySetResult();
 
+    /// <summary>Check if approved: asks at once, and says so if the link is still waiting.</summary>
+    public void CheckLinkByUser()
+    {
+        _linkCheckedByUser = true;
+        CheckLinkNow();
+    }
+
     /// <summary>Stops waiting and returns to the signed-out view.</summary>
     public void CancelSignIn()
     {
@@ -573,10 +597,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private async Task WaitForApprovalAsync(DeviceLinkPayload link, string deviceName, string? server)
     {
         var interval = TimeSpan.FromSeconds(Math.Max(1, link.PollIntervalSeconds));
+        long? failingSinceMs = null;
+        LinkNote = null;
+        LinkPaused = false;
+        _linkCheckedByUser = false;
         while (true)
         {
             _askNow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await Task.WhenAny(_delay(interval), _askNow.Task);
+            await (LinkPaused ? _askNow.Task : Task.WhenAny(_delay(interval), _askNow.Task));
             if (PendingLink != link)
             {
                 return;
@@ -589,22 +617,37 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
             catch (Exception ex)
             {
-                var message = ex is CoreErrorException error
-                    ? DeviceLinkWait.EndMessage(error, _nowMs(), link.ExpiresAtMs)
-                    : ex.Message;
+                var now = _nowMs();
+                var (step, message) = DeviceLinkWait.Next(ex, now, link.ExpiresAtMs, failingSinceMs);
                 // Cancelled while asking: the user no longer waits for an answer.
                 if (PendingLink != link)
                 {
                     return;
                 }
-                if (message is null)
+                switch (step)
                 {
-                    continue;
+                    case DeviceLinkWait.Step.KeepWaiting:
+                        failingSinceMs = null;
+                        if (LinkPaused || _linkCheckedByUser)
+                        {
+                            LinkNote = _linkCheckedByUser ? DeviceLinkWait.NotApprovedMessage : null;
+                        }
+                        LinkPaused = false;
+                        _linkCheckedByUser = false;
+                        continue;
+                    case DeviceLinkWait.Step.Retry:
+                        failingSinceMs ??= now;
+                        continue;
+                    case DeviceLinkWait.Step.Pause:
+                        LinkPaused = true;
+                        LinkNote = message;
+                        _linkCheckedByUser = false;
+                        continue;
+                    default:
+                        PendingLink = null;
+                        ErrorText = message;
+                        return;
                 }
-
-                PendingLink = null;
-                ErrorText = message;
-                return;
             }
         }
 

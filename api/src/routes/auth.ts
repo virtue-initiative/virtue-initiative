@@ -21,6 +21,7 @@ import {
   findUserForPasswordChange,
   updateUser,
   consumeEmailToken,
+  deleteWebSessions,
 } from '../lib/db';
 import {
   renderEmailInUseTemplate,
@@ -852,6 +853,7 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
     xwing_pub_key: decoded.data.xwing_pub_key,
     encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
   });
+  await deleteWebSessions(c.env.DB, user.id);
   // API-014: the link was sent to this address.
   await confirmEmail(c, user.id, record.email);
   await consumeEmailToken(c.env.DB, record, Date.now());

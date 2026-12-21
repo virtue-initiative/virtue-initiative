@@ -43,6 +43,10 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var isSigningIn: Bool = false
     /// The link the user has to approve in the browser, while one waits.
     @Published private(set) var pendingLink: DeviceLink?
+    /// What the last check found, shown under the code (CLIENT-004).
+    @Published private(set) var linkNote: String?
+    /// Errors went on too long, so only the user's own checks ask (CORE-036).
+    @Published private(set) var linkPaused = false
     /// Fires once a sign-in succeeds, so the app can come to the front
     /// (CLIENT-004).
     let didSignIn = PassthroughSubject<Void, Never>()
@@ -89,6 +93,10 @@ final class MonitoringCoordinator: ObservableObject {
     private var linkDeviceName = ""
     private var linkServer: String?
     private var isAskingAboutLink = false
+    /// When the errors in a row began, for `LinkPoll`.
+    private var linkFailingSinceMs: Int64?
+    /// The user asked with Check if Approved and has had no answer yet.
+    private var linkCheckedByUser = false
     private var linkTimer: Timer?
     private var activeObserver: NSObjectProtocol?
     private var lastScreenRecordingCheck: Date?
@@ -226,7 +234,7 @@ final class MonitoringCoordinator: ObservableObject {
             linkTimer = Timer.scheduledTimer(
                 withTimeInterval: link.pollInterval, repeats: true
             ) { [weak self] _ in
-                Task { @MainActor in self?.askAboutLink() }
+                Task { @MainActor in self?.askAboutLinkUnlessPaused() }
             }
         }
     }
@@ -244,6 +252,16 @@ final class MonitoringCoordinator: ObservableObject {
         endLink()
     }
 
+    /// Check if Approved.
+    func checkLink() {
+        linkCheckedByUser = true
+        askAboutLink()
+    }
+
+    private func askAboutLinkUnlessPaused() {
+        if !linkPaused { askAboutLink() }
+    }
+
     /// Asks the core whether the link was approved, one ask at a time. Does
     /// the work off the main actor, like every call that touches the socket.
     private func askAboutLink() {
@@ -259,12 +277,24 @@ final class MonitoringCoordinator: ObservableObject {
                     deviceCode: link.deviceCode, deviceName: deviceName, server: server)
             }.value
             isAskingAboutLink = false
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             let decision = LinkPoll.decide(
-                reply, nowMs: Int64(Date().timeIntervalSince1970 * 1000),
-                expiresAtMs: link.expiresAtMs, cancelled: id != linkID)
+                reply, nowMs: nowMs, expiresAtMs: link.expiresAtMs,
+                failingSinceMs: linkFailingSinceMs, cancelled: id != linkID)
             switch decision {
             case .keepWaiting:
-                break
+                linkFailingSinceMs = nil
+                if linkPaused || linkCheckedByUser {
+                    linkNote = linkCheckedByUser ? LinkPoll.notApprovedMessage : nil
+                }
+                linkPaused = false
+                linkCheckedByUser = false
+            case .retry:
+                linkFailingSinceMs = linkFailingSinceMs ?? nowMs
+            case .pause(let message):
+                linkPaused = true
+                linkCheckedByUser = false
+                linkNote = message
             case .signedIn:
                 // Even after Cancel: the device is signed in, so no link is
                 // left to wait on.
@@ -295,6 +325,10 @@ final class MonitoringCoordinator: ObservableObject {
         linkID = UUID()
         linkPage = nil
         pendingLink = nil
+        linkNote = nil
+        linkPaused = false
+        linkFailingSinceMs = nil
+        linkCheckedByUser = false
         isSigningIn = false
     }
 

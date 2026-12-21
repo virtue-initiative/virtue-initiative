@@ -12,8 +12,13 @@ class DeviceLinkTest {
 
     private fun failed(code: String, message: String = "message") = LinkAnswer.Failed(code, message)
 
-    private fun step(answer: LinkAnswer, now: Long = 1_000L, cancelled: Boolean = false) =
-        DeviceLink.nextStep(answer, now, expires, cancelled)
+    private fun step(
+        answer: LinkAnswer,
+        now: Long = 1_000L,
+        failingSince: Long? = null,
+        expiresAt: Long = expires,
+        cancelled: Boolean = false,
+    ) = DeviceLink.nextStep(answer, now, expiresAt, failingSince, cancelled)
 
     // CLIENT-004: a pending link keeps waiting.
     @Test
@@ -30,15 +35,24 @@ class DeviceLinkTest {
         assertEquals("The sign-in code expired. Start again.", DeviceLink.EXPIRED_MESSAGE)
     }
 
-    // CLIENT-004: an expired link and any other error end the wait with the core's message.
+    // CLIENT-004: an expired link ends the wait with the core's message.
     @Test
-    fun otherErrorsEndWithTheCoresMessage() {
+    fun anExpiredLinkEndsWithTheCoresMessage() {
         assertEquals(
             LinkStep.End("The sign-in code expired. Start again."),
             step(failed("link_expired", "The sign-in code expired. Start again.")),
         )
-        assertEquals(LinkStep.End("Server error."), step(failed("server_error", "Server error.")))
-        assertEquals(LinkStep.End("Not running."), step(failed("not_running", "Not running.")))
+    }
+
+    // CORE-036: any other error is asked through for two minutes, then waits for the user.
+    @Test
+    fun otherErrorsAreRetriedForTwoMinutes() {
+        val down = failed("internal_error", "Server error.")
+        val late = 1_000_000L
+        assertEquals(LinkStep.Retry, step(down))
+        assertEquals(LinkStep.Retry, step(down, now = 120_004, failingSince = 5, expiresAt = late))
+        assertEquals(LinkStep.Pause("Server error."), step(down, now = 120_005, failingSince = 5, expiresAt = late))
+        assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(down, now = expires))
     }
 
     @Test

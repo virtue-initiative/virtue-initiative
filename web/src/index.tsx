@@ -19,11 +19,13 @@ import { Partners } from './pages/Partners/index';
 import { Passwords } from './pages/Passwords/index';
 import { Logs } from './pages/Logs/index';
 import { Report } from './pages/Report/index';
-import { Auth } from './pages/Auth/index';
+import { Auth, sameSitePath } from './pages/Auth/index';
 import { InviteAccept } from './pages/InviteAccept/index';
 import { Settings } from './pages/Settings/index';
 import { Admin } from './pages/Admin/index';
 import { VerifyEmail } from './pages/VerifyEmail/index';
+import { AlreadySignedIn } from './pages/AlreadySignedIn/index';
+import { deviceCodeInPath } from './utils/device-link';
 import { LinkDevice } from './pages/LinkDevice/index';
 import { ConfirmEmailReminder } from './components/ConfirmEmail';
 import { NotFound } from './pages/_404';
@@ -105,6 +107,12 @@ function RedirectToDashboard() {
   return <div class="splash">Loading…</div>;
 }
 
+/** WEB-005: signing up is for signed-out users, unless a device sent them to make an account. */
+function SignedInSignup() {
+  const to = sameSitePath(new URLSearchParams(window.location.search).get('to'));
+  return deviceCodeInPath(to) ? <AlreadySignedIn to={to} /> : <RedirectToDashboard />;
+}
+
 function AppShell() {
   const api = useAPIContext();
   const authenticated = api !== null;
@@ -132,7 +140,7 @@ function AppShell() {
             <GlobalEmailActionHandler />
             <Router>
               <Route path="/login" component={RedirectToDashboard} />
-              <Route path="/signup" component={RedirectToDashboard} />
+              <Route path="/signup" component={SignedInSignup} />
               <Route path="/forgot-password" component={RedirectToDashboard} />
               <Route path="/" component={Devices} />
               <Route path="/partners" component={Partners} />

@@ -49,7 +49,8 @@ A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` a
 
 - After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`. It MUST use `to` exactly as the query gives it, and only when it is a path on this site (a single leading `/`); any other `to` MUST be treated as `/`.
 - Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`.
-- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`.
+- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`, except as follows.
+- A signed-in user who opens `/signup` with a device link in `to` (WEB-076) came from **Create account** on a device. The app MUST NOT redirect them. It MUST name the account that is signed in, and offer to log out and create an account, which MUST keep `to`, or to go to `to` and sign in the device to the current account.
 
 > OPEN: the redirect for signed-in users also swallows emailed sign-up links (`/signup?signup_token=…`) and reset links (`/forgot-password?token=…`), with no message — should those links instead say that another account is signed in?
 

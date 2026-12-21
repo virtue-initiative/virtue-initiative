@@ -341,13 +341,20 @@ fn login(
     println!();
     println!("Waiting for you to finish in the browser...");
 
-    let end_of_input = watch_for_end_of_input();
+    let input = watch_input();
     let pause = Duration::from_secs(link.poll_interval_seconds.max(1));
     let device_id = wait_for_approval(
         link.expires_at_ms,
-        || match end_of_input.recv_timeout(pause) {
-            Ok(()) => Err(anyhow::anyhow!("Login cancelled.")),
-            Err(_) => Ok(now_ms()),
+        |paused| {
+            let typed = if paused {
+                input.recv().ok()
+            } else {
+                input.recv_timeout(pause).ok()
+            };
+            match typed {
+                Some(Input::End) => Err(anyhow::anyhow!("Login cancelled.")),
+                Some(Input::Enter) | None => Ok(now_ms()),
+            }
         },
         || {
             let finish = Request::FinishLink {
@@ -357,6 +364,15 @@ fn login(
                 app_transaction_id: None,
             };
             request(&paths, finish)
+        },
+        |message| {
+            // With no terminal, nobody can press Enter.
+            if !io::stdin().is_terminal() {
+                anyhow::bail!("{message}");
+            }
+            println!("{}", style::warn(message));
+            println!("Press Enter to check if approved.");
+            Ok(())
         },
     )?;
     let status = load_service_status(&paths);
@@ -425,14 +441,21 @@ fn open_in_browser(url: &str) {
     }
 }
 
-/// Sends once when the user presses Ctrl+D (CLIENT-004). Ctrl+C needs no help:
+enum Input {
+    Enter,
+    End,
+}
+
+/// Sends each Enter, and Ctrl+D as the end (CLIENT-004). Ctrl+C needs no help:
 /// it ends the process. Piped input ends at once, so only a terminal counts.
-fn watch_for_end_of_input() -> mpsc::Receiver<()> {
-    let (ended, receiver) = mpsc::channel();
+fn watch_input() -> mpsc::Receiver<Input> {
+    let (typed, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         if io::stdin().is_terminal() {
-            while io::stdin().read_line(&mut String::new()).unwrap_or(0) > 0 {}
-            let _ = ended.send(());
+            while io::stdin().read_line(&mut String::new()).unwrap_or(0) > 0 {
+                let _ = typed.send(Input::Enter);
+            }
+            let _ = typed.send(Input::End);
         } else {
             // Keeps the channel open, so `recv_timeout` still waits.
             loop {
@@ -445,22 +468,40 @@ fn watch_for_end_of_input() -> mpsc::Receiver<()> {
 
 const LINK_EXPIRED: &str = "The sign-in code expired. Start again.";
 
-/// Asks `finish` for the result until it is something other than waiting, and
-/// returns the new device's id (CORE-036). `pause` waits before each question
-/// and returns the time, or an error to give up.
+/// How long errors in a row are asked through before login stops asking by itself.
+const FAILING_LIMIT_MS: i64 = 120_000;
+
+/// Asks `finish` for the result until the device is signed in or the link ends,
+/// and returns the new device's id (CORE-036). `pause` waits before each
+/// question and returns the time, or an error to give up. Once errors have gone
+/// on too long, `stuck` gets the message, and `pause` gets true: it waits for
+/// the user.
 fn wait_for_approval(
     expires_at_ms: i64,
-    mut pause: impl FnMut() -> Result<i64>,
+    mut pause: impl FnMut(bool) -> Result<i64>,
     mut finish: impl FnMut() -> Reply,
+    mut stuck: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
+    let mut failing_since = None;
+    let mut paused = false;
     loop {
-        let now_ms = pause()?;
+        let now_ms = pause(paused)?;
         match finish() {
             Reply::LoggedIn { device_id } => return Ok(device_id),
-            Reply::Error(error) if error.code == "link_pending" => {}
-            Reply::Error(error) if error.is(ErrorCode::CannotReachServer) => {
+            Reply::Error(error) if error.code == "link_pending" => {
+                failing_since = None;
+                paused = false;
+            }
+            Reply::Error(error) if error.code != "link_expired" => {
                 if now_ms >= expires_at_ms {
                     anyhow::bail!(LINK_EXPIRED);
+                }
+                if error.is(ErrorCode::CannotReachServer) {
+                    failing_since = None;
+                    paused = false;
+                } else if now_ms - *failing_since.get_or_insert(now_ms) >= FAILING_LIMIT_MS {
+                    paused = true;
+                    stuck(&error.message)?;
                 }
             }
             reply => {
@@ -1778,11 +1819,12 @@ mod tests {
         let mut now = 0;
         let result = super::wait_for_approval(
             10,
-            || {
+            |_| {
                 now += 1;
                 Ok(now)
             },
             || replies.next().expect("asked again after the last reply"),
+            |_| panic!("must not get stuck"),
         );
         (result.map_err(|err| err.to_string()), now)
     }
@@ -1817,13 +1859,48 @@ mod tests {
         );
     }
 
+    // CORE-036: other errors are asked through for two minutes. Then login says
+    // so and waits for the user, until an answer that is not an error (CLIENT-004).
+    #[test]
+    fn login_waits_for_the_user_after_two_minutes_of_errors() {
+        let mut replies = vec![
+            error("internal_error"),
+            error("internal_error"),
+            error("internal_error"),
+            error("internal_error"),
+            error("link_pending"),
+            Reply::LoggedIn {
+                device_id: "dev_0123".into(),
+            },
+        ]
+        .into_iter();
+        let (mut now, mut pauses, mut messages) = (0, Vec::new(), Vec::new());
+        let result = super::wait_for_approval(
+            i64::MAX,
+            |paused| {
+                pauses.push(paused);
+                now += 60_000;
+                Ok(now)
+            },
+            || replies.next().unwrap(),
+            |message| {
+                messages.push(message.to_owned());
+                Ok(())
+            },
+        );
+        assert_eq!(result.unwrap(), "dev_0123");
+        assert_eq!(pauses, [false, false, false, true, true, false]);
+        assert_eq!(messages, ["internal_error.", "internal_error."]);
+    }
+
     // CLIENT-004: giving up stops the wait without another question.
     #[test]
     fn login_stops_when_the_user_gives_up() {
         let result = super::wait_for_approval(
             10,
-            || Err(anyhow::anyhow!("Login cancelled.")),
+            |_| Err(anyhow::anyhow!("Login cancelled.")),
             || panic!("must not ask"),
+            |_| panic!("must not get stuck"),
         );
         assert_eq!(result.unwrap_err().to_string(), "Login cancelled.");
     }

@@ -23,10 +23,15 @@ final class DeviceLinkTests: XCTestCase {
         .error(code: code, message: message, details: nil)
     }
 
-    private func decide(_ reply: CoreReply, now: Int64 = 0, cancelled: Bool = false)
+    private func decide(
+        _ reply: CoreReply, now: Int64 = 0, failingSince: Int64? = nil, expires: Int64 = 1_000,
+        cancelled: Bool = false
+    )
         -> LinkPoll.Decision
     {
-        LinkPoll.decide(reply, nowMs: now, expiresAtMs: 1_000, cancelled: cancelled)
+        LinkPoll.decide(
+            reply, nowMs: now, expiresAtMs: expires, failingSinceMs: failingSince,
+            cancelled: cancelled)
     }
 
     func testTheEnterAddressHasNoScheme() {
@@ -82,14 +87,23 @@ final class DeviceLinkTests: XCTestCase {
             decide(error("link_expired", "Expired.")), .end(message: "Expired."))
     }
 
-    func testAnyOtherErrorEndsWithItsMessage() {
+    // CORE-036: any other error is asked through for two minutes, then waits
+    // for the user.
+    func testAnyOtherErrorIsRetriedForTwoMinutes() {
+        let down = error("internal_error", "Server error.")
+        XCTAssertEqual(decide(down, expires: 1_000_000), .retry)
+        XCTAssertEqual(decide(down, now: 120_004, failingSince: 5, expires: 1_000_000), .retry)
         XCTAssertEqual(
-            decide(error("not_running", "Not running.")), .end(message: "Not running."))
-        XCTAssertEqual(decide(error("failed", " ")), .end(message: CoreReply.failedMessage))
+            decide(down, now: 120_005, failingSince: 5, expires: 1_000_000),
+            .pause(message: "Server error."))
+        XCTAssertEqual(
+            decide(.ack, now: 120_005, failingSince: 5, expires: 1_000_000),
+            .pause(message: CoreReply.failedMessage))
     }
 
-    func testAnUnexpectedReplyEnds() {
-        XCTAssertEqual(decide(.ack), .end(message: CoreReply.failedMessage))
+    func testAnyOtherErrorEndsOnceTheLinkHasExpired() {
+        XCTAssertEqual(
+            decide(error("internal_error"), now: 1_000), .end(message: LinkPoll.expiredMessage))
     }
 
     // CLIENT-004: Cancel ends quietly, but a sign-in that went through while

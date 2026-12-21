@@ -573,6 +573,11 @@ export async function changeUserPassword(
   return true;
 }
 
+/** Logs the user out of every browser. Device sessions are kept. */
+export async function deleteWebSessions(db: D1Database, userId: string) {
+  await db.prepare('DELETE FROM user_sessions WHERE user_id = ?').bind(uuidToBytes(userId)).run();
+}
+
 /** Does nothing if the device exists, which is a link's second request overtaking its first. */
 export async function createDevice(
   db: D1Database,

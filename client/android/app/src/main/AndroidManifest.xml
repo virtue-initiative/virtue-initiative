@@ -24,7 +24,8 @@
 
     <!-- Android 11+ package visibility: without this, `resolveActivity` for the
          Status Details "Open log file" action can't see installed text viewers
-         and reports none. -->
+         and reports none. The last entry lets `CustomTabsClient` find a
+         browser that can show the sign-in page in a Custom Tab (CLIENT-004). -->
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -33,6 +34,9 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
     </queries>
 

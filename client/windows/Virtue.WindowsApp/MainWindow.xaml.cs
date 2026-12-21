@@ -145,6 +145,7 @@ public sealed partial class MainWindow : Window
     private readonly StackPanel _linkPanel = new();
     private readonly TextBlock _linkCode = new();
     private readonly TextBlock _linkElsewhere = new();
+    private readonly TextBlock _linkNote = CreateSignInError();
     private readonly Button _copyCodeButton = CreateSecondaryButton("Copy code");
     private string? _ringKey;
 
@@ -547,10 +548,16 @@ public sealed partial class MainWindow : Window
         openAgain.Click += (_, _) => ViewModel.OpenLinkPage();
         _linkPanel.Children.Add(openAgain);
 
+        var check = CreateSecondaryButton("Check if approved");
+        check.HorizontalAlignment = HorizontalAlignment.Stretch;
+        check.Click += (_, _) => ViewModel.CheckLinkByUser();
+        _linkPanel.Children.Add(check);
+
         var cancel = CreateSecondaryButton("Cancel");
         cancel.HorizontalAlignment = HorizontalAlignment.Stretch;
         cancel.Click += (_, _) => ViewModel.CancelSignIn();
         _linkPanel.Children.Add(cancel);
+        _linkPanel.Children.Add(_linkNote);
         return _linkPanel;
     }
 
@@ -1081,6 +1088,9 @@ public sealed partial class MainWindow : Window
             _linkElsewhere.Text =
                 $"Or enter this code at {SessionViewModel.ShortAddress(link.EnterUrl)} on another device where you are signed in.";
         }
+        _linkNote.Text = ViewModel.LinkNote ?? string.Empty;
+        _linkNote.Visibility = VisibleIf(ViewModel.LinkNote is not null);
+        _linkNote.Foreground = ViewModel.LinkPaused ? BadBrush : TextMutedBrush;
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();

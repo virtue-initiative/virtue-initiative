@@ -451,7 +451,7 @@ The server MUST respond **HTTP 400** if the token is invalid or not found. It MU
 
 The server MUST update the user with the new information, mark the email as confirmed, since the link was sent to it, and return **HTTP 204**.
 
-A reset MUST NOT remove the account's devices, partnerships or sessions, whether or not the email was confirmed before it.
+A reset MUST end every web session of the account, since whoever holds one may not be the person who reads mail at its address: someone else can have made the account before its email was confirmed (API-077). It MUST NOT remove the account's devices or partnerships, or end its device sessions, whether or not the email was confirmed before it.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 

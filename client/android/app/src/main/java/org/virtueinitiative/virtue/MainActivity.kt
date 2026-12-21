@@ -97,6 +97,15 @@ private class LinkAttempt(
     val openedUrl: String,
 ) {
     @Volatile var cancelled = false
+
+    /** What the last check found, shown under the code (CLIENT-004). */
+    var note: String? = null
+
+    /** Errors went on too long, so only the user's own checks ask (CORE-036). */
+    var paused = false
+
+    /** The user asked with "Check if approved" and has had no answer yet. */
+    var checkedByUser = false
 }
 
 class MainActivity : AppCompatActivity() {
@@ -695,7 +704,16 @@ class MainActivity : AppCompatActivity() {
             lastHomeKey = null
             refreshUi()
         }.topMargin(24))
+        content.addView(tonalButton(getString(R.string.btn_check_approved)) {
+            attempt.checkedByUser = true
+            Session.pollNow.trySend(Unit)
+        }.topMargin(12))
         content.addView(tonalButton(getString(R.string.dialog_cancel)) { cancelSignIn() }.topMargin(12))
+        attempt.note?.let {
+            content.addView(text(it, 14f, if (attempt.paused) R.color.bad else R.color.ink_3).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }.topMargin(12))
+        }
         Session.linkNotice?.let { content.addView(text(it, 14f, R.color.bad).topMargin(12)) }
     }
 
@@ -1577,8 +1595,10 @@ class MainActivity : AppCompatActivity() {
  */
 private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
     var step: LinkStep = LinkStep.KeepWaiting
-    while (step == LinkStep.KeepWaiting) {
-        withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+    var failingSinceMs: Long? = null
+    while (step !is LinkStep.SignedIn && step !is LinkStep.End) {
+        if (attempt.paused) Session.pollNow.receive()
+        else withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
         if (attempt.cancelled) break
         // Without the service nothing runs the loop, so the request could only fail. The setup
         // guide shows meanwhile, and the wait goes on once the service is back.
@@ -1592,10 +1612,29 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
             NativeBridge.finishLink(attempt.link, attempt.deviceName, attempt.server)
         }
         Session.pollNow.tryReceive()
+        val now = System.currentTimeMillis()
         step = DeviceLink.nextStep(
-            DeviceLink.answerOf(reply), System.currentTimeMillis(), attempt.link.expiresAtMs, attempt.cancelled
+            DeviceLink.answerOf(reply), now, attempt.link.expiresAtMs, failingSinceMs, attempt.cancelled
         )
-        if (step is LinkStep.End) Session.loginError = step.message
+        val shown = attempt.note to attempt.paused
+        when (step) {
+            is LinkStep.KeepWaiting -> {
+                failingSinceMs = null
+                if (attempt.checkedByUser) attempt.note = app.getString(R.string.link_not_approved)
+                else if (attempt.paused) attempt.note = null
+                attempt.paused = false
+                attempt.checkedByUser = false
+            }
+            is LinkStep.Retry -> failingSinceMs = failingSinceMs ?: now
+            is LinkStep.Pause -> {
+                attempt.paused = true
+                attempt.checkedByUser = false
+                attempt.note = step.message
+            }
+            is LinkStep.End -> Session.loginError = step.message
+            is LinkStep.SignedIn -> {}
+        }
+        if (Session.attempt === attempt && shown != attempt.note to attempt.paused) Session.activity?.showSignedOut()
     }
     if (Session.attempt === attempt) Session.attempt = null
     if (step == LinkStep.SignedIn) {

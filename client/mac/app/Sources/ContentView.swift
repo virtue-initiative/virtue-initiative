@@ -414,10 +414,14 @@ private struct SignInForm: View {
 
     var body: some View {
         if let link = coordinator.pendingLink {
-            DeviceLinkWaitingView(link) {
+            DeviceLinkWaitingView(
+                link, note: coordinator.linkNote, isError: coordinator.linkPaused
+            ) {
                 VStack(spacing: 10) {
                     Button("Open Browser Again", action: coordinator.openLinkPage)
                         .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    Button("Check if Approved", action: coordinator.checkLink)
+                        .buttonStyle(VirtueButtonStyle(large: true))
                     Button("Cancel", action: coordinator.cancelSignIn)
                         .buttonStyle(VirtueButtonStyle(large: true))
                 }

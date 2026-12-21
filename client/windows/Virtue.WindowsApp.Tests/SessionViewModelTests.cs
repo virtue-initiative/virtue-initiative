@@ -281,6 +281,36 @@ public sealed class SessionViewModelTests
         Assert.Equal("The sign-in code expired. Start again.", expired.ErrorText);
     }
 
+    // CORE-036: other errors are asked through for two minutes. Then only the user's check asks (CLIENT-004).
+    [Fact]
+    public async Task SignInAsync_StopsAskingByItselfAfterTwoMinutesOfErrors()
+    {
+        var down = new CoreErrorException("internal_error", "Server error.", null);
+        var now = 0L;
+        var fakeClient = new FakeRustInteropClient { FinishErrors = new([down, down, down, Pending()]) };
+        // Holds the wait after the last error, so that the test can see each state.
+        var hold = new TaskCompletionSource();
+        var viewModel = new SessionViewModel(
+            fakeClient,
+            "0.0.5.1234",
+            _ => fakeClient.FinishErrors.Count > 0 ? Task.CompletedTask : hold.Task,
+            () => (now += 60_000) - 60_000);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.LinkPaused);
+        Assert.Equal("Server error.", viewModel.LinkNote);
+        Assert.NotNull(viewModel.PendingLink);
+        Assert.Single(fakeClient.FinishErrors);
+
+        viewModel.CheckLinkByUser();
+        await UntilAsync(() => !viewModel.LinkPaused);
+        Assert.Equal("Not approved yet. Finish in your browser, then check again.", viewModel.LinkNote);
+
+        viewModel.CheckLinkByUser();
+        await signIn.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(viewModel.LoggedIn);
+    }
+
     // CLIENT-040: an unconfirmed email shows the reminder while signed in, and only then.
     [Theory]
     [InlineData(true, true, "Confirm your email. Open the link we sent to ada@example.org.")]
