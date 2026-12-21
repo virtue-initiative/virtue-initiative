@@ -1002,6 +1002,22 @@ describe('PATCH /user (API-020)', () => {
     ]);
   });
 
+  it('answers the same for a bounced address with an account as for one without (API-020)', async () => {
+    const { cookie } = await signupAndGetCookie(EMAIL);
+    await signupAndGetCookie('taken@example.com');
+    const answers = [];
+    for (const email of ['taken@example.com', 'free@example.com']) {
+      await recordBounce(email);
+      const res = await changeEmail(cookie, email);
+      expect(res.status).toBe(200);
+      const { pending_email, ...rest } = (await res.json()) as Record<string, unknown>;
+      expect(pending_email).toBe(email);
+      answers.push(rest);
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]).toHaveProperty('email_bounced', true);
+  });
+
   it('does not set email_bounced for a temporary bounce (API-020)', async () => {
     const { cookie } = await signupAndGetCookie(EMAIL);
     await recordBounce('flaky@example.com', 'temporary');

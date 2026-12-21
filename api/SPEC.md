@@ -655,7 +655,7 @@ The server MUST return this response shape.
 }
 ```
 
-The server MUST set `email_bounced` when the `email_change` email was not sent because the new email has a permanent bounce (see API-056).
+The server MUST set `email_bounced` when the email to the new address was not sent because it has a permanent bounce (see API-056). It MUST do so whether or not the address is in use, so that the answer does not tell the requester which.
 
 ### API-021 `DELETE /user?confirm_email=[email]`
 
