@@ -501,7 +501,10 @@ describe('Auth routes', () => {
     const updateEmailRes = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: 'carol-new@example.com' }),
+      body: JSON.stringify({
+        email: 'carol-new@example.com',
+        current_password_auth: await passwordAuthFor('pw'),
+      }),
     });
     expect(updateEmailRes.status).toBe(200);
     expect(await updateEmailRes.json()).toEqual({
@@ -544,12 +547,9 @@ describe('Auth routes', () => {
 
     const deliveries = await listEmailDeliveries();
     expect(deliveries.filter((delivery) => delivery.kind === 'email_verification')).toHaveLength(2);
-    expect(deliveries[deliveries.length - 1]).toMatchObject({
-      kind: 'email_verification',
-      recipient_email: 'carol-new@example.com',
-      status: 'sent',
-    });
-    const latestMetadata = JSON.parse(deliveries[deliveries.length - 1]!.metadata) as {
+    const link = deliveries.findLast((delivery) => delivery.kind === 'email_verification')!;
+    expect(link).toMatchObject({ recipient_email: 'carol-new@example.com', status: 'sent' });
+    const latestMetadata = JSON.parse(link.metadata) as {
       verifyUrl: string;
     };
     expect(new URL(latestMetadata.verifyUrl).pathname).toBe('/verify-email');
@@ -566,7 +566,10 @@ describe('Auth routes', () => {
     const patchRes = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: 'owner@example.com' }),
+      body: JSON.stringify({
+        email: 'owner@example.com',
+        current_password_auth: await passwordAuthFor('pw'),
+      }),
     });
     expect(patchRes.status).toBe(200);
     expect(await patchRes.json()).toEqual({
@@ -601,7 +604,10 @@ describe('Auth routes', () => {
     const updateEmailRes = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: 'verifyme-new@example.com' }),
+      body: JSON.stringify({
+        email: 'verifyme-new@example.com',
+        current_password_auth: await passwordAuthFor('pw'),
+      }),
     });
     expect(updateEmailRes.status).toBe(200);
     expect(await updateEmailRes.json()).toMatchObject({
@@ -618,7 +624,9 @@ describe('Auth routes', () => {
       email_verified: true,
     });
 
-    const latestDelivery = (await listEmailDeliveries()).at(-1);
+    const latestDelivery = (await listEmailDeliveries()).findLast(
+      (delivery) => delivery.kind === 'email_verification',
+    );
     const emailChangeToken = latestDelivery
       ? extractTokenFromDelivery(latestDelivery, 'token')
       : null;
