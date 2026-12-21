@@ -77,18 +77,17 @@ public enum LinkPoll {
     public static let notApprovedMessage =
         "Not approved yet. Finish in your browser, then check again."
 
-    /// How long errors in a row are asked through before the app stops asking
-    /// by itself.
-    static let failingLimitMs: Int64 = 120_000
+    public static let stoppedMessage =
+        "When you have finished in your browser, select \"Check if approved\"."
+
+    /// How long the app asks by itself, so that one left open does not keep
+    /// calling the server.
+    public static let autoAskSeconds: TimeInterval = 120
 
     public enum Decision: Equatable {
-        /// Ask again after the poll interval. Nothing is failing.
-        case keepWaiting
-        /// An error that may pass: ask again after the poll interval.
-        case retry
-        /// Errors have gone on too long: show `message`, and ask again only
-        /// when the user does.
-        case pause(message: String)
+        /// Not signed in yet, or an error that may pass. `problem` is the
+        /// error's message, or nil if the link is only waiting.
+        case keepWaiting(problem: String?)
         /// The device is signed in. Refresh the status.
         case signedIn
         /// Stop asking and return to the signed-out view. `message` is shown
@@ -97,30 +96,22 @@ public enum LinkPoll {
     }
 
     /// `reply` is the answer to `FinishLink`, `nowMs` the time it came back
-    /// `failingSinceMs` when the errors in a row began, nil if the last answer
-    /// was not one, and `cancelled` whether the user cancelled while it was in flight. A
+    /// and `cancelled` whether the user cancelled while it was in flight. A
     /// `LoggedIn` always counts, even after Cancel, because the device is
     /// signed in then.
     public static func decide(
-        _ reply: CoreReply, nowMs: Int64, expiresAtMs: Int64, failingSinceMs: Int64? = nil,
-        cancelled: Bool = false
+        _ reply: CoreReply, nowMs: Int64, expiresAtMs: Int64, cancelled: Bool = false
     ) -> Decision {
         if case .loggedIn = reply { return .signedIn }
         if cancelled { return .end(message: nil) }
         switch reply.errorCode {
         case "link_pending":
-            return .keepWaiting
-        case "cannot_reach_server":
-            // The network may come back before the code runs out.
-            return nowMs < expiresAtMs ? .keepWaiting : .end(message: expiredMessage)
+            return .keepWaiting(problem: nil)
         case "link_expired":
             return .end(message: reply.errorMessage)
         default:
             if nowMs >= expiresAtMs { return .end(message: expiredMessage) }
-            guard let failingSinceMs, nowMs - failingSinceMs >= failingLimitMs else {
-                return .retry
-            }
-            return .pause(message: reply.errorMessage ?? CoreReply.failedMessage)
+            return .keepWaiting(problem: reply.errorMessage ?? CoreReply.failedMessage)
         }
     }
 }

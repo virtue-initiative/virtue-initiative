@@ -12,26 +12,24 @@ class DeviceLinkTest {
 
     private fun failed(code: String, message: String = "message") = LinkAnswer.Failed(code, message)
 
-    private fun step(
-        answer: LinkAnswer,
-        now: Long = 1_000L,
-        failingSince: Long? = null,
-        expiresAt: Long = expires,
-        cancelled: Boolean = false,
-    ) = DeviceLink.nextStep(answer, now, expiresAt, failingSince, cancelled)
+    private fun step(answer: LinkAnswer, now: Long = 1_000L, cancelled: Boolean = false) =
+        DeviceLink.nextStep(answer, now, expires, cancelled)
 
     // CLIENT-004: a pending link keeps waiting.
     @Test
     fun linkPendingKeepsWaiting() {
-        assertEquals(LinkStep.KeepWaiting, step(failed("link_pending")))
-        assertEquals(LinkStep.KeepWaiting, step(failed("link_pending"), now = expires + 1))
+        assertEquals(LinkStep.KeepWaiting(null), step(failed("link_pending")))
+        assertEquals(LinkStep.KeepWaiting(null), step(failed("link_pending"), now = expires + 1))
     }
 
-    // CORE-036: an unreachable server is waited out until the link expires.
+    // CLIENT-004: no other error ends the wait before the link has expired.
     @Test
-    fun unreachableServerKeepsWaitingUntilTheLinkExpires() {
-        assertEquals(LinkStep.KeepWaiting, step(failed("cannot_reach_server"), now = expires - 1))
-        assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(failed("cannot_reach_server"), now = expires))
+    fun otherErrorsKeepWaitingUntilTheLinkExpires() {
+        for (code in listOf("cannot_reach_server", "internal_error")) {
+            val down = failed(code, "Server error.")
+            assertEquals(LinkStep.KeepWaiting("Server error."), step(down, now = expires - 1))
+            assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(down, now = expires))
+        }
         assertEquals("The sign-in code expired. Start again.", DeviceLink.EXPIRED_MESSAGE)
     }
 
@@ -42,17 +40,6 @@ class DeviceLinkTest {
             LinkStep.End("The sign-in code expired. Start again."),
             step(failed("link_expired", "The sign-in code expired. Start again.")),
         )
-    }
-
-    // CORE-036: any other error is asked through for two minutes, then waits for the user.
-    @Test
-    fun otherErrorsAreRetriedForTwoMinutes() {
-        val down = failed("internal_error", "Server error.")
-        val late = 1_000_000L
-        assertEquals(LinkStep.Retry, step(down))
-        assertEquals(LinkStep.Retry, step(down, now = 120_004, failingSince = 5, expiresAt = late))
-        assertEquals(LinkStep.Pause("Server error."), step(down, now = 120_005, failingSince = 5, expiresAt = late))
-        assertEquals(LinkStep.End(DeviceLink.EXPIRED_MESSAGE), step(down, now = expires))
     }
 
     @Test

@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
@@ -101,8 +102,8 @@ private class LinkAttempt(
     /** What the last check found, shown under the code (CLIENT-004). */
     var note: String? = null
 
-    /** Errors went on too long, so only the user's own checks ask (CORE-036). */
-    var paused = false
+    /** Whether [note] is an error. */
+    var noteIsError = false
 
     /** The user asked with "Check if approved" and has had no answer yet. */
     var checkedByUser = false
@@ -710,7 +711,7 @@ class MainActivity : AppCompatActivity() {
         }.topMargin(12))
         content.addView(tonalButton(getString(R.string.dialog_cancel)) { cancelSignIn() }.topMargin(12))
         attempt.note?.let {
-            content.addView(text(it, 14f, if (attempt.paused) R.color.bad else R.color.ink_3).apply {
+            content.addView(text(it, 14f, if (attempt.noteIsError) R.color.bad else R.color.ink_3).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }.topMargin(12))
         }
@@ -1590,15 +1591,27 @@ class MainActivity : AppCompatActivity() {
 }
 
 /**
- * Asks for the result every poll interval, or at once when the user comes
- * back, one request at a time, until the link ends (CORE-036).
+ * Asks for the result every poll interval for the first two minutes, and when
+ * the user comes back or checks, one request at a time, until the link ends
+ * (CORE-036).
  */
 private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
-    var step: LinkStep = LinkStep.KeepWaiting
-    var failingSinceMs: Long? = null
-    while (step !is LinkStep.SignedIn && step !is LinkStep.End) {
-        if (attempt.paused) Session.pollNow.receive()
-        else withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+    var step: LinkStep = LinkStep.KeepWaiting(null)
+    var problem: String? = null
+    var asksByItself = true
+    val stopAt = SystemClock.elapsedRealtime() + DeviceLink.AUTO_ASK_MS
+    fun show(note: String, isError: Boolean) {
+        attempt.note = note
+        attempt.noteIsError = isError
+        if (Session.attempt === attempt) Session.activity?.showSignedOut()
+    }
+    while (step is LinkStep.KeepWaiting) {
+        if (asksByItself && SystemClock.elapsedRealtime() >= stopAt) {
+            asksByItself = false
+            show(problem ?: app.getString(R.string.link_stopped_asking), problem != null)
+        }
+        if (asksByItself) withTimeoutOrNull(attempt.link.pollIntervalMs) { Session.pollNow.receive() }
+        else Session.pollNow.receive()
         if (attempt.cancelled) break
         // Without the service nothing runs the loop, so the request could only fail. The setup
         // guide shows meanwhile, and the wait goes on once the service is back.
@@ -1612,29 +1625,17 @@ private suspend fun waitForApproval(app: Context, attempt: LinkAttempt) {
             NativeBridge.finishLink(attempt.link, attempt.deviceName, attempt.server)
         }
         Session.pollNow.tryReceive()
-        val now = System.currentTimeMillis()
         step = DeviceLink.nextStep(
-            DeviceLink.answerOf(reply), now, attempt.link.expiresAtMs, failingSinceMs, attempt.cancelled
+            DeviceLink.answerOf(reply), System.currentTimeMillis(), attempt.link.expiresAtMs, attempt.cancelled
         )
-        val shown = attempt.note to attempt.paused
-        when (step) {
-            is LinkStep.KeepWaiting -> {
-                failingSinceMs = null
-                if (attempt.checkedByUser) attempt.note = app.getString(R.string.link_not_approved)
-                else if (attempt.paused) attempt.note = null
-                attempt.paused = false
+        if (step is LinkStep.End) Session.loginError = step.message
+        if (step is LinkStep.KeepWaiting) {
+            problem = step.problem
+            if (attempt.checkedByUser) {
                 attempt.checkedByUser = false
+                show(problem ?: app.getString(R.string.link_not_approved), problem != null)
             }
-            is LinkStep.Retry -> failingSinceMs = failingSinceMs ?: now
-            is LinkStep.Pause -> {
-                attempt.paused = true
-                attempt.checkedByUser = false
-                attempt.note = step.message
-            }
-            is LinkStep.End -> Session.loginError = step.message
-            is LinkStep.SignedIn -> {}
         }
-        if (Session.attempt === attempt && shown != attempt.note to attempt.paused) Session.activity?.showSignedOut()
     }
     if (Session.attempt === attempt) Session.attempt = null
     if (step == LinkStep.SignedIn) {

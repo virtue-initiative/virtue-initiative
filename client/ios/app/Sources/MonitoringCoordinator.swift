@@ -99,8 +99,8 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var pendingLink: DeviceLink?
     /// What the last check found, shown under the code (CLIENT-004).
     @Published private(set) var linkNote: String?
-    /// Errors went on too long, so only the user's own checks ask (CORE-036).
-    @Published private(set) var linkPaused = false
+    /// Whether `linkNote` is an error.
+    @Published private(set) var linkNoteIsError = false
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
@@ -142,8 +142,10 @@ final class MonitoringCoordinator: ObservableObject {
     private var linkServer: String?
     private var linkAppTransactionID: String?
     private var isAskingAboutLink = false
-    /// When the errors in a row began, for `LinkPoll`.
-    private var linkFailingSinceMs: Int64?
+    /// When to stop asking without the user (CORE-036).
+    private var linkAutoAskUntil = Date.distantPast
+    /// The last answer's error, or nil if it was not one.
+    private var linkProblem: String?
     /// The user asked with Check if Approved and has had no answer yet.
     private var linkCheckedByUser = false
     private var linkTimer: Timer?
@@ -266,10 +268,11 @@ final class MonitoringCoordinator: ObservableObject {
             pendingLink = link
             statusMessage = "Waiting for sign-in approval"
             openLinkPage()
+            linkAutoAskUntil = Date().addingTimeInterval(LinkPoll.autoAskSeconds)
             linkTimer = Timer.scheduledTimer(
                 withTimeInterval: link.pollInterval, repeats: true
             ) { [weak self] _ in
-                self?.askAboutLinkUnlessPaused()
+                self?.askAboutLinkOrStop()
             }
         }
     }
@@ -311,8 +314,17 @@ final class MonitoringCoordinator: ObservableObject {
         askAboutLink()
     }
 
-    private func askAboutLinkUnlessPaused() {
-        if !linkPaused { askAboutLink() }
+    /// Every poll interval: asks, or stops the timer once the app has asked
+    /// by itself for long enough. The code stays on screen.
+    private func askAboutLinkOrStop() {
+        if Date() < linkAutoAskUntil {
+            askAboutLink()
+        } else {
+            linkTimer?.invalidate()
+            linkTimer = nil
+            linkNote = linkProblem ?? LinkPoll.stoppedMessage
+            linkNoteIsError = linkProblem != nil
+        }
     }
 
     /// Asks the core whether the link was approved, one ask at a time, off
@@ -333,24 +345,17 @@ final class MonitoringCoordinator: ObservableObject {
                     appTransactionID: appTransactionID)
             }.value
             isAskingAboutLink = false
-            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
             let decision = LinkPoll.decide(
-                reply, nowMs: nowMs, expiresAtMs: link.expiresAtMs,
-                failingSinceMs: linkFailingSinceMs, cancelled: id != linkID)
+                reply, nowMs: Int64(Date().timeIntervalSince1970 * 1000),
+                expiresAtMs: link.expiresAtMs, cancelled: id != linkID)
             switch decision {
-            case .keepWaiting:
-                linkFailingSinceMs = nil
-                if linkPaused || linkCheckedByUser {
-                    linkNote = linkCheckedByUser ? LinkPoll.notApprovedMessage : nil
+            case .keepWaiting(let problem):
+                linkProblem = problem
+                if linkCheckedByUser {
+                    linkNote = problem ?? LinkPoll.notApprovedMessage
+                    linkNoteIsError = problem != nil
+                    linkCheckedByUser = false
                 }
-                linkPaused = false
-                linkCheckedByUser = false
-            case .retry:
-                linkFailingSinceMs = linkFailingSinceMs ?? nowMs
-            case .pause(let message):
-                linkPaused = true
-                linkCheckedByUser = false
-                linkNote = message
             case .signedIn:
                 // Even after Cancel: the device is signed in, so no link is
                 // left to wait on.
@@ -384,8 +389,8 @@ final class MonitoringCoordinator: ObservableObject {
         linkPage = nil
         pendingLink = nil
         linkNote = nil
-        linkPaused = false
-        linkFailingSinceMs = nil
+        linkNoteIsError = false
+        linkProblem = nil
         linkCheckedByUser = false
         isSigningIn = false
         webSession?.cancel()

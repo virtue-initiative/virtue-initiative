@@ -195,7 +195,7 @@ private struct SignInForm: View {
     var body: some View {
         if let link = coordinator.pendingLink {
             DeviceLinkWaitingView(
-                link, note: coordinator.linkNote, isError: coordinator.linkPaused
+                link, note: coordinator.linkNote, isError: coordinator.linkNoteIsError
             ) {
                 VStack(spacing: 10) {
                     Button("Open Browser Again", action: coordinator.openLinkPage)

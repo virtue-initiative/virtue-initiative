@@ -344,9 +344,10 @@ fn login(
     let input = watch_input();
     let pause = Duration::from_secs(link.poll_interval_seconds.max(1));
     let device_id = wait_for_approval(
+        now_ms(),
         link.expires_at_ms,
-        |paused| {
-            let typed = if paused {
+        |for_user| {
+            let typed = if for_user {
                 input.recv().ok()
             } else {
                 input.recv_timeout(pause).ok()
@@ -371,7 +372,7 @@ fn login(
                 anyhow::bail!("{message}");
             }
             println!("{}", style::warn(message));
-            println!("Press Enter to check if approved.");
+            println!("When you have finished in your browser, press Enter to check again.");
             Ok(())
         },
     )?;
@@ -468,46 +469,41 @@ fn watch_input() -> mpsc::Receiver<Input> {
 
 const LINK_EXPIRED: &str = "The sign-in code expired. Start again.";
 
-/// How long errors in a row are asked through before login stops asking by itself.
-const FAILING_LIMIT_MS: i64 = 120_000;
+/// How long login asks by itself, so that one left open does not keep calling
+/// the server.
+const AUTO_ASK_MS: i64 = 120_000;
 
 /// Asks `finish` for the result until the device is signed in or the link ends,
 /// and returns the new device's id (CORE-036). `pause` waits before each
-/// question and returns the time, or an error to give up. Once errors have gone
-/// on too long, `stuck` gets the message, and `pause` gets true: it waits for
-/// the user.
+/// question and returns the time, or an error to give up. After two minutes it
+/// gets true and waits for the user, and `not_yet` is told what each answer was.
 fn wait_for_approval(
+    started_at_ms: i64,
     expires_at_ms: i64,
     mut pause: impl FnMut(bool) -> Result<i64>,
     mut finish: impl FnMut() -> Reply,
-    mut stuck: impl FnMut(&str) -> Result<()>,
+    mut not_yet: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
-    let mut failing_since = None;
-    let mut paused = false;
+    let mut for_user = false;
     loop {
-        let now_ms = pause(paused)?;
-        match finish() {
+        let now_ms = pause(for_user)?;
+        let answer = match finish() {
             Reply::LoggedIn { device_id } => return Ok(device_id),
-            Reply::Error(error) if error.code == "link_pending" => {
-                failing_since = None;
-                paused = false;
-            }
+            Reply::Error(error) if error.code == "link_pending" => "Not approved yet.".to_owned(),
             Reply::Error(error) if error.code != "link_expired" => {
                 if now_ms >= expires_at_ms {
                     anyhow::bail!(LINK_EXPIRED);
                 }
-                if error.is(ErrorCode::CannotReachServer) {
-                    failing_since = None;
-                    paused = false;
-                } else if now_ms - *failing_since.get_or_insert(now_ms) >= FAILING_LIMIT_MS {
-                    paused = true;
-                    stuck(&error.message)?;
-                }
+                error.message
             }
             reply => {
                 reply_or_error(reply, "login")?;
                 anyhow::bail!("unexpected reply to login");
             }
+        };
+        for_user = for_user || now_ms - started_at_ms >= AUTO_ASK_MS;
+        if for_user {
+            not_yet(&answer)?;
         }
     }
 }
@@ -1812,95 +1808,91 @@ mod tests {
         })
     }
 
-    /// Waits on a link that expires at 10 and gets `replies` in order, one
-    /// each time `pause` counts up. Returns the result and how many were asked for.
-    fn wait_on(replies: Vec<Reply>) -> (Result<String, String>, i64) {
+    /// Waits on a link that expires after 30 minutes and gets `replies` in
+    /// order, three seconds apart. Returns the result, how many it asked for
+    /// before it left the asking to the user, and what it then said.
+    fn wait_on(replies: Vec<Reply>) -> (Result<String, String>, usize, Vec<String>) {
         let mut replies = replies.into_iter();
-        let mut now = 0;
+        let (mut now, mut by_itself, mut said) = (0, 0, Vec::new());
         let result = super::wait_for_approval(
-            10,
-            |_| {
-                now += 1;
+            0,
+            1_800_000,
+            |for_user| {
+                if for_user {
+                    now += 600_000;
+                } else {
+                    now += 3_000;
+                    by_itself += 1;
+                }
                 Ok(now)
             },
             || replies.next().expect("asked again after the last reply"),
-            |_| panic!("must not get stuck"),
+            |answer| {
+                said.push(answer.to_owned());
+                Ok(())
+            },
         );
-        (result.map_err(|err| err.to_string()), now)
+        (result.map_err(|err| err.to_string()), by_itself, said)
     }
 
-    // CORE-036: login keeps asking while the link is pending or the server is
-    // out of reach, and stops at any other reply.
+    fn approved() -> Reply {
+        Reply::LoggedIn {
+            device_id: "dev_0123".into(),
+        }
+    }
+
+    // CORE-036, CLIENT-004: login keeps asking whatever the answer is, and
+    // stops when the link has expired.
     #[test]
     fn login_waits_until_the_link_is_approved() {
-        let approved = || Reply::LoggedIn {
-            device_id: "dev_0123".into(),
-        };
-        let (result, asked) = wait_on(vec![
+        let (result, asked, _) = wait_on(vec![
             error("link_pending"),
             error("cannot_reach_server"),
-            error("link_pending"),
+            error("internal_error"),
             approved(),
         ]);
         assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 4));
 
-        let (result, asked) = wait_on(vec![error("link_pending"), error("link_expired")]);
+        let (result, asked, _) = wait_on(vec![error("link_pending"), error("link_expired")]);
         assert_eq!((result, asked), (Err("link_expired.".into()), 2));
     }
 
-    // CORE-036, CLIENT-004: a server that stays out of reach is given up on
-    // when the code expires.
+    // CORE-036: whatever the answers, login asks by itself for two minutes at
+    // most, and then once each time the user does (CLIENT-004).
     #[test]
-    fn login_stops_at_the_links_end_when_the_server_is_out_of_reach() {
-        let (result, asked) = wait_on((0..20).map(|_| error("cannot_reach_server")).collect());
-        assert_eq!(
-            (result, asked),
-            (Err("The sign-in code expired. Start again.".into()), 10)
-        );
+    fn login_leaves_the_asking_to_the_user_after_two_minutes() {
+        for (code, message) in [
+            ("link_pending", "Not approved yet."),
+            ("cannot_reach_server", "cannot_reach_server."),
+            ("internal_error", "internal_error."),
+        ] {
+            let mut replies: Vec<_> = (0..41).map(|_| error(code)).collect();
+            replies.push(approved());
+            let (result, asked, said) = wait_on(replies);
+            assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 40), "{code}");
+            assert_eq!(said, [message, message]);
+        }
     }
 
-    // CORE-036: other errors are asked through for two minutes. Then login says
-    // so and waits for the user, until an answer that is not an error (CLIENT-004).
+    // CLIENT-004: a server that still fails once the code has expired ends it.
     #[test]
-    fn login_waits_for_the_user_after_two_minutes_of_errors() {
-        let mut replies = vec![
-            error("internal_error"),
-            error("internal_error"),
-            error("internal_error"),
-            error("internal_error"),
-            error("link_pending"),
-            Reply::LoggedIn {
-                device_id: "dev_0123".into(),
-            },
-        ]
-        .into_iter();
-        let (mut now, mut pauses, mut messages) = (0, Vec::new(), Vec::new());
-        let result = super::wait_for_approval(
-            i64::MAX,
-            |paused| {
-                pauses.push(paused);
-                now += 60_000;
-                Ok(now)
-            },
-            || replies.next().unwrap(),
-            |message| {
-                messages.push(message.to_owned());
-                Ok(())
-            },
+    fn login_ends_with_an_error_after_the_link_expires() {
+        let (result, asked, _) = wait_on((0..43).map(|_| error("cannot_reach_server")).collect());
+        assert_eq!(
+            (result, asked),
+            (Err("The sign-in code expired. Start again.".into()), 40)
         );
-        assert_eq!(result.unwrap(), "dev_0123");
-        assert_eq!(pauses, [false, false, false, true, true, false]);
-        assert_eq!(messages, ["internal_error.", "internal_error."]);
     }
 
     // CLIENT-004: giving up stops the wait without another question.
     #[test]
     fn login_stops_when_the_user_gives_up() {
         let result = super::wait_for_approval(
+            0,
             10,
             |_| Err(anyhow::anyhow!("Login cancelled.")),
             || panic!("must not ask"),
-            |_| panic!("must not get stuck"),
+            |_| panic!("must not say anything"),
         );
         assert_eq!(result.unwrap_err().to_string(), "Login cancelled.");
     }

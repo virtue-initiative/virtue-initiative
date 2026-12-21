@@ -1090,7 +1090,7 @@ public sealed partial class MainWindow : Window
         }
         _linkNote.Text = ViewModel.LinkNote ?? string.Empty;
         _linkNote.Visibility = VisibleIf(ViewModel.LinkNote is not null);
-        _linkNote.Foreground = ViewModel.LinkPaused ? BadBrush : TextMutedBrush;
+        _linkNote.Foreground = ViewModel.LinkNoteIsError ? BadBrush : TextMutedBrush;
         _statusPanel.Visibility = VisibleIf(!signedOut);
 
         var kind = HomeKind();

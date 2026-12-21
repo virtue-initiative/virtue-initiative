@@ -42,7 +42,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private DeviceLinkPayload? _pendingLink;
     private string? _linkPage;
     private string? _linkNote;
-    private bool _linkPaused;
+    private bool _linkNoteIsError;
     private bool _linkCheckedByUser;
     /// <summary>How many sign-ins have gone through.</summary>
     private int _signIns;
@@ -523,11 +523,11 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         private set => SetProperty(ref _linkNote, value);
     }
 
-    /// <summary>Errors went on too long, so only the user's own checks ask (CORE-036).</summary>
-    public bool LinkPaused
+    /// <summary>Whether <see cref="LinkNote"/> is an error.</summary>
+    public bool LinkNoteIsError
     {
-        get => _linkPaused;
-        private set => SetProperty(ref _linkPaused, value);
+        get => _linkNoteIsError;
+        private set => SetProperty(ref _linkNoteIsError, value);
     }
 
     /// <summary>What <see cref="TransitionMessage"/> says while a sign-in starts.</summary>
@@ -597,14 +597,22 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private async Task WaitForApprovalAsync(DeviceLinkPayload link, string deviceName, string? server)
     {
         var interval = TimeSpan.FromSeconds(Math.Max(1, link.PollIntervalSeconds));
-        long? failingSinceMs = null;
+        var stopAskingAtMs = _nowMs() + DeviceLinkWait.AutoAskMs;
+        var asksByItself = true;
+        string? problem = null;
         LinkNote = null;
-        LinkPaused = false;
+        LinkNoteIsError = false;
         _linkCheckedByUser = false;
         while (true)
         {
             _askNow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await (LinkPaused ? _askNow.Task : Task.WhenAny(_delay(interval), _askNow.Task));
+            if (asksByItself && _nowMs() >= stopAskingAtMs)
+            {
+                asksByItself = false;
+                LinkNoteIsError = problem is not null;
+                LinkNote = problem ?? DeviceLinkWait.StoppedMessage;
+            }
+            await (asksByItself ? Task.WhenAny(_delay(interval), _askNow.Task) : _askNow.Task);
             if (PendingLink != link)
             {
                 return;
@@ -617,36 +625,25 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
             catch (Exception ex)
             {
-                var now = _nowMs();
-                var (step, message) = DeviceLinkWait.Next(ex, now, link.ExpiresAtMs, failingSinceMs);
+                var message = DeviceLinkWait.EndMessage(ex, _nowMs(), link.ExpiresAtMs);
                 // Cancelled while asking: the user no longer waits for an answer.
                 if (PendingLink != link)
                 {
                     return;
                 }
-                switch (step)
+                if (message is not null)
                 {
-                    case DeviceLinkWait.Step.KeepWaiting:
-                        failingSinceMs = null;
-                        if (LinkPaused || _linkCheckedByUser)
-                        {
-                            LinkNote = _linkCheckedByUser ? DeviceLinkWait.NotApprovedMessage : null;
-                        }
-                        LinkPaused = false;
-                        _linkCheckedByUser = false;
-                        continue;
-                    case DeviceLinkWait.Step.Retry:
-                        failingSinceMs ??= now;
-                        continue;
-                    case DeviceLinkWait.Step.Pause:
-                        LinkPaused = true;
-                        LinkNote = message;
-                        _linkCheckedByUser = false;
-                        continue;
-                    default:
-                        PendingLink = null;
-                        ErrorText = message;
-                        return;
+                    PendingLink = null;
+                    ErrorText = message;
+                    return;
+                }
+
+                problem = DeviceLinkWait.Problem(ex);
+                if (_linkCheckedByUser)
+                {
+                    _linkCheckedByUser = false;
+                    LinkNoteIsError = problem is not null;
+                    LinkNote = problem ?? DeviceLinkWait.NotApprovedMessage;
                 }
             }
         }
