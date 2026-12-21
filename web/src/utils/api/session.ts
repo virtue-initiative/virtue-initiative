@@ -256,8 +256,8 @@ export class Session {
   }
 
   /**
-   * WEB-030, API-010: makes an account with a new passkey and no password. If the account can't
-   * be made for certain, tells the browser to forget the passkey it just made.
+   * WEB-030, API-010: makes an account with a new passkey and no password. If the server
+   * refuses it, tells the browser to forget the passkey it just made.
    */
   static async fromPasskeySignup(
     proof: SignupProof,
