@@ -16,12 +16,14 @@ import hashStub from './routes/hash-stub';
 import lockedPasswords from './routes/locked-password';
 import newsletter from './routes/newsletter';
 import partners from './routes/partners';
+import passkeys from './routes/passkeys';
 import { snapshotAnalytics } from './lib/analytics';
 import { isApiVersionGone, stripApiVersion } from './lib/api-version';
 import { stripApiBasePath } from './lib/base-path';
 import {
   pruneExpiredBatches,
   pruneExpiredDeviceLinks,
+  pruneExpiredPasskeyChallenges,
   pruneExpiredDeviceSessions,
   pruneExpiredEmailTokens,
   pruneExpiredLockedPasswords,
@@ -87,6 +89,7 @@ app.route('/', partners);
 app.route('/', emailWebhooks);
 app.route('/', appStore);
 app.route('/', newsletter);
+app.route('/passkey', passkeys);
 app.route('/device', devices);
 app.route('/locked-password', lockedPasswords);
 app.route('/data', data);
@@ -160,6 +163,7 @@ export default {
         ctx.waitUntil(pruneExpiredUserSessions(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredDeviceSessions(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredDeviceLinks(env, controller.scheduledTime));
+        ctx.waitUntil(pruneExpiredPasskeyChallenges(env, controller.scheduledTime));
         ctx.waitUntil(pruneExpiredLockedPasswords(env, controller.scheduledTime));
         break;
       default:

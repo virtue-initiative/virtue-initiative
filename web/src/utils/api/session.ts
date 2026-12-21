@@ -9,8 +9,24 @@ import {
   importUserPrivateKey,
   privateKeyMatchesPublicKey,
 } from './crypto';
+import { createPasskey, forgetPasskey, PasskeyWithoutPrf, usePasskey } from '../passkey';
+import type {
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser';
 
 const WRAPPING_KEY_STORAGE = 'virtue_wrapping_key';
+// WEB-004: after a passkey sign-in, which passkey's copy of the private keys the saved key opens.
+const PASSKEY_STORAGE = 'virtue_passkey_credential';
+
+function savePasskeyCredential(credentialId: string | null): void {
+  if (credentialId) localStorage.setItem(PASSKEY_STORAGE, credentialId);
+  else localStorage.removeItem(PASSKEY_STORAGE);
+}
+
+function loadPasskeyCredential(): string | null {
+  return localStorage.getItem(PASSKEY_STORAGE);
+}
 
 async function saveWrappingKey(wk: CryptoKey): Promise<void> {
   const raw = await crypto.subtle.exportKey('raw', wk);
@@ -51,6 +67,7 @@ async function claimCache(userId: string): Promise<void> {
 
 function clearWrappingKey(): void {
   localStorage.removeItem(WRAPPING_KEY_STORAGE);
+  localStorage.removeItem(PASSKEY_STORAGE);
 }
 
 /** A new key pair of `suite`, the private key encrypted under `wrappingKey` (API-002). */
@@ -118,9 +135,20 @@ export type SignupProof =
 
 type PrivateKeys = { privateKey: CryptoKey | null; xwingPrivateKey: CryptoKey | null };
 
+/** The account's private keys, as stored for the password or for one passkey (API-002). */
+type KeyCopy = { encrypted_priv_key?: string; encrypted_xwing_priv_key?: string };
+
+/** WEB-004: the copy the saved key opens: a passkey's, after a passkey sign-in, else the password's. */
+function keyCopyFor(user: User, passkeyCredentialId: string | null): KeyCopy {
+  if (!passkeyCredentialId) return user;
+  return user.passkeys.find((p) => p.credential_id === passkeyCredentialId) ?? {};
+}
+
 export class Session {
   userId: string;
   wrappingKey: CryptoKey;
+  /** The passkey this browser signed in with, whose copy of the keys `wrappingKey` opens. */
+  passkeyCredentialId: string | null = null;
   /** The X25519 private key. */
   privateKey: CryptoKey | null;
   xwingPrivateKey: CryptoKey | null;
@@ -169,6 +197,7 @@ export class Session {
       ...xwing.fields,
     });
     await saveWrappingKey(wrappingKey);
+    savePasskeyCredential(null);
     const user = await api.getUser();
     const keys = await decryptStoredPrivateKeys(user, wrappingKey);
     await claimCache(user.id);
@@ -185,8 +214,79 @@ export class Session {
     const { wrappingKey, keys, fields } = await newAccountMaterial(password);
     const res = await api.signup({ ...proof, ...fields, ...profile });
     await saveWrappingKey(wrappingKey);
+    savePasskeyCredential(null);
     await claimCache(res.user.id);
     const session = new Session(res.user.id, wrappingKey, keys);
+    session.installUnauthorizedHandler();
+    return session;
+  }
+
+  /**
+   * WEB-029, API-016: signs in with a passkey, with no email. Throws PasskeyWithoutPrf, before
+   * signing in, when the passkey can't unlock the account's keys.
+   */
+  static async fromPasskeyLogin(): Promise<Session> {
+    const options = await api.passkeyChallenge<PublicKeyCredentialRequestOptionsJSON>({
+      purpose: 'login',
+    });
+    const used = await usePasskey(options);
+    if (!used.wrappingKey) throw new PasskeyWithoutPrf(used.credentialId);
+    await api.login({
+      passkey: { credential: used.credential },
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    await saveWrappingKey(used.wrappingKey);
+    savePasskeyCredential(used.credentialId);
+    const user = await api.getUser();
+    const keys = await decryptStoredPrivateKeys(user, used.wrappingKey, used.credentialId);
+    await claimCache(user.id);
+    const session = new Session(user.id, used.wrappingKey, keys, user);
+    session.passkeyCredentialId = used.credentialId;
+    session.installUnauthorizedHandler();
+    return session;
+  }
+
+  /**
+   * WEB-030, API-010: makes an account with a new passkey and no password. If the account can't
+   * be made, tells the browser to forget the passkey it just made.
+   */
+  static async fromPasskeySignup(
+    proof: SignupProof,
+    email: string,
+    profile: { name?: string; newsletter_opt_in?: true; timezone: string },
+  ): Promise<Session> {
+    const options = await api.passkeyChallenge<PublicKeyCredentialCreationOptionsJSON>({
+      purpose: 'signup',
+      email,
+      ...(profile.name ? { name: profile.name } : {}),
+    });
+    const created = await createPasskey(options).catch(async (err: unknown) => {
+      if (err instanceof PasskeyWithoutPrf) await forgetPasskey(options.rp.id!, err.credentialId);
+      throw err;
+    });
+    const keys = await newAccountKeys(created.wrappingKey);
+    let res;
+    try {
+      res = await api.signup({
+        ...proof,
+        pub_key: keys.fields.pub_key,
+        xwing_pub_key: keys.fields.xwing_pub_key,
+        passkey: {
+          credential: created.credential,
+          encrypted_priv_key: keys.fields.encrypted_priv_key,
+          encrypted_xwing_priv_key: keys.fields.encrypted_xwing_priv_key,
+        },
+        ...profile,
+      });
+    } catch (err) {
+      await forgetPasskey(created.rpId, created.credentialId);
+      throw err;
+    }
+    await saveWrappingKey(created.wrappingKey);
+    savePasskeyCredential(created.credentialId);
+    await claimCache(res.user.id);
+    const session = new Session(res.user.id, created.wrappingKey, keys);
+    session.passkeyCredentialId = created.credentialId;
     session.installUnauthorizedHandler();
     return session;
   }
@@ -200,9 +300,11 @@ export class Session {
     } catch {
       return null;
     }
-    const keys = await decryptStoredPrivateKeys(user, wrappingKey);
+    const passkeyCredentialId = loadPasskeyCredential();
+    const keys = await decryptStoredPrivateKeys(user, wrappingKey, passkeyCredentialId);
     await claimCache(user.id);
     const session = new Session(user.id, wrappingKey, keys, user);
+    session.passkeyCredentialId = passkeyCredentialId;
     session.installUnauthorizedHandler();
     return session;
   }
@@ -278,9 +380,112 @@ export class Session {
     });
 
     await saveWrappingKey(next.wrappingKey);
+    savePasskeyCredential(null);
     this.wrappingKey = next.wrappingKey;
+    this.passkeyCredentialId = null;
     this.privateKey = privateKey;
     this.xwingPrivateKey = xwing?.key ?? null;
+  }
+
+  /**
+   * The raw private keys, opened from the copy this session's key opens (WEB-004), each checked
+   * against its public key on the account.
+   */
+  private async rawPrivateKeys(user: User) {
+    const copy = keyCopyFor(user, this.passkeyCredentialId);
+    if (!copy.encrypted_priv_key || !user.pub_key) {
+      throw new Error('Your encryption key could not be opened in this browser. Log in again.');
+    }
+    const open = async (encrypted: string, publicKey: string, suite: KeySuite) => {
+      const raw = await decryptBatch(this.wrappingKey, Uint8Array.fromBase64(encrypted)).catch(
+        () => {
+          throw new Error(KEY_MISMATCH);
+        },
+      );
+      await checkedPrivateKey(raw, publicKey, suite);
+      return raw;
+    };
+    return {
+      x25519: await open(copy.encrypted_priv_key, user.pub_key, 'x25519'),
+      xwing:
+        user.xwing_pub_key && copy.encrypted_xwing_priv_key
+          ? await open(copy.encrypted_xwing_priv_key, user.xwing_pub_key, 'xwing')
+          : null,
+    };
+  }
+
+  /** API-050, API-085: one of the account's passkeys, answering a new `reauth` challenge. */
+  private static async passkeyCheck() {
+    const options = await api.passkeyChallenge<PublicKeyCredentialRequestOptionsJSON>({
+      purpose: 'reauth',
+    });
+    const used = await usePasskey(options);
+    return { passkey_check: { credential: used.credential } };
+  }
+
+  /**
+   * WEB-078, API-085: adds a passkey, after the current password or, for an account with none,
+   * one of its passkeys. Its copy of the private keys is the ones this session holds.
+   */
+  async addPasskey(proof: { email: string; currentPassword: string } | { passkey: true }) {
+    const user = await api.getUser();
+    const raw = await this.rawPrivateKeys(user);
+    let presence:
+      { current_password_auth: string } | Awaited<ReturnType<typeof Session.passkeyCheck>>;
+    if ('passkey' in proof) {
+      presence = await Session.passkeyCheck();
+    } else {
+      const material = await api.getLoginMaterial(proof.email);
+      const current = await derivePasswordMaterial(
+        proof.currentPassword,
+        Uint8Array.fromBase64(material.password_salt!),
+        material.params,
+      );
+      presence = { current_password_auth: current.passwordAuth.toBase64() };
+    }
+
+    const options = await api.passkeyChallenge<PublicKeyCredentialCreationOptionsJSON>({
+      purpose: 'add',
+    });
+    const created = await createPasskey(options).catch(async (err: unknown) => {
+      if (err instanceof PasskeyWithoutPrf) await forgetPasskey(options.rp.id!, err.credentialId);
+      throw err;
+    });
+    const seal = async (bytes: Uint8Array) =>
+      (await encryptData(created.wrappingKey, bytes)).toBase64();
+    try {
+      return await api.addPasskey({
+        credential: created.credential,
+        encrypted_priv_key: await seal(raw.x25519),
+        ...(raw.xwing ? { encrypted_xwing_priv_key: await seal(raw.xwing) } : {}),
+        ...presence,
+      });
+    } catch (err) {
+      await forgetPasskey(created.rpId, created.credentialId);
+      throw err;
+    }
+  }
+
+  /**
+   * WEB-061, API-050: gives an account with no password one, after one of its passkeys. The
+   * private keys are re-encrypted under the new password; the passkeys keep their copies.
+   */
+  async addPassword(newPassword: string) {
+    const user = await api.getUser();
+    const raw = await this.rawPrivateKeys(user);
+    const check = await Session.passkeyCheck();
+    const params = await api.getCurrentHashParams();
+    const passwordSalt = generateRandomKeyBytes(params.salt_length);
+    const next = await derivePasswordMaterial(newPassword, passwordSalt, params);
+    const seal = async (bytes: Uint8Array) =>
+      (await encryptData(next.wrappingKey, bytes)).toBase64();
+    await api.changePassword({
+      ...check,
+      password_auth: next.passwordAuth.toBase64(),
+      password_salt: passwordSalt.toBase64(),
+      encrypted_priv_key: await seal(raw.x25519),
+      ...(raw.xwing ? { encrypted_xwing_priv_key: await seal(raw.xwing) } : {}),
+    });
   }
 
   private async invalidate(): Promise<void> {
@@ -313,7 +518,12 @@ async function checkedPrivateKey(
   return privateKey;
 }
 
-async function decryptStoredPrivateKeys(user: User, wrappingKey: CryptoKey): Promise<PrivateKeys> {
+async function decryptStoredPrivateKeys(
+  user: User,
+  wrappingKey: CryptoKey,
+  passkeyCredentialId: string | null = null,
+): Promise<PrivateKeys> {
+  const copy = keyCopyFor(user, passkeyCredentialId);
   const open = async (encrypted: string | undefined, suite: KeySuite) => {
     if (!encrypted) return null;
     try {
@@ -325,7 +535,7 @@ async function decryptStoredPrivateKeys(user: User, wrappingKey: CryptoKey): Pro
     }
   };
   return {
-    privateKey: await open(user.encrypted_priv_key, 'x25519'),
-    xwingPrivateKey: await open(user.encrypted_xwing_priv_key, 'xwing'),
+    privateKey: await open(copy.encrypted_priv_key, 'x25519'),
+    xwingPrivateKey: await open(copy.encrypted_xwing_priv_key, 'xwing'),
   };
 }

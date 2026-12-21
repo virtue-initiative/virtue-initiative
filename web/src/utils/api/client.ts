@@ -143,6 +143,44 @@ export class APIClient {
     await this.fetchUser(true);
   }
 
+  /** WEB-061: gives an account with no password one, after one of its passkeys (API-050). */
+  async addPassword(newPassword: string): Promise<void> {
+    await this.session.addPassword(newPassword);
+    await this.fetchUser(true);
+  }
+
+  /** WEB-078: adds a passkey after the current password or, with none, a passkey (API-085). */
+  async addPasskey(currentPassword: string | null): Promise<void> {
+    const user = this.userCache ?? (await api.getUser());
+    await this.session.addPasskey(
+      currentPassword === null ? { passkey: true } : { email: user.email, currentPassword },
+    );
+    await this.fetchUser(true);
+  }
+
+  async renamePasskey(id: string, name: string): Promise<void> {
+    await api.renamePasskey(id, name);
+    await this.fetchUser(true);
+  }
+
+  /** The credential ID of the passkey this browser logged in with, if it used one (WEB-004). */
+  get passkeyCredentialId(): string | null {
+    return this.session.passkeyCredentialId ?? null;
+  }
+
+  /**
+   * WEB-078: removes a passkey, which logs out other browsers (API-087). Removing the one this
+   * browser logged in with takes away the key copy it opens, so it logs this browser out too.
+   */
+  async deletePasskey(passkey: { id: string; credential_id: string }): Promise<void> {
+    await api.deletePasskey(passkey.id);
+    if (passkey.credential_id === this.passkeyCredentialId) {
+      await this.logout();
+      return;
+    }
+    await this.fetchUser(true);
+  }
+
   async deleteUser(confirmEmail: string): Promise<void> {
     await api.deleteUser(confirmEmail);
     this.userCache = null;

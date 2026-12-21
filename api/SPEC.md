@@ -11,6 +11,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `UUID`: UUIDv4 string
 - `DateTime`: millisecond Unix timestamp
 - `Base64`: base64-encoded binary
+- `Base64URL`: URL-safe base64 without padding, as WebAuthn uses
+- `RegistrationResponseJSON`, `AuthenticationResponseJSON`, `PublicKeyCredentialCreationOptionsJSON`, `PublicKeyCredentialRequestOptionsJSON`: the JSON forms of WebAuthn credentials and options defined by the W3C WebAuthn Level 3 specification
 - `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate` for an email change.
 - `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
@@ -48,7 +50,9 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "xwing_pub_key": Base64 | undefined,
   "encrypted_xwing_priv_key": Base64 | undefined,
   "dns_filter_domain": "example.net" | null,
-  "feature_flags": ["flag_key", ...]
+  "feature_flags": ["flag_key", ...],
+  "has_password": true | false,
+  "passkeys": [Passkey, ...]
 }
 ```
 
@@ -59,6 +63,25 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 `pub_key` and `encrypted_priv_key` are the user's X25519 key pair, and `xwing_pub_key` and `encrypted_xwing_priv_key` are the X-Wing key pair (BATCH-005). Each private key is encrypted with the password wrapping key. The X-Wing fields are absent for an account with no X-Wing key. `pub_key` MUST stay the X25519 key.
 
 `dns_filter_domain` is the domain the user blocks in their DNS filter, or `null` until they set one (API-020). It applies to all the user's devices (see DeviceSettings).
+
+`has_password` is `false` for an account made with a passkey that has not added a password since (API-083). Such an account has no `encrypted_priv_key` or `encrypted_xwing_priv_key`. `passkeys` lists the account's passkeys, oldest first, and is empty for an account with none.
+
+**Passkey**
+
+```js
+{
+  "id": UUID,
+  "credential_id": Base64URL,
+  "name": "iCloud Keychain",
+  "created_at": DateTime,
+  "last_used_at": DateTime | null,
+  "backed_up": true | false,
+  "encrypted_priv_key": Base64,
+  "encrypted_xwing_priv_key": Base64 | undefined
+}
+```
+
+`credential_id` is the WebAuthn credential ID, as the browser reports it. `backed_up` says whether the authenticator reported the passkey as synced to other devices. `encrypted_priv_key` and `encrypted_xwing_priv_key` are the account's private keys, encrypted with this passkey's wrapping key (API-083); `encrypted_xwing_priv_key` is absent for an account with no X-Wing key.
 
 **Device**
 
@@ -331,6 +354,21 @@ The client MUST provide this request shape.
 }
 ```
 
+A `passkey` MAY be sent in place of `password_auth`, `password_salt`, `encrypted_priv_key` and `encrypted_xwing_priv_key`, to make an account without a password (API-083):
+
+```js
+{
+  "passkey": {
+    "credential": RegistrationResponseJSON,
+    "name": "iCloud Keychain" | undefined,
+    "encrypted_priv_key": Base64,
+    "encrypted_xwing_priv_key": Base64
+  }
+}
+```
+
+The request MUST carry either the four password fields or `passkey`, and the server MUST respond **HTTP 400** to one with both or neither. `credential` MUST answer a `signup` challenge (API-084), and the account MUST get the user ID that challenge reserved. The server MUST verify it as API-083 says, after the checks below and before creating anything, and MUST respond **HTTP 400** with `code` `passkey_invalid` if it fails, and **HTTP 409** with `code` `passkey_exists` if its credential ID is already stored. The account and its passkey MUST be created together or not at all.
+
 A `verification_token` from a signup link emailed by an earlier version MAY be sent in place of `email` and `turnstile_token`. The account then gets the email that link was sent to, already confirmed. The server SHOULD reject an invalid `verification_token` with **HTTP 400**. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
 Otherwise the server MUST check these in order, and create nothing if one fails:
@@ -451,7 +489,7 @@ The server MUST respond **HTTP 400** if the token is invalid or not found. It MU
 
 The server MUST update the user with the new information, mark the email as confirmed, since the link was sent to it, and return **HTTP 204**.
 
-A reset MUST NOT remove the account's devices, partnerships or sessions, whether or not the email was confirmed before it.
+A reset MUST NOT remove the account's devices, partnerships or sessions, whether or not the email was confirmed before it. It MUST delete every passkey of the account (API-083) in the same update, since their copies of the private keys hold only the old key pairs.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
@@ -493,6 +531,17 @@ The client MUST send this request shape
   "encrypted_xwing_priv_key": Base64 | undefined
 }
 ```
+
+Instead of `email` and `password_auth`, the client MAY sign in with a passkey (API-083):
+
+```js
+{
+  "passkey": { "credential": AuthenticationResponseJSON },
+  "timezone": "America/New_York" | undefined
+}
+```
+
+The request MUST carry either `email` and `password_auth` or `passkey`, and the server MUST respond **HTTP 400** to one with both or neither. `credential` MUST answer a `login` challenge (API-084). The server MUST find the passkey by its credential ID and verify the response as API-083 says. If there is no such passkey or the check fails, the server MUST respond **HTTP 401** with `code` `invalid_credentials`. On success it MUST record when the passkey was used and continue as for a password login below. The X-Wing fields MUST be ignored with a passkey.
 
 `xwing_pub_key` and `encrypted_xwing_priv_key` are a new X-Wing key pair (BATCH-005), the private key encrypted under the wrapping key of the password being used. On a successful login with both, the server MUST store the pair if the account has no X-Wing key, and otherwise MUST ignore it. It MUST NOT store anything from a failed login. It SHOULD validate `xwing_pub_key` in the same way as `/signup`. The release that adds these fields MUST end every existing web session of an account that has no X-Wing key, so that each of those users logs in again, and SHOULD do so once more after it has deployed, for sessions created by pages still running the old code. It MUST NOT revoke device sessions.
 
@@ -624,9 +673,11 @@ The client MUST authenticate with a **Web Token** and send
 }
 ```
 
+In place of `current_password_auth`, the client MAY send `"passkey_check": { "credential": AuthenticationResponseJSON }`, answering a `reauth` challenge (API-084) with one of the account's passkeys. An account with no password (API-083) MUST use it, and this is how such an account adds a password. The request MUST carry exactly one of the two. A `passkey_check` that fails as API-083 says MUST get the same answer as a wrong `current_password_auth`.
+
 `current_password_auth` MUST be derived from the current password and the user's current salt, as for `POST /login`. `password_auth`, `encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be derived from the new password and the new `password_salt`, using the current `HashParams`.
 
-The client MUST keep the user's existing key pairs: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key, and for an account with an X-Wing key the client MUST send `encrypted_xwing_priv_key`, the current X-Wing private key re-encrypted in the same way. This keeps batches wrapped for the user's public keys readable. Before sending, the client SHOULD confirm for each private key that the current password decrypts the stored value and that the result matches its public key.
+The client MUST keep the user's existing key pairs: `encrypted_priv_key` MUST be the user's current private key, re-encrypted under the new wrapping key, and for an account with an X-Wing key the client MUST send `encrypted_xwing_priv_key`, the current X-Wing private key re-encrypted in the same way. This keeps batches wrapped for the user's public keys readable. Before sending, the client SHOULD confirm for each private key that the current password, or the passkey's wrapping key, decrypts the stored value and that the result matches its public key.
 
 The server MUST return **HTTP 403** if `current_password_auth` does not match. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. The server SHOULD validate `password_auth`, `password_salt` and `encrypted_priv_key` in the same way as `/signup`. The server MUST NOT change `pub_key` or `xwing_pub_key`.
 
@@ -643,6 +694,83 @@ The server MUST NOT revoke device sessions.
 The server SHOULD email the user that their password changed. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
 
 The server MUST respond **HTTP 204**.
+
+## API-083 Passkeys
+
+An account MAY have passkeys (WebAuthn credentials) as well as, or instead of, a password. A passkey both signs the user in and unlocks their private keys, by way of the WebAuthn PRF extension:
+
+- The client MUST evaluate PRF with the fixed input `SHA-256("virtue-initiative passkey prf v1")` and derive the passkey's wrapping key as HKDF-SHA256 over the PRF output, with an empty salt and the info `passkey-key`. It encrypts each private key under that key in the same way as under the password wrapping key (API-002).
+- The client MUST NOT send the PRF output, or the wrapping key, to the server. A passkey whose authenticator gives no PRF output MUST NOT be added.
+- Each passkey holds its own copy of the private keys (`Passkey` in API-002). The password's copy stays on the user.
+
+The relying party ID MUST be the host of `APP_URL`, and the server MUST accept a response only from the origin of `APP_URL`. Changing either makes every existing passkey stop working.
+
+The server MUST verify each WebAuthn response against a challenge it issued (API-084) for the same purpose, which it MUST then consume, so that each challenge is used at most once. It MUST require user verification, and MUST ask for no attestation (`none`). For an authentication response it MUST check the signature with the stored public key, MUST check that the user handle, when present, is the passkey's account, and MUST refuse a signature counter that is not greater than the stored one, unless both are zero. On success it MUST store the new counter.
+
+The server MUST store for each passkey its credential ID, public key, counter, transports, whether it is backed up, its name, its two encrypted private keys, and when it was created and last used. A credential ID MUST belong to at most one passkey. An account MUST have at most 20 passkeys.
+
+An account made with a passkey has no password: its `password_hash` MUST match no `password_auth`, and it MUST still have a random `password_salt`, so that API-015 answers for it as for any other account. It gains a password through API-050. There is no way to remove a password.
+
+An account MUST always keep at least one way to sign in: a password or a passkey.
+
+### API-084 `POST /passkey/challenge`
+
+The client MUST send
+
+```js
+{
+  "purpose": "signup" | "login" | "add" | "reauth",
+  "email": "user@example.com" | undefined,
+  "name": "Name" | undefined
+}
+```
+
+`add` and `reauth` MUST be authenticated with a **Web Token**; the server MUST answer them **HTTP 401** without one. `signup` MUST carry `email`, which the server uses only to label the passkey in the user's password manager, with `name` as its display name when given. The server MUST rate limit `signup` and `login` by client IP, and every purpose per account where there is one, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
+
+The server MUST create a random challenge of at least 32 bytes, store its hash with the purpose and, for `add` and `reauth`, the account, and return **HTTP 200** with
+
+```js
+{
+  "options": PublicKeyCredentialCreationOptionsJSON | PublicKeyCredentialRequestOptionsJSON
+}
+```
+
+- `signup` and `add` MUST return creation options requiring a resident key and user verification. For `signup`, the server MUST reserve a new user ID, store it with the challenge and use it as the WebAuthn user ID. For `add`, the user ID MUST be the account's ID, the label its email, and `excludeCredentials` its passkeys.
+- `login` MUST return request options with no `allowCredentials`, so that the browser offers every passkey it has for this site.
+- `reauth` MUST return request options whose `allowCredentials` are the account's passkeys. The server MUST respond **HTTP 409** with `code` `no_passkeys` if it has none.
+
+A challenge MUST expire 5 minutes after it is created, and the server SHOULD delete expired challenges hourly.
+
+### API-085 `POST /passkey`
+
+Adds a passkey to the account. The client MUST be authenticated with a **Web Token** and send
+
+```js
+{
+  "credential": RegistrationResponseJSON,
+  "name": "iCloud Keychain" | undefined,
+  "encrypted_priv_key": Base64,
+  "encrypted_xwing_priv_key": Base64 | undefined,
+  "current_password_auth": Base64 | undefined,
+  "passkey_check": { "credential": AuthenticationResponseJSON } | undefined
+}
+```
+
+`credential` MUST answer an `add` challenge (API-084) issued to this account. The request MUST prove that the user is present with exactly one of `current_password_auth`, derived as for API-050, or `passkey_check`, answering a `reauth` challenge with one of the account's passkeys. The server MUST respond **HTTP 403** with `code` `incorrect_password` if that proof fails, and MUST NOT use **HTTP 401** for it.
+
+`encrypted_priv_key` and `encrypted_xwing_priv_key` MUST be the account's current private keys, encrypted with the new passkey's wrapping key (API-083). The client SHOULD confirm that each decrypts and matches its public key before sending. For an account with an X-Wing key the request MUST carry `encrypted_xwing_priv_key`, and otherwise the server MUST ignore it.
+
+The server MUST respond **HTTP 400** with `code` `passkey_invalid` if `credential` fails the checks of API-083, **HTTP 409** with `code` `passkey_exists` if its credential ID is already stored, and **HTTP 409** with `code` `passkey_limit` if the account already has 20 passkeys. If `name` is absent or blank, the server MUST name the passkey "Passkey". On success it MUST store the passkey and respond **HTTP 200** with the new `Passkey` (API-002).
+
+### API-086 `PATCH /passkey/:id`
+
+The client MUST be authenticated with a **Web Token** and send `{ "name": "iCloud Keychain" }`, which MUST be 1 to 100 characters after trimming. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account. Otherwise it MUST store the trimmed name and respond **HTTP 204**.
+
+### API-087 `DELETE /passkey/:id`
+
+The client MUST be authenticated with a **Web Token**. The server MUST respond **HTTP 404** with `code` `passkey_not_found` unless the passkey belongs to the account, and **HTTP 409** with `code` `last_sign_in_method` if it is the account's only way to sign in (API-083). Two requests at once MUST NOT together remove the last one.
+
+On success the server MUST delete the passkey, revoke every other web session of the user, keeping the session that made the request, and respond **HTTP 204**. It MUST NOT revoke device sessions.
 
 ## API-022 Partners
 

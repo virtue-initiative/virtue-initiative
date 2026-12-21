@@ -131,6 +131,8 @@ describe('Settings (WEB-009, WEB-058)', () => {
       name: 'Test User',
       settings: { email_frequency: 'daily', timezone: 'UTC' },
       feature_flags: [],
+      has_password: true,
+      passkeys: [],
     });
     renderWithClient(<Settings />);
 

@@ -4,6 +4,7 @@ import {
   deleteExpiredDeviceSessionsChunk,
   deleteExpiredEmailTokensChunk,
   deleteExpiredLockedPasswordsChunk,
+  deleteExpiredPasskeyChallengesChunk,
   deleteExpiredUserSessionsChunk,
 } from './db';
 import { Env } from '../types/bindings';
@@ -71,6 +72,11 @@ export function pruneExpiredDeviceSessions(env: Env, now = Date.now()) {
 
 export function pruneExpiredDeviceLinks(env: Env, now = Date.now()) {
   return drain(() => deleteExpiredDeviceLinksChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
+}
+
+// API-084: a challenge works for 5 minutes.
+export function pruneExpiredPasskeyChallenges(env: Env, now = Date.now()) {
+  return drain(() => deleteExpiredPasskeyChallengesChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
 }
 
 export function pruneExpiredLockedPasswords(env: Env, now = Date.now()) {

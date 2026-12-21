@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { api, describeError, errorCode, login, signUp, useSetAPIClient } from '../../utils/api';
+import {
+  api,
+  describeError,
+  errorCode,
+  login,
+  loginWithPasskey,
+  signUp,
+  signUpWithPasskey,
+  useSetAPIClient,
+} from '../../utils/api';
+import { PasskeyCancelled, PasskeyWithoutPrf, passkeySupport } from '../../utils/passkey';
 import { newAccountMaterial } from '../../utils/api/session';
 import { approveDeviceLink, deviceCodeInPath, inviteTokenInPath } from '../../utils/device-link';
 import './style.css';
@@ -109,7 +119,43 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
   const [turnstileToken, setTurnstileToken] = useState('');
   // Bumped after each signup attempt to remount the widget, since a token works only once.
   const [turnstileKey, setTurnstileKey] = useState(0);
-  const pwnedCount = usePwnedPasswordCount(password, isNewPassword);
+  // WEB-029, WEB-030: null until the browser has said whether it can use passkeys.
+  const [passkeysSupported, setPasskeysSupported] = useState<boolean | null>(null);
+  // WEB-030: sign-up starts with a passkey where the browser supports one.
+  const [signupWithPasskey, setSignupWithPasskey] = useState(true);
+  const usingPasskey = isSignup && passkeysSupported === true && signupWithPasskey;
+  const pwnedCount = usePwnedPasswordCount(password, isNewPassword && !usingPasskey);
+
+  useEffect(() => {
+    let cancelled = false;
+    void passkeySupport().then((support) => {
+      if (!cancelled) setPasskeysSupported(support !== 'no');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** WEB-029: a passkey sign-in, which asks for no email. */
+  async function handlePasskeyLogin() {
+    setError(null);
+    setStatus(null);
+    setLoading(true);
+    try {
+      const client = await loginWithPasskey();
+      navigate(toParam || '/', true);
+      setClient(client);
+    } catch (err: unknown) {
+      if (err instanceof PasskeyCancelled) return;
+      setError(
+        err instanceof PasskeyWithoutPrf
+          ? "This passkey can't unlock your account in this browser. Log in with your password instead."
+          : describeError(err, 'Something went wrong'),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!resetToken || authMode !== 'reset') return;
@@ -165,25 +211,27 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         if (!signupTokenValid) {
           throw new Error('Signup token is invalid or expired');
         }
-        if (password !== confirm) {
-          throw new Error('Passwords do not match');
-        }
-        const lengthError = passwordLengthError(password);
-        if (lengthError) {
-          throw new Error(lengthError);
+        if (!usingPasskey) {
+          if (password !== confirm) {
+            throw new Error('Passwords do not match');
+          }
+          const lengthError = passwordLengthError(password);
+          if (lengthError) {
+            throw new Error(lengthError);
+          }
         }
         const inviteToken = inviteTokenInPath(toParam);
-        const client = await signUp(
-          signupToken
-            ? { verification_token: signupToken }
-            : {
-                email: email.trim(),
-                ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-                ...(inviteToken ? { partner_invite_token: inviteToken } : {}),
-              },
-          password,
-          { name: name.trim() || undefined, newsletterOptIn },
-        );
+        const proof = signupToken
+          ? { verification_token: signupToken }
+          : {
+              email: email.trim(),
+              ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+              ...(inviteToken ? { partner_invite_token: inviteToken } : {}),
+            };
+        const profile = { name: name.trim() || undefined, newsletterOptIn };
+        const client = usingPasskey
+          ? await signUpWithPasskey(proof, email.trim(), profile)
+          : await signUp(proof, password, profile);
         if (deviceCode) {
           await signInDevice(deviceCode);
         }
@@ -223,6 +271,13 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate('/', true);
       }
     } catch (err: unknown) {
+      if (err instanceof PasskeyCancelled) return;
+      if (err instanceof PasskeyWithoutPrf) {
+        // WEB-030: the account can't be made with this passkey, so offer the password fields.
+        setSignupWithPasskey(false);
+        setError("This passkey can't unlock your account. Use a password instead.");
+        return;
+      }
       setError(describeError(err, 'Something went wrong'));
       setAccountExists(errorCode(err) === 'account_exists');
     } finally {
@@ -280,8 +335,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             <Alert variant="warning" class="auth-flow-hint">
               Resetting your password will generate a new encryption keypair for this account.
               Previously uploaded batches will remain inaccessible, and you should sign back in on
-              your Virtue clients so future uploads use the new keys. If you still know your
-              password, log in and change it in Settings instead to keep your existing logs.
+              your Virtue clients so future uploads use the new keys. A reset also removes any
+              passkeys on the account, and you can add them again in Settings. If you still know
+              your password, log in and change it in Settings instead to keep your existing logs.
             </Alert>
           </>
         )}
@@ -292,6 +348,21 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         )}
         {deviceCode && (
           <p class="hint-text auth-flow-hint">Creating your account also signs in your device.</p>
+        )}
+
+        {authMode === 'login' && passkeysSupported && (
+          <div class="auth-passkey">
+            <Button
+              variant="outline"
+              type="button"
+              class="auth-submit"
+              disabled={loading}
+              onClick={() => void handlePasskeyLogin()}
+            >
+              Log in with a passkey
+            </Button>
+            <p class="auth-divider hint-text">or log in with your email and password</p>
+          </div>
         )}
 
         <form class="auth-form" method="post" onSubmit={handleSubmit}>
@@ -324,7 +395,36 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </Field>
           )}
 
-          {authMode !== 'forgot' && (
+          {usingPasskey && (
+            <div class="auth-flow-hint">
+              <p class="hint-text">
+                You will create a passkey for this account. Your passkey signs you in and unlocks
+                your logs, so you don't need a password. Your phone, computer or password manager
+                keeps it.
+              </p>
+              <button
+                type="button"
+                class="auth-link auth-link-button"
+                onClick={() => setSignupWithPasskey(false)}
+              >
+                Use a password instead
+              </button>
+            </div>
+          )}
+          {isSignup && passkeysSupported && !signupWithPasskey && (
+            <button
+              type="button"
+              class="auth-link auth-link-button auth-flow-hint"
+              onClick={() => {
+                setSignupWithPasskey(true);
+                setError(null);
+              }}
+            >
+              Use a passkey instead
+            </button>
+          )}
+
+          {authMode !== 'forgot' && !usingPasskey && (
             <PasswordField
               label={
                 authMode === 'reset' ? 'New password' : isSignup ? 'Choose a password' : 'Password'
@@ -359,7 +459,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
           <PwnedPasswordWarning count={pwnedCount} class="auth-flow-hint" linkClass="auth-link" />
 
-          {isNewPassword && (
+          {isNewPassword && !usingPasskey && (
             <PasswordField
               label="Confirm password"
               id="password-confirm"
