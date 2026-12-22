@@ -1,5 +1,6 @@
 package org.virtueinitiative.virtue
 
+import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -56,6 +57,18 @@ object ProtectedScreen {
         waitMs: Long = CONFIRM_AFTER_MS,
     ): Boolean =
         !destroyed.await(waitMs, TimeUnit.MILLISECONDS) && screenOn() && !lockScreenShowing()
+
+    /**
+     * Runs [take], which gives Android's error or null, and once more after
+     * [pause] if Android says it came too soon after the last screenshot. The
+     * wait above holds up the next capture, which then follows at once.
+     */
+    fun retryTooSoon(pause: () -> Unit, take: () -> Int?) {
+        if (take() == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
+            pause()
+            take()
+        }
+    }
 
     /** At least 60% of the pixels, sampled on a grid, are exactly black. */
     fun isMostlyBlack(width: Int, height: Int, pixel: (x: Int, y: Int) -> Int): Boolean {

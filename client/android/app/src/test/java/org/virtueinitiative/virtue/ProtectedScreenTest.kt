@@ -1,5 +1,6 @@
 package org.virtueinitiative.virtue
 
+import android.accessibilityservice.AccessibilityService
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -137,6 +138,28 @@ class ProtectedScreenTest {
             assertEquals(expected, result)
             assertEquals(expectedWaits, waits)
             assertTrue("$captures all used", left.isEmpty())
+        }
+    }
+
+    // CLIENT-041: a screenshot Android refuses as too soon is taken once more
+    // after a pause. Any other answer stands.
+    @Test
+    fun aScreenshotTooSoonAfterAnotherIsTakenAgain() {
+        val tooSoon = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
+        val broken = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR
+        listOf(
+            listOf(null) to "take",
+            listOf(broken) to "take",
+            listOf(tooSoon, null) to "take pause take",
+            listOf(tooSoon, tooSoon) to "take pause take",
+        ).forEach { (answers, expected) ->
+            val left = answers.toMutableList()
+            val steps = mutableListOf<String>()
+            ProtectedScreen.retryTooSoon(pause = { steps += "pause" }) {
+                steps += "take"
+                left.removeAt(0)
+            }
+            assertEquals(expected, steps.joinToString(" "))
         }
     }
 

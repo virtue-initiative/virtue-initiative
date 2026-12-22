@@ -160,7 +160,22 @@ class VirtueAccessibilityService : AccessibilityService() {
     private fun captureOnce(): ByteArray? {
         var result: ByteArray? = null
         var mostlyBlack = false
-        val latch = java.util.concurrent.CountDownLatch(1)
+        ProtectedScreen.retryTooSoon(pause = { Thread.sleep(TOO_SOON_PAUSE_MS) }) {
+            takeScreenshotOfDisplay { png, black -> result = png; mostlyBlack = black }
+        }
+        if (result == null) return null
+        // No log line says which app or what kind of app it was (CLIENT-041).
+        return when (screenshotBlocker(mostlyBlack)) {
+            ProtectedScreen.Blocker.BROWSER -> BROWSER_PROTECTED
+            ProtectedScreen.Blocker.OTHER_APP -> OTHER_APP_PROTECTED
+            null -> result
+        }
+    }
+
+    /** Takes one screenshot of the main screen. Gives Android's error, or null. */
+    private fun takeScreenshotOfDisplay(onPng: (png: ByteArray, mostlyBlack: Boolean) -> Unit): Int? {
+        val error = AtomicReference<Int?>(null)
+        val latch = CountDownLatch(1)
 
         // takeScreenshot must be called on the main thread handler
         Handler(Looper.getMainLooper()).post {
@@ -179,13 +194,13 @@ class VirtueAccessibilityService : AccessibilityService() {
                             screenshot.hardwareBuffer.close()
 
                             if (bitmap != null) {
-                                mostlyBlack = ProtectedScreen.isMostlyBlack(
+                                val mostlyBlack = ProtectedScreen.isMostlyBlack(
                                     bitmap.width, bitmap.height, bitmap::getPixel
                                 )
                                 val out = ByteArrayOutputStream()
                                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                                 bitmap.recycle()
-                                result = out.toByteArray()
+                                onPng(out.toByteArray(), mostlyBlack)
                             }
                         } finally {
                             latch.countDown()
@@ -194,6 +209,7 @@ class VirtueAccessibilityService : AccessibilityService() {
 
                     override fun onFailure(errorCode: Int) {
                         Log.w(TAG, "takeScreenshot failed with code $errorCode")
+                        error.set(errorCode)
                         latch.countDown()
                     }
                 }
@@ -201,13 +217,7 @@ class VirtueAccessibilityService : AccessibilityService() {
         }
 
         latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-        if (result == null) return null
-        // No log line says which app or what kind of app it was (CLIENT-041).
-        return when (screenshotBlocker(mostlyBlack)) {
-            ProtectedScreen.Blocker.BROWSER -> BROWSER_PROTECTED
-            ProtectedScreen.Blocker.OTHER_APP -> OTHER_APP_PROTECTED
-            null -> result
-        }
+        return error.get()
     }
 
     /** CLIENT-041. Any failure here means "nobody", so the picture is uploaded. */
@@ -281,6 +291,8 @@ class VirtueAccessibilityService : AccessibilityService() {
         /** The first tick can wait on the network; refresh anyway after this. */
         private const val FIRST_TICK_WAIT_MS = 30_000L
         private const val FIRST_TICK_POLL_MS = 250L
+        /** Longer than Android's limit between two screenshots (CLIENT-041). */
+        private const val TOO_SOON_PAUSE_MS = 1_000L
         /**
          * What the core's hook reads as a screen that a browser or another app
          * blocked, and as nothing to capture (CLIENT-041). They match the constants of the same names in
