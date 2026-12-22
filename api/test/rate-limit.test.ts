@@ -18,6 +18,22 @@ const postFrom = (ip: string, path: string, body: unknown, headers: Record<strin
     body: JSON.stringify(body),
   });
 
+/**
+ * Sends requests in batches of 10 until one is limited, and returns every response.
+ *
+ * Miniflare's RATE_LIMITER counts in fixed windows of the real clock (60 requests in 60 s, from
+ * cloudflare.config.ts), so a window that ends partway starts the count again. 130 is more than
+ * twice the limit, so one side of a single such reset still passes it. In batches, because 130 at
+ * once has overloaded the test runner's connection to workerd in CI.
+ */
+async function sendUntilLimited(send: () => Promise<Response>) {
+  const responses: Response[] = [];
+  while (responses.length < 130 && !responses.some((res) => res.status === 429)) {
+    responses.push(...(await Promise.all(Array.from({ length: 10 }, send))));
+  }
+  return responses;
+}
+
 describe('Per-device rate limiting (API-034)', () => {
   it('returns 429 once a device exceeds the configured request rate', async () => {
     await signupAndGetCookie('rate-limited@example.com');
@@ -29,20 +45,7 @@ describe('Per-device rate limiting (API-034)', () => {
     );
     const headers = { Authorization: `Bearer ${device.refresh_token}` };
 
-    // cloudflare.config.ts's staging RATE_LIMITER is configured for 60 requests/60s.
-    //
-    // Miniflare's local RATE_LIMITER simulator is a plain fixed-window counter
-    // keyed by `Math.floor(Date.now() / periodMs)` against the real wall clock
-    // (see node_modules/@cloudflare/vitest-pool-workers's bundled
-    // miniflare/dist/src/workers/ratelimit/ratelimit.worker.js): if this burst
-    // straddles a 60s boundary, the window flip clears the in-memory bucket
-    // mid-burst, and a smaller-than-60 remainder on either side of the split
-    // never trips the limit. Firing 130 (> 2x the limit) guarantees at least
-    // one side of any single such split still exceeds 60, so the test can't
-    // flake on that reset.
-    const responses = await Promise.all(
-      Array.from({ length: 130 }, () => SELF.fetch(`${BASE}/d/device`, { headers })),
-    );
+    const responses = await sendUntilLimited(() => SELF.fetch(`${BASE}/d/device`, { headers }));
 
     const statuses = responses.map((res: Response) => res.status);
     expect(statuses).toContain(200);
@@ -53,7 +56,7 @@ describe('Per-device rate limiting (API-034)', () => {
       code: 'too_many_requests',
       error: 'Too many requests. Wait a moment and try again.',
     });
-  }, 20000); // 130 concurrent requests can outrun the default 10s timeout under CI load
+  }, 20000);
 
   it('does not rate limit two different devices independently of each other', async () => {
     await signupAndGetCookie('two-devices@example.com');
@@ -105,7 +108,6 @@ describe('Per-IP rate limiting of the account lookup routes (API-012, API-015)',
     expect(responses.map((res: Response) => res.status)).not.toContain(429);
   }, 20000);
 
-  // Fires 130 for the reason given in the per-device test above.
   it.each([
     ['POST /password-reset', (ip: string) => postPasswordReset('nobody@example.com', {}, ip), 204],
     [
@@ -126,7 +128,7 @@ describe('Per-IP rate limiting of the account lookup routes (API-012, API-015)',
       const { cookie, userId } = await signupAndGetCookie('limited@example.com');
       await markUserEmailVerified(userId);
       const ip = `limited-${name}`;
-      const responses = await Promise.all(Array.from({ length: 130 }, () => send(ip, cookie)));
+      const responses = await sendUntilLimited(() => send(ip, cookie));
       const statuses = responses.map((res: Response) => res.status);
       expect(statuses).toContain(okStatus);
       expect(statuses).toContain(429);
