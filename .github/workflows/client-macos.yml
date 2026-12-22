@@ -12,7 +12,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # With the event, so warm-caches.yml's run on staging doesn't cancel a push's.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -65,6 +66,12 @@ jobs:
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
         with:
+          # Pushes build release and everything else builds debug, so each needs its own
+          # cache: with one key, the staging push saves only release output and every PR
+          # recompiles every crate. warm-caches.yml makes the debug one on staging. PRs
+          # don't save, because their caches push staging's out of the 10 GB limit.
+          key: ${{ github.event_name == 'push' && 'release' || 'debug' }}
+          save-if: ${{ github.event_name != 'pull_request' }}
           prefix-key: 'v2'
           workspaces: |
             client -> target
@@ -137,14 +144,7 @@ jobs:
         with:
           tool: cargo-about@0.9.3
 
-      - name: Cache Bun dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
+      # Not cached: unpacking the cache takes longer than downloading the packages.
       - name: Install dependencies
         run: bun install
 

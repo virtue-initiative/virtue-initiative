@@ -13,7 +13,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # With the event, so warm-caches.yml's run on staging doesn't cancel a push's.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -71,6 +72,12 @@ jobs:
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
         with:
+          # Pushes build release and everything else builds debug, so each needs its own
+          # cache: with one key, the staging push saves only release output and every PR
+          # recompiles every crate. warm-caches.yml makes the debug one on staging. PRs
+          # don't save, because their caches push staging's out of the 10 GB limit.
+          key: ${{ github.event_name == 'push' && 'release' || 'debug' }}
+          save-if: ${{ github.event_name != 'pull_request' }}
           prefix-key: 'v1'
           workspaces: |
             client -> target

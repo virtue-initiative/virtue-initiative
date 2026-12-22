@@ -12,7 +12,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # With the event, so warm-caches.yml's run on staging doesn't cancel a push's.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -76,6 +77,7 @@ jobs:
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.event_name != 'pull_request' }}
           workspaces: |
             client -> target
 
@@ -160,16 +162,16 @@ jobs:
       # with binaries linked against the host runner's glibc. That means
       # they need their own cache entry, or this step re-downloads and
       # recompiles the entire dependency tree (~370 crates) from scratch on
-      # every run.
+      # every run. Pushes build release and PRs debug, so the profile is in the key.
       - name: Cache Docker Rust artifacts
         uses: actions/cache@v4
         with:
           path: |
             client/.docker-cargo-home
             client/target-docker
-          key: linux-deb-docker-v1-${{ hashFiles('client/Cargo.lock') }}
+          key: linux-deb-docker-v1-${{ github.event_name == 'push' && 'release' || 'debug' }}-${{ hashFiles('client/Cargo.lock') }}
           restore-keys: |
-            linux-deb-docker-v1-
+            linux-deb-docker-v1-${{ github.event_name == 'push' && 'release' || 'debug' }}-
 
       - name: Build Linux .deb package
         run: |
