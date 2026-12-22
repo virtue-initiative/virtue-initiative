@@ -100,3 +100,18 @@
   margin: 0;
   cursor: pointer;
 }
+
+/* WEB-029: the passkey sign-in above the email form. */
+.auth-passkey {
+  margin-bottom: 1.25rem;
+}
+
+.auth-divider {
+  margin: 1rem 0 0;
+  text-align: center;
+}
+
+.auth-link-button {
+  align-self: flex-start;
+  margin-top: var(--space-2);
+}

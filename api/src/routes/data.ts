@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticateWebSession } from '../middleware/auth';
 import {
   findUserById,
+  listPasskeys,
   listBatches,
   listIncomingPartners,
   listOwnedPartners,
@@ -11,6 +12,7 @@ import {
 import { wrappedKeyForUser } from '../lib/access-keys';
 import { batchObject } from '../lib/batch-url';
 import { enabledFeatureFlags } from '../lib/feature-flags';
+import { serializePasskey } from '../lib/passkeys';
 import { serializeUser, serializeWatchers, serializeWatching } from '../lib/serializers';
 import { validateZ } from '../middleware/validation';
 import { Env, Variables } from '../types/bindings';
@@ -26,11 +28,12 @@ data.get('/', authenticateWebSession(), validateZ('query', listDataSchema), asyn
   const userId = c.get('sub');
   const { since } = c.req.valid('query');
 
-  const [user, ownerIds, owned, incoming] = await Promise.all([
+  const [user, ownerIds, owned, incoming, passkeys] = await Promise.all([
     findUserById(c.env.DB, userId),
     listVisibleOwnerIds(c.env.DB, userId),
     listOwnedPartners(c.env.DB, userId),
     listIncomingPartners(c.env.DB, userId),
+    listPasskeys(c.env.DB, userId),
   ]);
 
   if (!user) {
@@ -63,7 +66,7 @@ data.get('/', authenticateWebSession(), validateZ('query', listDataSchema), asyn
         };
       })
       .filter((item) => item !== null),
-    user: serializeUser(user, featureFlags),
+    user: serializeUser(user, featureFlags, passkeys.map(serializePasskey)),
     watching: serializeWatching(incoming),
     watchers: serializeWatchers(owned),
   });

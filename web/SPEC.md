@@ -39,7 +39,7 @@ Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse i
 
 ## WEB-004 Session and authentication
 
-A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. While the app checks for a saved session at startup, it MUST show only "Loading…".
+A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or resetting a password (WEB-032). The app derives the password material as in API-015 and API-016, and keeps the key that unlocks the user's private keys in the browser so that a reload stays signed in. After a passkey sign-in or sign-up, that key is the passkey's wrapping key (API-083), and the app MUST also keep the passkey's credential ID, so that a reload opens that passkey's copy of the private keys from `GET /user` (API-019). If that passkey is no longer on the account, for example after a reset elsewhere (API-014), the reload MUST treat the browser as logged out. While the app checks for a saved session at startup, it MUST show only "Loading…".
 
 > OPEN: startup treats any failure of `GET /user` (API-019), including being offline, as signed out and shows the login page — should a network failure at startup show an error and keep the session instead?
 
@@ -146,7 +146,7 @@ Wherever a device is listed, its status from API-029 MUST be shown as a tag: "On
 
 ## WEB-020 Destructive actions
 
-An action that deletes data or ends a relationship MUST ask for confirmation in a dialog that names what is affected, with **Cancel** and a danger-styled confirm button. This covers deleting a device, removing a partner or pending invite, revealing a locked password for the first time, deleting or permanently deleting a locked password, deleting the account, and deleting a feature flag.
+An action that deletes data or ends a relationship MUST ask for confirmation in a dialog that names what is affected, with **Cancel** and a danger-styled confirm button. This covers deleting a device, removing a passkey, removing a partner or pending invite, revealing a locked password for the first time, deleting or permanently deleting a locked password, deleting the account, and deleting a feature flag.
 
 - While the action runs, its buttons MUST be disabled and the confirm button MUST say what is happening (for example "Deleting…"). A second click, however quick, MUST NOT run the action again.
 - If it fails, the app MUST show the error and MUST leave everything as it was. The item MUST NOT disappear until the server confirms.
@@ -204,10 +204,12 @@ The login, sign-up and password reset pages MUST show the product name, the line
 - A failed login MUST show the server's error in an error alert on the page (API-016).
 - Every login MUST send a newly made X-Wing key pair, which the server keeps only for an account that has none (API-016).
 - On success the app MUST open the session and go to `to` or `/` (WEB-005).
+- Above the form, the page MUST offer **Log in with a passkey** when the browser supports WebAuthn (API-083). It MUST ask the browser for a passkey with no email, evaluating PRF, and send the response to `POST /login` (API-016). It MUST NOT send the PRF output. If the user cancels, the page MUST show nothing new. If the passkey gives no PRF output, the page MUST NOT sign in, and MUST say "This passkey can't unlock your account in this browser. Log in with your password instead."
 
 ### WEB-030 Sign up
 
 - The page MUST ask for an email, an optional name, a password and its confirmation (WEB-021), plus the Turnstile check when it is configured.
+- When the browser supports WebAuthn and does not report that it lacks PRF, the page MUST start with a passkey in place of the password fields, explaining that the passkey both signs the user in and unlocks their logs, and MUST offer **Use a password instead**, which shows the password fields. Otherwise it MUST start with the password fields. With a passkey, **Create account** MUST create it (API-084), evaluate PRF, and send the account's keys encrypted with its wrapping key (API-010, API-083). If the passkey gives no PRF output, the page MUST say "This passkey can't unlock your account. Use a password instead.", show the password fields and send nothing. If the server refuses to create the account after the passkey was made, the page SHOULD tell the browser that the passkey is unknown, where the browser supports it, so that it does not stay in the user's password manager. It MUST NOT do so when the outcome is unknown, as after a lost connection or a 5xx, since the account may exist with that passkey as its only way in.
 - **Create account** MUST stay disabled until Turnstile passes and the user ticks agreement to the Terms of Use and Privacy Policy, both linked.
 - If Turnstile cannot load or errors, the page MUST say "The verification check could not load. Reload the page and try again." Each attempt MUST get a fresh Turnstile check, since a token works once.
 - A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
@@ -226,6 +228,7 @@ A signup link emailed by an earlier version opens `/signup?signup_token=…`. Th
 - `/forgot-password` MUST explain that a reset makes logs uploaded before it unreadable, and that a user who knows their password should change it in Settings instead. Submitting MUST always say "If that email exists, a reset link has been sent." (API-012).
 - The emailed link opens `/forgot-password?token=…`. The app MUST validate it (API-013), show the email read-only, and warn that a reset creates a new encryption key pair, so earlier batches stay unreadable and devices should sign in again. An invalid token MUST show the error and disable the fields.
 - The reset MUST create both key pairs (API-014).
+- The reset page MUST also warn that a reset removes any passkeys on the account (API-014), and that they can be added again in Settings.
 - On success (API-014) the app MUST sign the user in, go to `/`, and show "Password reset successfully." (WEB-008).
 - Both pages MUST link "Back to log in".
 
@@ -475,11 +478,13 @@ The form MUST start with the user's current values. The display name and email f
 
 ### WEB-060 Email
 
-The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). Once it differs, the form MUST ask for the current password, which the change needs (API-020), and **Verify** MUST stay disabled until one is typed. A wrong password MUST show an error and keep what was typed in the email field. Here and in WEB-061 the password MUST be checked against the email the account has now, which may have changed since the page opened. When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
+The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). Once it differs, the form MUST ask for the current password, which the change needs (API-020), and **Verify** MUST stay disabled until one is typed. For an account with no password, the form MUST instead say that it will ask for a passkey, and **Verify** MUST ask for one of the account's passkeys (API-084 `reauth`). If the user cancels that, the form MUST show nothing new and send nothing. A wrong password MUST show an error and keep what was typed in the email field. Here, in WEB-061 and in WEB-078 the password MUST be checked against the email the account has now, which may have changed since the page opened. When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
 
 > OPEN: when no verification is required, success is shown as "Saved" on the Profile form's button, not on the Email form — should the Email form confirm it?
 
 ### WEB-061 Password
+
+For an account with no password (`has_password` false, API-002), this section MUST be titled **Add a password**, MUST ask only for the new password twice (WEB-021), and **Add password** MUST first ask for one of the account's passkeys (API-084 `reauth`, API-050). Its copy of the private keys MUST be re-encrypted under the new password. On success it MUST say "Your password was added." The rest of this section is for an account with a password.
 
 The user MUST enter their current password and a new one twice (WEB-021). The form MUST explain that existing logs stay readable, other browsers are logged out, and devices stay signed in (API-050).
 
@@ -487,6 +492,14 @@ The user MUST enter their current password and a new one twice (WEB-021). The fo
 - It MUST keep the user's key pairs, so that batches sealed before the change still decrypt afterwards, and this browser MUST stay signed in across a reload.
 - It MUST refuse when a private key does not match its public key on the account, and change nothing.
 - On success it MUST clear the fields and say "Your password was changed."
+
+### WEB-078 Passkeys
+
+Settings MUST list the account's passkeys (API-002) with each one's name, when it was added, when it was last used or "Never used", and "Synced" for a backed-up one.
+
+- **Add a passkey** MUST ask for the current password, or for an account with no password, for one of its passkeys (API-085). It MUST then create the passkey (API-084 `add`), evaluate PRF, and send the account's private keys encrypted with the new passkey's wrapping key. If the passkey gives no PRF output, it MUST say "This passkey can't unlock your account, so it was not added." and add nothing. If the browser refuses because the passkey is already on the account, it MUST say "This passkey is already on your account." If the user closes the passkey prompt, it MUST show nothing. If the server refuses the passkey, the app SHOULD tell the browser that it is unknown, as in WEB-030. When the outcome is unknown, as after a lost connection or a 5xx, it MUST NOT, and it SHOULD check whether the account now lists the passkey, which counts as success. When the browser does not support WebAuthn, or reports that it lacks PRF, the button MUST be disabled with a note saying why.
+- **Rename** MUST let the user change a name (API-086).
+- **Remove** MUST ask first (WEB-020), saying that other browsers are logged out. When the passkey is the account's only way to sign in, **Remove** MUST be disabled with a note to add a password or another passkey first (API-087). Removing the passkey this browser logged in with takes away the copy of the keys it opens (WEB-004), so the dialog MUST also say this browser will be logged out, and the app MUST log it out once the passkey is removed.
 
 ### WEB-073 DNS check domain
 

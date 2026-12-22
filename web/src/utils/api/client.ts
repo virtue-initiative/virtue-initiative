@@ -11,6 +11,7 @@ import {
   WatcherPartner,
   WatchingPartner,
 } from './api';
+import type { UpdateUserPayload } from '../../../../shared-web/types';
 import { FeedLog } from '../../pages/Logs/types';
 import { currentPasswordAuth, Session } from './session';
 import { cacheClient, type CacheQueryError } from '../cache/client';
@@ -19,6 +20,7 @@ export interface UserSettings {
   email?: string;
   /** API-020: goes with `email`. */
   current_password_auth?: string;
+  passkey_check?: UpdateUserPayload['passkey_check'];
   name?: string;
   settings?: { email_frequency?: User['settings']['email_frequency']; timezone?: string };
   dns_filter_domain?: string | null;
@@ -132,8 +134,11 @@ export class APIClient {
     };
   }
 
-  /** API-020: asks to change the email, which needs the current password. */
-  async changeEmail(email: string, currentPassword: string): Promise<UpdateSettingsResult> {
+  /** API-020: asks to change the email, after the current password or, with none, a passkey. */
+  async changeEmail(email: string, currentPassword: string | null): Promise<UpdateSettingsResult> {
+    if (currentPassword === null) {
+      return this.updateSettings({ email, ...(await Session.passkeyCheck()) });
+    }
     // The cached email is old if a change was confirmed in another tab, and the password proof is
     // made with that address's salt.
     const user = await api.getUser();
@@ -151,6 +156,43 @@ export class APIClient {
       cacheClient?.setSession(userId, privateKey, xwingPrivateKey);
     }
     // The private keys are now wrapped with the new password, so the cached user's copy is stale.
+    await this.fetchUser(true);
+  }
+
+  /** WEB-061: gives an account with no password one, after one of its passkeys (API-050). */
+  async addPassword(newPassword: string): Promise<void> {
+    await this.session.addPassword(newPassword);
+    await this.fetchUser(true);
+  }
+
+  /** WEB-078: adds a passkey after the current password or, with none, a passkey (API-085). */
+  async addPasskey(currentPassword: string | null): Promise<void> {
+    await this.session.addPasskey(
+      currentPassword === null ? { passkey: true } : { currentPassword },
+    );
+    await this.fetchUser(true);
+  }
+
+  async renamePasskey(id: string, name: string): Promise<void> {
+    await api.renamePasskey(id, name);
+    await this.fetchUser(true);
+  }
+
+  /** The credential ID of the passkey this browser logged in with, if it used one (WEB-004). */
+  get passkeyCredentialId(): string | null {
+    return this.session.passkeyCredentialId ?? null;
+  }
+
+  /**
+   * WEB-078: removes a passkey, which logs out other browsers (API-087). Removing the one this
+   * browser logged in with takes away the key copy it opens, so it logs this browser out too.
+   */
+  async deletePasskey(passkey: { id: string; credential_id: string }): Promise<void> {
+    await api.deletePasskey(passkey.id);
+    if (passkey.credential_id === this.passkeyCredentialId) {
+      await this.logout();
+      return;
+    }
     await this.fetchUser(true);
   }
 

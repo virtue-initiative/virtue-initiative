@@ -103,6 +103,26 @@ export async function derivePasswordMaterial(
   };
 }
 
+// API-083: the PRF input every passkey is asked to evaluate. It must never change, or no
+// passkey could open its copy of the private keys again.
+export async function passkeyPrfInput(): Promise<Uint8Array<ArrayBuffer>> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    textEncoder.encode('virtue-initiative passkey prf v1'),
+  );
+  return new Uint8Array(digest);
+}
+
+/** API-083: the key a passkey's PRF output gives, which encrypts that passkey's copy of the private keys. */
+export async function derivePasskeyWrappingKey(prfOutput: BufferSource): Promise<CryptoKey> {
+  const bytes =
+    prfOutput instanceof ArrayBuffer
+      ? new Uint8Array(prfOutput)
+      : new Uint8Array(prfOutput.buffer, prfOutput.byteOffset, prfOutput.byteLength);
+  const keyBytes = await hkdfSha256('passkey-key', bytes);
+  return importAesKey(keyBytes, ['encrypt', 'decrypt'], true);
+}
+
 export async function encryptData(key: CryptoKey, data: Uint8Array): Promise<Uint8Array> {
   const payload = Uint8Array.from(data);
   const nonce = crypto.getRandomValues(new Uint8Array(12));

@@ -197,12 +197,13 @@ export async function findUserById(db: D1Database, userId: string) {
     encrypted_xwing_priv_key: ArrayBuffer | null;
     feature_flags: string;
     dns_filter_domain: string | null;
+    has_password: number;
   }>(
     db
       .prepare(
         `SELECT id, email, name, email_verified, email_bounced_at, created_at, settings,
                 pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key,
-                feature_flags, dns_filter_domain
+                feature_flags, dns_filter_domain, password_hash != '' AS has_password
          FROM users
          WHERE id = ?`,
       )
@@ -313,25 +314,50 @@ export async function setBounceOnOutstandingEmailTokens(
     .run();
 }
 
-export async function createUser(
-  db: D1Database,
-  input: {
-    id: string;
-    email: string;
-    passwordHash: string;
-    passwordSalt: ArrayBuffer;
-    passwordParamsVersion: string;
-    pub_key: ArrayBuffer;
-    encrypted_priv_key: ArrayBuffer;
-    xwing_pub_key: ArrayBuffer;
-    encrypted_xwing_priv_key: ArrayBuffer;
-    name?: string;
-    email_verified?: boolean;
-    newsletter_pending?: boolean;
-    timezone?: string;
-  },
-) {
-  const result = await db
+type NewUser = {
+  id: string;
+  email: string;
+  passwordHash: string;
+  passwordSalt: ArrayBuffer | Uint8Array;
+  passwordParamsVersion: string;
+  pub_key: ArrayBuffer;
+  // null for an account made with a passkey, whose keys are on the passkey (API-083).
+  encrypted_priv_key: ArrayBuffer | null;
+  xwing_pub_key: ArrayBuffer;
+  encrypted_xwing_priv_key: ArrayBuffer | null;
+  name?: string;
+  email_verified?: boolean;
+  newsletter_pending?: boolean;
+  timezone?: string;
+};
+
+export async function createUser(db: D1Database, input: NewUser) {
+  const result = await createUserStatement(db, input).run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-010, API-083: an account made with a passkey, created together with that passkey or not
+ * at all. Returns false, creating nothing, if the email already has an account.
+ */
+export async function createUserWithPasskey(db: D1Database, input: NewUser, passkey: NewPasskey) {
+  const [user] = await db.batch([
+    createUserStatement(db, input),
+    // Not ON CONFLICT: a stored credential ID fails the batch, so no account is left without
+    // its only way in.
+    db
+      .prepare(
+        `INSERT INTO passkeys (${PASSKEY_INSERT_COLUMNS})
+         SELECT ${placeholders(PASSKEY_INSERT_COLUMN_COUNT)}
+         WHERE EXISTS (SELECT 1 FROM users WHERE id = ? AND email = ?)`,
+      )
+      .bind(...passkeyInsertValues(passkey), uuidToBytes(input.id), input.email),
+  ]);
+  return user.meta.changes > 0;
+}
+
+function createUserStatement(db: D1Database, input: NewUser) {
+  return db
     .prepare(
       `INSERT INTO users (
         id, email, password_hash, password_salt, password_params_version,
@@ -358,9 +384,7 @@ export async function createUser(
       input.xwing_pub_key,
       input.encrypted_xwing_priv_key,
       Date.now(),
-    )
-    .run();
-  return result.meta.changes > 0;
+    );
 }
 
 /**
@@ -521,11 +545,30 @@ export async function addXWingKeyIfMissing(
 // key, so a key a login just added isn't left without its private half. Returns false if
 // either no longer holds.
 // On success, revokes every other web session and any pending reset link.
+/**
+ * What proved that the user is present: the password hash the account had then and, if it was a
+ * passkey, its ID. A write that needs the proof checks again that both are still the account's.
+ */
+export interface PresenceProof {
+  password_hash: string;
+  passkey_id?: string;
+}
+
+/** Whether the proof's password and passkey are both still the account's. */
+export async function proofHolds(db: D1Database, userId: string, proof: PresenceProof) {
+  const account = await findUserForPasswordChange(db, userId);
+  if (account?.password_hash !== proof.password_hash) return false;
+  return (
+    !proof.passkey_id ||
+    (await listPasskeys(db, userId)).some((passkey) => passkey.id === proof.passkey_id)
+  );
+}
+
 export async function changeUserPassword(
   db: D1Database,
   userId: string,
   input: {
-    expected_password_hash: string;
+    proof: PresenceProof;
     password_hash: string;
     password_salt: ArrayBuffer;
     password_params_version: string;
@@ -544,7 +587,8 @@ export async function changeUserPassword(
         `UPDATE users
          SET password_hash = ?, password_salt = ?, password_params_version = ?, encrypted_priv_key = ?,
              encrypted_xwing_priv_key = ?
-         WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?`,
+         WHERE id = ? AND password_hash = ? AND (xwing_pub_key IS NOT NULL) = ?
+           AND (? IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ? AND user_id = users.id))`,
       )
       .bind(
         input.password_hash,
@@ -553,8 +597,10 @@ export async function changeUserPassword(
         input.encrypted_priv_key,
         input.encrypted_xwing_priv_key,
         userIdBytes,
-        input.expected_password_hash,
+        input.proof.password_hash,
         input.encrypted_xwing_priv_key ? 1 : 0,
+        input.proof.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
+        input.proof.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
       ),
     db
       .prepare(
@@ -1086,6 +1132,247 @@ export async function claimDeviceLink(db: D1Database, linkId: string, deviceId: 
   return link && { deviceId: link.device_id, first: false };
 }
 
+// ── Passkeys (API-083) ─────────────────────────────────────────────────────
+
+/** API-083: the `password_hash` of an account with no password, which no `password_auth` matches. */
+export const NO_PASSWORD_HASH = '';
+
+/** API-083: the most passkeys one account may have. */
+export const MAX_PASSKEYS = 20;
+
+export type NewPasskey = {
+  id: string;
+  user_id: string;
+  credential_id: string;
+  public_key: Uint8Array;
+  counter: number;
+  transports: string[] | undefined;
+  backed_up: boolean;
+  name: string;
+  encrypted_priv_key: ArrayBuffer;
+  encrypted_xwing_priv_key: ArrayBuffer | null;
+  created_at: number;
+};
+
+const PASSKEY_INSERT_COLUMNS =
+  'id, user_id, credential_id, public_key, counter, transports, backed_up, name, ' +
+  'encrypted_priv_key, encrypted_xwing_priv_key, created_at';
+const PASSKEY_INSERT_COLUMN_COUNT = 11;
+
+function passkeyInsertValues(passkey: NewPasskey): SqlValue[] {
+  return [
+    uuidToBytes(passkey.id),
+    uuidToBytes(passkey.user_id),
+    passkey.credential_id,
+    passkey.public_key,
+    passkey.counter,
+    passkey.transports ? JSON.stringify(passkey.transports) : null,
+    passkey.backed_up ? 1 : 0,
+    passkey.name,
+    passkey.encrypted_priv_key,
+    passkey.encrypted_xwing_priv_key,
+    passkey.created_at,
+  ];
+}
+
+export type PasskeyRow = {
+  id: string;
+  user_id: string;
+  credential_id: string;
+  public_key: ArrayBuffer;
+  counter: number;
+  transports: string | null;
+  backed_up: number;
+  name: string;
+  encrypted_priv_key: ArrayBuffer;
+  encrypted_xwing_priv_key: ArrayBuffer | null;
+  created_at: number;
+  last_used_at: number | null;
+};
+
+const PASSKEY_COLUMNS = `${PASSKEY_INSERT_COLUMNS}, last_used_at`;
+
+export async function createPasskeyChallenge(
+  db: D1Database,
+  input: { challenge_hash: string; purpose: string; user_id: string | null; expires_at: number },
+) {
+  await db
+    .prepare(
+      'INSERT INTO passkey_challenges (challenge_hash, purpose, user_id, expires_at) VALUES (?, ?, ?, ?)',
+    )
+    .bind(
+      input.challenge_hash,
+      input.purpose,
+      input.user_id ? uuidToBytes(input.user_id) : null,
+      input.expires_at,
+    )
+    .run();
+}
+
+/** API-083: deletes the challenge as it reads it, so that only one request can use it. */
+export async function consumePasskeyChallenge(
+  db: D1Database,
+  challengeHash: string,
+  purpose: string,
+  now: number,
+) {
+  return firstWithUuidFields<{ user_id: string | null }>(
+    db
+      .prepare(
+        `DELETE FROM passkey_challenges
+         WHERE challenge_hash = ? AND purpose = ? AND expires_at > ?
+         RETURNING user_id`,
+      )
+      .bind(challengeHash, purpose, now),
+    ['user_id'],
+  );
+}
+
+export async function deleteExpiredPasskeyChallengesChunk(
+  db: D1Database,
+  cutoff: number,
+  limit: number,
+) {
+  const result = await db
+    .prepare(
+      `DELETE FROM passkey_challenges WHERE challenge_hash IN (
+         SELECT challenge_hash FROM passkey_challenges WHERE expires_at < ?
+         ORDER BY expires_at ASC LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+  return result.meta.changes;
+}
+
+export async function listPasskeys(db: D1Database, userId: string) {
+  return allWithUuidFields<PasskeyRow>(
+    db
+      .prepare(
+        `SELECT ${PASSKEY_COLUMNS} FROM passkeys WHERE user_id = ? ORDER BY created_at ASC, id ASC`,
+      )
+      .bind(uuidToBytes(userId)),
+    ['id', 'user_id'],
+  );
+}
+
+export async function findPasskeyByCredentialId(db: D1Database, credentialId: string) {
+  return firstWithUuidFields<PasskeyRow>(
+    db
+      .prepare(`SELECT ${PASSKEY_COLUMNS} FROM passkeys WHERE credential_id = ?`)
+      .bind(credentialId),
+    ['id', 'user_id'],
+  );
+}
+
+/**
+ * API-085: stores the passkey unless its account already has MAX_PASSKEYS or its credential ID is
+ * stored. Returns whether it was stored.
+ */
+/**
+ * API-085: stores a passkey unless the account is at its limit, the credential ID is taken, or the
+ * password hash is no longer `expectedPasswordHash`, the one the request's proof was checked
+ * against. That last condition keeps a passkey added during a reset from outliving it (API-014).
+ */
+export async function addPasskey(db: D1Database, passkey: NewPasskey, proof: PresenceProof) {
+  const result = await db
+    .prepare(
+      `INSERT INTO passkeys (${PASSKEY_INSERT_COLUMNS})
+       SELECT ${placeholders(PASSKEY_INSERT_COLUMN_COUNT)}
+       WHERE (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) < ?
+         AND (SELECT password_hash FROM users WHERE id = ?) = ?
+         AND (? IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?))
+       ON CONFLICT (credential_id) DO NOTHING`,
+    )
+    .bind(
+      ...passkeyInsertValues(passkey),
+      uuidToBytes(passkey.user_id),
+      MAX_PASSKEYS,
+      uuidToBytes(passkey.user_id),
+      proof.password_hash,
+      proof.passkey_id ? uuidToBytes(proof.passkey_id) : null,
+      proof.passkey_id ? uuidToBytes(proof.passkey_id) : null,
+      uuidToBytes(passkey.user_id),
+    )
+    .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-083: stores the counter of a verified use. Returns false if another use stored a counter
+ * since this one was read, which the caller treats as a failed check.
+ */
+export async function recordPasskeyUse(
+  db: D1Database,
+  input: { id: string; previous_counter: number; counter: number; backed_up: boolean; now: number },
+) {
+  const result = await db
+    .prepare(
+      `UPDATE passkeys SET counter = ?, backed_up = ?, last_used_at = ?
+       WHERE id = ? AND counter = ?`,
+    )
+    .bind(
+      input.counter,
+      input.backed_up ? 1 : 0,
+      input.now,
+      uuidToBytes(input.id),
+      input.previous_counter,
+    )
+    .run();
+  return result.meta.changes > 0;
+}
+
+export async function renamePasskey(db: D1Database, userId: string, id: string, name: string) {
+  const result = await db
+    .prepare('UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?')
+    .bind(name, uuidToBytes(id), uuidToBytes(userId))
+    .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-087: deletes the passkey unless it is the account's only way to sign in, checked in the
+ * same transaction so that two requests at once can't remove the last one, then ends the
+ * account's other web sessions and any email change still waiting for its link.
+ */
+export async function deletePasskey(
+  db: D1Database,
+  userId: string,
+  id: string,
+  keepRefreshTokenHash: string,
+): Promise<'deleted' | 'not_found' | 'last_sign_in_method'> {
+  const userIdBytes = uuidToBytes(userId);
+  const idBytes = uuidToBytes(id);
+  const removable = `EXISTS (
+    SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?
+      AND ((SELECT password_hash FROM users WHERE id = ?) != ?
+           OR (SELECT COUNT(*) FROM passkeys WHERE user_id = ?) > 1))`;
+  const ifRemovable = [idBytes, userIdBytes, userIdBytes, NO_PASSWORD_HASH, userIdBytes];
+  // Deletes the passkey last, since the others look at whether it can be.
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM user_sessions WHERE user_id = ? AND refresh_token_hash != ? AND ${removable}`,
+      )
+      .bind(userIdBytes, keepRefreshTokenHash, ...ifRemovable),
+    db
+      .prepare(
+        `UPDATE email_tokens SET consumed_at = ?
+         WHERE user_id = ? AND purpose = 'email_change' AND consumed_at IS NULL AND ${removable}`,
+      )
+      .bind(Date.now(), userIdBytes, ...ifRemovable),
+    db.prepare(`DELETE FROM passkeys WHERE id = ? AND ${removable}`).bind(idBytes, ...ifRemovable),
+  ]);
+  if (results[2]!.meta.changes === 0) {
+    const exists = await db
+      .prepare('SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?')
+      .bind(idBytes, userIdBytes)
+      .first();
+    return exists ? 'last_sign_in_method' : 'not_found';
+  }
+  return 'deleted';
+}
+
 export async function deleteExpiredDeviceLinksChunk(db: D1Database, cutoff: number, limit: number) {
   const result = await db
     .prepare(
@@ -1536,8 +1823,8 @@ interface EmailTokenInput {
   token_hash: string;
   expires_at: number;
   created_at: number;
-  /** Creates nothing if this is no longer the user's password. */
-  password_hash?: string;
+  /** Creates nothing if this is no longer the account's password and passkey. */
+  proof?: PresenceProof;
 }
 
 function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boolean) {
@@ -1551,6 +1838,7 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
            AND purpose IN ('email_verification', 'email_change', 'partner_invite')
        ) < ?10)
          AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))
+         AND (?12 IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ?12 AND user_id = ?2))
          AND (?4 <> 'password_reset' OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND email = ?3))`,
     )
     .bind(
@@ -1564,14 +1852,16 @@ function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boole
       limited ? 1 : 0,
       input.created_at - DAY_MS,
       UNCONFIRMED_DAILY_EMAILS,
-      input.password_hash ?? null,
+      input.proof?.password_hash ?? null,
+      input.proof?.passkey_id ? uuidToBytes(input.proof.passkey_id) : null,
     );
 }
 
 /**
- * API-014: gives the account the new password and key pairs, ends its web sessions, and uses up the
- * reset link with any other reset or email change link. One transaction, and only while the link is
- * unused, so that nothing begun with the old password outlives the reset. False if it was used.
+ * API-014: gives the account the new password and key pairs, deletes its passkeys, whose copies hold
+ * only the old keys, ends its web sessions, and uses up the reset link with any other reset or email
+ * change link. One transaction, and only while the link is unused, so that nothing begun with the
+ * old password outlives the reset. False if it was used.
  */
 export async function resetUserPassword(
   db: D1Database,
@@ -1610,6 +1900,13 @@ export async function resetUserPassword(
     db
       .prepare(
         `DELETE FROM user_sessions
+         WHERE user_id = ?
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ? AND consumed_at IS NULL)`,
+      )
+      .bind(userId, uuidToBytes(token.id)),
+    db
+      .prepare(
+        `DELETE FROM passkeys
          WHERE user_id = ?
            AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ? AND consumed_at IS NULL)`,
       )
@@ -1708,6 +2005,8 @@ export async function createSessionRecord(
     created_at: number;
     /** Creates no web session if this is no longer the user's password. */
     password_hash?: string;
+    /** Creates no web session if the account no longer has this passkey. */
+    passkey_id?: string;
   },
 ) {
   if (input.session_type === 'web') {
@@ -1715,7 +2014,8 @@ export async function createSessionRecord(
       .prepare(
         `INSERT INTO user_sessions (refresh_token_hash, user_id, expires_at, created_at)
          SELECT ?1, ?2, ?3, ?4
-         WHERE ?5 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?5)`,
+         WHERE (?5 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?5))
+           AND (?6 IS NULL OR EXISTS (SELECT 1 FROM passkeys WHERE id = ?6 AND user_id = ?2))`,
       )
       .bind(
         input.refresh_token_hash,
@@ -1723,6 +2023,7 @@ export async function createSessionRecord(
         input.expires_at,
         input.created_at,
         input.password_hash ?? null,
+        input.passkey_id ? uuidToBytes(input.passkey_id) : null,
       )
       .run();
   }

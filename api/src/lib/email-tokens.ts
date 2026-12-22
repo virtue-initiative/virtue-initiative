@@ -1,11 +1,11 @@
 import { v4 as uuidv4 } from 'uuid';
-import { replaceEmailToken } from './db';
+import { replaceEmailToken, type PresenceProof } from './db';
 import { generateOpaqueToken, hashOpaqueToken } from './tokens';
 
 /**
  * Replaces the user's earlier token of this purpose. Returns null, changing nothing, when
- * `limited` and the account may not cause another email today (API-077), or when `passwordHash` is
- * no longer the user's password (API-020), or for a reset when `user.email` is no longer their
+ * `limited` and the account may not cause another email today (API-077), or when `proof` no
+ * longer holds (API-020), or for a reset when `user.email` is no longer their
  * address (API-012).
  */
 export async function issueEmailToken(
@@ -13,7 +13,7 @@ export async function issueEmailToken(
   user: { id: string; email: string },
   purpose: 'email_change' | 'email_verification' | 'password_reset',
   ttlMs: number,
-  { limited = false, passwordHash }: { limited?: boolean; passwordHash?: string } = {},
+  { limited = false, proof }: { limited?: boolean; proof?: PresenceProof } = {},
 ) {
   const token = generateOpaqueToken(purpose);
   const id = uuidv4();
@@ -29,7 +29,7 @@ export async function issueEmailToken(
       token_hash: hashOpaqueToken(token),
       expires_at: now + ttlMs,
       created_at: now,
-      password_hash: passwordHash,
+      proof,
     },
     limited,
   );

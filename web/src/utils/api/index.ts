@@ -15,6 +15,25 @@ function detectTimezone(): string {
   }
 }
 
+/** WEB-029: signs in with a passkey, with no email. */
+export async function loginWithPasskey(): Promise<APIClient> {
+  return new APIClient(await Session.fromPasskeyLogin());
+}
+
+/** WEB-030: creates an account with a new passkey and no password, and signs in to it. */
+export async function signUpWithPasskey(
+  proof: SignupProof,
+  email: string,
+  { name, newsletterOptIn = false }: { name?: string; newsletterOptIn?: boolean } = {},
+): Promise<APIClient> {
+  const session = await Session.fromPasskeySignup(proof, email, {
+    ...(name ? { name } : {}),
+    ...(newsletterOptIn ? { newsletter_opt_in: true } : {}),
+    timezone: detectTimezone(),
+  });
+  return new APIClient(session);
+}
+
 /** Creates an account and signs in to it (WEB-030, WEB-031). */
 export async function signUp(
   proof: SignupProof,

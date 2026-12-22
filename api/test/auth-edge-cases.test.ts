@@ -535,6 +535,8 @@ describe('GET /user (API-019)', () => {
       ...(await xwingKeysFor(EMAIL)),
       dns_filter_domain: null,
       feature_flags: [],
+      has_password: true,
+      passkeys: [],
     });
   });
 

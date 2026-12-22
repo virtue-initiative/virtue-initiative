@@ -361,6 +361,8 @@ export async function clearDB(): Promise<void> {
   await env.DB.prepare('DELETE FROM partners').run();
   await env.DB.prepare('DELETE FROM devices').run();
   await env.DB.prepare('DELETE FROM device_links').run();
+  await env.DB.prepare('DELETE FROM passkeys').run();
+  await env.DB.prepare('DELETE FROM passkey_challenges').run();
   await env.DB.prepare('DELETE FROM users').run();
   await env.DONATE_DB.prepare('DELETE FROM newsletter_signups').run();
 }

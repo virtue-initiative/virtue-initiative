@@ -14,6 +14,7 @@ export const emailKinds = [
   'email_verification',
   'password_reset',
   'password_changed',
+  'passkey_added',
   'email_change_requested',
   'partner_invite',
   'partner_accepted',

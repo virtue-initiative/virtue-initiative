@@ -10,6 +10,8 @@ import {
   changeUserPassword,
   createSessionRecord,
   createUser,
+  createUserWithPasskey,
+  findPasskeyByCredentialId,
   deleteEmailBouncesByEmail,
   deleteUserById,
   deleteSessionByRefreshTokenHash,
@@ -19,11 +21,22 @@ import {
   findUserByEmail,
   findUserById,
   findUserForPasswordChange,
+  listPasskeys,
+  proofHolds,
+  NO_PASSWORD_HASH,
   updateUser,
   changeUserEmail,
   consumeEmailToken,
   resetUserPassword,
 } from '../lib/db';
+import {
+  checkUserPresence,
+  defaultPasskeyName,
+  serializePasskey,
+  verifyAuthentication,
+  verifyRegistration,
+} from '../lib/passkeys';
+import { passkeyInvalid, presenceProofFailed, presenceProofInvalid } from './passkeys';
 import {
   renderEmailInUseTemplate,
   renderEmailChangeRequestedTemplate,
@@ -64,9 +77,9 @@ import {
 import {
   CURRENT_HASH_PARAMS,
   HASH_PARAMS_VERSION,
+  generatePasswordSalt,
   hashPasswordAuth,
   madeUpPasswordSalt,
-  verifyPasswordAuth,
 } from '../lib/password';
 import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
@@ -164,24 +177,33 @@ const keyMaterialSchema = z.object({
 });
 
 // The shared schemas check each field is base64; these also decode them and check their lengths.
-const loginRequestSchema = loginSchema.extend({
-  xwing_pub_key: xwingPubKey.optional(),
-  encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
-});
+const loginRequestSchema = loginSchema
+  .extend({
+    xwing_pub_key: xwingPubKey.optional(),
+    encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
+  })
+  // API-016: `email` and `password_auth`, or a passkey, and never both.
+  .refine(
+    (body) =>
+      body.passkey !== undefined
+        ? body.email === undefined && body.password_auth === undefined
+        : body.email !== undefined && body.password_auth !== undefined,
+    { message: 'Send email and password_auth, or passkey' },
+  );
 
+// `current_password_auth` stays base64 here: checkUserPresence decodes it (API-050).
 const changePasswordRequestSchema = changePasswordSchema.extend({
-  current_password_auth: base64Bytes(32, 'current_password_auth'),
   password_auth: base64Bytes(32, 'password_auth'),
   password_salt: base64Bytes(CURRENT_HASH_PARAMS.salt_length, 'password_salt'),
   encrypted_priv_key: base64NonEmpty('encrypted_priv_key'),
   encrypted_xwing_priv_key: encryptedXWingPrivKey.optional(),
 });
 
-/** With `passwordHash`, creates nothing if that is no longer the user's password. */
+/** With `proof`, creates nothing if that password or passkey is no longer the account's. */
 async function createSession(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   userId: string,
-  passwordHash?: string,
+  proof: { password_hash?: string; passkey_id?: string } = {},
 ): Promise<string | null> {
   const refreshToken = generateOpaqueToken('web_session');
   const now = Date.now();
@@ -192,7 +214,7 @@ async function createSession(
     refresh_token_hash: hashOpaqueToken(refreshToken),
     expires_at: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
     created_at: now,
-    password_hash: passwordHash,
+    ...proof,
   });
   if (created.meta.changes === 0) return null;
 
@@ -272,6 +294,7 @@ async function sendPasswordChangedEmail(
     appUrl: c.env.APP_URL,
     recipientName: user.name,
     forgotPasswordUrl,
+    passkeyNames: (await listPasskeys(c.env.DB, user.id)).map((passkey) => passkey.name),
   });
 
   await sendEmail({
@@ -382,13 +405,45 @@ async function isInviteTo(db: D1Database, token: string | undefined, email: stri
   );
 }
 
+// API-010: the keys of an account made with a passkey, encrypted with that passkey's wrapping key.
+const passkeyKeyMaterialSchema = z.object({
+  pub_key: base64Bytes(32, 'pub_key'),
+  encrypted_priv_key: base64NonEmpty('encrypted_priv_key'),
+  xwing_pub_key: xwingPubKey,
+  encrypted_xwing_priv_key: encryptedXWingPrivKey,
+});
+
 auth.post('/signup', validateZ('json', signupSchema), async (c) => {
   const body = c.req.valid('json');
   const { name, newsletter_opt_in, timezone } = body;
 
-  const decoded = keyMaterialSchema.safeParse(body);
+  // API-010: the four password fields, or a passkey, and never both.
+  const hasPasswordFields = (
+    ['password_auth', 'password_salt', 'encrypted_priv_key', 'encrypted_xwing_priv_key'] as const
+  ).some((field) => body[field] !== undefined);
+  if (hasPasswordFields === (body.passkey !== undefined)) {
+    return apiError(c, {
+      code: 'invalid_request',
+      error: 'Choose a password or a passkey for your account, and try again.',
+      status: 400,
+    });
+  }
+  const decoded = passkeyKeyMaterialSchema.safeParse(
+    body.passkey
+      ? {
+          pub_key: body.pub_key,
+          xwing_pub_key: body.xwing_pub_key,
+          encrypted_priv_key: body.passkey.encrypted_priv_key,
+          encrypted_xwing_priv_key: body.passkey.encrypted_xwing_priv_key,
+        }
+      : body,
+  );
   if (!decoded.success) {
     return invalidRequest(c, decoded.error);
+  }
+  const password = body.passkey ? null : keyMaterialSchema.safeParse(body);
+  if (password && !password.success) {
+    return invalidRequest(c, password.error);
   }
 
   let email: string;
@@ -427,24 +482,79 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
     confirmed = await isInviteTo(c.env.DB, body.partner_invite_token, email);
   }
 
-  const userId = uuidv4();
-  const created =
-    !(await findUserByEmail(c.env.DB, email)) &&
-    (await createUser(c.env.DB, {
+  const profile = {
+    email,
+    passwordParamsVersion: HASH_PARAMS_VERSION,
+    pub_key: decoded.data.pub_key,
+    xwing_pub_key: decoded.data.xwing_pub_key,
+    name,
+    email_verified: confirmed,
+    newsletter_pending: !confirmed && newsletter_opt_in === true,
+    timezone: isValidTimezone(timezone) ? timezone : undefined,
+  };
+  let userId = uuidv4();
+  let created: boolean | null = false;
+  if (await findUserByEmail(c.env.DB, email)) {
+    created = false;
+  } else if (body.passkey) {
+    // API-010: checked once the address may have an account, and before anything is created.
+    const verified = await verifyRegistration(c.env, body.passkey.credential, 'signup');
+    if (!verified) {
+      return passkeyInvalid(c);
+    }
+    userId = verified.userId;
+    const passkeyExists = () =>
+      apiError(c, {
+        code: 'passkey_exists',
+        error: 'This passkey is already on an account. Log in with it instead.',
+        status: 409,
+      });
+    if (await findPasskeyByCredentialId(c.env.DB, verified.credentialId)) {
+      return passkeyExists();
+    }
+    created = await createUserWithPasskey(
+      c.env.DB,
+      {
+        ...profile,
+        id: userId,
+        // API-083: no password yet, but a salt like any other account's.
+        passwordHash: NO_PASSWORD_HASH,
+        passwordSalt: generatePasswordSalt(),
+        encrypted_priv_key: null,
+        encrypted_xwing_priv_key: null,
+      },
+      {
+        id: uuidv4(),
+        user_id: userId,
+        credential_id: verified.credentialId,
+        public_key: verified.publicKey,
+        counter: verified.counter,
+        transports: verified.transports,
+        backed_up: verified.backedUp,
+        name: body.passkey.name?.trim() || defaultPasskeyName(verified.aaguid),
+        encrypted_priv_key: decoded.data.encrypted_priv_key,
+        encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
+        created_at: Date.now(),
+      },
+    ).catch(async (err: unknown) => {
+      // Another request stored the same credential ID since the check above, which fails the
+      // whole batch, so nothing was created.
+      if (await findPasskeyByCredentialId(c.env.DB, verified.credentialId)) return null;
+      throw err;
+    });
+    if (created === null) {
+      return passkeyExists();
+    }
+  } else if (password?.success) {
+    created = await createUser(c.env.DB, {
+      ...profile,
       id: userId,
-      email,
-      passwordHash: await hashPasswordAuth(decoded.data.password_auth),
-      passwordSalt: decoded.data.password_salt,
-      passwordParamsVersion: HASH_PARAMS_VERSION,
-      pub_key: decoded.data.pub_key,
+      passwordHash: await hashPasswordAuth(password.data.password_auth),
+      passwordSalt: password.data.password_salt,
       encrypted_priv_key: decoded.data.encrypted_priv_key,
-      xwing_pub_key: decoded.data.xwing_pub_key,
       encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
-      name,
-      email_verified: confirmed,
-      newsletter_pending: !confirmed && newsletter_opt_in === true,
-      timezone: isValidTimezone(timezone) ? timezone : undefined,
-    }));
+    });
+  }
 
   if (linkToken) {
     await consumeEmailToken(c.env.DB, linkToken, Date.now());
@@ -482,19 +592,35 @@ auth.post('/signup', validateZ('json', signupSchema), async (c) => {
 });
 
 auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
-  const { email, password_auth, timezone, xwing_pub_key, encrypted_xwing_priv_key } =
+  const { email, password_auth, passkey, timezone, xwing_pub_key, encrypted_xwing_priv_key } =
     c.req.valid('json');
-  const result = await verifyUserCredentials(c.env.DB, email, password_auth);
 
-  if (result.status === 'invalid') {
-    return apiError(c, {
-      code: 'invalid_credentials',
-      error: 'Wrong email or password.',
-      status: 401,
-    });
+  let user: { id: string; email: string } | null = null;
+  let proof: { password_hash: string } | { passkey_id: string } | null = null;
+  if (passkey) {
+    const used = await verifyAuthentication(c.env, passkey.credential, 'login');
+    const owner = used && (await findUserById(c.env.DB, used.user_id));
+    if (owner) {
+      user = owner;
+      proof = { passkey_id: used.id };
+    }
+  } else {
+    const result = await verifyUserCredentials(c.env.DB, email!, password_auth!);
+    if (result.status === 'ok') {
+      user = result.user;
+      proof = { password_hash: result.user.password_hash };
+    }
   }
 
-  const { user } = result;
+  const refused = () =>
+    apiError(c, {
+      code: 'invalid_credentials',
+      error: passkey
+        ? 'That passkey could not sign you in. Try again.'
+        : 'Wrong email or password.',
+      status: 401,
+    });
+  if (!user || !proof) return refused();
 
   // API-016: an unknown timezone is ignored rather than failing the login.
   if (isValidTimezone(timezone)) {
@@ -502,8 +628,8 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
   }
 
   // API-016: gives an account from before X-Wing its key, now that the password is proven.
-  if (xwing_pub_key && encrypted_xwing_priv_key) {
-    await addXWingKeyIfMissing(c.env.DB, user.id, user.password_hash, {
+  if ('password_hash' in proof && xwing_pub_key && encrypted_xwing_priv_key) {
+    await addXWingKeyIfMissing(c.env.DB, user.id, proof.password_hash, {
       xwing_pub_key,
       encrypted_xwing_priv_key,
     });
@@ -511,14 +637,8 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
 
   await fillNewsletterLocation(c.env, user.email, requestLocation(c.req.raw));
 
-  // The password may have been changed or reset since it was checked, which ended every session.
-  if (!(await createSession(c, user.id, user.password_hash))) {
-    return apiError(c, {
-      code: 'invalid_credentials',
-      error: 'Wrong email or password.',
-      status: 401,
-    });
-  }
+  // A reset, a password change or removing the passkey since the check ended every session.
+  if (!(await createSession(c, user.id, proof))) return refused();
   return c.body(null, 204);
 });
 
@@ -549,9 +669,11 @@ auth.get('/user', authenticateWebSession(), async (c) => {
     return accountNotFound(c);
   }
 
-  return c.json(
-    serializeUser(user, await enabledFeatureFlags(c.env.DB, user.id, user.feature_flags)),
-  );
+  const [flags, passkeys] = await Promise.all([
+    enabledFeatureFlags(c.env.DB, user.id, user.feature_flags),
+    listPasskeys(c.env.DB, user.id),
+  ]);
+  return c.json(serializeUser(user, flags, passkeys.map(serializePasskey)));
 });
 
 auth.patch(
@@ -562,7 +684,8 @@ auth.patch(
   async (c) => {
     const userId = c.get('sub');
     // API-020: key material is deliberately not accepted here; see POST /user/password.
-    const { email, current_password_auth, name, settings, dns_filter_domain } = c.req.valid('json');
+    const body = c.req.valid('json');
+    const { email, name, settings, dns_filter_domain } = body;
     const normalizedEmail = email?.trim().toLowerCase();
     const user = await findUserById(c.env.DB, userId);
 
@@ -587,35 +710,24 @@ auth.patch(
     let changeToken: Awaited<ReturnType<typeof issueEmailToken>> = null;
     if (emailChanged) {
       // API-020: whoever controls the email can reset the password, so a session is not enough.
-      const incorrectPassword = () =>
-        apiError(c, {
-          code: 'incorrect_password',
-          error: 'Current password is incorrect. Check it and try again.',
-          status: 403,
-        });
       const account = await findUserForPasswordChange(c.env.DB, userId);
-      if (
-        !account ||
-        !current_password_auth ||
-        !(await verifyPasswordAuth(decodeBase64(current_password_auth), account.password_hash))
-      ) {
-        return incorrectPassword();
-      }
+      const proof = account ? await checkUserPresence(c.env, account, body) : 'failed';
+      if (proof === 'invalid' || proof === 'failed') return presenceProofFailed(c, body);
       // API-077: before anything is saved. An address with an account counts too, though its token
       // is never sent, or a limited answer would tell which addresses have one.
+      const limited = user.email_verified !== 1;
       changeToken = await issueEmailToken(
         c.env.DB,
         { id: userId, email: normalizedEmail! },
         'email_change',
         EMAIL_VERIFICATION_TTL_MS,
-        { limited: user.email_verified !== 1, passwordHash: account.password_hash },
+        { limited, proof },
       );
       if (!changeToken) {
-        // Either the limit, or the password was changed or reset since the check above.
-        const current = await findUserForPasswordChange(c.env.DB, userId);
-        return current?.password_hash === account.password_hash
+        // Either the limit, or the password or passkey is no longer the account's.
+        return limited && (await proofHolds(c.env.DB, userId, proof))
           ? emailLimitReached(c)
-          : incorrectPassword();
+          : presenceProofFailed(c, body);
       }
     }
 
@@ -690,13 +802,10 @@ auth.post(
       return accountNotFound(c);
     }
 
-    if (!(await verifyPasswordAuth(body.current_password_auth, user.password_hash))) {
-      return apiError(c, {
-        code: 'incorrect_password',
-        error: 'Current password is incorrect. Check it and try again.',
-        status: 403,
-      });
-    }
+    // API-050: the current password, or one of the account's passkeys.
+    const proof = await checkUserPresence(c.env, user, body);
+    if (proof === 'invalid') return presenceProofInvalid(c);
+    if (proof === 'failed') return presenceProofFailed(c, body);
 
     // API-050: without it, that private key would stay under the old password and be lost.
     if (user.xwing_pub_key && !body.encrypted_xwing_priv_key) {
@@ -708,7 +817,7 @@ auth.post(
     }
 
     const changed = await changeUserPassword(c.env.DB, userId, {
-      expected_password_hash: user.password_hash,
+      proof,
       password_hash: await hashPasswordAuth(body.password_auth),
       password_salt: body.password_salt,
       password_params_version: HASH_PARAMS_VERSION,
@@ -717,12 +826,8 @@ auth.post(
       keep_refresh_token_hash: c.get('sessionTokenHash'),
     });
     if (!changed) {
-      // Another request changed the password between our check and the update.
-      return apiError(c, {
-        code: 'incorrect_password',
-        error: 'Current password is incorrect. Check it and try again.',
-        status: 403,
-      });
+      // Another request changed the password, or removed the passkey, since our check.
+      return presenceProofFailed(c, body);
     }
 
     try {

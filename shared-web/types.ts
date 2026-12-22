@@ -21,6 +21,19 @@ export const loginMaterialSchema = z.object({
 });
 export type LoginMaterial = z.infer<typeof loginMaterialSchema>;
 
+// API-002: one of the account's passkeys, with its own copy of the private keys (API-083).
+export const passkeySchema = z.object({
+  id: z.string(),
+  credential_id: z.string(),
+  name: z.string(),
+  created_at: z.number(),
+  last_used_at: z.number().nullable(),
+  backed_up: z.boolean(),
+  encrypted_priv_key: z.string(),
+  encrypted_xwing_priv_key: z.string().optional(),
+});
+export type Passkey = z.infer<typeof passkeySchema>;
+
 export const userSchema = z.object({
   id: z.string(),
   email: z.string(),
@@ -42,6 +55,9 @@ export const userSchema = z.object({
   dns_filter_domain: z.string().nullable(),
   // Keys of the flags enabled for this user (API-061). A key not listed is off.
   feature_flags: z.array(z.string()),
+  // False for an account made with a passkey that has no password yet (API-002, API-083).
+  has_password: z.boolean(),
+  passkeys: z.array(passkeySchema),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -138,13 +154,59 @@ export type SignupValidation = z.infer<typeof signupValidationSchema>;
 
 // ── Request schemas ──────────────────────────────────────────────────────────
 
+// The JSON forms of WebAuthn responses (API-002). Their contents are checked by the
+// WebAuthn library on the server, so these check only their outline.
+const base64url = z.string().regex(/^[A-Za-z0-9_-]*$/);
+export const registrationCredentialSchema = z.object({
+  id: base64url.min(1),
+  rawId: base64url.min(1),
+  type: z.literal('public-key'),
+  response: z.looseObject({
+    clientDataJSON: base64url.min(1),
+    attestationObject: base64url.min(1),
+    transports: z.array(z.string()).optional(),
+  }),
+  clientExtensionResults: z.looseObject({}),
+  authenticatorAttachment: z.string().optional(),
+});
+export type RegistrationCredential = z.infer<typeof registrationCredentialSchema>;
+
+export const authenticationCredentialSchema = z.object({
+  id: base64url.min(1),
+  rawId: base64url.min(1),
+  type: z.literal('public-key'),
+  response: z.looseObject({
+    clientDataJSON: base64url.min(1),
+    authenticatorData: base64url.min(1),
+    signature: base64url.min(1),
+    userHandle: base64url.optional(),
+  }),
+  clientExtensionResults: z.looseObject({}),
+  authenticatorAttachment: z.string().optional(),
+});
+export type AuthenticationCredential = z.infer<typeof authenticationCredentialSchema>;
+
+/** API-050, API-085: a passkey answering a `reauth` challenge. */
+export const passkeyCheckSchema = z.object({ credential: authenticationCredentialSchema });
+
+const passkeyNameSchema = z.string().max(100);
+
 const signupFields = z.object({
-  password_auth: z.base64(),
-  password_salt: z.base64(),
+  // API-010: either these four, or `passkey`.
+  password_auth: z.base64().optional(),
+  password_salt: z.base64().optional(),
+  encrypted_priv_key: z.base64().optional(),
+  encrypted_xwing_priv_key: z.base64().optional(),
+  passkey: z
+    .object({
+      credential: registrationCredentialSchema,
+      name: passkeyNameSchema.optional(),
+      encrypted_priv_key: z.base64(),
+      encrypted_xwing_priv_key: z.base64(),
+    })
+    .optional(),
   pub_key: z.base64(),
-  encrypted_priv_key: z.base64(),
   xwing_pub_key: z.base64(),
-  encrypted_xwing_priv_key: z.base64(),
   name: z.string().min(1).optional(),
   newsletter_opt_in: z.boolean().optional(),
   timezone: z.string().optional(),
@@ -167,8 +229,10 @@ export const signupValidateSchema = z.object({ token: z.string().min(1) });
 export const loginMaterialQuerySchema = z.object({ email: z.email().optional() });
 
 export const loginSchema = z.object({
-  email: z.email(),
-  password_auth: z.base64(),
+  // API-016: either `email` and `password_auth`, or `passkey`.
+  email: z.email().optional(),
+  password_auth: z.base64().optional(),
+  passkey: z.object({ credential: authenticationCredentialSchema }).optional(),
   timezone: z.string().optional(),
   // A new X-Wing key pair, kept only for an account that has none (API-016).
   xwing_pub_key: z.base64().optional(),
@@ -241,6 +305,7 @@ export const updateUserSchema = z
     email: z.email().optional(),
     // API-020: needed to change the email.
     current_password_auth: z.base64().optional(),
+    passkey_check: passkeyCheckSchema.optional(),
     name: z.string().min(1).optional(),
     settings: z
       .object({
@@ -258,7 +323,9 @@ export const updateUserSchema = z
 export type UpdateUserPayload = z.infer<typeof updateUserSchema>;
 
 export const changePasswordSchema = z.object({
-  current_password_auth: z.base64(),
+  // API-050: exactly one of these two.
+  current_password_auth: z.base64().optional(),
+  passkey_check: passkeyCheckSchema.optional(),
   password_auth: z.base64(),
   password_salt: z.base64(),
   encrypted_priv_key: z.base64(),
@@ -267,6 +334,29 @@ export const changePasswordSchema = z.object({
 export type ChangePasswordPayload = z.infer<typeof changePasswordSchema>;
 
 export const deleteUserSchema = z.object({ confirm_email: z.email() });
+
+export const passkeyPurposeSchema = z.enum(['signup', 'login', 'add', 'reauth']);
+export type PasskeyPurpose = z.infer<typeof passkeyPurposeSchema>;
+
+export const passkeyChallengeSchema = z.object({
+  purpose: passkeyPurposeSchema,
+  email: z.email().optional(),
+  name: z.string().max(200).optional(),
+});
+export type PasskeyChallengePayload = z.infer<typeof passkeyChallengeSchema>;
+
+export const addPasskeySchema = z.object({
+  credential: registrationCredentialSchema,
+  name: passkeyNameSchema.optional(),
+  encrypted_priv_key: z.base64(),
+  encrypted_xwing_priv_key: z.base64().optional(),
+  // API-085: exactly one of these two.
+  current_password_auth: z.base64().optional(),
+  passkey_check: passkeyCheckSchema.optional(),
+});
+export type AddPasskeyPayload = z.infer<typeof addPasskeySchema>;
+
+export const renamePasskeySchema = z.object({ name: z.string().trim().min(1).max(100) });
 
 export const bugReportSchema = z.object({
   message: z.string().min(1).max(10000),

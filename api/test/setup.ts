@@ -53,6 +53,31 @@ CREATE TABLE IF NOT EXISTS device_links (
 CREATE INDEX IF NOT EXISTS idx_device_links_expires_at ON device_links(expires_at);
 CREATE INDEX IF NOT EXISTS idx_device_links_approved_by ON device_links(approved_by);
 
+CREATE TABLE IF NOT EXISTS passkeys (
+  id BLOB PRIMARY KEY,
+  user_id BLOB NOT NULL,
+  credential_id TEXT UNIQUE NOT NULL,
+  public_key BLOB NOT NULL,
+  counter INTEGER NOT NULL,
+  transports TEXT,
+  backed_up INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  encrypted_priv_key BLOB NOT NULL,
+  encrypted_xwing_priv_key BLOB,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_passkeys_user_id ON passkeys(user_id);
+
+CREATE TABLE IF NOT EXISTS passkey_challenges (
+  challenge_hash TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  user_id BLOB,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_passkey_challenges_expires_at ON passkey_challenges(expires_at);
+
 CREATE TABLE IF NOT EXISTS batches (
   id BLOB NOT NULL,
   user_id BLOB NOT NULL,

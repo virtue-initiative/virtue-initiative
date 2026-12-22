@@ -24,6 +24,8 @@ export const TEST_USER: User = {
   },
   dns_filter_domain: null,
   feature_flags: [],
+  has_password: true,
+  passkeys: [],
 };
 
 export const TEST_DEVICES: Device[] = [

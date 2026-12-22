@@ -43,10 +43,16 @@ import type {
   SetFeatureFlagOverridePayload,
   Announcement,
   CreateAnnouncementPayload,
+  Passkey,
+  PasskeyChallengePayload,
+  AddPasskeyPayload,
 } from '@virtueinitiative/shared-web/types';
 export type {
   EmailFrequency,
   User,
+  Passkey,
+  PasskeyChallengePayload,
+  AddPasskeyPayload,
   HashParams,
   LoginMaterial,
   Device,
@@ -260,6 +266,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  // API-084: the options to hand to navigator.credentials, in their JSON form.
+  passkeyChallenge: <T>(payload: PasskeyChallengePayload) =>
+    req<{ options: T }>('/passkey/challenge', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).then((res) => res.options),
+
+  addPasskey: (payload: AddPasskeyPayload) =>
+    req<Passkey>('/passkey', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  renamePasskey: (id: string, name: string) =>
+    req<void>(`/passkey/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+
+  deletePasskey: (id: string) =>
+    req<void>(`/passkey/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   resetPassword: (token: string, payload: Omit<PasswordResetPayload, 'token'>) =>
     req<void>('/password-reset/finalize', {

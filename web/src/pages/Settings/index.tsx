@@ -20,6 +20,8 @@ import { usePromise } from '../../hooks/usePromise';
 import { usePwnedPasswordCount } from '../../hooks/usePwnedPasswordCount';
 import { PasswordField, PwnedPasswordWarning } from '../../components/PasswordField';
 import { MIN_PASSWORD_LENGTH, passwordLengthError } from '../../utils/password-policy';
+import { PasskeyCancelled } from '../../utils/passkey';
+import { PasskeysSection } from './Passkeys';
 import './style.css';
 
 export function Settings() {
@@ -53,6 +55,8 @@ export function Settings() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordStatus, setPasswordStatus] = useState<string | null>(null);
   const [passwordChanged, setPasswordChanged] = useState(false);
+  // WEB-061: whether the last success added a password, since has_password is true right after.
+  const [passwordWasAdded, setPasswordWasAdded] = useState(false);
   const [passwordSaving, setPasswordSave] = usePromise();
   const pwnedCount = usePwnedPasswordCount(newPassword, true);
   const emailChangeDialogRef = useRef<HTMLDialogElement>(null);
@@ -199,11 +203,11 @@ export function Settings() {
 
   function saveEmail(e: Event) {
     e.preventDefault();
-    if (!api || !hasEmailChanged) return;
+    if (!api || !user || !hasEmailChanged) return;
     setEmailStatus(null);
     setEmailSave(() =>
       api
-        .changeEmail(normalizedEmail, emailPassword)
+        .changeEmail(normalizedEmail, user.has_password ? emailPassword : null)
         .then((result) => {
           setEmailPassword('');
           if (result.email_bounced) {
@@ -218,6 +222,7 @@ export function Settings() {
           }
         })
         .catch((err: unknown) => {
+          if (err instanceof PasskeyCancelled) return;
           setEmailStatus(describeError(err, 'Failed to update email'));
         }),
     );
@@ -236,6 +241,32 @@ export function Settings() {
     if (!api) return;
     setPasswordStatus(null);
     setPasswordChanged(false);
+    // WEB-061: an account with no password adds one after one of its passkeys.
+    if (!user.has_password) {
+      const problem =
+        newPassword !== confirmPassword
+          ? 'Passwords do not match.'
+          : passwordLengthError(newPassword);
+      if (problem) {
+        setPasswordStatus(problem);
+        return;
+      }
+      setPasswordSave(() =>
+        api
+          .addPassword(newPassword)
+          .then(() => {
+            setNewPassword('');
+            setConfirmPassword('');
+            setPasswordWasAdded(true);
+            setPasswordChanged(true);
+          })
+          .catch((err: unknown) => {
+            if (err instanceof PasskeyCancelled) return;
+            setPasswordStatus(describeError(err, 'Failed to add the password'));
+          }),
+      );
+      return;
+    }
     const problem =
       newPassword !== confirmPassword
         ? 'Passwords do not match.'
@@ -253,6 +284,7 @@ export function Settings() {
           setCurrentPassword('');
           setNewPassword('');
           setConfirmPassword('');
+          setPasswordWasAdded(false);
           setPasswordChanged(true);
         })
         .catch((err: unknown) => {
@@ -360,7 +392,10 @@ export function Settings() {
               required
             />
           </Field>
-          {hasEmailChanged && (
+          {hasEmailChanged && !user.has_password && (
+            <p>Your browser will ask for one of your passkeys.</p>
+          )}
+          {hasEmailChanged && user.has_password && (
             <PasswordField
               label="Current password"
               id="email-current-password"
@@ -379,7 +414,9 @@ export function Settings() {
           <Button
             variant="primary"
             type="submit"
-            disabled={!api || emailSaving || !hasEmailChanged || !emailPassword}
+            disabled={
+              !api || emailSaving || !hasEmailChanged || (user.has_password && !emailPassword)
+            }
           >
             {emailSaving ? 'Sending verification email…' : 'Verify'}
           </Button>
@@ -404,25 +441,30 @@ export function Settings() {
         </Dialog>
       </Card>
 
+      <PasskeysSection user={user} api={api} />
+
       <Card class="settings-section">
-        <h2>Password</h2>
+        <h2>{user.has_password ? 'Password' : 'Add a password'}</h2>
         <p class="hint-text settings-section-hint">
-          Your existing logs stay readable after you change your password. Other browsers signed in
-          to your account are logged out. Your devices stay signed in and keep monitoring.
+          {user.has_password
+            ? 'Your existing logs stay readable after you change your password. Other browsers signed in to your account are logged out. Your devices stay signed in and keep monitoring.'
+            : 'Your account has no password. Add one to log in where your passkey is not available. You will confirm with your passkey first.'}
         </p>
         <form class="settings-form" onSubmit={changePassword}>
           {/* Lets password managers attach the new password to the right account. */}
           <input type="email" value={user.email} autoComplete="username" readOnly hidden />
-          <PasswordField
-            label="Current password"
-            id="current-password"
-            name="current-password"
-            value={currentPassword}
-            onInput={onPasswordInput(setCurrentPassword)}
-            autoComplete="current-password"
-            required
-            disabled={passwordSaving}
-          />
+          {user.has_password && (
+            <PasswordField
+              label="Current password"
+              id="current-password"
+              name="current-password"
+              value={currentPassword}
+              onInput={onPasswordInput(setCurrentPassword)}
+              autoComplete="current-password"
+              required
+              disabled={passwordSaving}
+            />
+          )}
           <PasswordField
             label="New password"
             id="new-password"
@@ -451,15 +493,29 @@ export function Settings() {
             disabled={passwordSaving}
           />
           {passwordStatus && <Alert variant="error">{passwordStatus}</Alert>}
-          {passwordChanged && <Alert variant="success">Your password was changed.</Alert>}
+          {passwordChanged && (
+            <Alert variant="success">
+              {passwordWasAdded ? 'Your password was added.' : 'Your password was changed.'}
+            </Alert>
+          )}
           <Button
             variant="primary"
             type="submit"
             disabled={
-              !api || passwordSaving || !currentPassword || !newPassword || !confirmPassword
+              !api ||
+              passwordSaving ||
+              (user.has_password && !currentPassword) ||
+              !newPassword ||
+              !confirmPassword
             }
           >
-            {passwordSaving ? 'Changing password…' : 'Change password'}
+            {user.has_password
+              ? passwordSaving
+                ? 'Changing password…'
+                : 'Change password'
+              : passwordSaving
+                ? 'Adding password…'
+                : 'Add password'}
           </Button>
         </form>
       </Card>

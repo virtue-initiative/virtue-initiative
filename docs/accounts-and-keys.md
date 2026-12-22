@@ -19,6 +19,8 @@ This page shows how the steps connect and where each one lives in the code.
 | Key pairs                  | An X25519 pair and an X-Wing pair, one of each per account                       | Public keys on the server, in the clear                  |
 | `encrypted_priv_key`       | The X25519 private key, encrypted with the password wrapping key                 | Server (`users`)                                         |
 | `encrypted_xwing_priv_key` | The X-Wing private key (a 32-byte seed), encrypted the same way                  | Server (`users`)                                         |
+| Passkey wrapping key       | `HKDF("passkey-key", PRF output)`, one AES key for each passkey                  | The browser's `localStorage`, with the passkey's ID      |
+| Passkey key copies         | Both private keys, encrypted with one passkey's wrapping key                     | Server (`passkeys`), one row for each passkey            |
 | Device `wrapping_keys`     | The public keys a device encrypts batch keys for: the owner's and each partner's | Device settings (API-002 `DeviceSettings`)               |
 | Batch key                  | A fresh AES-256 key for one batch                                                | Stored wrapped for each reader, in `access_keys`         |
 | Web refresh token          | An opaque session token, valid for a year                                        | `refresh_token` cookie                                   |
@@ -62,6 +64,29 @@ The server sets the `refresh_token` cookie. The browser then saves the wrapping 
 `GET /user`, and decrypts the private keys with it. On a later page load `Session.restore` repeats the last two steps
 from the saved wrapping key, so the password is typed once per browser. Logging out clears the
 saved key and the log cache (WEB-013).
+
+## Passkeys
+
+A passkey can sign in to the web app and open the private keys, alongside a password or instead of
+one (API-083). The server only checks the passkey's signature, as any WebAuthn site does. The keys
+come from the WebAuthn PRF extension: the browser asks the authenticator for a secret tied to that
+passkey and a fixed input (SHA-256 of `"virtue-initiative passkey prf v1"`), and the authenticator
+gives the same 32 bytes every time. `HKDF("passkey-key", …)` turns that into an AES key, which
+encrypts a copy of both private keys for that passkey alone. The PRF output never leaves the
+browser, so the server holds nothing that opens those copies.
+
+So each passkey works like another password with its own copy of the keys: adding one
+(`POST /passkey`, API-085) needs the keys open in this browser, and removing one deletes only its
+copy. An account made with a passkey has no password, `password_hash` is empty and
+`users.encrypted_priv_key` is null, until the owner adds one in Settings after a passkey check
+(API-050). The server refuses to remove the last way in (API-087). The browser keeps the passkey's
+wrapping key and credential ID, so a reload opens the right copy (WEB-004). Removing the passkey
+this browser used logs it out (WEB-078). A password reset deletes every passkey with the keys they
+wrapped (API-014). A password change leaves passkeys working, so the email about it names them, and
+adding a passkey emails the owner too (API-050, API-085).
+
+Passkeys sign in to the web app only. The apps sign in through the browser with a device link, so
+they never need the PRF.
 
 ## Signing in on a device
 
@@ -121,7 +146,8 @@ no tie to the password.
 
 A reset runs from `POST /password-reset` to `POST /password-reset/finalize` (API-012 to API-014).
 The old private keys can only be decrypted with the old password, so the browser generates new
-key pairs and the server replaces the old ones. The owner loses access to every batch wrapped for
+key pairs and the server replaces the old ones, and deletes every passkey, whose copies hold the
+old keys. The owner loses access to every batch wrapped for
 the old public keys, which is why the web app warns before a reset and points anyone who still knows
 their password to Settings (WEB-032). Each batch key is wrapped separately for every reader, so the
 partners' copies are unaffected, and partners can still read everything uploaded before the reset.
@@ -140,6 +166,7 @@ them in the meantime.
 | Step                         | Web                                                       | API                                                      | Rust core                        |
 | ---------------------------- | --------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
 | Deriving keys from passwords | `derivePasswordMaterial` in `web/src/utils/api/crypto.ts` | `api/src/lib/password.ts`                                | `derive_password_auth`           |
+| Passkeys                     | `web/src/utils/passkey.ts`, `derivePasskeyWrappingKey`    | `api/src/lib/passkeys.ts`, `api/src/routes/passkeys.ts`  |                                  |
 | Sessions and saved keys      | `web/src/utils/api/session.ts`                            | `api/src/routes/auth.ts`, `api/src/middleware/auth.ts`   | `client/core/src/module/auth.rs` |
 | Device settings              |                                                           | `buildDeviceSettings` in `api/src/routes/device-only.ts` | `client/core/src/api.rs`         |
 | Partners                     | `web/src/pages/Partners/`                                 | `api/src/routes/partners.ts`                             |                                  |

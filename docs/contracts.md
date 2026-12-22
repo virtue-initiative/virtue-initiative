@@ -73,7 +73,10 @@ they are left off the list above for that reason. `api/SPEC.md` gives their shap
 - The AES-GCM nonce position or length (it must be the first 12 bytes)
 - The msgpack schema (an array at the outer level, each event encoded separately)
 - The Argon2id parameters or the HKDF labels (`"auth"`, `"key"`)
+- The passkey PRF input (SHA-256 of `"virtue-initiative passkey prf v1"`) or its HKDF label
+  (`"passkey-key"`), both in API-083 and `web/src/utils/api/crypto.ts`
 
 Changing any of these breaks every batch already uploaded, every client already installed, or
-both. (The Argon2id parameters are the gentlest case, since `GET /user/login-material` hands them
+both. (A changed PRF input or passkey label locks every passkey out of the keys it wraps, since the
+authenticator gives a different secret for a different input.) (The Argon2id parameters are the gentlest case, since `GET /user/login-material` hands them
 out, but a change still has to keep working for every account created under the old ones.)

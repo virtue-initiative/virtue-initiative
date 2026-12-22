@@ -7,7 +7,7 @@ type OwnedPartnerRow = Awaited<ReturnType<typeof listOwnedPartners>>[number];
 
 // `featureFlags` comes from enabledFeatureFlags (API-061), which needs the
 // flag table and so can't run here.
-export function serializeUser(user: UserRow, featureFlags: string[]) {
+export function serializeUser(user: UserRow, featureFlags: string[], passkeys: unknown[]) {
   return {
     id: user.id,
     email: user.email,
@@ -26,6 +26,8 @@ export function serializeUser(user: UserRow, featureFlags: string[]) {
       : {}),
     dns_filter_domain: user.dns_filter_domain,
     feature_flags: featureFlags,
+    has_password: user.has_password === 1,
+    passkeys,
   };
 }
 
