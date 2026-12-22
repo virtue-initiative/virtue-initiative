@@ -88,6 +88,9 @@ jobs:
         with:
           tool: cargo-deny@0.22.3,cargo-about@0.9.3
 
+      - name: Cache the license scan
+        uses: ./.github/actions/notices-cache
+
       # An early gate on every crate's license, build-only crates included.
       # The notices step below is the full check for what each app ships.
       - name: Rust license check (workspace)

@@ -135,6 +135,9 @@ jobs:
         with:
           tool: cargo-about@0.9.3
 
+      - name: Cache the license scan
+        uses: ./.github/actions/notices-cache
+
       - name: Generate third party notices (Windows)
         run: bun scripts/notices.ts windows
 
