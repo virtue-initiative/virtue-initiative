@@ -299,6 +299,7 @@ describe('POST /signup with a link from an earlier version (API-010)', () => {
     ['password_auth that is not base64', { password_auth: '***' }],
     ['password_salt of the wrong length', { password_salt: Buffer.alloc(8).toString('base64') }],
     ['pub_key of the wrong length', { pub_key: Buffer.alloc(31).toString('base64') }],
+    ['pub_key of small order', { pub_key: Buffer.alloc(32).toString('base64') }],
     ['an empty encrypted_priv_key', { encrypted_priv_key: '' }],
   ])('rejects %s with 400 and creates no account (API-010)', async (_name, override) => {
     const token = await oldSignupLinkToken('badkeys@example.com');
@@ -517,6 +518,7 @@ describe('POST /password-reset/finalize (API-014)', () => {
     ['password_auth that is not 32 bytes', { password_auth: Buffer.alloc(16).toString('base64') }],
     ['password_salt of the wrong length', { password_salt: Buffer.alloc(8).toString('base64') }],
     ['pub_key of the wrong length', { pub_key: Buffer.alloc(31).toString('base64') }],
+    ['pub_key of small order', { pub_key: Buffer.alloc(32).toString('base64') }],
     ['an empty encrypted_priv_key', { encrypted_priv_key: '' }],
   ])('rejects %s with 400 and changes nothing (API-014)', async (_name, override) => {
     await signupAndGetCookie('reset@example.com', 'old-password');

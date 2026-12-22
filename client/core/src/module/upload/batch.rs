@@ -6,6 +6,7 @@ use serde_bytes::Bytes;
 
 use crate::crypto::CryptoEngine;
 use crate::error::{CoreError, CoreResult};
+use crate::logging::log_warning;
 use crate::model::{BatchRecipient, BatchUpload, NotifyPayload};
 
 pub(crate) const MAX_BATCH_ITEMS_PER_UPLOAD: usize = 200;
@@ -51,15 +52,28 @@ impl BatchBuilder {
         let gzipped = encoder.finish()?;
         let batch_key = crypto.generate_batch_key();
         let encrypted = crypto.encrypt_batch_blob(&batch_key, &gzipped)?;
-        let access_keys = recipients
-            .iter()
-            .map(|recipient| {
-                Ok(crate::model::BatchAccessKey {
+        // BATCH-005: one reader's unusable key must not keep the batch from the others.
+        let mut access_keys = Vec::with_capacity(recipients.len());
+        let mut last_error = None;
+        for recipient in recipients {
+            match crypto.wrap_batch_key_for_recipient(recipient, &batch_key) {
+                Ok(hpke_key_base64) => access_keys.push(crate::model::BatchAccessKey {
                     user_id: recipient.user_id.clone(),
-                    hpke_key_base64: crypto.wrap_batch_key_for_recipient(recipient, &batch_key)?,
-                })
-            })
-            .collect::<CoreResult<Vec<_>>>()?;
+                    hpke_key_base64,
+                }),
+                Err(err) => {
+                    let user_id = &recipient.user_id;
+                    log_warning(
+                        &format!("batch left out reader {user_id}, whose public key is unusable"),
+                        Some(&err),
+                    );
+                    last_error = Some(err);
+                }
+            }
+        }
+        if let (true, Some(err)) = (access_keys.is_empty(), last_error) {
+            return Err(err);
+        }
 
         Ok(BatchUpload {
             start_time_ms,
@@ -103,6 +117,59 @@ mod tests {
             rmp_serde::from_slice(&encoded_batch).expect("decode batch");
 
         assert_eq!(decoded_batch, vec![ByteBuf::from(encoded_event)]);
+    }
+
+    /// BATCH-005: a reader whose key can't be sealed to is left out, and the
+    /// batch still goes to everyone else, whichever of them is the owner.
+    #[test]
+    fn an_unusable_public_key_leaves_out_only_its_reader() {
+        use base64::Engine;
+        use hpke::Serializable;
+        use hpke::kem::{Kem as KemTrait, X25519HkdfSha256};
+
+        use super::BatchBuilder;
+        use crate::crypto::CryptoEngine;
+        use crate::model::BatchRecipient;
+
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let (_, public_key) = <X25519HkdfSha256 as KemTrait>::gen_keypair();
+        let good_key = b64.encode(public_key.to_bytes());
+        let reader = |user_id: &str, pub_key: &str, xwing: Option<Vec<u8>>| BatchRecipient {
+            user_id: user_id.to_string(),
+            pub_key_base64: pub_key.to_string(),
+            xwing_pub_key_base64: xwing.map(|key| b64.encode(key)),
+        };
+        let build = |recipients: &[BatchRecipient]| {
+            let events = [vec![0x80]];
+            BatchBuilder::build_upload(
+                &events,
+                &CryptoEngine,
+                recipients,
+                0,
+                0,
+                0,
+                0,
+                0,
+                Vec::new(),
+            )
+        };
+
+        let unusable = [
+            reader("small-order", &b64.encode([0_u8; 32]), None),
+            reader("not-base64", "not base64!", None),
+            // Never falls back to the X25519 key, which is fine here.
+            reader("bad-xwing", &good_key, Some(vec![0xff; 1216])),
+            reader("short-xwing", &good_key, Some(vec![1; 32])),
+        ];
+        for bad in &unusable {
+            let good = reader("good", &good_key, None);
+            for recipients in [[bad.clone(), good.clone()], [good, bad.clone()]] {
+                let upload = build(&recipients).expect("the batch builds");
+                let readers: Vec<_> = upload.access_keys.iter().map(|k| &k.user_id).collect();
+                assert_eq!(readers, ["good"], "with {}", bad.user_id);
+            }
+        }
+        assert!(build(&unusable).is_err(), "nobody could read this batch");
     }
 
     /// BATCH-004: byte strings are msgpack `bin`, not arrays of integers.

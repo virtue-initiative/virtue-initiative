@@ -41,6 +41,7 @@ import {
   sendConfirmationEmail,
   sendVerificationEmail,
 } from '../lib/email-verification';
+import { isUsableX25519PublicKey, isUsableXWingPublicKey } from '../lib/public-keys';
 import { enabledFeatureFlags } from '../lib/feature-flags';
 import { serializeUser } from '../lib/serializers';
 import {
@@ -142,14 +143,21 @@ function base64NonEmpty(label: string) {
   });
 }
 
-// BATCH-005: the size of each suite's public key.
-const xwingPubKey = base64Bytes(1216, 'xwing_pub_key');
+// BATCH-005: each suite's public key, by its size and by whether a device can seal to it.
+const x25519PubKey = base64Bytes(32, 'pub_key').refine(
+  (key) => isUsableX25519PublicKey(new Uint8Array(key)),
+  'pub_key is not a valid key',
+);
+const xwingPubKey = base64Bytes(1216, 'xwing_pub_key').refine(
+  (key) => isUsableXWingPublicKey(new Uint8Array(key)),
+  'xwing_pub_key is not a valid key',
+);
 const encryptedXWingPrivKey = base64NonEmpty('encrypted_xwing_priv_key');
 
 const keyMaterialSchema = z.object({
   password_auth: base64Bytes(32, 'password_auth'),
   password_salt: base64Bytes(CURRENT_HASH_PARAMS.salt_length, 'password_salt'),
-  pub_key: base64Bytes(32, 'pub_key'),
+  pub_key: x25519PubKey,
   encrypted_priv_key: base64NonEmpty('encrypted_priv_key'),
   xwing_pub_key: xwingPubKey,
   encrypted_xwing_priv_key: encryptedXWingPrivKey,

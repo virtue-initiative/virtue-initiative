@@ -28,10 +28,16 @@ export function privateKeyFor(seed: string) {
   return Buffer.from(`priv:${seed}`).toString('base64');
 }
 
-// An X-Wing public key is 1,216 bytes (BATCH-005). The API only checks its length.
+// An X-Wing public key is 1,216 bytes (BATCH-005). Its first 1,152 are ML-KEM coefficients, two in
+// every three bytes, which the API checks are below 3329. Clearing the top bit of each keeps them so.
 export async function xwingPublicKeyFor(seed: string) {
   const block = await sha256Bytes(`xwing-pub:${seed}`);
-  return Buffer.from(Array.from({ length: 1216 }, (_, i) => block[i % 32]!)).toString('base64');
+  const byteAt = (i: number) => {
+    const byte = block[i % 32]!;
+    if (i >= 1152 || i % 3 === 0) return byte;
+    return i % 3 === 1 ? byte & 0xf7 : byte & 0x7f;
+  };
+  return Buffer.from(Array.from({ length: 1216 }, (_, i) => byteAt(i))).toString('base64');
 }
 
 /** The X-Wing fields of a signup, password reset or login request. */

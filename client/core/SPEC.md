@@ -120,7 +120,7 @@ The daemon MUST read a state file written by a version before 0.1.11. Such a fil
 
 The daemon MUST log the device out (CORE-009) when a batch upload is answered with HTTP 401 and `code` `invalid_session`, or with HTTP 404 and `code` `device_not_found` (API-003, API-038). It MUST NOT log out on a 401 or 404 with any other code, or with no `code` at all.
 
-> Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object. When a batch cannot be built, for example because a stored recipient key is unusable, the daemon SHOULD also refresh them, since no upload would otherwise bring new ones.
+> Note: device settings SHOULD be refreshed on process startup and on batch upload and saved to the state object. When a batch cannot be built, for example because no stored recipient key is usable (BATCH-005), the daemon SHOULD also refresh them, since no upload would otherwise bring new ones.
 
 The daemon MUST wrap each batch key as BATCH-005 describes, and MUST keep each wrapping key's `xwing_pub_key` (API-002) wherever it persists recipients.
 
