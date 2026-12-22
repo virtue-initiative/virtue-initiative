@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{DeviceSettings, ScreenshotSkipReason, StatusSkipReason, UploadKind};
 use crate::module::capture_availability::{self, CaptureAvailabilityState};
+use crate::module::lifecycle::is_extra_high_risk;
 use crate::module::upload::{self, UploadState};
 use crate::platform::ScreenshotHooks;
 use crate::rng::RandomSource;
@@ -37,6 +38,9 @@ pub struct ScreenshotState {
     /// attempt. `None` means "take one immediately" — the state right after
     /// login, before the first draw.
     pub next_screenshot_at_ms: Option<i64>,
+    /// Until when captures are drawn [`FREQUENT_INTERVAL_MS`] apart on
+    /// average, because a screenshot got a high rating (CORE-037).
+    pub frequent_until_ms: Option<i64>,
     pub enabled: bool,
     /// Grayscale grid fingerprint of the last frame we actually uploaded (size scales
     /// with the screen resolution; see [`fingerprint`]). Used to dedup: a capture whose
@@ -55,6 +59,28 @@ pub struct ScreenshotState {
     pub last_capture_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+}
+
+/// How long captures stay frequent after a high rating, and how far apart they
+/// are then on average (CORE-037).
+const FREQUENT_WINDOW_MS: i64 = 10 * 60_000;
+const FREQUENT_INTERVAL_MS: i64 = 60_000;
+
+/// Draws and stores the next capture time: about `normal_interval_ms` away, or
+/// sooner while captures are frequent after a high rating (CORE-037).
+fn schedule_next(
+    state: &mut ScreenshotState,
+    now_ms: i64,
+    normal_interval_ms: i64,
+    rng: &dyn RandomSource,
+) {
+    let frequent = state.frequent_until_ms.is_some_and(|until| now_ms < until);
+    let mean_ms = if frequent {
+        normal_interval_ms.min(FREQUENT_INTERVAL_MS)
+    } else {
+        normal_interval_ms
+    };
+    state.next_screenshot_at_ms = Some(draw_next_screenshot_at_ms(now_ms, mean_ms, rng));
 }
 
 /// Draws the next screenshot time via an exponential inter-arrival: every
@@ -137,8 +163,7 @@ pub fn plan(
     // Gate 1 — locked / screensaver: checked before capturing (cheap). Fail-safe
     // to `false` (fall back to the diff gate), never silently suppress.
     if hooks.is_locked_or_screensaver()? {
-        state.next_screenshot_at_ms =
-            Some(draw_next_screenshot_at_ms(now_ms, mean_interval_ms, rng));
+        schedule_next(state, now_ms, mean_interval_ms, rng);
         state.last_attempt_at_ms = Some(now_ms);
         state.last_skip_reason = Some(StatusSkipReason::LockedOrScreensaver);
         upload::enqueue(
@@ -152,7 +177,7 @@ pub fn plan(
         return Ok(None);
     }
 
-    state.next_screenshot_at_ms = Some(draw_next_screenshot_at_ms(now_ms, mean_interval_ms, rng));
+    schedule_next(state, now_ms, mean_interval_ms, rng);
     Ok(Some(CapturePlan {
         anchor: state.last_uploaded_fingerprint.clone(),
     }))
@@ -162,7 +187,8 @@ pub fn plan(
 /// but keeping the locked/screensaver gate (Gate 1). Used for an
 /// on-demand "capture now" request rather than the normal cadence. Unlike
 /// `plan`, this never touches `state.next_screenshot_at_ms` — the schedule
-/// for the next *automatic* capture is left undisturbed — and never
+/// for the next *automatic* capture is left undisturbed, unless `commit` finds
+/// that the forced frame got a high rating (CORE-037) — and never
 /// enqueues a `ScreenshotSkipped` upload when locked, since there's no
 /// scheduled slot being consumed. `anchor` is always `None`, so the
 /// fingerprint-diff gate in `capture_and_process` always treats the forced
@@ -327,13 +353,16 @@ fn capture_and_process_inner(
     }
 }
 
-/// Phase 2c: apply the capture outcome.
+/// Phase 2c: apply the capture outcome. A high rating makes the next captures
+/// more frequent, replacing the time `plan` drew (CORE-037).
 pub fn commit(
     state: &mut ScreenshotState,
     upload: &mut UploadState,
     availability: &mut CaptureAvailabilityState,
     outcome: Option<CaptureOutcome>,
     now_ms: i64,
+    mean_interval_ms: i64,
+    rng: &dyn RandomSource,
 ) {
     if outcome.is_some() {
         state.last_attempt_at_ms = Some(now_ms);
@@ -367,6 +396,10 @@ pub fn commit(
             state.last_skip_reason = None;
             capture_availability::note_success(availability);
             upload::enqueue(upload, now_ms, risk, kind);
+            if is_extra_high_risk(risk) {
+                state.frequent_until_ms = Some(now_ms + FREQUENT_WINDOW_MS);
+                schedule_next(state, now_ms, mean_interval_ms, rng);
+            }
             if let Some(fp) = fingerprint {
                 state.last_uploaded_fingerprint = Some(fp);
             }
@@ -610,6 +643,8 @@ mod tests {
                 &mut availability,
                 Some(CaptureOutcome::NothingToCapture),
                 1_000,
+                300_000,
+                &TestRandomSource::new(),
             );
         }
         capture_availability::tick(&mut availability, &mut upload, 1_000);
@@ -725,6 +760,8 @@ mod tests {
                     reason: "boom".into(),
                 }),
                 1_000,
+                300_000,
+                &TestRandomSource::new(),
             );
         }
         capture_availability::tick(availability, upload, 1_000);
@@ -746,6 +783,8 @@ mod tests {
                 reason: "boom".into(),
             }),
             1_000,
+            300_000,
+            &TestRandomSource::new(),
         );
         capture_availability::tick(&mut availability, &mut upload, 1_000);
         assert!(!availability.failing, "one failure is below the threshold");
@@ -754,7 +793,15 @@ mod tests {
         assert!(availability.failing);
 
         // No capture attempted (a locked screen, say) changes nothing.
-        commit(&mut state, &mut upload, &mut availability, None, 2_000);
+        commit(
+            &mut state,
+            &mut upload,
+            &mut availability,
+            None,
+            2_000,
+            300_000,
+            &TestRandomSource::new(),
+        );
         capture_availability::tick(&mut availability, &mut upload, 2_000);
         assert!(availability.failing, "the alert reset must not clear it");
 
@@ -764,6 +811,8 @@ mod tests {
             &mut availability,
             Some(CaptureOutcome::StaticFrame),
             3_000,
+            300_000,
+            &TestRandomSource::new(),
         );
         assert!(!availability.failing, "an unchanged screen is a success");
     }

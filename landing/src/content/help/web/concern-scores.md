@@ -26,3 +26,6 @@ When a screenshot scores in the Alert range, an email notifying accountability
 partners is sent immediately, rather than waiting for the next regular
 summary. This is meant to surface the small number of events that are most
 likely to need prompt attention.
+
+The app also takes screenshots about once a minute for the next 10 minutes. Another
+screenshot in the Alert range starts the 10 minutes again.

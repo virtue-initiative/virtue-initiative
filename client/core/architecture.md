@@ -239,7 +239,10 @@ thread) can drive the daemon synchronously.
 `screenshot::plan` draws the next capture time via an **exponential
 inter-arrival** (`next = now + (-mean_ms * ln(1 - u))`, `u` from
 `RandomSource`) rather than a fixed interval — CORE-003's "every second has
-the same chance" requirement. Two gates then run:
+the same chance" requirement. When a screenshot is rated 90% or more, `commit`
+draws that time again, and until `ScreenshotState.frequent_until_ms`, 10 minutes
+later, `mean_ms` is one minute instead of the normal interval (CORE-037). Two
+gates then run:
 
 1. **Lock / screensaver gate** — checked in `plan` _before_ capturing via
    `is_locked_or_screensaver()`. While locked/screensaving the user cannot be
@@ -380,7 +383,7 @@ check is disabled.
 - `device_name` — stable device identifier
 - `platform_name` — e.g. `"linux"`, `"mac"`, `"windows"`
 - `state_dir` — directory for all state files
-- `screenshot_interval` — mean of the random exponential draw (CORE-003); builds default to 300 s
+- `screenshot_interval` — mean of the random exponential draw (CORE-003); builds default to 300 s. For 10 minutes after a high rating the mean is one minute, if that is shorter (CORE-037)
 - `batch_interval` — how long events wait for a batch upload; builds default to 3600 s
 
 The default API URL, capture interval and batch window are baked in at **compile

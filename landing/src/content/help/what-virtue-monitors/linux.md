@@ -11,6 +11,7 @@ This page lists everything the Virtue app on Linux captures and sends.
 ## Screenshots
 
 - Virtue takes a screenshot of all your screens at random times, about every 5 minutes on average.
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
 - No screenshot is taken while the screen is locked or the screensaver is on.
 - If the screen has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 

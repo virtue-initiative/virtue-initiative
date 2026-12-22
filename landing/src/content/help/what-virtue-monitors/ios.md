@@ -15,6 +15,7 @@ browsers off your device.
 ## Screenshots
 
 - While you use Safari, Virtue takes a screenshot of the web page on screen at random times, about every 5 minutes on average.
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes while you use Safari. Another one in that range starts the 10 minutes again.
 - Other apps, the Home Screen, and Safari tabs you are not viewing are not captured.
 - Private Browsing tabs are captured when the extension is allowed in Private Browsing.
 - If the page has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.

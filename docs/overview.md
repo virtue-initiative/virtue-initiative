@@ -93,7 +93,8 @@ flowchart LR
 ## How a screenshot reaches a partner
 
 1. **Capture.** The core picks capture times at random, so every second is equally likely
-   (CORE-003). It skips the capture when the screen is locked or hasn't changed.
+   (CORE-003), and picks them closer together for 10 minutes after a high-risk screenshot
+   (CORE-037). It skips the capture when the screen is locked or hasn't changed.
 2. **Process on the device.** The screenshot is scored for concerning content (the **risk**, or
    concern score), text is detected and blacked out, and the image is blurred and shrunk. The
    original never leaves the device.

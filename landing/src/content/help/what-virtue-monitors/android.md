@@ -13,6 +13,7 @@ Virtue uses the Accessibility permission only to take screenshots. It does not r
 ## Screenshots
 
 - Virtue takes a screenshot of your whole screen at random times, about every 5 minutes on average.
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
 - No screenshot is taken while the screen is off.
 - If the screen has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 
