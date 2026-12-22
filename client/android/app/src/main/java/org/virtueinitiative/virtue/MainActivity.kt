@@ -966,8 +966,12 @@ class MainActivity : AppCompatActivity() {
         val content = binding.content
         content.removeAllViews()
         content.addView(text(getString(R.string.monitoring_summary), 16f).topMargin(8))
-        listOf(
+        listOfNotNull(
             R.string.monitors_every_app,
+            // Android before 14 can't tell (CLIENT-041).
+            R.string.monitors_protected.takeIf {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            },
             R.string.monitors_blurred,
             R.string.monitors_locked,
             R.string.monitors_no_input,
@@ -1150,6 +1154,7 @@ class MainActivity : AppCompatActivity() {
             "static_screen" -> "Screen unchanged since the last upload"
             "locked_or_screensaver" -> "Screen locked or screensaver active"
             "capture_failed" -> "Capture failed"
+            "protected_screen" -> "An app blocked screenshots"
             else -> StatusTimestamp.NONE
         }
         // The capture loop is Android's daemon (CLIENT-007).

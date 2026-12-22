@@ -99,7 +99,7 @@ Status Details MUST render the CORE-010 fields, grouped as:
 - Recent errors: each with its time, context and message, or a none marker.
 - Advanced: device id, API URL, capture interval, batch window, and where the logs are (CLIENT-017).
 
-Timestamps MUST be shown in local time followed by a relative age in parentheses, such as `2026-11-11 19:32:05 (5m ago)`. A summary row MAY shorten the time to the time of day, with the date added when it is not today, such as `7:32 PM (5m ago)`. The age MUST read `Ns ago` under a minute, `Nm ago` under an hour, `Nh Mm ago` under a day and `Nd Nh ago` from then on, rounded down and without a second unit of zero, or `in the future` for a timestamp ahead of now. Absent values MUST show `<none>`, or `<unknown>` for a setting or count the daemon has not reported (partners, API URL, capture interval, batch window). Summary rows shown above an Advanced section MUST instead use plain words, such as "None", "None yet" or "Unknown". Skip reasons MUST read "Screen unchanged since the last upload", "Screen locked or screensaver active" or "Capture failed".
+Timestamps MUST be shown in local time followed by a relative age in parentheses, such as `2026-11-11 19:32:05 (5m ago)`. A summary row MAY shorten the time to the time of day, with the date added when it is not today, such as `7:32 PM (5m ago)`. The age MUST read `Ns ago` under a minute, `Nm ago` under an hour, `Nh Mm ago` under a day and `Nd Nh ago` from then on, rounded down and without a second unit of zero, or `in the future` for a timestamp ahead of now. Absent values MUST show `<none>`, or `<unknown>` for a setting or count the daemon has not reported (partners, API URL, capture interval, batch window). Summary rows shown above an Advanced section MUST instead use plain words, such as "None", "None yet" or "Unknown". Skip reasons MUST read "Screen unchanged since the last upload", "Screen locked or screensaver active", "Capture failed" or "An app blocked screenshots" (CORE-038).
 
 - macOS adds Screen Recording on/off, the build and a Reveal Logs button. Windows adds an "Open log folder" button. Android adds "Open log file", which shares the newest log file with a text viewer, and says "No log file has been written yet." or "No app on this device can open a text file." when it cannot. Android's daemon state row is "Monitor state", reading "Running", "Paused" or "Stopped" for its capture loop.
 - Linux Status Details is `virtue status --full`, which MUST leave out the Advanced group; `virtue status --advanced` MUST show every group. It MUST show the five newest errors.
@@ -112,6 +112,7 @@ A signed-in user MUST be able to request a test screenshot. The app MUST wait 10
 - Not taken, screen unchanged: "No screenshot was taken: the screen hasn't changed since the last one."
 - Not taken, locked: "No screenshot was taken: the screen is locked or the screensaver is on."
 - Capture failed: "The screen could not be captured. See the status page for details."
+- Not taken, protected screen (CORE-038): "No screenshot was taken: an app on the screen blocks screenshots."
 - Not taken, monitoring paused (CORE-033): "No screenshot was taken: monitoring is paused."
 - Not taken, no reason: "No screenshot was taken."
 - Still uploading at the deadline: "Screenshot captured, but it hasn't finished uploading yet. The client will keep trying in the background."
@@ -388,6 +389,20 @@ Every expandable section in an app with a window or screen (such as "Advanced" o
 - The overflow menu MUST list "Setup steps", "Status details", "What Virtue monitors", "Report an issue", "Licenses" and, only when signed in, "Delete account" (CLIENT-037) and "Sign out" (which MUST ask for confirmation, then stop the loop and remove the persistent notification, and MUST also work while paused or with Accessibility off, by running the loop just long enough to log out), with the build label as a last item that cannot be selected. Each item except "Delete account" and "Sign out" MUST open a full screen with a back arrow, and Back MUST return to Home. Setup Steps MUST list all steps of the guide. Licenses MUST show the whole notices file (CLIENT-038) as text the user can select.
 - Status Details MUST open with a summary (state, headline, one sentence), then sections Account, Android, Screenshots and Problems of rows with a status dot, label and value, and a hint only when the user must act. The Android section MUST show Accessibility, Notifications and Battery; Notifications off and a restricted battery setting MUST be shown as a warning, not as an error. Everything else in CLIENT-007 MUST sit in a collapsed Advanced section with the "Open log file" and "Take test screenshot" buttons. Problems MUST show the newest recent error, as a warning for 24 hours and as neutral after that, since a past error needs no action. Advanced MUST list every recent error.
 - Recreating the activity (rotation, dark mode, font scale) MUST keep the current screen and everything typed, and MUST NOT allow a second sign-in, test screenshot or report while one is running. The password MUST NOT be written to the saved instance state.
+
+## CLIENT-041 Android: protected screens
+
+Android draws a window that blocks screenshots (`FLAG_SECURE`) as black in a screenshot of the whole screen, and reports success. On Android 14 and later the app MUST report a protected screen (CORE-038) in place of that picture when all of these hold:
+
+- at least 60% of the picture is exactly black;
+- the device is not showing its lock screen;
+- Android refuses a screenshot of the active window because the window is secure (`ERROR_TAKE_SCREENSHOT_SECURE_WINDOW`).
+
+When they do, the app MUST wait 8 seconds and take the screenshot again, and MUST report whatever that second one finds, whether a picture or a protected screen. Android's own PIN prompt is a protected window too, and it is usually gone by then.
+
+In every other case, including when the check fails, does not answer in time or the active window cannot be found, the app MUST upload the picture as usual. It MUST NOT report a protected screen on a guess. So a protected app that fills less of the screen, such as one half of a split screen, is uploaded as a picture with a black area.
+
+The check MUST NOT need a permission or an Accessibility capability beyond taking screenshots (CLIENT-037). The app MUST NOT record or send which app blocked the screenshot. On Android 14 and later the What Virtue monitors page MUST say that partners are alerted when an app blocks screenshots, without naming the app. Before Android 14 the check does not exist, and the black picture is uploaded.
 
 ## CLIENT-032 iOS: Safari extension
 

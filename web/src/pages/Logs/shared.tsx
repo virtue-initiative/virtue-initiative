@@ -157,6 +157,7 @@ type LogCaseKey =
   | 'lifecycle_alert_other'
   | 'alert'
   | 'capture_failed'
+  | 'protected_screen'
   | 'dns_filter_inactive'
   | 'dns_filter_active'
   | 'dns_filter_check_removed'
@@ -202,6 +203,8 @@ function getLogCaseKey(log: DataLog): LogCaseKey {
       return 'alert';
     case 'capture_failed':
       return 'capture_failed';
+    case 'protected_screen':
+      return 'protected_screen';
     case 'dns_filter_inactive':
       return 'dns_filter_inactive';
     case 'dns_filter_active':
@@ -325,6 +328,11 @@ const LOG_KIND_TABLE: Record<
     icon: ExclamationCircleIcon,
     message: (d) => `Capture failed repeatedly on ${d}`,
   },
+  protected_screen: {
+    category: 'Protected Screen',
+    icon: ExclamationTriangleIcon,
+    message: (d) => `An app on ${d} blocked screenshots, so this screen could not be captured.`,
+  },
   dns_filter_inactive: {
     category: 'DNS Filter Off',
     icon: ExclamationTriangleIcon,
@@ -411,6 +419,7 @@ export const LOG_TYPES = [
   'repeated_restarts',
   'alert',
   'capture_failed',
+  'protected_screen',
   'dns_filter_inactive',
   'dns_filter_active',
   'dns_filter_check_removed',

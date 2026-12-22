@@ -302,6 +302,7 @@ Each event MUST be shown with an icon (never emoji text), a category and a messa
 | `repeated_restarts`                   | Repeated Restarts          | D restarted N times in a short window                                                                       |
 | `alert`                               | Alert                      | the alert's `message`                                                                                       |
 | `capture_failed`                      | Capture Failed             | Capture failed repeatedly on D                                                                              |
+| `protected_screen`                    | Protected Screen           | An app on D blocked screenshots, so this screen could not be captured.                                      |
 | `dns_filter_inactive` (`domain`)      | DNS Filter Off             | D resolved its DNS check domain normally, so the DNS filter is off                                          |
 | `dns_filter_active` (`domain`)        | DNS Filter On              | D blocked its DNS check domain again, so the DNS filter is on                                               |
 | `dns_filter_check_removed` (`domain`) | DNS Check Removed          | The DNS check domain was removed from D, so its DNS filter is no longer checked                             |
@@ -360,8 +361,8 @@ The report summarises flagged activity for one person over one day or week: the 
 
 - It MUST say how many devices are being monitored, counting the person's devices that are not deactivated ("You have 2 devices being monitored." or "<First name> has…").
 - It MUST count High and Alert events as "high risk" and Medium events as "medium risk", split into alerts (any flagged event that is not a screenshot) and screenshots, for example "There was 1 high risk alert and 2 high risk screenshots today." and "There was also 1 medium risk alert or screenshot."
-- When nothing was captured, counting screenshots and screenshots skipped because the screen had not changed but not those skipped because it was locked, it MUST say "No screen activity was recorded <when>." and explain that this is often expected. On a watched person's report it MUST suggest reaching out if they were known to be using a device. It MUST NOT show the all-clear in this case.
-- When there was activity but nothing was flagged, it MUST say "Nothing concerning was flagged <when>." with the number of screenshots captured, and on a watched person's report suggest sending a note of encouragement.
+- When nothing was captured, counting screenshots, screenshots skipped because the screen had not changed and protected screens (CORE-038) but not those skipped because it was locked, it MUST say "No screen activity was recorded <when>." and explain that this is often expected. On a watched person's report it MUST suggest reaching out if they were known to be using a device. It MUST NOT show the all-clear in this case.
+- When there was activity but nothing was flagged, it MUST say "Nothing concerning was flagged <when>." with the number of screenshots captured and, when there were any, the number that an app blocked, and on a watched person's report suggest sending a note of encouragement.
 - When something was flagged, it MUST end with guidance: for the user's own report, that partners see the same report; for a watched person's, to reach out without shaming.
 - It MUST link to the Logs page for the same person and period length.
 
@@ -376,6 +377,7 @@ Each alert card MUST show the category, concern badge, device, time and a plain 
 - `user_stop`: how many minutes or hours later monitoring was turned back on on that device; otherwise that it "has not been turned back on yet", or for a finished period that it "was not turned back on before the end of this report".
 - `repeated_restarts`: the restart count and window, noting a crash loop or someone trying to stop it.
 - `screenshot_missed`, `capture_failed`: what usually causes them.
+- `protected_screen`: that an app blocked screenshots, and that both private browsing and banking apps do this.
 - `dns_filter_inactive`, `dns_filter_check_removed`: that the device's DNS filter may be off or no longer checked (CORE-029), naming the domain.
 - `alert`: its message.
 

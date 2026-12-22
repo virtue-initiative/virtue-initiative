@@ -84,6 +84,16 @@ A capture that comes due when the platform has nothing to capture, such as iOS w
 
 A capture or image processing failure MUST NOT be uploaded as a screenshot. A panic anywhere in capture or processing MUST be caught and treated as the same kind of failure, so a crash loop still reaches partners as Capture Failed. It MUST be retained as in CORE-018 and counted towards CORE-006's `capture_failed` event.
 
+### CORE-038 Protected screens
+
+An app can block screenshots of its windows, and a platform can then return a black picture as a successful capture. A platform that can tell this has happened signals it with `CoreError::ProtectedScreen` in place of a picture (CLIENT-041).
+
+The daemon MUST then send a `protected_screen` event and MUST NOT upload a picture or send a `screenshot_skipped` event for that capture. The capture MUST NOT count as a failure (CORE-006), and MUST NOT count as a success either.
+
+The first `protected_screen` event of a stretch MUST have risk 90%, so that partners are emailed at once (CORE-005). Every later one in the same stretch MUST have risk 0%, so that partners can see how long it lasted without another email. A stretch MUST end only when a capture succeeds, which includes a capture of an unchanged screen, or when the device logs out (CORE-009). A locked screen, a failed capture, a stop (CORE-033) and a restart MUST NOT end it, so none of them brings a second alert or hides that the stretch goes on. A forced capture (CORE-021) follows the same rules.
+
+The entry in `notifications` (API-038) MUST carry a title and details that say an app blocked screenshots. No text sent for a protected screen may name the app or say that the user did something wrong, since a banking app causes it as well as a private browsing window.
+
 ### CORE-004 Content detection
 
 Screenshots SHOULD be processed with the content detection logic.
@@ -299,7 +309,7 @@ For a client's status page to be useful, the daemon MUST retain the following in
 
 - `last_screenshot_attempt_at_ms` — the time of the most recent tick at which a screenshot was due and acted on, whether it resulted in an upload, a skip, or a failure.
 - `last_screenshot_at_ms` — the time of the most recent screenshot that was actually captured and enqueued for upload.
-- `last_skip_reason` — why the most recent attempt did not produce a screenshot (see CORE-003's gates, plus capture failure). It MUST be cleared as soon as an attempt succeeds, so a stale reason cannot outlive the condition that caused it.
+- `last_skip_reason` — why the most recent attempt did not produce a screenshot (see CORE-003's gates, plus capture failure and a protected screen). It MUST be cleared as soon as an attempt succeeds, so a stale reason cannot outlive the condition that caused it.
 - `recent_errors` — a bounded, newest-first ring of the most recent errors the daemon hit (capture, batch upload, settings refresh, state persistence), each with the time it occurred, a short stable context identifier, and the error's message. The ring MUST be capped (20 entries) so state cannot grow without bound, and MUST survive a restart, since a client whose daemon has just crashed and restarted is exactly when this is worth reading.
 
 ## CORE-019 Repeated restart detection

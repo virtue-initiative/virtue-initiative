@@ -209,6 +209,7 @@ public sealed class CoreServiceStatus
         "static_screen" => "Screen unchanged since the last upload",
         "locked_or_screensaver" => "Screen locked or screensaver active",
         "capture_failed" => "Capture failed",
+        "protected_screen" => "An app blocked screenshots",
         _ => "Unknown",
     };
 }

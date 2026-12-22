@@ -76,6 +76,21 @@ fn build_notify_payload(entry: &LogEntry) -> NotifyPayload {
         .and_then(|v| v.as_str())
         .unwrap_or("event")
         .to_string();
+    // The email's words have to be neutral, and the event has no data to
+    // take them from (CORE-038).
+    if matches!(entry.event, UploadKind::ProtectedScreen) {
+        return NotifyPayload {
+            ts: entry.ts,
+            event_type,
+            risk: entry.risk.unwrap_or(0.0),
+            title: Some("Protected screen.".to_string()),
+            details: Some(
+                "An app blocked screenshots, so this screen could not be captured. \
+                 Private browsing does this, and so do some banking apps."
+                    .to_string(),
+            ),
+        };
+    }
     let data = value.get("data");
     let title = data
         .and_then(|d| d.get("title"))

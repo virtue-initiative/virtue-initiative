@@ -367,7 +367,9 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
             <p>
               Nothing concerning was flagged {when}.{' '}
               {report.screenshotCount > 0 &&
-                `${plural(report.screenshotCount, 'screenshot')} ${report.screenshotCount === 1 ? 'was' : 'were'} captured, and none of them looked risky.`}
+                `${plural(report.screenshotCount, 'screenshot')} ${report.screenshotCount === 1 ? 'was' : 'were'} captured, and none of them looked risky.`}{' '}
+              {report.protectedCount > 0 &&
+                `An app blocked ${plural(report.protectedCount, 'screenshot')}.`}
             </p>
             {!isOwn && <p>Consider sending {firstName} a note of encouragement.</p>}
           </div>

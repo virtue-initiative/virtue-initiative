@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{DeviceSettings, ScreenshotSkipReason, StatusSkipReason, UploadKind};
 use crate::module::capture_availability::{self, CaptureAvailabilityState};
+use crate::module::lifecycle::EXTRA_HIGH_RISK;
 use crate::module::upload::{self, UploadState};
 use crate::platform::ScreenshotHooks;
 use crate::rng::RandomSource;
@@ -55,6 +56,10 @@ pub struct ScreenshotState {
     pub last_capture_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+    /// Partners were alerted to a protected screen and no capture has
+    /// succeeded since, so further ones don't alert again (CORE-038).
+    #[serde(default)]
+    pub protected_stretch: bool,
 }
 
 /// Draws the next screenshot time via an exponential inter-arrival: every
@@ -193,6 +198,9 @@ pub enum CaptureOutcome {
     /// The platform had nothing to capture (CORE-003): not a failure, and
     /// nothing is uploaded.
     NothingToCapture,
+    /// An app blocked the screenshot (CORE-038): partners are told, and
+    /// nothing is uploaded.
+    ProtectedScreen,
     Uploaded {
         risk: f32,
         kind: UploadKind,
@@ -241,6 +249,7 @@ fn capture_and_process_inner(
     let screenshot = match hooks.take_screenshot() {
         Ok(s) => s,
         Err(CoreError::NothingToCapture) => return CaptureOutcome::NothingToCapture,
+        Err(CoreError::ProtectedScreen) => return CaptureOutcome::ProtectedScreen,
         Err(err) => {
             return CaptureOutcome::Failed {
                 reason: format!("take_screenshot failed: {err}"),
@@ -346,7 +355,18 @@ pub fn commit(
             capture_availability::note_failure(availability, now_ms);
         }
         Some(CaptureOutcome::NothingToCapture) => {}
+        Some(CaptureOutcome::ProtectedScreen) => {
+            state.last_skip_reason = Some(StatusSkipReason::ProtectedScreen);
+            let risk = if state.protected_stretch {
+                0.0
+            } else {
+                EXTRA_HIGH_RISK
+            };
+            state.protected_stretch = true;
+            upload::enqueue(upload, now_ms, risk, UploadKind::ProtectedScreen);
+        }
         Some(CaptureOutcome::StaticFrame) => {
+            state.protected_stretch = false;
             state.last_skip_reason = Some(StatusSkipReason::StaticScreen);
             capture_availability::note_success(availability);
             upload::enqueue(
@@ -363,6 +383,7 @@ pub fn commit(
             kind,
             fingerprint,
         }) => {
+            state.protected_stretch = false;
             state.last_capture_at_ms = Some(now_ms);
             state.last_skip_reason = None;
             capture_availability::note_success(availability);

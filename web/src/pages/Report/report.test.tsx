@@ -94,6 +94,27 @@ describe('Report', () => {
     expect(screen.queryByText(/no screen activity was recorded/i)).not.toBeInTheDocument();
   });
 
+  // A stretch that began the day before leaves only 0% entries (CORE-038).
+  it('says how many screenshots an app blocked when nothing was flagged (WEB-047)', async () => {
+    SAMPLE_LOGS = [log('p1', 'protected_screen', 0), log('p2', 'protected_screen', 0)];
+    renderWithClient(<Report />);
+
+    expect(await screen.findByText(/an app blocked 2 screenshots\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/no screen activity was recorded/i)).not.toBeInTheDocument();
+  });
+
+  it('explains a protected screen without blaming anyone (WEB-048)', async () => {
+    SAMPLE_LOGS = [log('p', 'protected_screen', 0.9)];
+    renderWithClient(<Report />);
+
+    expect(await screen.findByText('Protected Screen')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'An app blocked screenshots, so this screen could not be captured. Private browsing does this, and so do some banking apps.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('says there is no data, without an all-clear, when nothing was captured (WEB-047)', async () => {
     SAMPLE_LOGS = [log('locked', 'screenshot_skipped', 0, { reason: 'locked_or_screensaver' })];
     renderWithClient(<Report userId={TEST_WATCHING.user.id} />);

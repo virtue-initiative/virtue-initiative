@@ -1,7 +1,9 @@
 package org.virtueinitiative.virtue
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicReference
 
 class VirtueAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -120,8 +123,16 @@ class VirtueAccessibilityService : AccessibilityService() {
         return CAPTURE_STATUS_READY
     }
 
-    private fun capturePngInternal(): ByteArray? {
+    /** A PNG of the screen, null when that failed, or [PROTECTED_SCREEN]. */
+    private fun capturePngInternal(): ByteArray? = ProtectedScreen.confirmed(
+        isBlocked = { it === PROTECTED_SCREEN },
+        wait = { Thread.sleep(ProtectedScreen.CONFIRM_AFTER_MS) },
+        capture = ::captureOnce,
+    )
+
+    private fun captureOnce(): ByteArray? {
         var result: ByteArray? = null
+        var mostlyBlack = false
         val latch = java.util.concurrent.CountDownLatch(1)
 
         // takeScreenshot must be called on the main thread handler
@@ -141,6 +152,9 @@ class VirtueAccessibilityService : AccessibilityService() {
                             screenshot.hardwareBuffer.close()
 
                             if (bitmap != null) {
+                                mostlyBlack = ProtectedScreen.isMostlyBlack(
+                                    bitmap.width, bitmap.height, bitmap::getPixel
+                                )
                                 val out = ByteArrayOutputStream()
                                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                                 bitmap.recycle()
@@ -160,7 +174,45 @@ class VirtueAccessibilityService : AccessibilityService() {
         }
 
         latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        if (result != null && screenshotWasBlocked(mostlyBlack)) {
+            Log.i(TAG, "An app blocked the screenshot")
+            return PROTECTED_SCREEN
+        }
         return result
+    }
+
+    /** CLIENT-041. Any failure here means "no", so the picture is uploaded. */
+    private fun screenshotWasBlocked(mostlyBlack: Boolean): Boolean = runCatching {
+        ProtectedScreen.blockedScreenshot(
+            sdk = Build.VERSION.SDK_INT,
+            mostlyBlack = mostlyBlack,
+            lockScreenShowing = getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+            activeWindowError = ::activeWindowScreenshotError,
+        )
+    }.onFailure { Log.w(TAG, "Protected screen check failed", it) }.getOrDefault(false)
+
+    /** The error for a screenshot of the active window, or null without one. */
+    private fun activeWindowScreenshotError(): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val error = AtomicReference<Int?>(null)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        takeScreenshotOfWindow(
+            ProtectedScreen.ACTIVE_WINDOW_ID,
+            mainExecutor,
+            object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    screenshot.hardwareBuffer.close()
+                    latch.countDown()
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    error.set(errorCode)
+                    latch.countDown()
+                }
+            }
+        )
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        return error.get()
     }
 
     companion object {
@@ -170,6 +222,8 @@ class VirtueAccessibilityService : AccessibilityService() {
         /** The first tick can wait on the network; refresh anyway after this. */
         private const val FIRST_TICK_WAIT_MS = 30_000L
         private const val FIRST_TICK_POLL_MS = 250L
+        /** What the core's hook reads as a protected screen: no bytes (CORE-038). */
+        private val PROTECTED_SCREEN = ByteArray(0)
 
         @Volatile
         private var activeService: VirtueAccessibilityService? = null

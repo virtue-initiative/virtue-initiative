@@ -151,6 +151,10 @@ impl ScreenshotHooks for AndroidPlatformHooks {
         match self.capture_status()? {
             CAPTURE_STATUS_READY => {
                 let bytes = self.capture_png()?;
+                // How Kotlin says an app blocked the screenshot (CLIENT-041).
+                if bytes.is_empty() {
+                    return Err(CoreError::ProtectedScreen);
+                }
                 Ok(Screenshot {
                     captured_at_ms: self.get_time_utc_ms()?,
                     bytes,

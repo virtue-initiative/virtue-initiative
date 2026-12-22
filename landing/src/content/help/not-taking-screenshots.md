@@ -27,6 +27,10 @@ Virtue skips a screenshot when the screen has not changed since the last one, an
 is locked or the screensaver is on. These are normal. The status details screen, in the app's menu, shows
 the last screenshot taken and the reason the last one was skipped.
 
+On Android, some apps block screenshots, such as Chrome's Incognito tabs and some banking apps.
+On Android 14 and later, your partners see a [Protected Screen](/help/web/log-types#protected-screen)
+entry instead of a screenshot. Older versions of Android send a black picture.
+
 ## Take a test screenshot
 
 On Mac, choose **Test Screenshot** in the app's menu, and on Windows, **Test screenshot**. On

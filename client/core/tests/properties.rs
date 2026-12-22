@@ -71,6 +71,7 @@ fn upload_kind() -> impl Strategy<Value = UploadKind> {
         .prop_map(|reason| UploadKind::ScreenshotSkipped { reason }),
         any::<String>().prop_map(|message| UploadKind::Alert { message }),
         Just(UploadKind::CaptureFailed),
+        Just(UploadKind::ProtectedScreen),
         (any::<String>(), prop::option::of(any::<String>()))
             .prop_map(|(title, details)| UploadKind::Dev { title, details }),
         Just(UploadKind::Heartbeat),
