@@ -708,6 +708,10 @@ export function renderDeviceSignedBackInTemplate(input: {
   };
 }
 
+// API-038
+const SCREENSHOT_LIMIT_NOTE =
+  'You get at most one email about screenshots from this device every 10 minutes. The logs may show more.';
+
 const alertSeverityLabels: Record<TamperSeverity, string> = {
   critical: 'High risk',
   warning: 'Medium risk',
@@ -715,6 +719,7 @@ const alertSeverityLabels: Record<TamperSeverity, string> = {
 };
 
 export function renderTamperAlertTemplate(input: {
+  type: string;
   severity: TamperSeverity;
   ownerName?: string | null;
   ownerEmail: string;
@@ -726,6 +731,7 @@ export function renderTamperAlertTemplate(input: {
 }) {
   const appName = normalizeAppName(input.appName);
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  const limitNote = input.type === 'screenshot' ? SCREENSHOT_LIMIT_NOTE : null;
   const detailText = input.details?.trim();
   const deviceLine = `Device: ${input.deviceName}`;
   const alertLabel = `${alertSeverityLabels[input.severity]} alert`;
@@ -742,6 +748,7 @@ export function renderTamperAlertTemplate(input: {
       ALERT_NOTE,
       '',
       `Review recent screenshots and logs: ${input.appUrl}`,
+      ...(limitNote ? ['', limitNote] : []),
     ],
     htmlSections: [
       paragraph(`${owner} has a new ${alertLabel.toLowerCase()}.`),
@@ -750,6 +757,7 @@ export function renderTamperAlertTemplate(input: {
       ...(detailText ? [paragraph(detailText)] : []),
       paragraph(ALERT_NOTE),
       actionButton(input.appUrl, 'Review screenshots and logs'),
+      ...(limitNote ? [paragraph(limitNote)] : []),
     ],
   });
 

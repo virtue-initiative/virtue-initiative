@@ -146,6 +146,9 @@ pub struct RegionRiskScores {
 
 pub struct RiskClassifier {
     model_bytes: &'static [u8],
+    /// While set, the risk of every screenshot, so a test can choose a rating.
+    #[cfg(any(test, feature = "testing"))]
+    scripted_risk: std::sync::Arc<std::sync::Mutex<Option<f32>>>,
 }
 
 /// A built model, for evaluation tooling that needs raw class probabilities for images the
@@ -201,7 +204,22 @@ impl RiskClassifier {
     /// every later capture's own decode/redact allocations. Rebuilding costs a few seconds of
     /// CPU on each triggering capture instead, which is preferable to that standing memory risk.
     pub fn new(model_bytes: &'static [u8]) -> Self {
-        Self { model_bytes }
+        Self {
+            model_bytes,
+            #[cfg(any(test, feature = "testing"))]
+            scripted_risk: Default::default(),
+        }
+    }
+
+    /// Test-only: [`classify_image`](Self::classify_image) gives every image
+    /// `risk` while it is set.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn with_scripted_risk(
+        mut self,
+        risk: std::sync::Arc<std::sync::Mutex<Option<f32>>>,
+    ) -> Self {
+        self.scripted_risk = risk;
+        self
     }
 
     /// Returns the [`RiskScores`] for an image using a two-stage cascade:
@@ -222,6 +240,15 @@ impl RiskClassifier {
     /// that also needs the decoded image for something else (e.g. the fingerprint) doesn't pay
     /// for a second full PNG decode of the same bytes.
     pub fn classify_image(&self, img: &DynamicImage) -> CoreResult<RiskScores> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(risk) = *self.scripted_risk.lock().unwrap() {
+            return Ok(RiskScores {
+                risk,
+                skin: 0.0,
+                nsfw: None,
+            });
+        }
+
         let skin = skin_score(img, false);
         let contribution = skin * SKIN_WEIGHT;
         if contribution <= SKIN_GATE {

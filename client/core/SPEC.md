@@ -74,7 +74,7 @@ A state file from a client before this section (state version 1) can hold a stop
 
 ## CORE-003 Screenshots
 
-Screenshots MUST be captured randomly (i.e. every second there is the same chance as any other second) about every 5 minutes. The first screenshot after login MUST be taken on the next tick. Nothing is captured while logged out.
+Screenshots MUST be captured randomly (i.e. every second there is the same chance as any other second) about every 5 minutes, or more often after a high rating (CORE-037). The first screenshot after login MUST be taken on the next tick. Nothing is captured while logged out.
 
 A capture that comes due while the screen is locked or a screensaver is active MUST be skipped: the daemon MUST send a `screenshot_skipped` event (reason `locked_or_screensaver`, BATCH-003) and draw the next capture time as usual.
 
@@ -95,6 +95,14 @@ When the `per_image_nsfw` feature flag is on (see /api/SPEC.md API-061), the dae
 Screenshots SHOULD then be redacted using an OCR engine and then compressed into small WebP.
 
 The skin tone score MUST be 0 for an image with no skin-toned pixels (e.g. all white or all black) and 1 for an image that is entirely skin-toned. The WebP MUST be scaled down by the same fixed factor on each axis (rounding up, never below one pixel), so that each monitor keeps the same detail however the monitors are laid out.
+
+### CORE-037 Captures after a high rating
+
+A screenshot with a risk of 90% or more, rounded as in CORE-005, MUST make captures more frequent for the next 10 minutes. The daemon MUST at once draw a new time for the next capture, in place of the one already drawn. That capture time and every one drawn during the 10 minutes MUST average 1 minute, and MUST be as random as CORE-003 requires. When the normal average is already 1 minute or less, it MUST be kept. Another such screenshot MUST start the 10 minutes again. Capture times drawn after they end MUST use the normal average.
+
+Only the rating of a screenshot counts, a forced capture (CORE-021) included. Any other event of that risk, such as a `user_stop`, MUST NOT start the 10 minutes. The rules of CORE-003 for skipped captures still apply, so an unchanged screen, which is not rated again, MUST NOT start them again.
+
+A restart or a user stop (CORE-033) MUST NOT end the 10 minutes early, and they MUST keep running down meanwhile. A logout (CORE-009) ends them.
 
 ## CORE-005 Uploading
 

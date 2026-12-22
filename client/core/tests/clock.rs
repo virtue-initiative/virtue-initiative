@@ -7,7 +7,10 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::*;
+use virtue_core::testing::fixtures::solid_png_screenshot;
 use virtue_core::testing::{MockApiClient, TestPlatformHooks};
 
 const HOUR_MS: i64 = 3_600_000;
@@ -89,6 +92,28 @@ fn a_correction_moves_scheduled_work_with_it() {
     assert!(state.lifecycle.last_tick_utc_ms.unwrap() <= now);
     assert_eq!(alert_messages(&second).len(), 1);
     assert!(alert_messages(&second)[0].contains("was 1 day ahead"));
+}
+
+// CORE-027, CORE-037: a correction moves the end of the 10 minutes of frequent captures with it.
+#[test]
+fn a_correction_moves_the_end_of_frequent_captures_with_it() {
+    let first = held_scenario();
+    let mut second = restart_with(&first, T0 + HOUR_MS, offline_with_clock_off(DAY_MS));
+    second.set_capture_interval(Duration::from_secs(300));
+    second
+        .platform
+        .set_default_screenshot(solid_png_screenshot(200));
+    second.rate_screenshots(1.0).tick();
+    let state = second.state();
+    let next = state.screenshot.next_screenshot_at_ms.unwrap();
+    assert!(next - state.last_tick_at_ms.unwrap() < 60_000);
+    reach_server(&mut second);
+
+    // Well past the 10 minutes, captures are back to 5 minutes on average.
+    let now = second.clock.now_ms() + HOUR_MS;
+    second.at_t(now).tick();
+    let next = second.state().screenshot.next_screenshot_at_ms.unwrap();
+    assert!(next - now > 120_000, "next capture in {} ms", next - now);
 }
 
 // CORE-027: a correction made while starting moves nothing and is not reported.

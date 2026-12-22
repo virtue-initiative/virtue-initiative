@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::Config;
@@ -34,6 +34,8 @@ pub struct Scenario {
     pub dns: FakeDnsProbe,
     /// Runs DNS filter checks inline unless a test holds them (CORE-029).
     pub dns_checks: FakeDnsCheckRunner,
+    /// See [`Scenario::rate_screenshots`].
+    risk: Arc<Mutex<Option<f32>>>,
 }
 
 impl Scenario {
@@ -115,6 +117,7 @@ impl Scenario {
         let rng = TestRandomSource::new();
         let dns = FakeDnsProbe::new();
         let dns_checks = FakeDnsCheckRunner::new();
+        let risk = Arc::default();
         configure(&platform, &api_handle);
 
         let state_path = state_dir.join("event_state.json");
@@ -122,7 +125,8 @@ impl Scenario {
             .expect("scenario daemon must construct")
             .with_rng(Arc::new(rng.clone()) as Arc<dyn RandomSource>)
             .with_dns_probe(Arc::new(dns.clone()) as Arc<dyn DnsProbe>)
-            .with_dns_check_runner(Arc::new(dns_checks.clone()) as Arc<dyn DnsCheckRunner>);
+            .with_dns_check_runner(Arc::new(dns_checks.clone()) as Arc<dyn DnsCheckRunner>)
+            .with_scripted_risk(Arc::clone(&risk));
 
         Self {
             daemon,
@@ -133,6 +137,7 @@ impl Scenario {
             rng,
             dns,
             dns_checks,
+            risk,
         }
     }
 
@@ -248,6 +253,20 @@ impl Scenario {
 
     pub fn force_capture_now(&mut self) -> &mut Self {
         self.daemon.test_force_capture();
+        self
+    }
+
+    /// Rate every screenshot from here on `risk`, instead of running the
+    /// classifier on it.
+    pub fn rate_screenshots(&mut self, risk: f32) -> &mut Self {
+        *self.risk.lock().unwrap() = Some(risk);
+        self
+    }
+
+    /// Set the normal average time between captures (CORE-003), which is
+    /// 60 seconds otherwise.
+    pub fn set_capture_interval(&mut self, interval: Duration) -> &mut Self {
+        self.daemon.config.screenshot_interval = interval;
         self
     }
 

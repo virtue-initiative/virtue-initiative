@@ -347,6 +347,18 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         self
     }
 
+    /// Test-only: rate each screenshot with `risk` while it is set, instead of
+    /// running the classifier.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn with_scripted_risk(mut self, risk: Arc<Mutex<Option<f32>>>) -> Self {
+        self.classifier = self
+            .classifier
+            .take()
+            .and_then(Arc::into_inner)
+            .map(|classifier| Arc::new(classifier.with_scripted_risk(risk)));
+        self
+    }
+
     pub fn with_dns_probe(mut self, dns: Arc<dyn DnsProbe>) -> Self {
         self.dns = dns;
         self
@@ -718,6 +730,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             &mut state.capture_availability,
             captured,
             now_ms,
+            self.config.screenshot_interval.as_millis() as i64,
+            self.rng.as_ref(),
         );
 
         upload::request_immediate_flush(&mut state.upload, now_ms);
@@ -1409,6 +1423,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             &mut working.capture_availability,
             captured,
             now_ms,
+            mean_interval_ms,
+            self.rng.as_ref(),
         );
         capture_availability::tick(
             &mut working.capture_availability,
@@ -1521,6 +1537,7 @@ fn shift_times(state: &mut DaemonState, delta_ms: i64) {
     shift(&mut state.next_wakeup_at_ms);
     state.last_tick_at_ms.as_mut().map(shift);
     state.screenshot.next_screenshot_at_ms.as_mut().map(shift);
+    state.screenshot.frequent_until_ms.as_mut().map(shift);
     state.upload.last_batch_at_ms.as_mut().map(shift);
     shift(&mut state.upload.batch_backoff.next_attempt_at_ms);
     shift(&mut state.heartbeat.last_heartbeat_ms);

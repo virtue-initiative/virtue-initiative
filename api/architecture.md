@@ -57,7 +57,9 @@ schema in `test/setup.ts`, so a migration needs the same change made there too.
 once. The device sends a multipart form with the encrypted file and a JSON `metadata` part. The
 handler writes the file to R2 and the row to D1. If the device was deleted while the upload was
 in flight, it deletes the file again and answers 404. Next it sends an alert
-email to the owner's partners for each entry in `notifications`. Last, it answers with the batch
+email to the owner's partners for each entry in `notifications`, but at most one about screenshots
+per partner and device every 10 minutes. It keeps track of that with a row in `email_tokens`
+(`claimScreenshotAlert` in `src/lib/db.ts`). Last, it answers with the batch
 and a fresh copy of the device's settings, which is how a device picks up a new partner.
 
 ## Scheduled jobs
