@@ -26,7 +26,7 @@ Times are warm runs on a Linux dev machine, after the first build.
 
 | Area           | One file or test                                                  | Whole suite                                                                |
 | -------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `api/`         | `bun run test -- test/devices.test.ts` (5s)                       | `bun run test` (40s); `typecheck` 2s                                       |
+| `api/`         | `bun run test -- test/devices.test.ts` (5s)                       | `bun run test` (20s); `typecheck` 2s                                       |
 | `web/`         | `bun run test -- src/utils/api/crypto.test.ts` (5s)               | `bun run test` (12s); `typecheck` 3s                                       |
 | `client/core/` | `cargo test -p virtue-core --features testing --test tamper` (5s) | `cargo test -p virtue-core --features testing --tests` (50s); `clippy` 15s |
 | Specs and docs |                                                                   | `just spec-check`, `just doc-check` (under a second each)                  |

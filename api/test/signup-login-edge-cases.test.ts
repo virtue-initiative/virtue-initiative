@@ -750,7 +750,10 @@ describe('POST /email-verification/validate (API-017)', () => {
     const res = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: to }),
+      body: JSON.stringify({
+        email: to,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
     });
     expect(res.status).toBe(200);
     return extractTokenFromDelivery(

@@ -639,14 +639,18 @@ describe('Email webhooks', () => {
     const res = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
-      body: JSON.stringify({ email: 'gone@example.com' }),
+      body: JSON.stringify({
+        email: 'gone@example.com',
+        current_password_auth: await passwordAuthFor('pw'),
+      }),
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       email_bounced: true,
       pending_email: 'gone@example.com',
     });
-    expect((await listEmailDeliveries()).length).toBe(before);
+    const sent = (await listEmailDeliveries()).slice(before);
+    expect(sent.map((d) => d.recipient_email)).toEqual(['user@example.com']);
   });
 
   it('clears bounces for an address once a verification link sent to it is used (API-056)', async () => {
