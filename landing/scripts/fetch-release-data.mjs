@@ -109,6 +109,9 @@ function missingPlatforms(release) {
   return expectedPlatforms
     .filter(
       (platform) =>
+        // The site links to TestFlight and never to the iOS file, so a staging deploy doesn't wait for
+        // a Mac to build it. A stable release still does: it isn't finished without all its apps.
+        !(platform.label === 'iOS' && RELEASE_SYNC_CHANNEL === 'prerelease') &&
         !release.assets.some(
           (asset) => platform.matches(asset.name) && assetMatchesCurrentBuild(asset.name),
         ),

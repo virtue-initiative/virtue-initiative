@@ -68,6 +68,34 @@ describe('NO-SPEC waiting for a release', () => {
     expect(writeFile).toHaveBeenCalledOnce();
   });
 
+  it('waits for the iOS file for a stable release only', async () => {
+    const withoutIos = {
+      ...release,
+      assets: release.assets.filter(({ name }) => !name.startsWith('VirtueIOS')),
+    };
+    const missingIos = (prerelease: boolean) => () =>
+      new Response(JSON.stringify([{ ...withoutIos, prerelease }]));
+    expect(await sync(missingIos(true))).toEqual({ result: 'done', requests: 1 });
+
+    vi.resetModules();
+    vi.stubEnv('VIRTUE_RELEASE_SYNC_CHANNEL', 'stable');
+    const stable = await sync(missingIos(false));
+    expect(stable.result).toContain('Missing: iOS');
+  });
+
+  it('still waits for every file the site links to', async () => {
+    const withoutAndroid = {
+      ...release,
+      assets: release.assets.filter(({ name }) => !name.includes('android')),
+    };
+    const { result, requests } = await sync(
+      () => new Response(JSON.stringify([withoutAndroid])),
+      ready,
+    );
+    expect(result).toBe('done');
+    expect(requests).toBe(2);
+  });
+
   it('stops at once when the token is refused', async () => {
     const { result, requests } = await sync(
       () => new Response('Bad credentials', { status: 401 }),
