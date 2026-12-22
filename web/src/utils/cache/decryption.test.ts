@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { encode } from '@msgpack/msgpack';
 import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import { server } from '../../mocks/server';
@@ -13,22 +14,33 @@ import { TEST_USER } from '../../mocks/fixtures';
 import { encryptForPublicKey, generateUserKeyPair, importUserPrivateKey } from '../api/crypto';
 import type { FeedLog } from '../../pages/Logs/types';
 
+// The SQLite module the worker uses, so a test can start a second worker on the same cache
+// file, or edit that file the way an older release would have left it.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const shared = vi.hoisted(() => ({ sqlite3: null as any }));
+
 vi.mock('@sqlite.org/sqlite-wasm', async () => {
   const actual =
     await vi.importActual<typeof import('@sqlite.org/sqlite-wasm')>('@sqlite.org/sqlite-wasm');
   return {
     default: async () => {
+      if (shared.sqlite3) return shared.sqlite3;
       const sqlite3 = (await actual.default()) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
-      // The browser keeps the cache in OPFS; a test keeps it in memory.
+      // The browser keeps the cache in OPFS; a test keeps it in SQLite's in-memory file system.
       sqlite3.installOpfsSAHPoolVfs = async () => ({
         OpfsSAHPoolDb: class extends sqlite3.oo1.DB {
-          constructor() {
-            super(':memory:');
+          constructor(path: string) {
+            super(path, 'c');
           }
         },
-        wipeFiles: async () => {},
+        wipeFiles: async () => {
+          const db = new sqlite3.oo1.DB('/cache.db', 'c');
+          db.exec(`PRAGMA writable_schema=ON; DELETE FROM sqlite_master; PRAGMA user_version=0;`);
+          db.exec(`PRAGMA writable_schema=OFF; VACUUM`);
+          db.close();
+        },
       });
-      return sqlite3;
+      return (shared.sqlite3 = sqlite3);
     },
   };
 });
@@ -62,9 +74,10 @@ let onMessage: (e: { data: Msg }) => Promise<void>;
 // What the fake server holds for one test.
 type ServedBatch = {
   id: string;
+  user_id?: string;
   device_id?: string;
-  key: VectorCase;
-  blob?: Uint8Array | 'network-error' | 'timeout' | number;
+  key: Pick<VectorCase, 'blob_hex' | 'access_key_base64'>;
+  blob?: Uint8Array | Promise<Uint8Array> | 'network-error' | 'timeout' | number;
   access_key?: string;
 };
 let served: ServedBatch[] = [];
@@ -73,7 +86,7 @@ let blobRequests: Record<string, number> = {};
 function batchRow(b: ServedBatch, index: number) {
   return {
     id: b.id,
-    user_id: VIEWER,
+    user_id: b.user_id ?? VIEWER,
     device_id: b.device_id ?? 'device-1',
     start_time: Date.now() - 3_600_000,
     end_time: Date.now() - 1_800_000,
@@ -87,11 +100,16 @@ function batchRow(b: ServedBatch, index: number) {
 beforeAll(async () => {
   vi.stubGlobal('postMessage', (msg: Msg) => posted.push(msg));
   (self as unknown as { postMessage: unknown }).postMessage = (msg: Msg) => posted.push(msg);
+  await startWorker();
+});
+
+async function startWorker() {
+  vi.resetModules();
   await import('./worker');
   onMessage = (self as unknown as { onmessage: typeof onMessage }).onmessage;
   // Any one-shot request waits for the database to open; clearCache would not.
   await reply({ method: 'getDecryptionStats', viewerId: VIEWER, targetUserId: VIEWER });
-});
+}
 
 const keys = new Map<string, CryptoKey>();
 /** The private key a vector's batch is sealed to, as the session would hold it. */
@@ -119,11 +137,11 @@ beforeEach(async () => {
         watchers: [],
       }),
     ),
-    http.get(`${BLOBS}/:id`, ({ params }) => {
+    http.get(`${BLOBS}/:id`, async ({ params }) => {
       const id = params.id as string;
       blobRequests[id] = (blobRequests[id] ?? 0) + 1;
       const batch = served.find((b) => b.id === id)!;
-      const blob = batch.blob ?? hexToBytes(batch.key.blob_hex);
+      const blob = (await batch.blob) ?? hexToBytes(batch.key.blob_hex);
       if (blob === 'network-error') return HttpResponse.error();
       if (typeof blob === 'number') return new HttpResponse(null, { status: blob });
       return new HttpResponse(blob as BodyInit);
@@ -149,8 +167,9 @@ async function reply(req: Msg): Promise<any> {
 }
 
 /** Starts a session, queries the viewer's own logs, and waits for the sync to end. */
-async function syncAndRead(options: { force?: boolean; deviceId?: string } = {}) {
+async function syncAndRead(options: { force?: boolean; deviceId?: string; userId?: string } = {}) {
   const id = `query-${nextId++}`;
+  const userId = options.userId ?? VIEWER;
   const done = () => posted.find((m) => m.type === 'queryChunk' && m.id === id && m.done);
   if (options.force) {
     await send({ method: 'refetch' });
@@ -159,8 +178,8 @@ async function syncAndRead(options: { force?: boolean; deviceId?: string } = {})
     data: {
       id,
       method: 'cacheQuery',
-      query: { userId: VIEWER, deviceId: options.deviceId },
-      targetUserId: VIEWER,
+      query: { userId, deviceId: options.deviceId },
+      targetUserId: userId,
     },
   });
   await vi.waitFor(() => expect(done()).toBeDefined(), { timeout: 10_000 });
@@ -433,5 +452,121 @@ describe('X-Wing batches (BATCH-005, WEB-016)', () => {
     await settle();
 
     expect(await stats()).toMatchObject({ decryptedBatches: 0, failedBatches: 1 });
+  });
+});
+
+describe('what the cache keeps (WEB-013)', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const IMAGE = new Uint8Array([82, 73, 70, 70]);
+  const source = KEY_A() as VectorCase & { batch_key_hex: string };
+
+  /** A batch holding `events`, sealed with the batch key the vector's access key wraps. */
+  async function batchOf(
+    events: Record<string, unknown>[],
+    rest: Omit<ServedBatch, 'key'>,
+  ): Promise<ServedBatch> {
+    const packed = encode(events.map((event) => encode(event)));
+    const gzipped = await new Response(
+      new Blob([packed as BlobPart]).stream().pipeThrough(new CompressionStream('gzip')),
+    ).arrayBuffer();
+    const key = await crypto.subtle.importKey(
+      'raw',
+      hexToBytes(source.batch_key_hex),
+      'AES-GCM',
+      false,
+      ['encrypt'],
+    );
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, gzipped);
+    return { key: source, blob: new Uint8Array([...iv, ...new Uint8Array(sealed)]), ...rest };
+  }
+
+  const screenshot = (ts: number, extra: Record<string, unknown> = {}) => ({
+    ts,
+    type: 'screenshot',
+    data: { image: IMAGE, content_type: 'image/webp' },
+    ...extra,
+  });
+
+  const cachedImage = (eventId: string) => reply({ method: 'getEventImage', eventId });
+
+  it('removes a screenshot with its event once it is more than 30 days old (WEB-013)', async () => {
+    const now = Date.now();
+    served = [
+      await batchOf([screenshot(now - 30 * DAY_MS + 60_000), screenshot(now)], { id: 'b' }),
+    ];
+    await startSession(await keyFor(source));
+    const [recent, old] = (await syncAndRead()).logs;
+    expect(await cachedImage(old.id)).toEqual(IMAGE);
+
+    vi.spyOn(Date, 'now').mockReturnValue(now + 120_000);
+    const { logs } = await syncAndRead({ force: true });
+    expect(logs.map((l) => l.id)).toEqual([recent.id]);
+    expect(await cachedImage(old.id)).toBeNull();
+    expect(await cachedImage(recent.id)).toEqual(IMAGE);
+  });
+
+  it("removes a deleted device's screenshots, and no other device's (WEB-013)", async () => {
+    const now = Date.now();
+    served = [
+      await batchOf([screenshot(now)], { id: 'b-1', device_id: 'device-1' }),
+      await batchOf([screenshot(now)], { id: 'b-2', device_id: 'device-2' }),
+    ];
+    await startSession(await keyFor(source));
+    const { logs } = await syncAndRead();
+    const idOn = (device: string) => logs.find((l) => l.device_id === device)!.id;
+    expect(await cachedImage(idOn('device-1'))).toEqual(IMAGE);
+
+    await reply({ method: 'deleteDeviceData', viewerId: VIEWER, deviceId: 'device-1' });
+    expect(await cachedImage(idOn('device-1'))).toBeNull();
+    expect(await cachedImage(idOn('device-2'))).toEqual(IMAGE);
+  });
+
+  it('does not put back the events of a device deleted during a sync (WEB-013)', async () => {
+    const batch = await batchOf([screenshot(Date.now())], { id: 'b-slow' });
+    let finishDownload!: () => void;
+    const blob = new Promise<Uint8Array>((resolve) => {
+      finishDownload = () => resolve(batch.blob as Uint8Array);
+    });
+    served = [{ ...batch, blob }];
+    await startSession(await keyFor(source));
+    const read = syncAndRead();
+    await vi.waitFor(() => expect(blobRequests['b-slow']).toBe(1));
+
+    await reply({ method: 'deleteDeviceData', viewerId: VIEWER, deviceId: 'device-1' });
+    finishDownload();
+    expect((await read).logs).toEqual([]);
+    expect(await stats()).toMatchObject({ totalEvents: 0, totalScreenshots: 0 });
+    expect(await cachedImage('b-slow:0')).toBeNull();
+  });
+
+  it('removes screenshots an older release left without an event when the cache opens (WEB-013)', async () => {
+    const now = Date.now();
+    served = [await batchOf([screenshot(now), screenshot(now - 1000)], { id: 'b' })];
+    await startSession(await keyFor(source));
+    const [kept, orphaned] = (await syncAndRead()).logs;
+
+    const file = new shared.sqlite3.oo1.DB('/cache.db', 'w');
+    file.exec(`DELETE FROM events WHERE id=?`, { bind: [orphaned.id] });
+    file.close();
+    expect(await cachedImage(orphaned.id)).toEqual(IMAGE);
+
+    await startWorker();
+    expect(await cachedImage(orphaned.id)).toBeNull();
+    expect(await cachedImage(kept.id)).toEqual(IMAGE);
+  });
+
+  it("ignores an event's own id, so it cannot replace another person's event (WEB-013)", async () => {
+    const now = Date.now();
+    served = [await batchOf([screenshot(now)], { id: 'b-victim', user_id: 'person-1' })];
+    await startSession(await keyFor(source));
+    const before = (await syncAndRead({ userId: 'person-1' })).logs;
+    expect(before).toHaveLength(1);
+
+    const crafted = { ts: now, type: 'heartbeat', id: before[0].id };
+    served.push(await batchOf([crafted], { id: 'b-crafted', user_id: 'person-2' }));
+    const theirs = await syncAndRead({ userId: 'person-2', force: true });
+    expect(theirs.logs.map((l) => l.type)).toEqual(['heartbeat']);
+    expect((await syncAndRead({ userId: 'person-1' })).logs).toEqual(before);
   });
 });
