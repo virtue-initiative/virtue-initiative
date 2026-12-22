@@ -56,10 +56,26 @@ pub struct ScreenshotState {
     pub last_capture_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
-    /// Partners were alerted to a protected screen and no capture has
-    /// succeeded since, so further ones don't alert again (CORE-038).
+    /// When the last protected capture of the current stretch was. While this
+    /// is set, further ones don't alert again (CORE-038).
     #[serde(default)]
-    pub protected_stretch: bool,
+    pub last_protected_at_ms: Option<i64>,
+}
+
+/// A capture has to succeed at least this long after the last protected one
+/// to end the stretch, so a dialog or the notification shade over a protected
+/// screen doesn't bring a second alert (CORE-038).
+const PROTECTED_STRETCH_GAP_MS: i64 = 10 * 60 * 1000;
+
+impl ScreenshotState {
+    /// Ends the protected stretch if a capture succeeding at `now_ms` may. A
+    /// clock behind the last protected capture always ends it, so a clock
+    /// change can't silence alerts for good. See CORE-038.
+    fn note_success_after_protected(&mut self, now_ms: i64) {
+        self.last_protected_at_ms = self
+            .last_protected_at_ms
+            .filter(|&at| (at..at + PROTECTED_STRETCH_GAP_MS).contains(&now_ms));
+    }
 }
 
 /// Draws the next screenshot time via an exponential inter-arrival: every
@@ -357,16 +373,16 @@ pub fn commit(
         Some(CaptureOutcome::NothingToCapture) => {}
         Some(CaptureOutcome::ProtectedScreen) => {
             state.last_skip_reason = Some(StatusSkipReason::ProtectedScreen);
-            let risk = if state.protected_stretch {
+            let risk = if state.last_protected_at_ms.is_some() {
                 0.0
             } else {
                 EXTRA_HIGH_RISK
             };
-            state.protected_stretch = true;
+            state.last_protected_at_ms = Some(now_ms);
             upload::enqueue(upload, now_ms, risk, UploadKind::ProtectedScreen);
         }
         Some(CaptureOutcome::StaticFrame) => {
-            state.protected_stretch = false;
+            state.note_success_after_protected(now_ms);
             state.last_skip_reason = Some(StatusSkipReason::StaticScreen);
             capture_availability::note_success(availability);
             upload::enqueue(
@@ -383,7 +399,7 @@ pub fn commit(
             kind,
             fingerprint,
         }) => {
-            state.protected_stretch = false;
+            state.note_success_after_protected(now_ms);
             state.last_capture_at_ms = Some(now_ms);
             state.last_skip_reason = None;
             capture_availability::note_success(availability);

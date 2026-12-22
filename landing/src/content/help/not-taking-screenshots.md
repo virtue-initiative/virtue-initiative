@@ -28,8 +28,10 @@ is locked or the screensaver is on. These are normal. The status details screen,
 the last screenshot taken and the reason the last one was skipped.
 
 On Android, some apps block screenshots, such as Chrome's Incognito tabs and some banking apps.
-On Android 14 and later, your partners see a [Protected Screen](/help/web/log-types#protected-screen)
-entry instead of a screenshot. Older versions of Android send a black picture.
+On Android 14 and later, when such an app fills most of the screen, your partners see a
+[Protected Screen](/help/web/log-types#protected-screen) entry instead of a screenshot. When it
+fills less of the screen, Virtue sends a picture with a black area. Older versions of Android
+send a black picture.
 
 ## Take a test screenshot
 

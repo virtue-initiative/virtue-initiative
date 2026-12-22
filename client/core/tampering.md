@@ -44,7 +44,7 @@ cleared after each alert.
 - **Protected screens** (CORE-038): on Android 14 and later, an app that blocks screenshots, as
   private browsing and some banking apps do, sends a `protected_screen` event at
   `EXTRA_HIGH_RISK`. Later captures in the same stretch send it at 0% risk, until a capture
-  succeeds.
+  succeeds at least 10 minutes after the last protected one.
 - **Clock changes** (CORE-027): the core keeps its own clock from the server's `Date` header,
   carried forward on the boot clock, so setting the system clock changes nothing it records.
   When a server response shows the core's clock was more than 5 minutes off, it sends an

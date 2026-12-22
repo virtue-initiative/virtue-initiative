@@ -30,6 +30,12 @@ const CAPTURE_STATUS_READY: i32 = 0;
 const CAPTURE_STATUS_PERMISSION_MISSING: i32 = 1;
 const CAPTURE_STATUS_SESSION_UNAVAILABLE: i32 = 2;
 
+/// What `capturePngForDaemon` returns in place of a PNG (CLIENT-041). They
+/// match `PROTECTED_SCREEN` and `NOTHING_TO_CAPTURE` in
+/// `VirtueAccessibilityService.kt`. No PNG is one byte long.
+const PROTECTED_SCREEN: [u8; 1] = [1];
+const NOTHING_TO_CAPTURE: [u8; 1] = [2];
+
 type AndroidDaemon = Daemon<AndroidPlatformHooks, HttpApiClient>;
 
 /// How long `nativeRunDaemonLoop` waits for a previous loop that is still
@@ -151,9 +157,11 @@ impl ScreenshotHooks for AndroidPlatformHooks {
         match self.capture_status()? {
             CAPTURE_STATUS_READY => {
                 let bytes = self.capture_png()?;
-                // How Kotlin says an app blocked the screenshot (CLIENT-041).
-                if bytes.is_empty() {
+                if bytes == PROTECTED_SCREEN {
                     return Err(CoreError::ProtectedScreen);
+                }
+                if bytes == NOTHING_TO_CAPTURE {
+                    return Err(CoreError::NothingToCapture);
                 }
                 Ok(Screenshot {
                     captured_at_ms: self.get_time_utc_ms()?,

@@ -2,6 +2,8 @@ package org.virtueinitiative.virtue
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Build
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Whether an app blocked the screenshot just taken (CLIENT-041). Android draws
@@ -31,14 +33,33 @@ object ProtectedScreen {
 
     /**
      * Runs [capture], and when it finds a blocked screenshot runs it once more
-     * after [wait]. The second answer is the one that counts.
+     * after [wait]. The second answer is the one that counts. When [wait] says
+     * no second screenshot may be taken, the answer is [nothing].
      */
-    fun <T> confirmed(isBlocked: (T) -> Boolean, wait: () -> Unit, capture: () -> T): T {
+    fun <T> confirmed(
+        isBlocked: (T) -> Boolean,
+        nothing: T,
+        wait: () -> Boolean,
+        capture: () -> T,
+    ): T {
         val first = capture()
         if (!isBlocked(first)) return first
-        wait()
-        return capture()
+        return if (wait()) capture() else nothing
     }
+
+    /**
+     * Waits until the second screenshot is due and says whether it may be
+     * taken. Not once [destroyed] opens, which also ends the wait at once so
+     * the old daemon loop can exit, and not with the screen off or the lock
+     * screen showing, which would upload a picture of the lock screen.
+     */
+    fun waitToConfirm(
+        destroyed: CountDownLatch,
+        screenOn: () -> Boolean,
+        lockScreenShowing: () -> Boolean,
+        waitMs: Long = CONFIRM_AFTER_MS,
+    ): Boolean =
+        !destroyed.await(waitMs, TimeUnit.MILLISECONDS) && screenOn() && !lockScreenShowing()
 
     /** At least 60% of the pixels, sampled on a grid, are exactly black. */
     fun isMostlyBlack(width: Int, height: Int, pixel: (x: Int, y: Int) -> Int): Boolean {

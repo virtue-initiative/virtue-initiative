@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 
 class ProtectedScreenTest {
     private val secure = AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
@@ -69,13 +70,74 @@ class ProtectedScreenTest {
         ).forEach { (captures, expectedWaits, expected) ->
             val left = captures.toMutableList()
             var waits = 0
-            val result = ProtectedScreen.confirmed({ it == "blocked" }, { waits++ }) {
-                left.removeAt(0)
-            }
+            val result = ProtectedScreen.confirmed(
+                isBlocked = { it == "blocked" },
+                nothing = "nothing",
+                wait = { waits++; true },
+                capture = { left.removeAt(0) },
+            )
             assertEquals(expected, result)
             assertEquals(expectedWaits, waits)
             assertTrue("$captures all used", left.isEmpty())
         }
+    }
+
+    // CLIENT-041: with the screen off, the lock screen showing or the service
+    // destroyed after the wait, no second screenshot is taken.
+    @Test
+    fun noSecondScreenshotOfALockedPhone() {
+        data class Case(
+            val name: String,
+            val expected: String,
+            val screenOn: Boolean = true,
+            val locked: Boolean = false,
+            val destroyed: Boolean = false,
+        )
+        listOf(
+            Case("still in use", "second"),
+            Case("screen off", "nothing", screenOn = false),
+            Case("lock screen", "nothing", locked = true),
+            Case("service destroyed", "nothing", destroyed = true),
+        ).forEach {
+            val destroyed = CountDownLatch(1)
+            if (it.destroyed) destroyed.countDown()
+            val left = mutableListOf("blocked", "second")
+            val result = ProtectedScreen.confirmed(
+                isBlocked = { shot -> shot == "blocked" },
+                nothing = "nothing",
+                wait = {
+                    ProtectedScreen.waitToConfirm(
+                        destroyed,
+                        screenOn = { it.screenOn },
+                        lockScreenShowing = { it.locked },
+                        waitMs = 1,
+                    )
+                },
+                capture = { left.removeAt(0) },
+            )
+            assertEquals(it.name, it.expected, result)
+            assertEquals(it.name, if (it.expected == "second") 0 else 1, left.size)
+        }
+    }
+
+    // CLIENT-041: destroying the service ends a wait that is under way.
+    @Test(timeout = 5_000)
+    fun destroyingTheServiceEndsTheWait() {
+        val destroyed = CountDownLatch(1)
+        val opener = Thread {
+            Thread.sleep(50)
+            destroyed.countDown()
+        }
+        opener.start()
+        assertFalse(
+            ProtectedScreen.waitToConfirm(
+                destroyed,
+                screenOn = { true },
+                lockScreenShowing = { false },
+                waitMs = 60_000,
+            )
+        )
+        opener.join()
     }
 
     // CLIENT-041: at least 60% exactly black. Dark gray is not black.

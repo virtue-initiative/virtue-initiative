@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import kotlinx.coroutines.CoroutineScope
@@ -16,11 +17,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 
 class VirtueAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var daemonJob: Job? = null
+
+    /** Opens in [onDestroy], to end a wait in [capturePngInternal]. */
+    private val destroyed = CountDownLatch(1)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -76,6 +81,9 @@ class VirtueAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        // First, so a loop waiting to confirm a protected screen is free to
+        // record the stop below and to exit (CLIENT-041).
+        destroyed.countDown()
         val wasRunning = daemonJob?.isActive == true
         // Tell partners while the loop can still send it (CLIENT-030). Only
         // when the setting really is off: a rebind or a uiautomator dump also
@@ -123,12 +131,25 @@ class VirtueAccessibilityService : AccessibilityService() {
         return CAPTURE_STATUS_READY
     }
 
-    /** A PNG of the screen, null when that failed, or [PROTECTED_SCREEN]. */
+    /**
+     * A PNG of the screen, null when that failed, [PROTECTED_SCREEN] or
+     * [NOTHING_TO_CAPTURE].
+     */
     private fun capturePngInternal(): ByteArray? = ProtectedScreen.confirmed(
         isBlocked = { it === PROTECTED_SCREEN },
-        wait = { Thread.sleep(ProtectedScreen.CONFIRM_AFTER_MS) },
+        nothing = NOTHING_TO_CAPTURE,
+        wait = {
+            ProtectedScreen.waitToConfirm(
+                destroyed,
+                screenOn = { getSystemService(PowerManager::class.java).isInteractive },
+                lockScreenShowing = ::isLockScreenShowing,
+            )
+        },
         capture = ::captureOnce,
     )
+
+    private fun isLockScreenShowing(): Boolean =
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun captureOnce(): ByteArray? {
         var result: ByteArray? = null
@@ -186,7 +207,7 @@ class VirtueAccessibilityService : AccessibilityService() {
         ProtectedScreen.blockedScreenshot(
             sdk = Build.VERSION.SDK_INT,
             mostlyBlack = mostlyBlack,
-            lockScreenShowing = getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+            lockScreenShowing = isLockScreenShowing(),
             activeWindowError = ::activeWindowScreenshotError,
         )
     }.onFailure { Log.w(TAG, "Protected screen check failed", it) }.getOrDefault(false)
@@ -222,8 +243,13 @@ class VirtueAccessibilityService : AccessibilityService() {
         /** The first tick can wait on the network; refresh anyway after this. */
         private const val FIRST_TICK_WAIT_MS = 30_000L
         private const val FIRST_TICK_POLL_MS = 250L
-        /** What the core's hook reads as a protected screen: no bytes (CORE-038). */
-        private val PROTECTED_SCREEN = ByteArray(0)
+        /**
+         * What the core's hook reads as a protected screen and as nothing to
+         * capture (CLIENT-041). They match the constants of the same names in
+         * `client/android/rust/src/lib.rs`.
+         */
+        private val PROTECTED_SCREEN = byteArrayOf(1)
+        private val NOTHING_TO_CAPTURE = byteArrayOf(2)
 
         @Volatile
         private var activeService: VirtueAccessibilityService? = null

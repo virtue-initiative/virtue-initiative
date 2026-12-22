@@ -398,11 +398,11 @@ Android draws a window that blocks screenshots (`FLAG_SECURE`) as black in a scr
 - the device is not showing its lock screen;
 - Android refuses a screenshot of the active window because the window is secure (`ERROR_TAKE_SCREENSHOT_SECURE_WINDOW`).
 
-When they do, the app MUST wait 8 seconds and take the screenshot again, and MUST report whatever that second one finds, whether a picture or a protected screen. Android's own PIN prompt is a protected window too, and it is usually gone by then.
+When they do, the app MUST wait 8 seconds and take the screenshot again, and MUST report whatever that second one finds, whether a picture or a protected screen. Android's own PIN prompt is a protected window too, and it is usually gone by then. If the screen is off or the lock screen is showing after the wait, the app MUST NOT take the second screenshot and MUST report that there is nothing to capture (CORE-003), which is not a failure. The same applies when the Accessibility service is destroyed during the wait, which MUST end the wait at once.
 
 In every other case, including when the check fails, does not answer in time or the active window cannot be found, the app MUST upload the picture as usual. It MUST NOT report a protected screen on a guess. So a protected app that fills less of the screen, such as one half of a split screen, is uploaded as a picture with a black area.
 
-The check MUST NOT need a permission or an Accessibility capability beyond taking screenshots (CLIENT-037). The app MUST NOT record or send which app blocked the screenshot. On Android 14 and later the What Virtue monitors page MUST say that partners are alerted when an app blocks screenshots, without naming the app. Before Android 14 the check does not exist, and the black picture is uploaded.
+The check MUST NOT need a permission or an Accessibility capability beyond taking screenshots (CLIENT-037). The app MUST NOT record or send which app blocked the screenshot. On Android 14 and later the What Virtue monitors page MUST say that partners are alerted when an app that fills most of the screen blocks screenshots, without naming the app. Before Android 14 the check does not exist, and the black picture is uploaded.
 
 ## CLIENT-032 iOS: Safari extension
 
