@@ -423,6 +423,7 @@ deviceOnly.post(
           appUrl: c.env.APP_URL,
           userId: device.owner,
           deviceName: device.name,
+          type: notification.type,
           severity: riskToSeverity(notification.risk) ?? 'info',
           risk: notification.risk,
           title:

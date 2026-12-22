@@ -211,6 +211,50 @@ describe('Notification routes and tamper alerts', () => {
     expect(tamperDelivery?.text).toContain('Custom alert details');
   });
 
+  it('says why each alert was sent: a blocked screenshot is not a finding (API-038, CORE-038)', async () => {
+    const { cookie: ownerCookie, userId: ownerUserId } = await signupAndGetCookie(
+      'blocked-owner@example.com',
+      'pw',
+    );
+    const { cookie: partnerCookie, userId: partnerUserId } = await signupAndGetCookie(
+      'blocked-partner@example.com',
+      'pw',
+    );
+    await markUserEmailVerified(partnerUserId);
+    await SELF.fetch(`${BASE}/partner`, {
+      method: 'POST',
+      headers: authHeaders(ownerCookie),
+      body: JSON.stringify({ email: 'blocked-partner@example.com' }),
+    });
+    const invite = (await listEmailDeliveries()).find(({ kind }) => kind === 'partner_invite');
+    const { inviteToken } = JSON.parse(invite!.metadata) as { inviteToken: string };
+    await SELF.fetch(`${BASE}/partner/accept`, {
+      method: 'POST',
+      headers: authHeaders(partnerCookie),
+      body: JSON.stringify({ token: inviteToken }),
+    });
+    const device = await createDeviceForUser('blocked-owner@example.com', 'pw', 'Pixel', 'android');
+
+    for (const type of ['protected_screen', 'service_stop']) {
+      const res = await uploadBatchWithNotification(device.refresh_token, ownerUserId, {
+        ts: Date.now(),
+        type,
+        risk: 0.9,
+        title: `Title for ${type}`,
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const alerts = (await listEmailDeliveries()).filter(({ kind }) => kind === 'tamper_alert');
+    const textFor = (type: string) =>
+      alerts.find(({ subject }) => subject.includes(`Title for ${type}`))?.text;
+    expect(textFor('protected_screen')).toContain(
+      'This email was sent because an app blocked screenshots.',
+    );
+    expect(textFor('protected_screen')).not.toContain('automated checks');
+    expect(textFor('service_stop')).toContain('our automated checks found something');
+  });
+
   it('sends immediate tamper alerts for moderate-risk device log events (API-038)', async () => {
     const { cookie: ownerCookie, userId: ownerUserId } = await signupAndGetCookie(
       'moderate-owner@example.com',

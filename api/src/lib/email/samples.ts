@@ -142,6 +142,7 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       label: 'Tamper alert, high risk',
       to: viewer,
       email: renderTamperAlertTemplate({
+        type: 'system_event',
         severity: 'critical',
         ownerName: 'Alex Kim',
         ownerEmail: 'alex@example.com',
@@ -157,11 +158,29 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       label: 'Tamper alert, medium risk',
       to: viewer,
       email: renderTamperAlertTemplate({
+        type: 'system_event',
         severity: 'warning',
         ownerName: null,
         ownerEmail: 'alex@example.com',
         deviceName: 'Pixel 8',
         title: 'Screenshots stopped uploading',
+        appName,
+        appUrl,
+      }),
+    },
+    {
+      id: 'alert-protected-screen',
+      label: 'Tamper alert, protected screen',
+      to: viewer,
+      email: renderTamperAlertTemplate({
+        type: 'protected_screen',
+        severity: 'critical',
+        ownerName: 'Alex Kim',
+        ownerEmail: 'alex@example.com',
+        deviceName: 'Pixel 8',
+        title: 'Protected screen.',
+        details:
+          'An app blocked screenshots, so this screen could not be captured. Private browsing does this, and so do some banking apps.',
         appName,
         appUrl,
       }),

@@ -25,6 +25,7 @@ export async function notifyPartnersAboutRiskLog(
     appUrl?: string;
     userId: string;
     deviceName: string;
+    type: string;
     severity: TamperSeverity;
     risk: number;
     title: string;
@@ -40,6 +41,7 @@ export async function notifyPartnersAboutRiskLog(
   const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
   for (const target of targets) {
     const email = renderTamperAlertTemplate({
+      type: input.type,
       appName: env.APP_NAME,
       severity: input.severity,
       ownerName: owner.name,
