@@ -13,6 +13,10 @@
 // fails on a license that is not allowed or can't be found, which fails this
 // script. Needs `cargo about` (cargo install --locked cargo-about --features cli).
 //
+// cargo-about reads every file of every crate, which takes minutes of CPU, so its
+// answer is kept in ~/.cache/virtue-notices ($VIRTUE_NOTICES_CACHE) and reused until
+// something it depends on changes (see licensesKey). Delete the directory to start over.
+//
 // Material that is not a Rust crate is added by the platform's packaging
 // (client/linux/scripts/build-deb.sh adds the bundled Tesseract libraries;
 // client/mac/scripts/bundle-notices.sh, an Xcode build phase, appends Sparkle's
@@ -21,16 +25,18 @@
 // The Android build passes `--android <dir>` instead, so this script adds the
 // Android libraries itself (see androidSections below).
 import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'fs';
-import { tmpdir } from 'os';
+import { homedir, tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { reflowNotices } from './reflow-notices';
@@ -77,7 +83,40 @@ const APPS: Record<string, App> = {
 type AboutCrate = { name: string; version: string };
 type AboutLicense = { id: string; name: string; text: string; used_by: { crate: AboutCrate }[] };
 
+const CACHE =
+  process.env.VIRTUE_NOTICES_CACHE ||
+  join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'virtue-notices');
+
+// Everything the answer comes from: the tool, its config, this script, and the crates.
+// Cargo.lock pins each crate's contents by checksum, and the manifests pick the crates
+// an app links. Failures are never kept.
+function licensesKey(app: App): string {
+  const about = spawnSync('cargo', ['about', '--version'], { cwd: CLIENT, encoding: 'utf8' });
+  if (about.status !== 0) throw new Error('cargo-about is needed, see the top of this script');
+  const manifests = readdirSync(CLIENT, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('target'))
+    .flatMap(({ name }) => [`${name}/Cargo.toml`, `${name}/rust/Cargo.toml`])
+    .filter((file) => existsSync(join(CLIENT, file)))
+    .sort();
+  const hash = createHash('sha256').update(JSON.stringify([about.stdout.trim(), app]));
+  for (const file of ['about.toml', 'Cargo.lock', 'Cargo.toml', ...manifests]) {
+    hash.update(`\0${file}\0`).update(readFileSync(join(CLIENT, file)));
+  }
+  return hash.update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
+}
+
 function rustLicenses(app: App): AboutLicense[] {
+  const file = join(CACHE, `${licensesKey(app)}.json`);
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const licenses = generateLicenses(app);
+  mkdirSync(CACHE, { recursive: true });
+  // Renamed into place, so a run that is killed can't leave half a file behind.
+  writeFileSync(`${file}.${process.pid}`, JSON.stringify(licenses));
+  renameSync(`${file}.${process.pid}`, file);
+  return licenses;
+}
+
+function generateLicenses(app: App): AboutLicense[] {
   // Keyed by license text, so a crate shared by two of the app's binaries is
   // listed once, and crates with the same license text share one copy of it.
   const byText = new Map<string, { license: AboutLicense; crates: Map<string, AboutCrate> }>();

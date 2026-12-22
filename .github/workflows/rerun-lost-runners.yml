@@ -1,0 +1,59 @@
+name: Rerun Lost Runners
+
+# GitHub sometimes never starts a macOS job: it offers the job to a runner three times,
+# five minutes apart, and then cancels it with "The job was not acquired by Runner of type
+# hosted even after multiple attempts". Nothing ran, so this starts the job again. It
+# reruns only jobs with that message, at most twice, and only for a branch's newest run.
+# workflow_run uses this file from the default branch, and it never checks out PR code.
+
+on:
+  workflow_run:
+    workflows: [Client macOS Checks, Client iOS Checks]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  rerun:
+    name: Rerun lost jobs
+    if: ${{ contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.run_attempt < 3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rerun jobs no runner picked up
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+          # The rerun joins the branch's concurrency group, so for an older run it would
+          # cancel the checks of a newer push.
+          newest="$(gh api --method GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" \
+            -f branch="$HEAD_BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')"
+          if [[ "$newest" != "$RUN" ]]; then
+            echo "Run $newest is newer; leaving this one alone."
+            exit 0
+          fi
+
+          # A lost job has no steps. One cancelled by a person has none either if it was
+          # still queued, so check the message too.
+          lost=0
+          for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
+            --jq '.jobs[] | select((.conclusion == "cancelled" or .conclusion == "failure") and (.steps | length) == 0) | .id'); do
+            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+              | grep 'not acquired by Runner' > /dev/null; then
+              lost=1
+            fi
+          done
+          if [[ "$lost" == 1 ]]; then
+            gh run rerun "$RUN" --failed --repo "$REPO"
+          else
+            echo "No job was lost."
+          fi

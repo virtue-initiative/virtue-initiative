@@ -162,6 +162,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@cloudflare/vitest-pool-workers@0.12.21": "patches/@cloudflare%2Fvitest-pool-workers@0.12.21.patch",
+  },
   "overrides": {
     "esbuild": "0.27.3",
   },
