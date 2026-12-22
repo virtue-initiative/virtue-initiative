@@ -69,11 +69,13 @@ export function presenceProofInvalid(c: ErrorContext) {
   });
 }
 
-/** API-050, API-085: the password or passkey check failed. */
-export function presenceProofFailed(c: ErrorContext) {
+/** API-020, API-050, API-085: the password or passkey check failed. */
+export function presenceProofFailed(c: ErrorContext, body: { passkey_check?: unknown }) {
   return apiError(c, {
     code: 'incorrect_password',
-    error: 'Current password is incorrect. Check it and try again.',
+    error: body.passkey_check
+      ? 'Your passkey could not be checked. Try again.'
+      : 'Current password is incorrect. Check it and try again.',
     status: 403,
   });
 }
@@ -173,7 +175,7 @@ passkeys.post(
 
     const proof = await checkUserPresence(c.env, user, body);
     if (proof === 'invalid') return presenceProofInvalid(c);
-    if (proof === 'failed') return presenceProofFailed(c);
+    if (proof === 'failed') return presenceProofFailed(c, body);
 
     const encryptedPrivKey = nonEmptyBytes(body.encrypted_priv_key);
     const encryptedXWingPrivKey = body.encrypted_xwing_priv_key
@@ -231,7 +233,7 @@ passkeys.post(
         });
       }
       // The passkey that confirmed this was removed since.
-      if (!(await proofHolds(c.env.DB, userId, proof))) return presenceProofFailed(c);
+      if (!(await proofHolds(c.env.DB, userId, proof))) return presenceProofFailed(c, body);
       return apiError(c, {
         code: 'passkey_limit',
         error: 'Your account already has 20 passkeys. Remove one, then add this one again.',

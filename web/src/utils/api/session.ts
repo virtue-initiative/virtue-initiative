@@ -456,7 +456,7 @@ export class Session {
    * WEB-078, API-085: adds a passkey, after the current password or, for an account with none,
    * one of its passkeys. Its copy of the private keys is the ones this session holds.
    */
-  async addPasskey(proof: { email: string; currentPassword: string } | { passkey: true }) {
+  async addPasskey(proof: { currentPassword: string } | { passkey: true }) {
     const user = await api.getUser();
     const raw = await this.rawPrivateKeys(user);
     let presence:
@@ -464,7 +464,7 @@ export class Session {
     if ('passkey' in proof) {
       presence = await Session.passkeyCheck();
     } else {
-      const material = await api.getLoginMaterial(proof.email);
+      const material = await api.getLoginMaterial(user.email);
       const current = await derivePasswordMaterial(
         proof.currentPassword,
         Uint8Array.fromBase64(material.password_salt!),

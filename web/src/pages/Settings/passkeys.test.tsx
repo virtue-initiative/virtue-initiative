@@ -225,10 +225,7 @@ describe('Settings — passkeys (WEB-078)', () => {
     await user.type(within(dialog).getByLabelText('Current password'), 'my password');
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await waitFor(() =>
-      expect(addPasskey).toHaveBeenCalledWith({
-        email: TEST_USER.email,
-        currentPassword: 'my password',
-      }),
+      expect(addPasskey).toHaveBeenCalledWith({ currentPassword: 'my password' }),
     );
   });
 

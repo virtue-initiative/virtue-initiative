@@ -516,6 +516,18 @@ describe('Changing the email of an account with passkeys (API-020)', () => {
     },
   );
 
+  it('says that the passkey failed, not the password, to an account with none (API-020)', async () => {
+    const { passkey, cookie } = await signUpWithPasskey(EMAIL);
+    const used = await passkeyCheck(cookie, passkey);
+    expect((await changeEmail(cookie, used)).status).toBe(200);
+    const again = await changeEmail(cookie, used);
+    expect(again.status).toBe(403);
+    expect(await again.json()).toMatchObject({
+      code: 'incorrect_password',
+      error: 'Your passkey could not be checked. Try again.',
+    });
+  });
+
   it('removes a passkey together with the sessions and links it could leave, or not at all (API-087)', async () => {
     const { passkey, cookie } = await signUpWithPasskey(EMAIL);
     const second = new SoftPasskey();

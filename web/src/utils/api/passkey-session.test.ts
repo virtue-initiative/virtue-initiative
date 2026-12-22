@@ -361,7 +361,7 @@ describe('Adding passkeys and passwords (WEB-078, WEB-061)', () => {
     const session = await Session.fromLogin(EMAIL, 'a long new password');
     requests = [];
 
-    await session.addPasskey({ email: EMAIL, currentPassword: 'a long new password' });
+    await session.addPasskey({ currentPassword: 'a long new password' });
     expect(sent('/passkey')[0]!.current_password_auth).toBe(account.password_auth);
 
     localStorage.clear();

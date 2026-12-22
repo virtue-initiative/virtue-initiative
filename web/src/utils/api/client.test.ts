@@ -70,7 +70,27 @@ describe('APIClient — user cache (WEB-012)', () => {
       makeFakeSession({ takeInitialUser: vi.fn().mockReturnValueOnce(TEST_USER) }),
     );
     await client.changePassword('old-password', 'new-password');
-    expect(callCount).toBe(1);
+    // Once for the current email, and once after the change.
+    expect(callCount).toBe(2);
+  });
+
+  it('checks the password against an email changed since the page opened (WEB-060, WEB-061)', async () => {
+    const session = makeFakeSession({ takeInitialUser: vi.fn().mockReturnValueOnce(TEST_USER) });
+    const client = new APIClient(session);
+    const newEmail = 'changed-elsewhere@example.com';
+    const askedFor: (string | null)[] = [];
+    server.use(
+      http.get(`${BASE}/user`, () => HttpResponse.json({ ...TEST_USER, email: newEmail })),
+      http.get(`${BASE}/user/login-material`, ({ request }) => {
+        askedFor.push(new URL(request.url).searchParams.get('email'));
+        return HttpResponse.json({ code: 'stop_here', error: 'Stop here.' }, { status: 400 });
+      }),
+    );
+    await expect(client.changeEmail('next@example.com', 'password')).rejects.toThrow('Stop here.');
+    expect(askedFor).toEqual([newEmail]);
+
+    await client.changePassword('old-password', 'new-password');
+    expect(session.changePassword).toHaveBeenCalledWith(newEmail, 'old-password', 'new-password');
   });
 
   it('unsubscribes correctly', async () => {

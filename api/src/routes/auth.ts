@@ -704,7 +704,7 @@ auth.patch(
       // API-020: whoever controls the email can reset the password, so a session is not enough.
       const account = await findUserForPasswordChange(c.env.DB, userId);
       const proof = account ? await checkUserPresence(c.env, account, body) : 'failed';
-      if (proof === 'invalid' || proof === 'failed') return presenceProofFailed(c);
+      if (proof === 'invalid' || proof === 'failed') return presenceProofFailed(c, body);
       // API-077: before anything is saved. An address with an account counts too, though its token
       // is never sent, or a limited answer would tell which addresses have one.
       const limited = user.email_verified !== 1;
@@ -719,7 +719,7 @@ auth.patch(
         // Either the limit, or the password or passkey is no longer the account's.
         return limited && (await proofHolds(c.env.DB, userId, proof))
           ? emailLimitReached(c)
-          : presenceProofFailed(c);
+          : presenceProofFailed(c, body);
       }
     }
 
@@ -797,7 +797,7 @@ auth.post(
     // API-050: the current password, or one of the account's passkeys.
     const proof = await checkUserPresence(c.env, user, body);
     if (proof === 'invalid') return presenceProofInvalid(c);
-    if (proof === 'failed') return presenceProofFailed(c);
+    if (proof === 'failed') return presenceProofFailed(c, body);
 
     // API-050: without it, that private key would stay under the old password and be lost.
     if (user.xwing_pub_key && !body.encrypted_xwing_priv_key) {
@@ -819,11 +819,7 @@ auth.post(
     });
     if (!changed) {
       // Another request changed the password, or removed the passkey, since our check.
-      return apiError(c, {
-        code: 'incorrect_password',
-        error: 'Current password is incorrect. Check it and try again.',
-        status: 403,
-      });
+      return presenceProofFailed(c, body);
     }
 
     try {
