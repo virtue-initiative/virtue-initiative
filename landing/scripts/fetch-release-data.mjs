@@ -12,6 +12,7 @@ const GITHUB_RELEASES_URL =
 const TIMEOUT_MS = 45 * 60 * 1000;
 const AUTHENTICATED_INTERVAL_MS = 30 * 1000;
 const UNAUTHENTICATED_INTERVAL_MS = 60 * 1000;
+const REQUEST_TIMEOUT_MS = 30 * 1000;
 const EXPECTED_SHA = process.env.GITHUB_SHA?.toLowerCase() ?? null;
 const EXPECTED_SHORT_SHA = EXPECTED_SHA?.slice(0, 7) ?? null;
 const HAS_GITHUB_TOKEN = Boolean(process.env.GITHUB_TOKEN);
@@ -126,11 +127,17 @@ async function fetchReleases() {
     headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
   }
 
-  const response = await fetch(GITHUB_RELEASES_URL, { headers });
+  const response = await fetch(GITHUB_RELEASES_URL, {
+    headers,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`GitHub API failed: ${response.status} ${body}`.trim());
+    const error = new Error(`GitHub API failed: ${response.status} ${body}`.trim());
+    // GitHub's own trouble passes, and so does its rate limit. A bad token or address doesn't.
+    error.permanent = response.status < 500 && ![403, 408, 429].includes(response.status);
+    throw error;
   }
 
   return response.json();
@@ -146,6 +153,7 @@ export async function syncReleaseData() {
   const deadline = Date.now() + TIMEOUT_MS;
   let latestPrerelease = null;
   let latestStableRelease = null;
+  let lastError = null;
 
   console.log(
     `Polling GitHub ${RELEASE_SYNC_CHANNEL} releases every ${INTERVAL_MS / 1000}s (${
@@ -154,7 +162,20 @@ export async function syncReleaseData() {
   );
 
   while (Date.now() <= deadline) {
-    const releases = (await fetchReleases()).filter((release) => !release.draft);
+    let fetched;
+    try {
+      fetched = await fetchReleases();
+    } catch (error) {
+      if (error.permanent) throw error;
+      lastError = error;
+      console.log(
+        `Couldn't read the releases (${error.message}). Trying again in ${INTERVAL_MS / 1000}s.`,
+      );
+      await sleep(INTERVAL_MS);
+      continue;
+    }
+    lastError = null;
+    const releases = fetched.filter((release) => !release.draft);
 
     latestStableRelease =
       releases.filter((release) => !release.prerelease).sort(byNewestPublished)[0] ?? null;
@@ -226,7 +247,7 @@ export async function syncReleaseData() {
       missingPlatforms(
         RELEASE_SYNC_CHANNEL === 'stable' ? latestStableRelease : latestPrerelease,
       ).join(', ') || 'unknown'
-    }.`,
+    }.${lastError ? ` The last request failed: ${lastError.message}` : ''}`,
   );
 }
 
