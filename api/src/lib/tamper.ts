@@ -1,5 +1,11 @@
+import { v4 as uuidv4 } from 'uuid';
 import { TamperSeverity } from './email-domain';
-import { findUserById, listAcceptedNotificationTargetsForUser } from './db';
+import {
+  claimScreenshotAlert,
+  deleteEmailTokenById,
+  findUserById,
+  listAcceptedNotificationTargetsForUser,
+} from './db';
 import { sendEmail } from './email';
 import { renderTamperAlertTemplate } from './email/templates';
 import { Env } from '../types/bindings';
@@ -17,6 +23,9 @@ export function riskToSeverity(risk: number | null | undefined): TamperSeverity 
   return rating ? riskRatingToSeverity[rating] : null;
 }
 
+// API-038: each watcher gets at most one screenshot alert per device in this time.
+const SCREENSHOT_ALERT_INTERVAL_MS = 10 * 60 * 1000;
+
 export async function notifyPartnersAboutRiskLog(
   db: D1Database,
   env: Env,
@@ -24,7 +33,9 @@ export async function notifyPartnersAboutRiskLog(
     logId: string;
     appUrl?: string;
     userId: string;
+    deviceId: string;
     deviceName: string;
+    type: string;
     severity: TamperSeverity;
     risk: number;
     title: string;
@@ -40,6 +51,7 @@ export async function notifyPartnersAboutRiskLog(
   const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
   for (const target of targets) {
     const email = renderTamperAlertTemplate({
+      type: input.type,
       appName: env.APP_NAME,
       severity: input.severity,
       ownerName: owner.name,
@@ -50,7 +62,20 @@ export async function notifyPartnersAboutRiskLog(
       appUrl: input.appUrl ?? env.APP_URL,
     });
 
-    await sendEmail({
+    // Claimed before sending, so that two uploads at once can't both send.
+    const claimId = input.type === 'screenshot' ? uuidv4() : null;
+    if (claimId) {
+      const claimed = await claimScreenshotAlert(db, {
+        id: claimId,
+        device_id: input.deviceId,
+        target,
+        now: Date.now(),
+        interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
+      });
+      if (!claimed) continue;
+    }
+
+    const sent = await sendEmail({
       env,
       db,
       kind: 'tamper_alert',
@@ -69,6 +94,15 @@ export async function notifyPartnersAboutRiskLog(
         severity: input.severity,
         happenedAt: input.happenedAt,
       },
-    });
+    }).then(
+      (result) => !result.skipped,
+      (err) => {
+        console.error('Alert email failed', err);
+        return false;
+      },
+    );
+    if (!sent && claimId) {
+      await deleteEmailTokenById(db, claimId);
+    }
   }
 }

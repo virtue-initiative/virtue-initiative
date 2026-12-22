@@ -994,6 +994,8 @@ The server MUST NOT check a batch against any other state, and MUST NOT respond 
 
 For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
 
+Entries of type `screenshot` are the one exception to an email per entry, since captures come about once a minute after a high rating (CORE-037). The server MUST send each watcher at most one screenshot alert per device every 10 minutes by its own clock, even when one batch holds several or two uploads arrive at once. An alert that fails to send or is skipped MUST NOT count towards the limit. Alerts of every other type MUST NOT be held back by the limit or count towards it. The server MUST NOT send a held-back alert later, but its event is still in the batch and shows in the web app, and every screenshot alert MUST say that there is at most one every 10 minutes and that the logs may show more.
+
 The server MUST clamp an `end_time` later than the time it received the batch to that time, and a `start_time` later than the resulting `end_time` to it, and SHOULD log a warning when it does. Both come from the device clock, and a batch is uploaded after the period it covers.
 
 The server SHOULD store the current major version in the database alongside the encrypted batch (for versioning the encrypted batch).

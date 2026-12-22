@@ -1446,6 +1446,45 @@ function useAccountLinks(db: D1Database, token: { id: string; user_id: string })
     .bind(Date.now(), uuidToBytes(token.user_id), uuidToBytes(token.id));
 }
 
+/**
+ * API-038: takes the watcher's one screenshot alert from a device for the next `interval_ms`, or
+ * returns false if it is taken. If the email isn't sent, give it back with `deleteEmailTokenById`.
+ *
+ * The claim is a row in `email_tokens` that is not a link anyone can use: its `token_hash` is a
+ * plain key, which no token hashes to. The table has what a claim needs: a unique key, so that
+ * one statement decides who gets it, and an expiry that the hourly job prunes by.
+ */
+export async function claimScreenshotAlert(
+  db: D1Database,
+  input: {
+    id: string;
+    device_id: string;
+    target: { partnership_id: string; watcher_user_id: string | null; watcher_email: string };
+    now: number;
+    interval_ms: number;
+  },
+): Promise<boolean> {
+  const result = await db
+    .prepare(
+      `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
+       VALUES (?1, ?2, ?3, 'screenshot_alert', ?4, ?5, ?6)
+       ON CONFLICT (token_hash) DO UPDATE
+         SET id = excluded.id, email = excluded.email, expires_at = excluded.expires_at,
+             created_at = excluded.created_at
+         WHERE email_tokens.expires_at <= excluded.created_at`,
+    )
+    .bind(
+      uuidToBytes(input.id),
+      input.target.watcher_user_id ? uuidToBytes(input.target.watcher_user_id) : null,
+      input.target.watcher_email,
+      `screenshot_alert:${input.device_id}:${input.target.partnership_id}`,
+      input.now + input.interval_ms,
+      input.now,
+    )
+    .run();
+  return result.meta.changes > 0;
+}
+
 export async function invalidateEmailTokens(db: D1Database, userId: string, purpose: string) {
   return db
     .prepare(

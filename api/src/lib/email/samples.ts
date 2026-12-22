@@ -139,10 +139,26 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       }),
     },
     {
+      id: 'alert-screenshot',
+      label: 'Tamper alert, screenshot',
+      to: viewer,
+      email: renderTamperAlertTemplate({
+        type: 'screenshot',
+        severity: 'critical',
+        ownerName: 'Alex Kim',
+        ownerEmail: 'alex@example.com',
+        deviceName: 'Pixel 8',
+        title: 'Device reported screenshot.',
+        appName,
+        appUrl,
+      }),
+    },
+    {
       id: 'alert-high',
       label: 'Tamper alert, high risk',
       to: viewer,
       email: renderTamperAlertTemplate({
+        type: 'system_event',
         severity: 'critical',
         ownerName: 'Alex Kim',
         ownerEmail: 'alex@example.com',
@@ -158,6 +174,7 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       label: 'Tamper alert, medium risk',
       to: viewer,
       email: renderTamperAlertTemplate({
+        type: 'system_event',
         severity: 'warning',
         ownerName: null,
         ownerEmail: 'alex@example.com',
