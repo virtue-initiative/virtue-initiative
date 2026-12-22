@@ -56,8 +56,8 @@ pub struct ScreenshotState {
     pub last_capture_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
-    /// When the last protected capture of the current stretch was. While this
-    /// is set, further ones don't alert again (CORE-038).
+    /// When a web browser last blocked a capture of the current stretch. While
+    /// this is set, further ones don't alert again (CORE-038).
     #[serde(default)]
     pub last_protected_at_ms: Option<i64>,
 }
@@ -216,7 +216,9 @@ pub enum CaptureOutcome {
     NothingToCapture,
     /// An app blocked the screenshot (CORE-038): partners are told, and
     /// nothing is uploaded.
-    ProtectedScreen,
+    ProtectedScreen {
+        browser: bool,
+    },
     Uploaded {
         risk: f32,
         kind: UploadKind,
@@ -265,7 +267,9 @@ fn capture_and_process_inner(
     let screenshot = match hooks.take_screenshot() {
         Ok(s) => s,
         Err(CoreError::NothingToCapture) => return CaptureOutcome::NothingToCapture,
-        Err(CoreError::ProtectedScreen) => return CaptureOutcome::ProtectedScreen,
+        Err(CoreError::ProtectedScreen { browser }) => {
+            return CaptureOutcome::ProtectedScreen { browser };
+        }
         Err(err) => {
             return CaptureOutcome::Failed {
                 reason: format!("take_screenshot failed: {err}"),
@@ -371,14 +375,18 @@ pub fn commit(
             capture_availability::note_failure(availability, now_ms);
         }
         Some(CaptureOutcome::NothingToCapture) => {}
-        Some(CaptureOutcome::ProtectedScreen) => {
+        Some(CaptureOutcome::ProtectedScreen { browser }) => {
             state.last_skip_reason = Some(StatusSkipReason::ProtectedScreen);
-            let risk = if state.last_protected_at_ms.is_some() {
+            let risk = if !browser || state.last_protected_at_ms.is_some() {
                 0.0
             } else {
                 EXTRA_HIGH_RISK
             };
-            state.last_protected_at_ms = Some(now_ms);
+            // Only a browser's stretch counts, or a banking app would use up
+            // the alert for the private browsing after it.
+            if browser {
+                state.last_protected_at_ms = Some(now_ms);
+            }
             upload::enqueue(upload, now_ms, risk, UploadKind::ProtectedScreen);
         }
         Some(CaptureOutcome::StaticFrame) => {

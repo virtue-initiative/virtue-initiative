@@ -181,7 +181,7 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
         deviceName: 'Pixel 8',
         title: 'Protected screen.',
         details:
-          'An app blocked screenshots, so this screen could not be captured. Private browsing does this, and so do some banking apps.',
+          'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.',
         appName,
         appUrl,
       }),

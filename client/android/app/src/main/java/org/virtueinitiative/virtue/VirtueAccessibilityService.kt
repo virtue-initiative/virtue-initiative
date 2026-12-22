@@ -2,13 +2,19 @@ package org.virtueinitiative.virtue
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,11 +138,11 @@ class VirtueAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * A PNG of the screen, null when that failed, [PROTECTED_SCREEN] or
-     * [NOTHING_TO_CAPTURE].
+     * A PNG of the screen, null when that failed, [BROWSER_PROTECTED],
+     * [OTHER_APP_PROTECTED] or [NOTHING_TO_CAPTURE].
      */
     private fun capturePngInternal(): ByteArray? = ProtectedScreen.confirmed(
-        isBlocked = { it === PROTECTED_SCREEN },
+        isBlocked = { it === BROWSER_PROTECTED || it === OTHER_APP_PROTECTED },
         nothing = NOTHING_TO_CAPTURE,
         wait = {
             ProtectedScreen.waitToConfirm(
@@ -195,30 +201,62 @@ class VirtueAccessibilityService : AccessibilityService() {
         }
 
         latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-        if (result != null && screenshotWasBlocked(mostlyBlack)) {
-            Log.i(TAG, "An app blocked the screenshot")
-            return PROTECTED_SCREEN
+        if (result == null) return null
+        // No log line says which app or what kind of app it was (CLIENT-041).
+        return when (screenshotBlocker(mostlyBlack)) {
+            ProtectedScreen.Blocker.BROWSER -> BROWSER_PROTECTED
+            ProtectedScreen.Blocker.OTHER_APP -> OTHER_APP_PROTECTED
+            null -> result
         }
-        return result
     }
 
-    /** CLIENT-041. Any failure here means "no", so the picture is uploaded. */
-    private fun screenshotWasBlocked(mostlyBlack: Boolean): Boolean = runCatching {
-        ProtectedScreen.blockedScreenshot(
+    /** CLIENT-041. Any failure here means "nobody", so the picture is uploaded. */
+    private fun screenshotBlocker(mostlyBlack: Boolean): ProtectedScreen.Blocker? = runCatching {
+        ProtectedScreen.blocker(
             sdk = Build.VERSION.SDK_INT,
-            mostlyBlack = mostlyBlack,
+            disclosureAccepted = AccessibilityConsent.isGiven(this),
             lockScreenShowing = isLockScreenShowing(),
-            activeWindowError = ::activeWindowScreenshotError,
+            mostlyBlack = mostlyBlack,
+            windows = ::windowsOnScreen,
+            isBrowser = { ProtectedScreen.isBrowser(it, ::linkHandlers) },
+            isSecure = ::isSecureWindow,
         )
-    }.onFailure { Log.w(TAG, "Protected screen check failed", it) }.getOrDefault(false)
+    }.onFailure { Log.w(TAG, "Protected screen check failed: ${it.javaClass.simpleName}") }.getOrNull()
 
-    /** The error for a screenshot of the active window, or null without one. */
-    private fun activeWindowScreenshotError(): Int? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+    /**
+     * The windows on the main screen. Only the root node says which app a
+     * window belongs to, so that one node is fetched, without its children,
+     * and nothing but its package name is read (CLIENT-041).
+     */
+    private fun windowsOnScreen(): List<ProtectedScreen.Window> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return emptyList()
+        return windows.map { window ->
+            val isApp = window.type == AccessibilityWindowInfo.TYPE_APPLICATION
+            val packageName = if (isApp) rootPackageName(window) else null
+            ProtectedScreen.Window(window.id, isApp, packageName)
+        }
+    }
+
+    /** Fetches no other node: this flag alone names none to prefetch. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun rootPackageName(window: AccessibilityWindowInfo): String? =
+        window.getRoot(AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE)?.packageName?.toString()
+
+    /** The apps that open any link of [scheme], whichever one is the default. */
+    private fun linkHandlers(scheme: String): Set<String> =
+        packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_VIEW, Uri.fromParts(scheme, "", null))
+                .addCategory(Intent.CATEGORY_BROWSABLE),
+            PackageManager.MATCH_ALL,
+        ).mapTo(mutableSetOf()) { it.activityInfo.packageName }
+
+    /** Whether Android refuses a screenshot of the window for being secure. */
+    private fun isSecureWindow(windowId: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val error = AtomicReference<Int?>(null)
-        val latch = java.util.concurrent.CountDownLatch(1)
+        val latch = CountDownLatch(1)
         takeScreenshotOfWindow(
-            ProtectedScreen.ACTIVE_WINDOW_ID,
+            windowId,
             mainExecutor,
             object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
@@ -233,7 +271,7 @@ class VirtueAccessibilityService : AccessibilityService() {
             }
         )
         latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
-        return error.get()
+        return error.get() == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
     }
 
     companion object {
@@ -244,12 +282,13 @@ class VirtueAccessibilityService : AccessibilityService() {
         private const val FIRST_TICK_WAIT_MS = 30_000L
         private const val FIRST_TICK_POLL_MS = 250L
         /**
-         * What the core's hook reads as a protected screen and as nothing to
-         * capture (CLIENT-041). They match the constants of the same names in
+         * What the core's hook reads as a screen that a browser or another app
+         * blocked, and as nothing to capture (CLIENT-041). They match the constants of the same names in
          * `client/android/rust/src/lib.rs`.
          */
-        private val PROTECTED_SCREEN = byteArrayOf(1)
+        private val BROWSER_PROTECTED = byteArrayOf(1)
         private val NOTHING_TO_CAPTURE = byteArrayOf(2)
+        private val OTHER_APP_PROTECTED = byteArrayOf(3)
 
         @Volatile
         private var activeService: VirtueAccessibilityService? = null

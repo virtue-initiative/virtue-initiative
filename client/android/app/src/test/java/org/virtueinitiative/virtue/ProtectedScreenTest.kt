@@ -1,62 +1,120 @@
 package org.virtueinitiative.virtue
 
-import android.accessibilityservice.AccessibilityService
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 
 class ProtectedScreenTest {
-    private val secure = AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+    private val browser = ProtectedScreen.Window(1, isApp = true, packageName = "browser")
+    private val bank = ProtectedScreen.Window(2, isApp = true, packageName = "bank")
+    private val pinPrompt = ProtectedScreen.Window(3, isApp = false, packageName = null)
+    private val unknown = ProtectedScreen.Window(4, isApp = true, packageName = null)
 
-    // CLIENT-041: every condition must hold, and any other answer about the
-    // active window falls back to uploading the picture.
+    // CLIENT-041: a browser counts in any size, another app only when the
+    // picture is mostly black, and anything else falls back to the picture.
     @Test
-    fun reportsOnlyWhenEveryConditionHolds() {
+    fun saysWhoBlockedTheScreenshot() {
         data class Case(
             val name: String,
-            val expected: Boolean,
-            val sdk: Int = 35,
+            val expected: ProtectedScreen.Blocker?,
+            val windows: List<ProtectedScreen.Window>,
+            val secure: List<ProtectedScreen.Window>,
             val black: Boolean = true,
-            val locked: Boolean = false,
-            val error: Int? = AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW,
         )
+        val all = listOf(browser, bank)
+        val byBrowser = ProtectedScreen.Blocker.BROWSER
+        val byOther = ProtectedScreen.Blocker.OTHER_APP
         listOf(
-            Case("a secure window", true),
-            Case("Android 14", true, sdk = 34),
-            Case("the lock screen", false, locked = true),
-            Case("a picture that is not black", false, black = false),
-            Case("a black screen that is not secure", false, error = null),
-            Case(
-                "no such window",
-                false,
-                error = AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_WINDOW,
-            ),
-            Case(
-                "asked too soon",
-                false,
-                error = AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT,
-            ),
-        ).forEach {
-            assertEquals(
-                it.name,
-                it.expected,
-                ProtectedScreen.blockedScreenshot(it.sdk, it.black, it.locked) { it.error },
+            Case("private browsing", byBrowser, listOf(browser), listOf(browser)),
+            Case("a browser in split screen", byBrowser, all, listOf(browser), black = false),
+            Case("a dark page in a normal tab", null, listOf(browser), emptyList()),
+            Case("a normal tab next to a bank", null, all, listOf(bank), black = false),
+            Case("a banking app", byOther, listOf(bank), listOf(bank)),
+            Case("a bank over a normal tab", byOther, all, listOf(bank)),
+            Case("a bank and private browsing", byBrowser, all, all),
+            Case("a small protected window", null, listOf(bank), listOf(bank), black = false),
+            Case("Android's PIN prompt", byOther, listOf(pinPrompt), listOf(pinPrompt)),
+            Case("an app Android won't name", byOther, listOf(unknown), listOf(unknown)),
+            Case("a black screen nobody protects", null, listOf(bank), emptyList()),
+            Case("no windows", null, emptyList(), emptyList()),
+        ).forEach { case ->
+            val asked = mutableListOf<Int>()
+            val result = ProtectedScreen.blocker(
+                sdk = 34,
+                disclosureAccepted = true,
+                lockScreenShowing = false,
+                mostlyBlack = case.black,
+                windows = { case.windows },
+                isBrowser = { it == "browser" },
+                isSecure = { id -> asked += id; case.secure.any { it.id == id } },
             )
+            assertEquals(case.name, case.expected, result)
+            assertEquals("${case.name}: asked once each", asked.distinct(), asked)
         }
     }
 
-    // CLIENT-041: Android before 14 has no such check, so it is never asked.
+    // CLIENT-041, CLIENT-037: no window is looked at on Android before 14, on
+    // the lock screen, or before the user accepts the disclosure.
     @Test
-    fun olderAndroidIsNotAsked() {
-        assertFalse(
-            ProtectedScreen.blockedScreenshot(33, mostlyBlack = true, lockScreenShowing = false) {
-                fail("asked about the active window")
-                secure
+    fun looksAtNoWindowWhenItMayNot() {
+        fun check(sdk: Int = 34, accepted: Boolean = true, locked: Boolean = false) =
+            ProtectedScreen.blocker(
+                sdk,
+                disclosureAccepted = accepted,
+                lockScreenShowing = locked,
+                mostlyBlack = true,
+                windows = { throw AssertionError("looked at the windows") },
+                isBrowser = { true },
+                isSecure = { true },
+            )
+        assertNull(check(sdk = 33))
+        assertNull(check(accepted = false))
+        assertNull(check(locked = true))
+    }
+
+    // CLIENT-041: a browser opens every http and every https link.
+    @Test
+    fun aBrowserOpensEveryLink() {
+        val handlers = mapOf("http" to setOf("browser", "old"), "https" to setOf("browser", "new"))
+        listOf("browser" to true, "old" to false, "new" to false, "bank" to false)
+            .forEach { (app, expected) ->
+                assertEquals(app, expected, ProtectedScreen.isBrowser(app) { handlers.getValue(it) })
             }
+    }
+
+    // CLIENT-041, CLIENT-037: only Android 14 and later asks to retrieve window
+    // content, and it asks for nothing beyond that.
+    @Test
+    fun onlyAndroid14AsksForWindowContent() {
+        fun config(dir: String) = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/$dir/accessibility_service_config.xml")).documentElement.attributes
+            .let { all -> (0 until all.length).map { all.item(it) } }
+            .filter { it.nodeName.startsWith("android:can") || it.nodeName.endsWith("Flags") }
+            .associate { it.nodeName.removePrefix("android:") to it.nodeValue }
+        assertEquals(
+            mapOf("canTakeScreenshot" to "true", "accessibilityFlags" to "flagReportViewIds"),
+            config("xml"),
         )
+        assertEquals(
+            mapOf(
+                "canTakeScreenshot" to "true",
+                "canRetrieveWindowContent" to "true",
+                "accessibilityFlags" to "flagReportViewIds|flagRetrieveInteractiveWindows",
+            ),
+            config("xml-v34"),
+        )
+    }
+
+    // CLIENT-037: Android 14 and later has a new disclosure to accept.
+    @Test
+    fun theNewUseNeedsANewAgreement() {
+        assertEquals(1, AccessibilityConsent.version(33))
+        assertEquals(2, AccessibilityConsent.version(34))
     }
 
     // CLIENT-041: a blocked screenshot is taken again after a wait, and the

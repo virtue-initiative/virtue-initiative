@@ -85,8 +85,8 @@ fn build_notify_payload(entry: &LogEntry) -> NotifyPayload {
             risk: entry.risk.unwrap_or(0.0),
             title: Some("Protected screen.".to_string()),
             details: Some(
-                "An app blocked screenshots, so this screen could not be captured. \
-                 Private browsing does this, and so do some banking apps."
+                "A web browser blocked screenshots, so this screen could not be captured. \
+                 Private browsing does this, and some password and payment screens do too."
                     .to_string(),
             ),
         };

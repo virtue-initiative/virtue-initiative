@@ -86,13 +86,15 @@ A capture or image processing failure MUST NOT be uploaded as a screenshot. A pa
 
 ### CORE-038 Protected screens
 
-An app can block screenshots of its windows, and a platform can then return a black picture as a successful capture. A platform that can tell this has happened signals it with `CoreError::ProtectedScreen` in place of a picture (CLIENT-041).
+An app can block screenshots of its windows, and a platform can then return a black picture as a successful capture. A platform that can tell this has happened signals it with `CoreError::ProtectedScreen` in place of a picture, and says whether the app is a web browser (CLIENT-041).
 
 The daemon MUST then send a `protected_screen` event and MUST NOT upload a picture or send a `screenshot_skipped` event for that capture. The capture MUST NOT count as a failure (CORE-006), and MUST NOT count as a success either.
 
-The first `protected_screen` event of a stretch MUST have risk 90%, so that partners are emailed at once (CORE-005). Every later one in the same stretch MUST have risk 0%, so that partners can see how long it lasted without another email. A stretch MUST end only when a capture succeeds at least 10 minutes after the last protected capture, or when the device logs out (CORE-009). A capture of an unchanged screen counts as a success here. A capture that succeeds sooner is handled as usual and MUST NOT end the stretch, since a dialog or the notification shade can briefly cover a protected screen. If the clock reads earlier than the last protected capture, any capture that succeeds MUST end the stretch, so that a clock change can't silence alerts for good. A locked screen, a capture with nothing to capture, a failed capture, a stop (CORE-033) and a restart MUST NOT end it, so none of them brings a second alert or hides that the stretch goes on. A forced capture (CORE-021) follows the same rules.
+When the app is not a web browser, such as a banking app, the event MUST have risk 0%, so that no partner is emailed. It MUST NOT start, extend or end a stretch.
 
-The entry in `notifications` (API-038) MUST carry a title and details that say an app blocked screenshots. No text sent for a protected screen may name the app or say that the user did something wrong, since a banking app causes it as well as a private browsing window.
+When the app is a web browser, the first `protected_screen` event of a stretch MUST have risk 90%, so that partners are emailed at once (CORE-005). Every later one in the same stretch MUST have risk 0%, so that partners can see how long it lasted without another email. A stretch MUST end only when a capture succeeds at least 10 minutes after the stretch's last protected capture, or when the device logs out (CORE-009). A capture of an unchanged screen counts as a success here. A capture that succeeds sooner is handled as usual and MUST NOT end the stretch, since a dialog or the notification shade can briefly cover a protected screen. If the clock reads earlier than the last protected capture, any capture that succeeds MUST end the stretch, so that a clock change can't silence alerts for good. A locked screen, a capture with nothing to capture, a failed capture, a stop (CORE-033) and a restart MUST NOT end it, so none of them brings a second alert or hides that the stretch goes on. A forced capture (CORE-021) follows the same rules.
+
+The entry in `notifications` (API-038) MUST carry a title and details that say a web browser blocked screenshots. No text sent for a protected screen may name the app or say that the user did something wrong, since a browser can also block screenshots of a password or payment screen, and nothing tells that apart from private browsing.
 
 ### CORE-004 Content detection
 

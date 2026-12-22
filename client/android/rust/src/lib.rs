@@ -31,10 +31,11 @@ const CAPTURE_STATUS_PERMISSION_MISSING: i32 = 1;
 const CAPTURE_STATUS_SESSION_UNAVAILABLE: i32 = 2;
 
 /// What `capturePngForDaemon` returns in place of a PNG (CLIENT-041). They
-/// match `PROTECTED_SCREEN` and `NOTHING_TO_CAPTURE` in
+/// match the constants of the same names in
 /// `VirtueAccessibilityService.kt`. No PNG is one byte long.
-const PROTECTED_SCREEN: [u8; 1] = [1];
+const BROWSER_PROTECTED: [u8; 1] = [1];
 const NOTHING_TO_CAPTURE: [u8; 1] = [2];
+const OTHER_APP_PROTECTED: [u8; 1] = [3];
 
 type AndroidDaemon = Daemon<AndroidPlatformHooks, HttpApiClient>;
 
@@ -157,8 +158,10 @@ impl ScreenshotHooks for AndroidPlatformHooks {
         match self.capture_status()? {
             CAPTURE_STATUS_READY => {
                 let bytes = self.capture_png()?;
-                if bytes == PROTECTED_SCREEN {
-                    return Err(CoreError::ProtectedScreen);
+                if bytes == BROWSER_PROTECTED || bytes == OTHER_APP_PROTECTED {
+                    return Err(CoreError::ProtectedScreen {
+                        browser: bytes == BROWSER_PROTECTED,
+                    });
                 }
                 if bytes == NOTHING_TO_CAPTURE {
                     return Err(CoreError::NothingToCapture);

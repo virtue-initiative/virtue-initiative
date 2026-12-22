@@ -8,7 +8,7 @@ order: 5
 
 This page lists everything the Virtue app on Android captures and sends.
 
-Virtue uses the Accessibility permission only to take screenshots. It does not read what you type or tap.
+Virtue uses the Accessibility permission to take screenshots. On Android 14 and later, it also uses it to check whether an app on your screen blocks screenshots. The permission lets an app read what is on your screen, but Virtue looks only at which apps are on your screen, whether each one is a web browser and whether it blocks screenshots. Virtue does not read the text on your screen or what you type or tap, and it never sends or saves the name of an app.
 
 ## Screenshots
 
@@ -16,7 +16,9 @@ Virtue uses the Accessibility permission only to take screenshots. It does not r
 - No screenshot is taken while the screen is off.
 - If the screen has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 - Some apps block screenshots, including Chrome's Incognito tabs and some banking apps. Virtue cannot see those screens.
-- On Android 14 and later, your partners get an alert when an app that blocks screenshots fills most of the screen. They get one alert, then an entry with no alert for each blocked screenshot after it. The next blocked screenshot is a new alert only if Virtue took a normal screenshot 10 minutes or more after the last blocked one. The alert does not name the app. If the app fills less of the screen, Virtue sends a picture with a black area. See [Protected Screen](/help/web/log-types#protected-screen).
+- On Android 14 and later, your partners get an alert when a web browser blocks screenshots. They get one alert, then an entry with no alert for each blocked screenshot after it. The next blocked screenshot is a new alert only if Virtue took a normal screenshot 10 minutes or more after the last blocked one. A browser can also block screenshots of a password or payment screen, and Virtue cannot tell that apart from private browsing.
+- When another app that fills most of the screen blocks screenshots, your partners see an entry with no alert. If the app fills less of the screen, Virtue sends a picture with a black area.
+- The entry never names the app. See [Protected Screen](/help/web/log-types#protected-screen).
 - On Android 11 to 13, Virtue sends a black picture instead, with no alert.
 
 ## Privacy

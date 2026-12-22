@@ -403,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         val permissions = state == HomeHeadline.A11Y_OFF && AccessibilitySetupGuide.permissionsGranted(this)
         val focus = HomeFocus.of(
             accessibilityConnected = state != HomeHeadline.A11Y_OFF,
+            disclosureDue = !AccessibilityConsent.isGiven(this) && !AccessibilityConsent.declined,
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
@@ -867,6 +868,8 @@ class MainActivity : AppCompatActivity() {
     private fun onConsentChanged() {
         binding.scroll.scrollTo(0, 0)
         ScreenshotService.refreshNotification()
+        // With the service on, Home leaves the disclosure for what it covers.
+        if (screen == Screen.HOME) renderHome()
     }
 
     private fun openAccessibilitySettings() {
@@ -966,12 +969,12 @@ class MainActivity : AppCompatActivity() {
         val content = binding.content
         content.removeAllViews()
         content.addView(text(getString(R.string.monitoring_summary), 16f).topMargin(8))
+        val checksWindows = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
         listOfNotNull(
             R.string.monitors_every_app,
             // Android before 14 can't tell (CLIENT-041).
-            R.string.monitors_protected.takeIf {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-            },
+            R.string.monitors_protected.takeIf { checksWindows },
+            R.string.monitors_protected_other.takeIf { checksWindows },
             R.string.monitors_blurred,
             R.string.monitors_locked,
             R.string.monitors_no_input,

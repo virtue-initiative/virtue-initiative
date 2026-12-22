@@ -73,16 +73,20 @@ platform.
 
 ## Protected Screen
 
-An app that filled most of the screen blocked screenshots, so Virtue could not
-capture the screen. No picture is sent. Private browsing can cause this, such as Chrome's
-Incognito tabs. Some banking apps and password managers cause it too, so this
-entry does not mean that anyone did something wrong. The entry does not name the
-app.
+An app blocked screenshots, so Virtue could not capture the screen. No picture is sent, and the
+entry does not name the app.
 
-The first entry is an alert, and partners are emailed right away. While the
-screen stays protected, each later entry shows 0% and no email is sent. Once
-Virtue has taken a normal screenshot 10 minutes or more after the last protected
-one, the next protected screen is a new alert.
+An alert means that the app was a web browser. Private browsing causes this, such as Chrome's
+Incognito tabs. A browser can also block screenshots of a password or payment screen, and Virtue
+cannot tell the two apart, so an alert does not mean that anyone did something wrong.
+
+The first entry from a web browser is an alert, and partners are emailed right away. While the
+browser keeps blocking screenshots, each later entry shows 0% and no email is sent. Once
+Virtue has taken a normal screenshot 10 minutes or more after the last one a browser blocked, the
+next one it blocks is a new alert.
+
+Any other app, such as a banking app or a password manager, shows 0% and sends no email. It is
+recorded only when it fills most of the screen.
 
 Only Android 14 and later sends this entry. Older versions of Android send a
 black picture instead.

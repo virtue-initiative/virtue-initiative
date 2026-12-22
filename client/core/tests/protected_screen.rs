@@ -19,7 +19,10 @@ enum Screen {
     Normal,
     /// A picture that differs from `Normal`.
     Changed,
+    /// A web browser blocks screenshots.
     Protected,
+    /// Another app does, such as a banking app.
+    OtherAppProtected,
     CaptureFails,
     Locked,
     /// The phone was locked while the platform was still checking.
@@ -46,7 +49,12 @@ fn set_up(scenario: &mut Scenario, screen: Screen) {
         Screen::Normal => platform.queue_screenshot(Ok(solid_png_screenshot(100))),
         Screen::Changed => platform.queue_screenshot(Ok(solid_png_screenshot(220))),
         Screen::NothingToCapture => platform.queue_screenshot(Err(CoreError::NothingToCapture)),
-        Screen::Protected => platform.queue_screenshot(Err(CoreError::ProtectedScreen)),
+        Screen::Protected => {
+            platform.queue_screenshot(Err(CoreError::ProtectedScreen { browser: true }))
+        }
+        Screen::OtherAppProtected => {
+            platform.queue_screenshot(Err(CoreError::ProtectedScreen { browser: false }))
+        }
         Screen::CaptureFails => {
             platform.queue_screenshot(Err(CoreError::CommandFailed("boom".into())))
         }
@@ -103,8 +111,8 @@ fn a_protected_screen_alerts_partners_at_once_without_a_picture() {
     assert_eq!(
         payload.details.as_deref(),
         Some(
-            "An app blocked screenshots, so this screen could not be captured. \
-             Private browsing does this, and so do some banking apps."
+            "A web browser blocked screenshots, so this screen could not be captured. \
+             Private browsing does this, and some password and payment screens do too."
         )
     );
     drop(api);
@@ -130,7 +138,7 @@ fn a_protected_screen_alerts_partners_at_once_without_a_picture() {
 fn only_a_capture_ten_minutes_later_ends_a_stretch() {
     use Screen::*;
     const GAP: i64 = 10 * MIN_MS;
-    let cases: [(&str, &[(i64, Screen)], usize); 12] = [
+    let cases: [(&str, &[(i64, Screen)], usize); 14] = [
         ("still protected", &[(GAP, Protected)], 1),
         ("a picture at 10 minutes", &[(GAP, Changed)], 2),
         ("a picture sooner", &[(GAP - 1, Changed)], 1),
@@ -149,6 +157,16 @@ fn only_a_capture_ten_minutes_later_ends_a_stretch() {
         ("a locked screen", &[(GAP, Locked), (GAP, Locked)], 1),
         ("nothing to capture", &[(GAP, NothingToCapture)], 1),
         ("a failed capture", &[(GAP, CaptureFails)], 1),
+        (
+            "another app does not extend it",
+            &[(GAP - 1, OtherAppProtected), (1, Changed)],
+            2,
+        ),
+        (
+            "another app does not end it",
+            &[(GAP, OtherAppProtected)],
+            1,
+        ),
         (
             "locked, then a picture",
             &[(GAP, Locked), (1_000, Changed)],
@@ -262,6 +280,26 @@ fn every_capture_of_a_stretch_is_recorded() {
     assert_eq!(queued_count(&scenario, "screenshot_skipped"), 0);
 }
 
+// CORE-038: another app, such as a banking app, leaves an entry and no picture,
+// emails nobody, and doesn't use up the alert of a browser that follows.
+#[test]
+fn another_app_is_recorded_without_an_alert() {
+    let mut scenario = held_scenario();
+    let pictures = queued_count(&scenario, "screenshot");
+    capture(&mut scenario, Screen::OtherAppProtected);
+    assert_eq!(queued_risks(&scenario), [0]);
+    assert_eq!(queued_count(&scenario, "screenshot"), pictures);
+    assert_eq!(queued_count(&scenario, "screenshot_skipped"), 0);
+    assert_eq!(protected_emails(&scenario), 0);
+    assert_eq!(
+        scenario.status().last_skip_reason,
+        Some(StatusSkipReason::ProtectedScreen)
+    );
+
+    capture(&mut scenario, Screen::Protected);
+    assert_eq!(protected_emails(&scenario), 1);
+}
+
 // CORE-038, CORE-016: a restart does not start a new stretch.
 #[test]
 fn a_restart_does_not_end_a_stretch() {
@@ -271,7 +309,7 @@ fn a_restart_does_not_end_a_stretch() {
 
     let now = first.clock.now_ms() + 1_000;
     let mut second = restart_with(&first, now, |platform, _| {
-        platform.queue_screenshot(Err(CoreError::ProtectedScreen));
+        platform.queue_screenshot(Err(CoreError::ProtectedScreen { browser: true }));
     });
     capture(&mut second, Screen::Protected);
     assert_eq!(protected_emails(&second), 0);

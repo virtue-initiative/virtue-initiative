@@ -392,17 +392,18 @@ Every expandable section in an app with a window or screen (such as "Advanced" o
 
 ## CLIENT-041 Android: protected screens
 
-Android draws a window that blocks screenshots (`FLAG_SECURE`) as black in a screenshot of the whole screen, and reports success. On Android 14 and later the app MUST report a protected screen (CORE-038) in place of that picture when all of these hold:
+Android draws a window that blocks screenshots (`FLAG_SECURE`) as black in a screenshot of the whole screen, and reports success. So on Android 14 and later the app MUST check, with each screenshot, which windows on the screen block screenshots. It asks Android for the windows on the screen, and then for a screenshot of a single window, which Android refuses for a window that blocks them (`ERROR_TAKE_SCREENSHOT_SECURE_WINDOW`). It MUST report a protected screen (CORE-038) in place of the picture:
 
-- at least 60% of the picture is exactly black;
-- the device is not showing its lock screen;
-- Android refuses a screenshot of the active window because the window is secure (`ERROR_TAKE_SCREENSHOT_SECURE_WINDOW`).
+- as a web browser, when any app window on the screen that blocks screenshots belongs to a web browser, however much of the screen it fills;
+- otherwise as another app, when at least 60% of the picture is exactly black and any window on the screen blocks screenshots. Below 60% the app MUST upload the picture with its black area, so that a small protected window can't hide the rest of the screen.
 
-When they do, the app MUST wait 8 seconds and take the screenshot again, and MUST report whatever that second one finds, whether a picture or a protected screen. Android's own PIN prompt is a protected window too, and it is usually gone by then. If the screen is off or the lock screen is showing after the wait, the app MUST NOT take the second screenshot and MUST report that there is nothing to capture (CORE-003), which is not a failure. The same applies when the Accessibility service is destroyed during the wait, which MUST end the wait at once.
+A web browser is an app that offers to open every `http` and every `https` link (`ACTION_VIEW` with `CATEGORY_BROWSABLE`), whichever app is the default. An app that opens only the links of its own site is not one.
 
-In every other case, including when the check fails, does not answer in time or the active window cannot be found, the app MUST upload the picture as usual. It MUST NOT report a protected screen on a guess. So a protected app that fills less of the screen, such as one half of a split screen, is uploaded as a picture with a black area.
+When either is found, the app MUST wait 8 seconds and check again with a new screenshot, and MUST report whatever that second one finds, whether a picture or a protected screen. Android's own PIN prompt is a protected window too, and it is usually gone by then. If the screen is off or the lock screen is showing after the wait, the app MUST NOT take the second screenshot and MUST report that there is nothing to capture (CORE-003), which is not a failure. The same applies when the Accessibility service is destroyed during the wait, which MUST end the wait at once.
 
-The check MUST NOT need a permission or an Accessibility capability beyond taking screenshots (CLIENT-037). The app MUST NOT record or send which app blocked the screenshot. On Android 14 and later the What Virtue monitors page MUST say that partners are alerted when an app that fills most of the screen blocks screenshots, without naming the app. Before Android 14 the check does not exist, and the black picture is uploaded.
+In every other case, including while the lock screen is showing and when the check fails or does not answer in time, the app MUST upload the picture as usual. It MUST NOT report a protected screen on a guess.
+
+The check needs the Accessibility capability to retrieve window content. The app MUST ask for it only on Android 14 and later, and MUST NOT check before the user accepts a disclosure that describes it (CLIENT-037). It MUST read only each window's id and type, its app's package name and whether it blocks screenshots, and MUST NOT read, log, store or send any text, title, address or other content of a window. The package name MUST NOT be logged, stored or sent. On Android 14 and later the What Virtue monitors page MUST say that partners are alerted when a web browser blocks screenshots, that another app that does leaves an entry without an alert, and that neither names the app. Before Android 14 the check does not exist, and the black picture is uploaded.
 
 ## CLIENT-032 iOS: Safari extension
 
@@ -460,7 +461,7 @@ Labels MUST follow the platform's own convention, and sentence case where it has
 
 There is one Android build, and it MUST meet Google Play's rules whether it comes from Google Play or is sideloaded from the APK on GitHub Releases.
 
-- Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered.
+- Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered. When an update uses the permission for something new, the app MUST NOT do so until the user accepts the new disclosure. To a user whose service is already on, Home MUST show that disclosure once each time the app starts, until it is accepted. "No thanks" MUST then return to Home, with screenshots going on as before.
 - "Delete account" MUST open the Settings page of the web app of the server signed in to (CLIENT-034).
 - The app MUST NOT update itself. Google Play updates the installs it made, and a sideloaded install is updated by installing a newer APK over it.
 - Builds up to 0.1.10 updated themselves. After one is replaced, the app MUST delete its downloaded APK, notification and scheduled checks. Those installs find the new version through the feed in LAND-012.

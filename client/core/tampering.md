@@ -41,10 +41,11 @@ cleared after each alert.
 - **Capture failures** (CORE-006): five failed screenshots within 30 minutes send a
   `capture_failed` event at 80% risk, which is what a revoked screen-recording permission
   looks like.
-- **Protected screens** (CORE-038): on Android 14 and later, an app that blocks screenshots, as
-  private browsing and some banking apps do, sends a `protected_screen` event at
+- **Protected screens** (CORE-038): on Android 14 and later, a web browser that blocks
+  screenshots, as private browsing does, sends a `protected_screen` event at
   `EXTRA_HIGH_RISK`. Later captures in the same stretch send it at 0% risk, until a capture
-  succeeds at least 10 minutes after the last protected one.
+  succeeds at least 10 minutes after the last protected one. Any other app that blocks them,
+  such as a banking app, sends it at 0% risk every time.
 - **Clock changes** (CORE-027): the core keeps its own clock from the server's `Date` header,
   carried forward on the boot clock, so setting the system clock changes nothing it records.
   When a server response shows the core's clock was more than 5 minutes off, it sends an

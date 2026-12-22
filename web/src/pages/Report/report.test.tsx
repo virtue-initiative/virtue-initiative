@@ -110,7 +110,7 @@ describe('Report', () => {
     expect(await screen.findByText('Protected Screen')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'An app blocked screenshots, so this screen could not be captured. Private browsing does this, and so do some banking apps.',
+        'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.',
       ),
     ).toBeInTheDocument();
   });

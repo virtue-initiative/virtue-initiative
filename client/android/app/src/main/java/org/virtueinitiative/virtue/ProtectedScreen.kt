@@ -1,24 +1,20 @@
 package org.virtueinitiative.virtue
 
-import android.accessibilityservice.AccessibilityService
 import android.os.Build
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Whether an app blocked the screenshot just taken (CLIENT-041). Android draws
- * a `FLAG_SECURE` window as black in a screenshot of the whole screen and
- * calls it a success, so the app has to work it out.
+ * Whether an app blocked the screenshot just taken, and whether that app is a
+ * web browser (CLIENT-041). Android leaves a `FLAG_SECURE` window black in a
+ * screenshot of the whole screen and calls it a success, but it refuses a
+ * screenshot of that window alone, so the app asks about each window.
  */
 object ProtectedScreen {
-    /**
-     * `AccessibilityWindowInfo.ACTIVE_WINDOW_ID`, which Android hides. The
-     * documented way to a window's id needs `canRetrieveWindowContent`, which
-     * would let Virtue read the screen (CLIENT-037). If Android ever refuses
-     * this id, the answer is no longer "secure window" and the picture is
-     * uploaded as before.
-     */
-    const val ACTIVE_WINDOW_ID = Int.MAX_VALUE
+    enum class Blocker { BROWSER, OTHER_APP }
+
+    /** What the check knows of a window. Nothing else is read from it. */
+    data class Window(val id: Int, val isApp: Boolean, val packageName: String?)
 
     private const val MIN_BLACK_SHARE = 0.6
     private const val SAMPLE_STEP = 8
@@ -75,18 +71,39 @@ object ProtectedScreen {
     }
 
     /**
-     * [activeWindowError] is the error Android gives for a screenshot of the
-     * active window, or null when it gives none or can't be asked. It is asked
-     * only when everything else holds.
+     * Who blocked the screenshot, or null when nobody did or nobody can tell.
+     * A browser counts in any size. Another app counts only when it left the
+     * picture [mostlyBlack], so that a small window of one can't hide the rest
+     * of the screen. [windows] is not asked when the answer can't matter, and
+     * [isSecure] at most once for each window, as Android limits how often.
      */
-    fun blockedScreenshot(
+    fun blocker(
         sdk: Int,
-        mostlyBlack: Boolean,
+        disclosureAccepted: Boolean,
         lockScreenShowing: Boolean,
-        activeWindowError: () -> Int?,
-    ): Boolean =
-        sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            mostlyBlack &&
-            !lockScreenShowing &&
-            activeWindowError() == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+        mostlyBlack: Boolean,
+        windows: () -> List<Window>,
+        isBrowser: (packageName: String) -> Boolean,
+        isSecure: (windowId: Int) -> Boolean,
+    ): Blocker? {
+        if (sdk < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        if (!disclosureAccepted || lockScreenShowing) return null
+        val (browsers, others) = windows().partition {
+            it.isApp && it.packageName != null && isBrowser(it.packageName)
+        }
+        return when {
+            browsers.any { isSecure(it.id) } -> Blocker.BROWSER
+            mostlyBlack && others.any { isSecure(it.id) } -> Blocker.OTHER_APP
+            else -> null
+        }
+    }
+
+    /**
+     * A web browser handles every http and every https link. A link without a
+     * host matches only apps that don't limit themselves to their own site,
+     * which is how Android itself tells browsers apart. [handlers] gives the
+     * packages that open such a link.
+     */
+    fun isBrowser(packageName: String, handlers: (scheme: String) -> Set<String>): Boolean =
+        listOf("http", "https").all { packageName in handlers(it) }
 }

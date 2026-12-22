@@ -379,7 +379,7 @@ Each alert card MUST show the category, concern badge, device, time and a plain 
 - `user_stop`: how many minutes or hours later monitoring was turned back on on that device; otherwise that it "has not been turned back on yet", or for a finished period that it "was not turned back on before the end of this report".
 - `repeated_restarts`: the restart count and window, noting a crash loop or someone trying to stop it.
 - `screenshot_missed`, `capture_failed`: what usually causes them.
-- `protected_screen`: that an app blocked screenshots, and that both private browsing and banking apps do this.
+- `protected_screen`: that a web browser blocked screenshots, and that private browsing does this and password and payment screens can too.
 - `dns_filter_inactive`, `dns_filter_check_removed`: that the device's DNS filter may be off or no longer checked (CORE-029), naming the domain.
 - `alert`: its message.
 

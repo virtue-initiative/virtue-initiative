@@ -166,7 +166,7 @@ export function explainAlert(
     case 'capture_failed':
       return 'The device failed to take several screenshots in a row. This often follows a permissions or settings change.';
     case 'protected_screen':
-      return 'An app blocked screenshots, so this screen could not be captured. Private browsing does this, and so do some banking apps.';
+      return 'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.';
     case 'dns_filter_inactive':
       return `The device resolved its DNS check domain${dnsDomainLabel(data)} normally, so its DNS filter is not blocking it. The filter may be turned off or bypassed.`;
     case 'dns_filter_check_removed':
