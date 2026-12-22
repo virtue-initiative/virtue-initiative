@@ -448,7 +448,7 @@ The form MUST start with the user's current values. The display name and email f
 
 ### WEB-060 Email
 
-The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
+The email field MUST start with the current address. Changing the email MUST use its own form and **Verify** button, enabled only when the address differs (case and spaces ignored). Once it differs, the form MUST ask for the current password, which the change needs (API-020), and **Verify** MUST stay disabled until one is typed. A wrong password MUST show an error and keep what was typed in the email field. Here and in WEB-061 the password MUST be checked against the email the account has now, which may have changed since the page opened. When verification is required, a dialog MUST say a link was sent to the new address and that the email changes once it is confirmed. If the new address has bounced before, the form MUST say so and send nothing.
 
 > OPEN: when no verification is required, success is shown as "Saved" on the Profile form's button, not on the Email form — should the Email form confirm it?
 
