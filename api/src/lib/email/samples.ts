@@ -14,6 +14,7 @@ import {
   renderPartnerDigestTemplate,
   renderPartnerInviteTemplate,
   renderPartnerRemovedTemplate,
+  renderEmailChangeRequestedTemplate,
   renderPasswordChangedTemplate,
   renderPasswordResetTemplate,
   renderTamperAlertTemplate,
@@ -372,6 +373,18 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       email: renderPasswordChangedTemplate({
         appName,
         recipientName: 'Jordan',
+        forgotPasswordUrl: link('/forgot-password'),
+        appUrl,
+      }),
+    },
+    {
+      id: 'email-change-requested',
+      label: 'Email change requested',
+      to: viewer,
+      email: renderEmailChangeRequestedTemplate({
+        appName,
+        recipientName: 'Jordan',
+        newEmail: 'jordan.new@example.com',
         forgotPasswordUrl: link('/forgot-password'),
         appUrl,
       }),

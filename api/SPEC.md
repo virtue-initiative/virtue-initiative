@@ -394,7 +394,7 @@ The client MUST send the email to request a password reset:
 
 If the account exists, the server SHOULD send a password reset email. It MUST NOT send any email to an address with no account, because this endpoint has no Turnstile check and could otherwise be used to send mail to anyone.
 
-The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response.
+The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response. It MUST NOT issue the token if the account's email changed after the lookup, since the link would go to the old address (API-017).
 
 The server SHOULD rate limit this endpoint by client IP before looking up the account, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
 
@@ -441,7 +441,7 @@ The server SHOULD validate the `password_auth`, `password_salt`, `pub_key` and `
 
 The server MUST respond **HTTP 400** if the token is invalid or not found. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST update the user with the new information and return **HTTP 204**.
+The server MUST update the user with the new information and return **HTTP 204**. In the same step it MUST end every web session of the user and invalidate every outstanding `password_reset` and `email_change` token, so that nothing begun with the old password outlives the reset. It MUST NOT remove the account's devices or partnerships, or end its device sessions.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
@@ -500,7 +500,7 @@ If that verification email was not sent because the email has a permanent bounce
 { "error": "...", "code": "email_bounced" }
 ```
 
-If it matches, the server MUST send **HTTP 204** and set the `refresh_token` cookie.
+If it matches, the server MUST send **HTTP 204** and set the `refresh_token` cookie. It MUST NOT create the session if the password was changed or reset while the login ran.
 
 If `timezone` is a valid IANA time zone name, the server SHOULD save it as the user's `settings.timezone`. Otherwise the server MUST ignore it and MUST NOT reject the login.
 
@@ -518,7 +518,7 @@ The client MUST provide a email token in the body.
 
 The server MUST return **HTTP 400** on an unknown or expired token. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST mark the email as verified and, if it is a email change request, change the email.
+The server MUST mark the email as verified and, if it is a email change request, change the email. In the same step as an email change, the server MUST invalidate every outstanding `password_reset` and `email_change` token of the user, since a reset link went to the old address.
 
 The server MUST respond with **HTTP 200**:
 
@@ -556,6 +556,7 @@ The client MUST provide a request in this shape.
 ```js
 {
   "email": "new@example.com" | undefined,
+  "current_password_auth": Base64 | undefined,
   "name": "New Name" | undefined,
   "settings": {
     "email_frequency": "none" | "alerts-only" | "daily" | "weekly" | undefined,
@@ -573,6 +574,10 @@ If `settings.timezone` is not a valid IANA time zone name, the server MUST retur
 
 The server MUST NOT change `pub_key`, `encrypted_priv_key`, `xwing_pub_key` or `encrypted_xwing_priv_key` through this endpoint, since a web session alone is not proof of the password (see API-050 and API-016).
 
+A request whose `email` differs from the current one MUST carry `current_password_auth`, derived as for `POST /user/password` (API-050). If it is missing or wrong, or the password changes before the `email_change` token is issued, the server MUST respond **HTTP 403** with `code` `incorrect_password` and change nothing, since whoever controls the email can reset the password (API-012). It MUST NOT use **HTTP 401** for this. The server MUST ignore `current_password_auth` when the email does not change. The server SHOULD limit how often a user may call this endpoint.
+
+When it accepts such a request, the server SHOULD email the current address that a change was asked for, if that address is confirmed. It MUST do so before it emails the new address, so that a client that hangs up cannot get the link without the warning. The email names the new address and says how to stop the change. The server MUST send it whether or not the new address is in use, so that it does not tell the requester which. A failure to send it MUST NOT fail the request.
+
 The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
 
 The server SHOULD always update all the other fields in the database.
@@ -588,7 +593,7 @@ The server MUST return this response shape.
 }
 ```
 
-The server MUST set `email_bounced` when the `email_change` email was not sent because the new email has a permanent bounce (see API-056).
+The server MUST set `email_bounced` when the email to the new address was not sent because it has a permanent bounce (see API-056). It MUST do so whether or not the address is in use, so that the answer does not tell the requester which.
 
 ### API-021 `DELETE /user?confirm_email=[email]`
 
@@ -624,7 +629,7 @@ On success, the server MUST:
 
 - update the password hash, salt, hash params version, `encrypted_priv_key` and, for an account with an X-Wing key, `encrypted_xwing_priv_key` together;
 - revoke every other web session of the user, keeping the session that made the request;
-- invalidate any outstanding password-reset tokens for the user.
+- invalidate any outstanding password-reset and `email_change` tokens for the user.
 
 The server MUST NOT revoke device sessions.
 

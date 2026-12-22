@@ -1,0 +1,12 @@
+name: Cache the crate license scan
+description: >-
+  Keeps what scripts/notices.ts read from cargo-about (~/.cache/virtue-notices). The
+  script itself decides whether an entry still applies, so a stale one is never used.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/virtue-notices
+        key: ${{ runner.os }}-${{ github.job }}-notices-v1-${{ hashFiles('client/Cargo.lock', 'client/Cargo.toml', 'client/about.toml', 'client/*/Cargo.toml', 'client/*/rust/Cargo.toml', 'scripts/notices.ts') }}

@@ -1,0 +1,23 @@
+diff --git a/dist/worker/lib/cloudflare/test-internal.mjs b/dist/worker/lib/cloudflare/test-internal.mjs
+index f5fde62..a7ed2cc 100644
+--- a/dist/worker/lib/cloudflare/test-internal.mjs
++++ b/dist/worker/lib/cloudflare/test-internal.mjs
+@@ -336,8 +336,9 @@ function importModule(env2, specifier) {
+ }
+ var IGNORED_KEYS = ["self"];
+ function createProxyPrototypeClass(superClass, getUnknownPrototypeKey) {
++  let proxied = false;
+   function Class(...args) {
+-    Class.prototype = new Proxy(Class.prototype, {
++    if (!proxied) Class.prototype = new Proxy(Class.prototype, {
+       get(target, key, receiver) {
+         const value = Reflect.get(target, key, receiver);
+         if (value !== void 0) {
+@@ -349,6 +350,7 @@ function createProxyPrototypeClass(superClass, getUnknownPrototypeKey) {
+         return getUnknownPrototypeKey.call(receiver, key);
+       }
+     });
++    proxied = true;
+     return Reflect.construct(superClass, args, Class);
+   }
+   Reflect.setPrototypeOf(Class.prototype, superClass.prototype);
