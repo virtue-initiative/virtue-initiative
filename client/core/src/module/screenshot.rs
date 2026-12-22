@@ -472,6 +472,7 @@ mod tests {
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,
+            owner_email_verified: None,
         });
         upload
     }

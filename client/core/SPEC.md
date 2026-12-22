@@ -153,6 +153,8 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 | Request                                                 | Reply                                      |
 | ------------------------------------------------------- | ------------------------------------------ |
 | `Login { email, password, device_name?, server? }`      | `LoggedIn { device_id }` (CORE-008)        |
+| `StartLink { device_name?, server? }`                   | `LinkStarted { link }` (CORE-036)          |
+| `FinishLink { device_code, device_name?, server? }`     | `LoggedIn { device_id }` (CORE-036)        |
 | `Logout`                                                | `Ack` (CORE-009)                           |
 | `Status`                                                | `Status { status }` (CORE-010)             |
 | `NoteUserStop { source }`                               | `Ack` (CORE-011)                           |
@@ -164,7 +166,7 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 
 - A request that fails MUST get `Error { code, message, details? }` in its place, carrying the error as CORE-032 describes. A request the core cannot decode, such as one from a newer app, MUST get `unknown_request` rather than no reply.
 - The names and fields of the requests the socket carried before this section MUST stay as they were, so an app and a daemon from either side of an upgrade still understand each other's older requests. A field added to a request MUST be optional.
-- Logs MUST NOT contain the `Login` password, including when the request cannot be decoded.
+- Logs MUST NOT contain the `Login` password or a `device_code`, including when the request cannot be decoded.
 - `ForceCapture` MUST reply only once it knows what became of the screenshot, waiting for its batch as CLIENT-008 describes. `outcome` MUST be `uploaded`, `not_captured`, `paused` (CORE-033) or `pending`, and `message` the matching CLIENT-008 wording.
 - `ReportIssue` MUST send the report (API-042) to the server of the signed-in device and attributed to it, or anonymously to the default server when signed out. It MUST carry the platform's name and details and, with `include_logs`, its recent logs, redacted and trimmed to the size limit keeping the newest bytes. A blank message MUST fail with `invalid_request` and "Describe the issue before sending the report." before anything is sent.
 - When the daemon is not running, the caller MUST answer `Status` and `ReportIssue` itself from the saved state (CORE-010), and MUST fail any other request with `not_running`. Over the socket, any failure to connect MUST count as the daemon not running; only a daemon that accepts the connection and then fails to answer is reported as a failure.
@@ -181,6 +183,22 @@ The core MUST offer one entry point, `handle(request) -> reply`, encoded as JSON
 
 When `server` is present and not blank, MUST resolve it (CORE-028) before anything else, and MUST use the API it resolves to for the registration and for every later request of the new session. When it is absent or blank, the build's default API URL (CORE-024) MUST be used. MUST register the device with the API before anything else is changed, sending the remembered device id (CORE-035) when there is one for the server being signed in to, so the server can restore that device instead of creating a new one (API-035). A refusal of the registration or its login material MUST fail the login with the server's code and message (API-075, CORE-026). On failure MUST leave the persisted state unchanged, including any existing session, its queued events and screenshot capture. On success, it SHOULD try once to upload the pending batch with any existing session, and a failure of that upload MUST NOT fail the login. It MUST then log out (CORE-009), so that queued events still unsent are discarded and the new session shares no state with the old one. It MUST then store the returned device credentials, settings, and hash token, and MUST enable screenshot capture. It MUST remember the device id it was given (CORE-035). It MUST set the remembered server to `server` as given, without surrounding whitespace, or clear it when `server` is absent or blank. `device_name` is optional; if absent or blank, the platform's configured default name MUST be used. `app_transaction_id` is optional and only an App Store client has one; when present it MUST be sent with the registration (see `api/SPEC.md` API-035).
 
+No current app calls `login`. It stays for apps from before CORE-036 that are still running when the daemon is updated, and for test tools.
+
+### CORE-036 Signing in with a device link
+
+A device signs in by way of a link that the user approves in a browser (API-079). It takes two calls, so that the app can show the code in between:
+
+`start_link(device_name?, server?) -> { device_code, user_code, link_url, signup_url, enter_url, expires_at_ms, poll_interval_seconds }`
+
+MUST resolve `server` as `login` does, and ask that server for a link (API-080) in the name the device would register with. It MUST change no state, so the app keeps `device_code` and passes it back. A URL in the reply that is not `https`, or `http` for a server reached over `http` (CORE-028), MUST fail with `bad_server_reply`, since the app will open it. A server from before device links answers 404, which MUST fail with the server's code and the message "This server is too old for this version of Virtue. Update the server and try again."
+
+`finish_link(device_code, device_name?, server?, app_transaction_id?) -> device_id`
+
+MUST behave exactly as `login` (CORE-008), except that it registers with `device_code` in place of an email and password (API-035) and takes the account's email from the reply. While the link waits for approval it MUST fail with the server's `link_pending` and change nothing, and the app asks again after `poll_interval_seconds`. `link_pending` MUST NOT be logged as a failure or added to `recent_errors`. `link_expired` means the app has to start again.
+
+An app MUST stop calling `finish_link` once the device is signed in, the user cancels, or the link ends (`link_expired`, or any other error but `link_pending` once `expires_at_ms` has passed). It MUST ask by itself, every `poll_interval_seconds`, for at most 2 minutes from the start of the link, whatever the answers are, so that an app left open does not keep calling the server. After that it MUST keep the link and call `finish_link` only when the user acts (CLIENT-004).
+
 ### CORE-009 logout
 
 `logout()`
@@ -193,7 +211,7 @@ MUST best-effort revoke the device session with the API, and MUST reset all pers
 status() -> {
   is_authenticated, is_running,
   monitoring_stopped, monitoring_stopped_at_ms,
-  account_email, device_id, device_name, partner_count,
+  account_email, email_unconfirmed, device_id, device_name, partner_count,
   pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
   last_skip_reason, capture_failing, last_batch_at_ms,
@@ -208,6 +226,7 @@ MUST return, without blocking on the loop:
 - `is_authenticated` / `is_running` — whether device credentials are stored, and whether the loop is running.
 - `monitoring_stopped` / `monitoring_stopped_at_ms` — whether monitoring is stopped (CORE-033), and when the stop began. The time MUST be absent while monitoring is not stopped, and MAY be absent for a stop recorded by a client from before this rule.
 - `account_email`, `device_id`, `device_name` — the account and device this install is registered as, where known.
+- `email_unconfirmed` — true when the last device settings fetched said that the owner has not confirmed their email (`owner_email_verified`, API-002). MUST be absent otherwise, including when the server did not say.
 - `partner_count` — the number of partners this device wraps batch keys for: the number of wrapping keys minus the owner's own key. MUST be absent when device settings have never been fetched, which is distinct from a count of zero.
 - `pending_batch_count` — the number of events waiting to go out in a batch. `pending_request_count` is retained for clients that read it and MUST equal `pending_batch_count`.
 - `last_loop_at_ms` — the timestamp of the last completed tick (if any).
@@ -398,6 +417,6 @@ A user MAY sign in to a server other than the build's default (CLIENT-034). Befo
 
 ## CORE-035 Remembered device id
 
-On every successful login (CORE-008) the core MUST write the device id the server returned, and the API base URL the session uses (CORE-028, normalized as CORE-024 says, or none for the build's default server), to a small separate file beside the state file. It is not encrypted and holds nothing secret: the server only honors the id for an account whose password is given with it (API-035). Logout (CORE-009) and recovery from an unreadable state file (CORE-017) MUST NOT remove or change it, so the same device can sign back in after either. A missing or unparseable file MUST read as nothing remembered, and a failure to write it MUST NOT fail the login.
+On every successful login (CORE-008) the core MUST write the device id the server returned, and the API base URL the session uses (CORE-028, normalized as CORE-024 says, or none for the build's default server), to a small separate file beside the state file. It is not encrypted and holds nothing secret: the server only honors the id for the account that owns the device and is signing it in (API-035). Logout (CORE-009) and recovery from an unreadable state file (CORE-017) MUST NOT remove or change it, so the same device can sign back in after either. A missing or unparseable file MUST read as nothing remembered, and a failure to write it MUST NOT fail the login.
 
 A login MUST send the remembered id as `device_id` only when the server it signs in to is the one the id was remembered for, compared by API base URL. Otherwise it MUST send none, so one server's device is never named to another.

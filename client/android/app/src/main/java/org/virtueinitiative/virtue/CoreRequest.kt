@@ -14,12 +14,14 @@ object CoreRequest {
     val NOTE_USER_START: String = JSONObject.quote("NoteUserStart")
 
     /** A null or blank [server] means the default server; the core reads a blank one so (CORE-008). */
-    fun login(email: String, password: String, deviceName: String, server: String?): String =
+    fun startLink(deviceName: String, server: String?): String =
+        named("StartLink", JSONObject().put("device_name", deviceName).apply { if (server != null) put("server", server) })
+
+    fun finishLink(deviceCode: String, deviceName: String, server: String?): String =
         named(
-            "Login",
+            "FinishLink",
             JSONObject()
-                .put("email", email)
-                .put("password", password)
+                .put("device_code", deviceCode)
                 .put("device_name", deviceName)
                 .apply { if (server != null) put("server", server) }
         )

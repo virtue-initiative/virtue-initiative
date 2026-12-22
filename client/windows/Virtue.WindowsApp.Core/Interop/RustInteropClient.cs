@@ -56,8 +56,12 @@ public sealed class RustInteropClient : IRustInteropClient
     public MonitorStatusPayload GetMonitorStatus() =>
         StatusPayloads.Monitor(GetCoreStatus(), GetMonitorInfo());
 
-    public void Login(string email, string password, string? deviceName = null, string? server = null) =>
-        Request(CoreRequest.Login(email, password, deviceName, server)).ThrowIfError();
+    public DeviceLinkPayload StartLink(string deviceName, string? server = null) =>
+        Request(CoreRequest.StartLink(deviceName, server)).ThrowIfError().Link
+        ?? throw new InvalidOperationException(CoreReply.FailedMessage);
+
+    public void FinishLink(string deviceCode, string deviceName, string? server = null) =>
+        Request(CoreRequest.FinishLink(deviceCode, deviceName, server)).ThrowIfError();
 
     public void Logout() => Request(CoreRequest.Logout).ThrowIfError();
 

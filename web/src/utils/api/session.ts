@@ -122,6 +122,11 @@ export async function newAccountMaterial(password: string) {
   };
 }
 
+/** Whose account a signup makes: an address, or a link emailed by an earlier version (API-010). */
+export type SignupProof =
+  | { email: string; turnstile_token?: string; partner_invite_token?: string }
+  | { verification_token: string };
+
 type PrivateKeys = { privateKey: CryptoKey | null; xwingPrivateKey: CryptoKey | null };
 
 export class Session {
@@ -183,21 +188,13 @@ export class Session {
     return session;
   }
 
-  static async fromFinishSignup(
-    token: string,
-    name: string | undefined,
+  static async fromSignup(
+    proof: SignupProof,
     password: string,
-    newsletterOptIn = false,
-    timezone?: string,
+    profile: { name?: string; newsletter_opt_in?: true; timezone: string },
   ): Promise<Session> {
     const { wrappingKey, keys, fields } = await newAccountMaterial(password);
-    const res = await api.signup({
-      verification_token: token,
-      ...fields,
-      ...(name ? { name } : {}),
-      ...(newsletterOptIn ? { newsletter_opt_in: true } : {}),
-      timezone: timezone || 'UTC',
-    });
+    const res = await api.signup({ ...proof, ...fields, ...profile });
     await saveWrappingKey(wrappingKey);
     await claimCache(res.user.id);
     const session = new Session(res.user.id, wrappingKey, keys);

@@ -11,6 +11,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use virtue_core::api::SignIn;
 use virtue_core::model::Redacted;
 use virtue_core::module::status;
 use virtue_core::testing::Scenario;
@@ -495,6 +496,165 @@ fn chosen_server() -> ChosenServer {
         api_base_url: "https://virtue.example.org/api".into(),
         web_app_url: Some("https://virtue.example.org".into()),
     }
+}
+
+// ── CORE-036: signing in with a device link ──────────────────────────────────
+
+fn finish_link(server: Option<&str>) -> Request {
+    Request::FinishLink {
+        device_code: "dlt_0123".into(),
+        device_name: Some("Ada's laptop".into()),
+        server: server.map(String::from),
+        app_transaction_id: Some("2000000123456789".into()),
+    }
+}
+
+fn link_pending() -> CoreError {
+    CoreError::HttpStatus {
+        status: 409,
+        code: Some("link_pending".into()),
+        message: "This sign-in has not been approved yet.".into(),
+        details: None,
+    }
+}
+
+// CORE-036: a link is asked of the chosen server in the name the device would
+// register with, and leaves the state as it was.
+#[test]
+fn starting_a_link_asks_the_chosen_server_and_changes_nothing() {
+    let scenario = Scenario::authenticated();
+    scenario.api.program_resolve_server(Ok(chosen_server()));
+    let before = serde_json::to_value(scenario.state()).unwrap();
+
+    let reply = scenario.daemon.handle(Request::StartLink {
+        device_name: Some("  Ada's laptop ".into()),
+        server: Some("virtue.example.org".into()),
+    });
+
+    let Reply::LinkStarted { link } = reply else {
+        panic!("expected a link, got {reply:?}");
+    };
+    assert_eq!(link.user_code, "WDJB-MJHT");
+    assert!(!link.device_code.is_empty());
+    let api = scenario.api.state();
+    assert_eq!(
+        api.start_device_link_calls,
+        [("Ada's laptop".to_string(), "test-platform".to_string())]
+    );
+    assert_eq!(
+        api.api_base_urls.last(),
+        Some(&("start_device_link", Some(chosen_server().api_base_url)))
+    );
+    drop(api);
+    assert_eq!(serde_json::to_value(scenario.state()).unwrap(), before);
+}
+
+// CORE-036, CORE-008: a blank name and server mean the platform's name and
+// the build's default server.
+#[test]
+fn starting_a_link_with_blanks_uses_the_defaults() {
+    let scenario = Scenario::new();
+    let reply = scenario.daemon.handle_once(Request::StartLink {
+        device_name: Some(" ".into()),
+        server: Some("  ".into()),
+    });
+
+    assert!(matches!(reply, Reply::LinkStarted { .. }), "{reply:?}");
+    let api = scenario.api.state();
+    assert!(api.resolve_server_calls.is_empty());
+    assert_eq!(api.start_device_link_calls[0].0, "scenario-device");
+    assert_eq!(api.api_base_urls, [("start_device_link", None)]);
+}
+
+// CORE-036: until the link is approved, finishing it fails with `link_pending`
+// and leaves the session, its events and the recent errors alone.
+#[test]
+fn finishing_a_pending_link_changes_nothing() {
+    let mut scenario = Scenario::authenticated();
+    scenario.at_t(T0);
+    scenario.queue_upload(dev("before the sign-in"));
+    for _ in 0..3 {
+        scenario.api.program_register_device(Err(link_pending()));
+        match scenario.daemon.handle_once(finish_link(None)) {
+            Reply::Error(error) => assert_eq!(error.code, "link_pending"),
+            other => panic!("expected link_pending, got {other:?}"),
+        }
+    }
+
+    assert!(scenario.api.state().logout_calls.is_empty());
+    let status = scenario.status();
+    assert_eq!(
+        status.account_email.as_deref(),
+        Some("scenario@example.org")
+    );
+    assert!(
+        status.recent_errors.is_empty(),
+        "{:?}",
+        status.recent_errors
+    );
+}
+
+// CORE-036, CORE-008: an approved link signs in as `login` does: with the
+// name, the server and the App Store transaction, ending the old session, and
+// with the account's email from the server.
+#[test]
+fn finishing_an_approved_link_signs_in() {
+    let mut scenario = Scenario::authenticated();
+    scenario.api.program_resolve_server(Ok(chosen_server()));
+    scenario
+        .api
+        .state()
+        .default_device_settings
+        .owner_email_verified = Some(false);
+
+    let reply = scenario
+        .daemon
+        .handle_once(finish_link(Some("virtue.example.org")));
+
+    match reply {
+        Reply::LoggedIn { device_id } => assert_eq!(device_id, "mock-device"),
+        other => panic!("expected LoggedIn, got {other:?}"),
+    }
+    let api = scenario.api.state();
+    let [call] = api.register_device_calls.as_slice() else {
+        panic!("expected one call, got {:?}", api.register_device_calls);
+    };
+    assert!(
+        matches!(&call.sign_in, SignIn::Link { device_code } if device_code.0 == "dlt_0123"),
+        "{:?}",
+        call.sign_in
+    );
+    assert_eq!(call.name, "Ada's laptop");
+    assert_eq!(call.app_transaction_id.as_deref(), Some("2000000123456789"));
+    assert_eq!(api.logout_calls, ["scenario-device-refresh"]);
+    drop(api);
+
+    let status = scenario.status();
+    assert_eq!(status.account_email.as_deref(), Some("linked@example.org"));
+    assert_eq!(status.email_unconfirmed, Some(true));
+    assert_eq!(status.api_base_url, chosen_server().api_base_url);
+    assert_eq!(
+        status.remembered_server.as_deref(),
+        Some("virtue.example.org")
+    );
+    assert!(scenario.state().screenshot.enabled);
+}
+
+// CORE-036, CORE-035: signing back in with a link restores the remembered device.
+#[test]
+fn a_link_restores_the_remembered_device() {
+    let mut scenario = Scenario::new();
+    for _ in 0..2 {
+        let reply = scenario.daemon.handle_once(finish_link(None));
+        assert!(matches!(reply, Reply::LoggedIn { .. }), "{reply:?}");
+        scenario.logout().expect("logout succeeds");
+    }
+    let api = scenario.api.state();
+    assert_eq!(api.register_device_calls[0].device_id, None);
+    assert_eq!(
+        api.register_device_calls[1].device_id.as_deref(),
+        Some("mock-device")
+    );
 }
 
 // CORE-028, CORE-010: a session on a chosen server sends everything there and its status names it.

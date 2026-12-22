@@ -2,8 +2,8 @@ import { Context, Next } from 'hono';
 import { Env, Variables } from '../types/bindings';
 import { rateLimited } from '../lib/errors';
 
-/** Must run after an auth middleware that calls `c.set('sub', ...)`. */
-export function rateLimitByDevice() {
+/** Per signed-in device or account. Must run after an auth middleware that calls `c.set('sub', ...)`. */
+export function rateLimitBySubject() {
   return async function rateLimitMiddleware<P extends string>(
     c: Context<{ Bindings: Env; Variables: Variables }, P>,
     next: Next,

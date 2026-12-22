@@ -2,19 +2,19 @@ import { Context, Hono } from 'hono';
 import { getCookie, deleteCookie, setCookie } from 'hono/cookie';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
-import { authenticateWebSession, bearerToken } from '../middleware/auth';
-import { rateLimitByDevice, rateLimitByIp } from '../middleware/rate-limit';
+import { authenticateWebSession, bearerToken, findSession } from '../middleware/auth';
+import { rateLimitBySubject, rateLimitByIp } from '../middleware/rate-limit';
 import { validateZ } from '../middleware/validation';
 import {
   addXWingKeyIfMissing,
   changeUserPassword,
-  createEmailToken,
   createSessionRecord,
   createUser,
   deleteEmailBouncesByEmail,
   deleteUserById,
   deleteSessionByRefreshTokenHash,
   findEmailTokenByHash,
+  findPartnerByInviteTokenHash,
   findPermanentEmailBounce,
   findUserByEmail,
   findUserById,
@@ -25,9 +25,7 @@ import {
   resetUserPassword,
 } from '../lib/db';
 import {
-  renderAccountExistsTemplate,
   renderEmailInUseTemplate,
-  renderEmailVerificationTemplate,
   renderEmailChangeRequestedTemplate,
   renderPasswordChangedTemplate,
   renderPasswordResetTemplate,
@@ -38,12 +36,15 @@ import { sendEmail } from '../lib/email';
 import { decodeBase64, encodeBase64 } from '../lib/encoding';
 import { EMAIL_VERIFICATION_TTL_MS, PASSWORD_RESET_TTL_MS } from '../lib/email-domain';
 import { issueEmailToken } from '../lib/email-tokens';
-import { sendVerificationEmail, unverifiedLoginResponse } from '../lib/email-verification';
+import {
+  confirmEmail,
+  sendConfirmationEmail,
+  sendVerificationEmail,
+} from '../lib/email-verification';
 import { isUsableX25519PublicKey, isUsableXWingPublicKey } from '../lib/public-keys';
 import { enabledFeatureFlags } from '../lib/feature-flags';
 import { serializeUser } from '../lib/serializers';
 import {
-  signupRequestSchema,
   signupSchema,
   signupValidateSchema,
   loginMaterialQuerySchema,
@@ -76,7 +77,13 @@ import {
   requestLocation,
 } from '../lib/newsletter';
 import { verifyTurnstile } from '../lib/turnstile';
-import { apiError, type ErrorContext, internalError, invalidRequest } from '../lib/errors';
+import {
+  apiError,
+  emailLimitReached,
+  type ErrorContext,
+  internalError,
+  invalidRequest,
+} from '../lib/errors';
 
 function accountNotFound(c: ErrorContext) {
   return apiError(c, {
@@ -86,11 +93,26 @@ function accountNotFound(c: ErrorContext) {
   });
 }
 
+function invalidSignupToken(c: ErrorContext) {
+  return apiError(c, {
+    code: 'invalid_token',
+    error: 'Invalid or expired verification token. Sign up again with your email address.',
+    status: 400,
+  });
+}
+
+// API-056: an email was not sent because the address has a permanent bounce.
+function emailBounced(c: ErrorContext) {
+  return apiError(c, {
+    code: 'email_bounced',
+    error:
+      'Email to this address bounced, so we did not send another one. Use a different email address.',
+    status: 422,
+  });
+}
+
 const auth = new Hono<{ Bindings: Env; Variables: Variables }>();
 const REFRESH_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60;
-// API-056: shown when an email was not sent because the address has a permanent bounce.
-const EMAIL_BOUNCED_ERROR =
-  'Email to this address bounced, so we did not send another one. Use a different email address.';
 
 function buildHashParamsResponse() {
   return { ...CURRENT_HASH_PARAMS };
@@ -183,64 +205,6 @@ async function createSession(
   });
 
   return refreshToken;
-}
-
-async function sendSignupConfirmationEmail(
-  c: Context<{ Bindings: Env; Variables: Variables }>,
-  recipient: { email: string; name?: string | null },
-  { id: tokenId, token }: { id: string; token: string },
-  options?: { to?: string },
-) {
-  const params = new URLSearchParams({ signup_token: token });
-  if (options?.to) {
-    params.set('to', options.to);
-  }
-  const verifyUrl = `${c.env.APP_URL}/signup?${params.toString()}`;
-  const email = renderEmailVerificationTemplate({
-    appName: c.env.APP_NAME,
-    appUrl: c.env.APP_URL,
-    recipientName: recipient.name,
-    verifyUrl,
-  });
-
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'email_verification',
-    recipient: recipient.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    email_token_id: tokenId,
-    metadata: { purpose: 'signup', verifyUrl },
-  });
-}
-
-async function sendAccountExistsEmail(
-  c: Context<{ Bindings: Env; Variables: Variables }>,
-  user: { id: string; email: string; name?: string | null },
-) {
-  const loginUrl = `${c.env.APP_URL}/login`;
-  const forgotPasswordUrl = `${c.env.APP_URL}/forgot-password`;
-  const email = renderAccountExistsTemplate({
-    appName: c.env.APP_NAME,
-    appUrl: c.env.APP_URL,
-    recipientName: user.name,
-    loginUrl,
-    forgotPasswordUrl,
-  });
-
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'account_exists_notice',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    metadata: { purpose: 'account_exists', loginUrl, forgotPasswordUrl },
-  });
 }
 
 async function sendEmailInUseNotice(
@@ -351,6 +315,8 @@ async function sendEmailChangeRequestedEmail(
   });
 }
 
+type EmailTokenRecord = NonNullable<Awaited<ReturnType<typeof getValidTokenRecord>>>;
+
 async function getValidTokenRecord(
   db: D1Database,
   rawToken: string,
@@ -388,176 +354,129 @@ auth.get('/user/login-material', validateZ('query', loginMaterialQuerySchema), a
   });
 });
 
-auth.post('/signup-request', validateZ('json', signupRequestSchema), async (c) => {
-  const { email, to, turnstile_token } = c.req.valid('json');
-  const normalizedEmail = email.trim().toLowerCase();
-
-  // API-009: checked first, before any email can be sent.
-  if (
-    !(await verifyTurnstile(
-      c.env.TURNSTILE_SECRET_KEY,
-      turnstile_token,
-      c.req.header('CF-Connecting-IP'),
-    ))
-  ) {
-    return apiError(c, {
-      code: 'turnstile_failed',
-      error: 'We could not verify that you are human. Reload the page and try again.',
-      status: 403,
-    });
-  }
-
-  // API-009: checked before the account lookup so the answer is the same
-  // whether or not the address has an account.
-  if (await findPermanentEmailBounce(c.env.DB, normalizedEmail)) {
-    return apiError(c, {
-      code: 'email_bounced',
-      error: EMAIL_BOUNCED_ERROR,
-      status: 422,
-    });
-  }
-
-  const existingUser = await findUserByEmail(c.env.DB, normalizedEmail);
-
-  if (existingUser) {
-    await sendAccountExistsEmail(c, existingUser);
-    return c.body(null, 204);
-  }
-
-  const token = generateOpaqueToken('signup');
-  const tokenId = uuidv4();
-  const now = Date.now();
-
-  await createEmailToken(c.env.DB, {
-    id: tokenId,
-    user_id: null,
-    email: normalizedEmail,
-    purpose: 'signup',
-    token_hash: hashOpaqueToken(token),
-    expires_at: now + EMAIL_VERIFICATION_TTL_MS,
-    created_at: now,
-  });
-
-  await sendSignupConfirmationEmail(
-    c,
-    { email: normalizedEmail },
-    { id: tokenId, token },
-    { to: to ?? undefined },
-  );
-
-  return c.body(null, 204);
-});
-
 auth.post('/signup/validate', validateZ('json', signupValidateSchema), async (c) => {
   const { token } = c.req.valid('json');
   const record = await getValidTokenRecord(c.env.DB, token, 'signup');
 
   if (!record) {
-    return apiError(c, {
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-      status: 400,
-    });
+    return invalidSignupToken(c);
   }
 
   const existingUser = await findUserByEmail(c.env.DB, record.email);
   if (existingUser) {
-    return apiError(c, {
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-      status: 400,
-    });
+    return invalidSignupToken(c);
   }
 
   return c.json({ email: record.email });
 });
 
+/** API-010: whether the token is a pending invite that was emailed to this address. */
+async function isInviteTo(db: D1Database, token: string | undefined, email: string) {
+  if (!token || !hasTokenPurpose(token, 'partner_invite')) return false;
+  const invite = await findPartnerByInviteTokenHash(db, hashOpaqueToken(token));
+  return (
+    invite?.status === 'pending' &&
+    !invite.invite_consumed_at &&
+    (invite.invite_expires_at ?? 0) > Date.now() &&
+    invite.watcher_email === email
+  );
+}
+
 auth.post('/signup', validateZ('json', signupSchema), async (c) => {
-  const {
-    verification_token,
-    password_auth,
-    password_salt,
-    pub_key,
-    encrypted_priv_key,
-    xwing_pub_key,
-    encrypted_xwing_priv_key,
-    name,
-    newsletter_opt_in,
-    timezone,
-  } = c.req.valid('json');
+  const body = c.req.valid('json');
+  const { name, newsletter_opt_in, timezone } = body;
 
-  const record = await getValidTokenRecord(c.env.DB, verification_token, 'signup');
-  if (!record) {
-    return apiError(c, {
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-      status: 400,
-    });
-  }
-
-  const normalizedEmail = record.email;
-  const existingUser = await findUserByEmail(c.env.DB, normalizedEmail);
-
-  if (existingUser) {
-    // Someone else already claimed this email between /signup-request and now.
-    // /signup-request already notified the account owner, so just burn the
-    // token and report the same generic failure — no fresh leak here.
-    await consumeEmailToken(c.env.DB, record, Date.now());
-    return apiError(c, {
-      code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
-      status: 400,
-    });
-  }
-
-  const decoded = keyMaterialSchema.safeParse({
-    password_auth,
-    password_salt,
-    pub_key,
-    encrypted_priv_key,
-    xwing_pub_key,
-    encrypted_xwing_priv_key,
-  });
+  const decoded = keyMaterialSchema.safeParse(body);
   if (!decoded.success) {
     return invalidRequest(c, decoded.error);
   }
 
+  let email: string;
+  let confirmed: boolean;
+  // API-010: a link emailed by an earlier version, which already proves the address.
+  let linkToken: EmailTokenRecord | null = null;
+
+  if ('verification_token' in body) {
+    linkToken = await getValidTokenRecord(c.env.DB, body.verification_token, 'signup');
+    if (!linkToken) {
+      return invalidSignupToken(c);
+    }
+    email = linkToken.email;
+    confirmed = true;
+  } else {
+    if (
+      !(await verifyTurnstile(
+        c.env.TURNSTILE_SECRET_KEY,
+        body.turnstile_token,
+        c.req.header('CF-Connecting-IP'),
+      ))
+    ) {
+      return apiError(c, {
+        code: 'turnstile_failed',
+        error: 'We could not verify that you are human. Reload the page and try again.',
+        status: 403,
+      });
+    }
+
+    email = body.email.trim().toLowerCase();
+    // Checked before the account lookup, so the answer is the same whether or not the
+    // address has an account.
+    if (await findPermanentEmailBounce(c.env.DB, email)) {
+      return emailBounced(c);
+    }
+    confirmed = await isInviteTo(c.env.DB, body.partner_invite_token, email);
+  }
+
   const userId = uuidv4();
-  const passwordHash = await hashPasswordAuth(decoded.data.password_auth);
+  const created =
+    !(await findUserByEmail(c.env.DB, email)) &&
+    (await createUser(c.env.DB, {
+      id: userId,
+      email,
+      passwordHash: await hashPasswordAuth(decoded.data.password_auth),
+      passwordSalt: decoded.data.password_salt,
+      passwordParamsVersion: HASH_PARAMS_VERSION,
+      pub_key: decoded.data.pub_key,
+      encrypted_priv_key: decoded.data.encrypted_priv_key,
+      xwing_pub_key: decoded.data.xwing_pub_key,
+      encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
+      name,
+      email_verified: confirmed,
+      newsletter_pending: !confirmed && newsletter_opt_in === true,
+      timezone: isValidTimezone(timezone) ? timezone : undefined,
+    }));
 
-  await createUser(c.env.DB, {
-    id: userId,
-    email: normalizedEmail,
-    passwordHash,
-    passwordSalt: decoded.data.password_salt,
-    passwordParamsVersion: HASH_PARAMS_VERSION,
-    pub_key: decoded.data.pub_key,
-    encrypted_priv_key: decoded.data.encrypted_priv_key,
-    xwing_pub_key: decoded.data.xwing_pub_key,
-    encrypted_xwing_priv_key: decoded.data.encrypted_xwing_priv_key,
-    name,
-    email_verified: true,
-    timezone: isValidTimezone(timezone) ? timezone : undefined,
-  });
+  if (linkToken) {
+    await consumeEmailToken(c.env.DB, linkToken, Date.now());
+  }
+  if (!created) {
+    return linkToken
+      ? invalidSignupToken(c)
+      : apiError(c, {
+          code: 'account_exists',
+          error: 'An account with this email already exists.',
+          status: 409,
+        });
+  }
 
-  await consumeEmailToken(c.env.DB, record, Date.now());
-  await deleteEmailBouncesByEmail(c.env.DB, normalizedEmail);
+  if (confirmed) {
+    await deleteEmailBouncesByEmail(c.env.DB, email);
+    if (newsletter_opt_in === true) {
+      await addConfirmedNewsletterSignup(c.env, email, requestLocation(c.req.raw));
+    }
+  } else {
+    try {
+      await sendConfirmationEmail(c, { id: userId, email });
+    } catch (err) {
+      // API-010: the account exists, and the app offers to send it again.
+      console.error('[signup] failed to send confirmation email', err);
+    }
+  }
 
   await createSession(c, userId);
 
-  if (newsletter_opt_in === true) {
-    await addConfirmedNewsletterSignup(c.env, normalizedEmail, requestLocation(c.req.raw));
-  }
-
   return c.json<SignupResponse>(
-    {
-      user: {
-        id: userId,
-        email: normalizedEmail,
-        email_verified: true,
-        ...(name ? { name } : {}),
-      },
-    },
+    { user: { id: userId, email, email_verified: confirmed, ...(name ? { name } : {}) } },
     200,
   );
 });
@@ -573,10 +492,6 @@ auth.post('/login', validateZ('json', loginRequestSchema), async (c) => {
       error: 'Wrong email or password.',
       status: 401,
     });
-  }
-
-  if (result.status === 'unverified') {
-    return unverifiedLoginResponse(c, result.user);
   }
 
   const { user } = result;
@@ -642,7 +557,7 @@ auth.get('/user', authenticateWebSession(), async (c) => {
 auth.patch(
   '/user',
   authenticateWebSession(),
-  rateLimitByDevice(),
+  rateLimitBySubject(),
   validateZ('json', updateUserSchema),
   async (c) => {
     const userId = c.get('sub');
@@ -669,17 +584,16 @@ auth.patch(
     }
 
     const emailChanged = Boolean(normalizedEmail && normalizedEmail !== user.email);
-    let emailOwner: Awaited<ReturnType<typeof findUserByEmail>> = null;
     let changeToken: Awaited<ReturnType<typeof issueEmailToken>> = null;
     if (emailChanged) {
       // API-020: whoever controls the email can reset the password, so a session is not enough.
-      const account = await findUserForPasswordChange(c.env.DB, userId);
       const incorrectPassword = () =>
         apiError(c, {
           code: 'incorrect_password',
           error: 'Current password is incorrect. Check it and try again.',
           status: 403,
         });
+      const account = await findUserForPasswordChange(c.env.DB, userId);
       if (
         !account ||
         !current_password_auth ||
@@ -687,17 +601,21 @@ auth.patch(
       ) {
         return incorrectPassword();
       }
-      emailOwner = await findUserByEmail(c.env.DB, normalizedEmail!);
-      if (!emailOwner) {
-        // Not issued if the password was changed or reset since the check above.
-        changeToken = await issueEmailToken(
-          c.env.DB,
-          { id: userId, email: normalizedEmail! },
-          'email_change',
-          EMAIL_VERIFICATION_TTL_MS,
-          account.password_hash,
-        );
-        if (!changeToken) return incorrectPassword();
+      // API-077: before anything is saved. An address with an account counts too, though its token
+      // is never sent, or a limited answer would tell which addresses have one.
+      changeToken = await issueEmailToken(
+        c.env.DB,
+        { id: userId, email: normalizedEmail! },
+        'email_change',
+        EMAIL_VERIFICATION_TTL_MS,
+        { limited: user.email_verified !== 1, passwordHash: account.password_hash },
+      );
+      if (!changeToken) {
+        // Either the limit, or the password was changed or reset since the check above.
+        const current = await findUserForPasswordChange(c.env.DB, userId);
+        return current?.password_hash === account.password_hash
+          ? emailLimitReached(c)
+          : incorrectPassword();
       }
     }
 
@@ -717,7 +635,7 @@ auth.patch(
     }
 
     let emailBounced = false;
-    if (emailChanged) {
+    if (changeToken) {
       // First, so that a client that hangs up can't get the link without the warning.
       if (user.email_verified === 1) {
         try {
@@ -726,17 +644,19 @@ auth.patch(
           console.error('[auth] failed to send the email change notice', err);
         }
       }
-      if (changeToken) {
+      const existingUser = await findUserByEmail(c.env.DB, normalizedEmail!);
+      if (existingUser && existingUser.id !== userId) {
+        // Don't send the token — just let the actual owner know, and tell the
+        // requester the same thing a successful request would say (mirrors
+        // POST /password-reset's generic 204 pattern).
+        const sent = await sendEmailInUseNotice(c, existingUser);
+        emailBounced = Boolean(sent.bounce_id);
+      } else {
         const sent = await sendVerificationEmail(
           c,
           { id: userId, email: normalizedEmail!, name: name ?? user.name },
           changeToken,
         );
-        emailBounced = Boolean(sent.bounce_id);
-      } else if (emailOwner) {
-        // Just let the actual owner know, and tell the requester the same thing a successful
-        // request would say (mirrors POST /password-reset's generic 204 pattern).
-        const sent = await sendEmailInUseNotice(c, emailOwner);
         emailBounced = Boolean(sent.bounce_id);
       }
     }
@@ -759,7 +679,7 @@ auth.patch(
 auth.post(
   '/user/password',
   authenticateWebSession(),
-  rateLimitByDevice(),
+  rateLimitBySubject(),
   validateZ('json', changePasswordRequestSchema),
   async (c) => {
     const userId = c.get('sub');
@@ -857,38 +777,48 @@ auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), 
 
   const userId = record.user_id;
 
-  if (purpose === 'email_change') {
-    const existingUser = await findUserByEmail(c.env.DB, record.email);
-    if (existingUser && existingUser.id !== userId) {
-      await consumeEmailToken(c.env.DB, record, Date.now());
-      await sendEmailInUseNotice(c, existingUser);
+  // API-017: only the account's own session may confirm its address.
+  if (purpose === 'email_verification') {
+    const refreshToken = getCookie(c, 'refresh_token') ?? bearerToken(c);
+    const session = refreshToken && (await findSession(c.env.DB, refreshToken, 'web'));
+    if (!session || session.id !== userId) {
+      return apiError(c, {
+        code: 'sign_in_to_confirm',
+        error: 'Sign in to the account you made with this email address to confirm it.',
+        status: 403,
+      });
+    }
+    if (!(await confirmEmail(c, userId, record.email))) {
       return apiError(c, {
         code: 'invalid_token',
         error: 'Invalid or expired token. Request a new one and try again.',
         status: 400,
       });
     }
+    await consumeEmailToken(c.env.DB, record, Date.now());
+    return c.json<EmailVerifyResponse>({ ok: true, email: record.email, purpose });
+  }
 
-    // A password change or reset, or a second click, may have used up the link just now.
-    if (
-      !(await changeUserEmail(c.env.DB, { id: record.id, user_id: userId, email: record.email }))
-    ) {
-      return apiError(c, {
-        code: 'invalid_token',
-        error: 'Invalid or expired token. Request a new one and try again.',
-        status: 400,
-      });
-    }
-  } else {
-    await updateUser(c.env.DB, userId, {
-      email_verified: true,
-      email_bounced_at: null,
+  const existingUser = await findUserByEmail(c.env.DB, record.email);
+  if (existingUser && existingUser.id !== userId) {
+    await consumeEmailToken(c.env.DB, record, Date.now());
+    await sendEmailInUseNotice(c, existingUser);
+    return apiError(c, {
+      code: 'invalid_token',
+      error: 'Invalid or expired token. Request a new one and try again.',
+      status: 400,
+    });
+  }
+  // A password change or reset, or a second click, may have used up the link just now.
+  if (!(await changeUserEmail(c.env.DB, { id: record.id, user_id: userId, email: record.email }))) {
+    return apiError(c, {
+      code: 'invalid_token',
+      error: 'Invalid or expired token. Request a new one and try again.',
+      status: 400,
     });
   }
 
-  await consumeEmailToken(c.env.DB, record, Date.now());
-  // API-056: following the link proves the address receives mail.
-  await deleteEmailBouncesByEmail(c.env.DB, record.email);
+  await confirmEmail(c, userId, record.email);
 
   await createSession(c, userId);
 
@@ -897,6 +827,19 @@ auth.post('/email-verification/validate', validateZ('json', verifyEmailSchema), 
     email: record.email,
     purpose,
   });
+});
+
+auth.post('/email-verification/send', authenticateWebSession(), rateLimitByIp(), async (c) => {
+  const user = await findUserById(c.env.DB, c.get('sub'));
+  if (!user) {
+    return accountNotFound(c);
+  }
+  if (user.email_verified !== 1) {
+    const sent = await sendConfirmationEmail(c, user);
+    if (!sent) return emailLimitReached(c);
+    if (sent.bounce_id) return emailBounced(c);
+  }
+  return c.body(null, 204);
 });
 
 auth.post(
@@ -1004,6 +947,8 @@ auth.post('/password-reset/finalize', validateZ('json', passwordResetSchema), as
       status: 400,
     });
   }
+  // API-014: the link was sent to this address.
+  await confirmEmail(c, user.id, record.email);
 
   return c.body(null, 204);
 });

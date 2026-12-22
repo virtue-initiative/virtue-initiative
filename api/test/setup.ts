@@ -37,6 +37,22 @@ CREATE TABLE IF NOT EXISTS devices (
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner);
 CREATE INDEX IF NOT EXISTS idx_devices_app_transaction_id ON devices(app_transaction_id);
 
+CREATE TABLE IF NOT EXISTS device_links (
+  id BLOB PRIMARY KEY,
+  device_code_hash TEXT UNIQUE NOT NULL,
+  user_code TEXT UNIQUE NOT NULL,
+  device_name TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  approved_by BLOB,
+  device_id BLOB,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_device_links_expires_at ON device_links(expires_at);
+CREATE INDEX IF NOT EXISTS idx_device_links_approved_by ON device_links(approved_by);
+
 CREATE TABLE IF NOT EXISTS batches (
   id BLOB NOT NULL,
   user_id BLOB NOT NULL,

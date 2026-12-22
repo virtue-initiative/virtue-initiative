@@ -1,22 +1,20 @@
 #!/usr/bin/env bun
-// Drives `virtue login` non-interactively for CI.
+// Runs `virtue login` with nobody at the browser: reads the code it prints and approves it
+// over the API, as the web app would (CLIENT-004, API-079).
 //
-// The Linux client reads the password from the controlling terminal in raw
-// mode (crossterm), so it cannot be fed over a normal stdin pipe. Bun has no
-// built-in pty allocation, so this shells out to the standard `script(1)`
-// utility, which always allocates a real pty for its child regardless of its
-// own stdio — driving `script`'s piped stdin/stdout gives `virtue login` a
-// real controlling tty.
-//
-// Exports `ciLogin()` for use from integration-test.ts; also runnable
-// standalone:
-//   bun ci-login.ts --bin <path-to-virtue> --email <email> --password <password> --device-name <name>
+// Exports `ciLogin()` for use from integration-test.ts; also runnable standalone:
+//   bun ci-login.ts --bin <path-to-virtue> --email <email> --password <password> \
+//     [--device-name <name>]
+// It signs in to the server the client was built with.
 
-const PROMPT_TIMEOUT_MS = 30_000;
+import { hostname } from 'os';
+import { parseArgs } from 'util';
+import { approveDeviceLink } from '../../../scripts/approve-device-link.ts';
 
-function shQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
-}
+const LOGIN_TIMEOUT_MS = 60_000;
+const CODE = /enter the code ([A-Z]{4}-[A-Z]{4})\b/;
+// The client paints the code when it thinks it is on a terminal.
+const ANSI = /\x1b\[[0-9;]*m/g;
 
 export interface CiLoginArgs {
   bin: string;
@@ -26,85 +24,67 @@ export interface CiLoginArgs {
   env?: Record<string, string>;
 }
 
-/** Runs `<bin> login`, feeding the password once the pty prompt appears. Throws on failure. */
-export async function ciLogin(args: CiLoginArgs): Promise<void> {
-  const childCmd = [
-    shQuote(args.bin),
-    'login',
-    '--email',
-    shQuote(args.email),
-    '--device-name',
-    shQuote(args.deviceName),
-  ].join(' ');
+/** The API the client was built to use. */
+function apiUrl(bin: string, env: Record<string, string>): string {
+  const status = Bun.spawnSync([bin, 'status', '--json'], { env });
+  if (!status.success) throw new Error(`ci-login: ${bin} status failed: ${status.stderr}`);
+  return JSON.parse(status.stdout.toString()).base_api_url;
+}
 
-  const proc = Bun.spawn(['script', '-qefc', childCmd, '/dev/null'], {
-    env: args.env ?? (process.env as Record<string, string>),
-    stdin: 'pipe',
+/** Runs `<bin> login` and approves the code it prints. Throws on failure. */
+export async function ciLogin(args: CiLoginArgs): Promise<void> {
+  const env = args.env ?? (process.env as Record<string, string>);
+  const api = apiUrl(args.bin, env);
+  const proc = Bun.spawn([args.bin, 'login', '--no-browser', '--device-name', args.deviceName], {
+    env,
+    stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'inherit',
   });
+  const timeout = setTimeout(() => proc.kill(), LOGIN_TIMEOUT_MS);
 
-  const decoder = new TextDecoder();
-  let buf = '';
-  let sentPassword = false;
-  let timedOut = false;
-
-  const timeout = setTimeout(() => {
-    timedOut = true;
+  try {
+    const decoder = new TextDecoder();
+    let output = '';
+    let approved = false;
+    for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
+      const text = decoder.decode(chunk, { stream: true });
+      process.stdout.write(text);
+      output += text;
+      const code = output.replace(ANSI, '').match(CODE)?.[1];
+      if (code && !approved) {
+        approved = true;
+        await approveDeviceLink({ api, email: args.email, password: args.password, code });
+      }
+    }
+    const exitCode = await proc.exited;
+    if (exitCode !== 0) throw new Error(`ci-login: virtue login exited with code ${exitCode}`);
+  } finally {
+    clearTimeout(timeout);
     proc.kill();
-  }, PROMPT_TIMEOUT_MS);
-
-  for await (const chunk of proc.stdout as ReadableStream<Uint8Array>) {
-    const text = decoder.decode(chunk, { stream: true });
-    process.stdout.write(text);
-    buf += text;
-
-    if (!sentPassword && buf.includes('Password:')) {
-      clearTimeout(timeout);
-      // Let raw mode engage before sending.
-      await Bun.sleep(200);
-      proc.stdin.write(args.password + '\r');
-      await proc.stdin.flush();
-      sentPassword = true;
-    }
   }
-
-  clearTimeout(timeout);
-  const exitCode = await proc.exited;
-  if (timedOut) throw new Error('ci-login: timed out waiting for the password prompt');
-  if (exitCode !== 0) throw new Error(`ci-login: virtue login exited with code ${exitCode}`);
-}
-
-function parseArgs(argv: string[]): Record<string, string> {
-  const args: Record<string, string> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith('--')) continue;
-    const key = arg.slice(2);
-    const value = argv[i + 1];
-    if (value === undefined || value.startsWith('--')) {
-      throw new Error(`missing value for --${key}`);
-    }
-    args[key] = value;
-    i++;
-  }
-  return args;
 }
 
 if (import.meta.main) {
-  const args = parseArgs(process.argv.slice(2));
-  for (const required of ['bin', 'email', 'password', 'device-name']) {
-    if (!args[required]) {
-      console.error(`ci-login: missing required --${required}`);
-      process.exit(2);
-    }
+  const { values } = parseArgs({
+    args: process.argv.slice(2),
+    options: {
+      bin: { type: 'string', default: 'virtue' },
+      email: { type: 'string' },
+      password: { type: 'string' },
+      'device-name': { type: 'string' },
+    },
+  });
+  const { bin, email, password } = values;
+  if (!email || !password) {
+    console.error('ci-login: --email and --password are required');
+    process.exit(2);
   }
-
-  ciLogin({
-    bin: args.bin,
-    email: args.email,
-    password: args.password,
-    deviceName: args['device-name'],
+  await ciLogin({
+    bin,
+    email,
+    password,
+    deviceName: values['device-name'] || hostname(),
   }).catch((err) => {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

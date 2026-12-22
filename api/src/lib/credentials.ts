@@ -4,8 +4,7 @@ import { verifyPasswordAuth } from './password';
 
 type User = NonNullable<Awaited<ReturnType<typeof findUserByEmail>>>;
 
-export type VerifyCredentialsResult =
-  { status: 'ok'; user: User } | { status: 'invalid' } | { status: 'unverified'; user: User };
+export type VerifyCredentialsResult = { status: 'ok'; user: User } | { status: 'invalid' };
 
 function decodePasswordAuth(value: string): ArrayBuffer | null {
   let decoded: ArrayBuffer;
@@ -32,10 +31,6 @@ export async function verifyUserCredentials(
 
   if (!user || !(await verifyPasswordAuth(decodedPasswordAuth, user.password_hash))) {
     return { status: 'invalid' };
-  }
-
-  if (user.email_verified !== 1) {
-    return { status: 'unverified', user };
   }
 
   return { status: 'ok', user };

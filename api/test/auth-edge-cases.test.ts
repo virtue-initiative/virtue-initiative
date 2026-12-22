@@ -3,33 +3,33 @@ import { createExecutionContext, env, fetchMock, SELF } from 'cloudflare:test';
 import worker from '../src/index';
 import {
   BASE,
-  TEST_TURNSTILE_TOKEN,
-  authHeaders,
-  clearDB,
+  passwordAuthFor,
+  passwordSaltFor,
+  publicKeyFor,
+  privateKeyFor,
+  xwingKeysFor,
+  signupAndGetCookie,
   createDeviceForUser,
   extractTokenFromDelivery,
   listEmailDeliveries,
-  listWebsiteChecks,
-  passwordAuthFor,
-  passwordSaltFor,
-  privateKeyFor,
-  publicKeyFor,
   setWebsite,
-  xwingKeysFor,
-  signupAndGetCookie,
+  listWebsiteChecks,
+  clearDB,
 } from './helpers';
 import {
-  bearer,
+  postJson,
   cookieFrom,
+  bearer,
   cookieOnly,
-  expireWebSessions,
   login,
   loginCookie,
+  signUp,
   newPasswordMaterial,
   postJson,
   postPasswordReset,
-  recordBounce,
   requestPasswordResetToken,
+  expireWebSessions,
+  recordBounce,
   sendWithRequestInBetween,
   snapshot,
 } from './auth-helpers';
@@ -212,9 +212,9 @@ describe('Validation (API-004)', () => {
   };
 
   const cases: RouteCase[] = [
-    ['POST /signup-request', 'no body fields', {}, false],
-    ['POST /signup-request', 'email is not an address', { email: 'nope' }, false],
-    ['POST /signup-request', 'email is not a string', { email: 5 }, false],
+    ['POST /signup', 'no body fields', {}, false],
+    ['POST /signup', 'email is not an address', { ...validKeys, email: 'nope' }, false],
+    ['POST /signup', 'email is not a string', { ...validKeys, email: 5 }, false],
     ...withoutEach(signupFields, 'POST /signup'),
     [
       'POST /signup',
@@ -319,7 +319,7 @@ describe('Validation (API-004)', () => {
     expect((await getUser(cookie)).status).toBe(200);
   });
 
-  for (const path of ['/signup-request', '/login', '/password-reset']) {
+  for (const path of ['/signup', '/login', '/password-reset']) {
     it(`POST ${path} with a body that is not JSON answers 400 (API-004)`, async () => {
       const res = await SELF.fetch(`${BASE}${path}`, {
         method: 'POST',
@@ -332,7 +332,7 @@ describe('Validation (API-004)', () => {
   }
 
   it('sends nothing and creates nothing for a request that fails validation (API-004)', async () => {
-    await postJson('/signup-request', { email: 'nope', turnstile_token: TEST_TURNSTILE_TOKEN });
+    expect((await signUp('nope')).status).toBe(400);
     await postPasswordReset('nope');
     expect(await listEmailDeliveries()).toHaveLength(0);
   });
@@ -345,21 +345,6 @@ describe('Status codes (API-006)', () => {
   };
 
   it.each([
-    [
-      'POST /signup-request',
-      async () =>
-        postJson('/signup-request', {
-          email: 'new@example.com',
-          turnstile_token: TEST_TURNSTILE_TOKEN,
-        }),
-    ],
-    [
-      'POST /signup-request for an existing account',
-      async () => {
-        await setup();
-        return postJson('/signup-request', { email: EMAIL, turnstile_token: TEST_TURNSTILE_TOKEN });
-      },
-    ],
     ['POST /password-reset', async () => postPasswordReset(EMAIL)],
     [
       'POST /login',
@@ -404,19 +389,7 @@ describe('Status codes (API-006)', () => {
   });
 
   it('answers 200, not 201, for requests that create a resource (API-006)', async () => {
-    await postJson('/signup-request', {
-      email: 'new@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    const delivery = (await listEmailDeliveries()).at(-1)!;
-    const signup = await postJson('/signup', {
-      verification_token: extractTokenFromDelivery(delivery, 'signup_token'),
-      password_auth: await passwordAuthFor('pw'),
-      password_salt: await passwordSaltFor('new@example.com'),
-      pub_key: await publicKeyFor('new@example.com'),
-      encrypted_priv_key: privateKeyFor('new@example.com'),
-      ...(await xwingKeysFor('new@example.com')),
-    });
+    const signup = await signUp('new@example.com');
     expect(signup.status).toBe(200);
     expect(await signup.json()).toHaveProperty('user');
 
@@ -554,6 +527,7 @@ describe('GET /user (API-019)', () => {
       email: EMAIL,
       email_verified: true,
       email_bounced_at: null,
+      created_at: expect.any(Number),
       settings: { email_frequency: 'weekly', timezone: 'Europe/Paris' },
       name: 'Una User',
       pub_key: await publicKeyFor(EMAIL),
@@ -1113,7 +1087,7 @@ describe('DELETE /user (API-021)', () => {
     expect((await getUser(bystander)).status).toBe(200);
 
     // The address can be registered again from scratch.
-    await postJson('/signup-request', { email: EMAIL, turnstile_token: TEST_TURNSTILE_TOKEN });
+    expect((await signUp(EMAIL)).status).toBe(200);
     expect((await listEmailDeliveries()).at(-1)).toMatchObject({
       kind: 'email_verification',
       recipient_email: EMAIL,

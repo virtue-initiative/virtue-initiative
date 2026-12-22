@@ -7,10 +7,9 @@ mod tray;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use std::process::Command;
 use std::process::ExitCode;
 use std::process::Stdio;
@@ -20,6 +19,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 #[cfg(debug_assertions)]
 use virtue_core::ScreenshotSkipReason;
+use virtue_core::api::DeviceLink;
 use virtue_core::ipc::ClientController;
 use virtue_core::{
     AnnouncementLevel, ErrorCode, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
@@ -71,8 +71,12 @@ struct Cli {
 enum Commands {
     #[command(about = "Log in and register this Linux device")]
     Login {
+        /// Create an account instead of signing in to one you have
         #[arg(long)]
-        email: Option<String>,
+        create_account: bool,
+        /// Only print the addresses, without opening a browser
+        #[arg(long)]
+        no_browser: bool,
         #[arg(long)]
         device_name: Option<String>,
         /// Sign in to a self-hosted Virtue server at this address instead of the default
@@ -217,10 +221,13 @@ async fn run() -> Result<()> {
 
     match cli.command {
         Commands::Login {
-            email,
+            create_account,
+            no_browser,
             device_name,
             server,
-        } => tokio::task::block_in_place(|| login(paths, email, device_name, server)),
+        } => tokio::task::block_in_place(|| {
+            login(paths, create_account, no_browser, device_name, server)
+        }),
         Commands::Logout { yes } => tokio::task::block_in_place(|| logout(paths, yes)),
         Commands::Daemon { command } => daemon_command(paths, command).await,
         Commands::Status {
@@ -288,7 +295,8 @@ async fn daemon_command(paths: ClientPaths, command: Option<DaemonCommands>) -> 
 
 fn login(
     paths: ClientPaths,
-    email: Option<String>,
+    create_account: bool,
+    no_browser: bool,
     device_name: Option<String>,
     server: Option<String>,
 ) -> Result<()> {
@@ -297,21 +305,6 @@ fn login(
     if server.as_deref().is_some_and(|s| s.trim().is_empty()) {
         anyhow::bail!("Server address is required");
     }
-    // A self-hosted server's accounts are made on its own website.
-    if server.is_none() {
-        println!(
-            "Don't have an account? Sign up at {}",
-            style::link(&format!("{DEFAULT_WEB_APP_URL}/signup"))
-        );
-    }
-    let email = match email {
-        Some(email) => email,
-        None => {
-            let mut rl = rustyline::DefaultEditor::new()?;
-            rl.readline("Email: ")?
-        }
-    };
-    let password = prompt_password("Password: ")?;
 
     // Resolve the device name: use the flag if given, otherwise prompt
     // interactively with the hostname as the blank-accepts default.
@@ -330,18 +323,63 @@ fn login(
         }
     };
 
-    let login = Request::Login {
-        email,
-        password: password.into(),
-        device_name: Some(device_name),
-        server,
-        app_transaction_id: None,
+    let start = Request::StartLink {
+        device_name: Some(device_name.clone()),
+        server: server.clone(),
     };
-    let Reply::LoggedIn { device_id } = reply_or_error(request(&paths, login), "login")? else {
-        anyhow::bail!("unexpected reply to login");
+    let Reply::LinkStarted { link } = reply_or_error(request(&paths, start), "start login")? else {
+        anyhow::bail!("unexpected reply to starting a login");
     };
-    let partners_url = load_service_status(&paths)
-        .map(|status| web_app_link(&status, "/partners"))
+    print_link(&link);
+    if !no_browser && in_graphical_session() {
+        open_in_browser(if create_account {
+            &link.signup_url
+        } else {
+            &link.link_url
+        });
+    }
+    println!();
+    println!("Waiting for you to finish in the browser...");
+
+    let input = watch_input();
+    let pause = Duration::from_secs(link.poll_interval_seconds.max(1));
+    let device_id = wait_for_approval(
+        now_ms(),
+        link.expires_at_ms,
+        |for_user| {
+            let typed = if for_user {
+                input.recv().ok()
+            } else {
+                input.recv_timeout(pause).ok()
+            };
+            match typed {
+                Some(Input::End) => Err(anyhow::anyhow!("Login cancelled.")),
+                Some(Input::Enter) | None => Ok(now_ms()),
+            }
+        },
+        || {
+            let finish = Request::FinishLink {
+                device_code: link.device_code.clone(),
+                device_name: Some(device_name.clone()),
+                server: server.clone(),
+                app_transaction_id: None,
+            };
+            request(&paths, finish)
+        },
+        |message| {
+            // With no terminal, nobody can press Enter.
+            if !io::stdin().is_terminal() {
+                anyhow::bail!("{message}");
+            }
+            println!("{}", style::warn(message));
+            println!("When you have finished in your browser, press Enter to check again.");
+            Ok(())
+        },
+    )?;
+    let status = load_service_status(&paths);
+    let partners_url = status
+        .as_ref()
+        .map(|status| web_app_link(status, "/partners"))
         .unwrap_or_else(|_| format!("{DEFAULT_WEB_APP_URL}/partners"));
 
     let probe = probe_backend();
@@ -356,6 +394,9 @@ fn login(
         "Add partners on the Virtue website. Open {} and select \"Invite partner\".",
         style::link(&partners_url)
     );
+    if let Some(reminder) = status.ok().as_ref().and_then(confirm_email_reminder) {
+        println!("{reminder}");
+    }
     if !probe.captured_ok {
         print_warning(
             "capture is not yet working; service will run and log missed captures until fixed.",
@@ -365,6 +406,118 @@ fn login(
     print_monitoring_summary();
 
     Ok(())
+}
+
+/// The addresses and code that finish a sign-in (CLIENT-004).
+fn print_link(link: &DeviceLink) {
+    println!();
+    println!("To sign in, open:");
+    println!("  {}", style::link(&link.link_url));
+    println!("To create an account, open:");
+    println!("  {}", style::link(&link.signup_url));
+    println!(
+        "Or open {} on another device and enter the code {}.",
+        style::link(&link.enter_url),
+        style::heading(&link.user_code)
+    );
+}
+
+fn in_graphical_session() -> bool {
+    ["WAYLAND_DISPLAY", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
+/// Best-effort: the address is already printed, so a desktop with no browser
+/// to open only costs the user a copy and paste.
+fn open_in_browser(url: &str) {
+    let opened = Command::new("xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Err(err) = opened {
+        tracing::warn!(error = %err, "could not open a browser");
+    }
+}
+
+enum Input {
+    Enter,
+    End,
+}
+
+/// Sends each Enter, and Ctrl+D as the end (CLIENT-004). Ctrl+C needs no help:
+/// it ends the process. Piped input ends at once, so only a terminal counts.
+fn watch_input() -> mpsc::Receiver<Input> {
+    let (typed, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        if io::stdin().is_terminal() {
+            while io::stdin().read_line(&mut String::new()).unwrap_or(0) > 0 {
+                let _ = typed.send(Input::Enter);
+            }
+            let _ = typed.send(Input::End);
+        } else {
+            // Keeps the channel open, so `recv_timeout` still waits.
+            loop {
+                std::thread::park();
+            }
+        }
+    });
+    receiver
+}
+
+const LINK_EXPIRED: &str = "The sign-in code expired. Start again.";
+
+/// How long login asks by itself, so that one left open does not keep calling
+/// the server.
+const AUTO_ASK_MS: i64 = 120_000;
+
+/// Asks `finish` for the result until the device is signed in or the link ends,
+/// and returns the new device's id (CORE-036). `pause` waits before each
+/// question and returns the time, or an error to give up. After two minutes it
+/// gets true and waits for the user, and `not_yet` is told what each answer was.
+fn wait_for_approval(
+    started_at_ms: i64,
+    expires_at_ms: i64,
+    mut pause: impl FnMut(bool) -> Result<i64>,
+    mut finish: impl FnMut() -> Reply,
+    mut not_yet: impl FnMut(&str) -> Result<()>,
+) -> Result<String> {
+    let mut for_user = false;
+    loop {
+        let now_ms = pause(for_user)?;
+        let answer = match finish() {
+            Reply::LoggedIn { device_id } => return Ok(device_id),
+            Reply::Error(error) if error.code == "link_pending" => "Not approved yet.".to_owned(),
+            Reply::Error(error) if error.code != "link_expired" => {
+                if now_ms >= expires_at_ms {
+                    anyhow::bail!(LINK_EXPIRED);
+                }
+                error.message
+            }
+            reply => {
+                reply_or_error(reply, "login")?;
+                anyhow::bail!("unexpected reply to login");
+            }
+        };
+        for_user = for_user || now_ms - started_at_ms >= AUTO_ASK_MS;
+        if for_user {
+            not_yet(&answer)?;
+        }
+    }
+}
+
+/// CLIENT-040: the reminder, while the account's email is not confirmed.
+fn confirm_email_reminder(status: &ServiceStatus) -> Option<String> {
+    let email = status.account_email.as_deref()?;
+    (status.is_authenticated && status.email_unconfirmed == Some(true)).then(|| {
+        format!(
+            "{} Open the link we sent to {email}. To get it again, go to {}.",
+            style::warn("Confirm your email."),
+            style::link(&web_app_link(status, "/settings"))
+        )
+    })
 }
 
 fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
@@ -706,6 +859,9 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
         if let Some(url) = &announcement.url {
             println!("{}", style::link(url));
         }
+    }
+    if let Some(reminder) = confirm_email_reminder(&status) {
+        println!("{reminder}");
     }
     let print_fix = || {
         if !headline.fix_commands.is_empty() {
@@ -1126,10 +1282,7 @@ fn build_send_kind(args: &SendLogArgs) -> Result<UploadKind> {
     }
 }
 
-/// Current UTC time in milliseconds — used as the `utc_ms` for dev-triggered
-/// `system_login`/`system_logout` events, which have no real login/logout
-/// to report.
-#[cfg(debug_assertions)]
+/// Current UTC time in milliseconds.
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1317,62 +1470,6 @@ fn count_down_to_screenshot() {
     if terminal {
         println!();
     }
-}
-
-fn prompt_password(label: &str) -> Result<String> {
-    print!("{label}");
-    io::stdout().flush().context("failed flushing stdout")?;
-
-    enable_raw_mode().context("failed enabling raw terminal mode")?;
-    let mut password = String::new();
-
-    let result = (|| {
-        loop {
-            match crossterm::event::read().context("failed reading terminal event")? {
-                Event::Key(KeyEvent {
-                    code: KeyCode::Enter,
-                    ..
-                }) => break,
-                Event::Key(KeyEvent {
-                    code: KeyCode::Char('c'),
-                    modifiers,
-                    ..
-                }) if modifiers.contains(KeyModifiers::CONTROL) => {
-                    return Err(anyhow::anyhow!("interrupted"));
-                }
-                Event::Key(KeyEvent {
-                    code: KeyCode::Char('d'),
-                    modifiers,
-                    ..
-                }) if modifiers.contains(KeyModifiers::CONTROL) => {
-                    return Err(anyhow::anyhow!("interrupted"));
-                }
-                Event::Key(KeyEvent {
-                    code: KeyCode::Backspace,
-                    ..
-                }) if !password.is_empty() => {
-                    password.pop();
-                    print!("\x08 \x08");
-                    io::stdout().flush().context("failed flushing stdout")?;
-                }
-                Event::Key(KeyEvent {
-                    code: KeyCode::Char(c),
-                    modifiers,
-                    ..
-                }) if !modifiers.contains(KeyModifiers::CONTROL) => {
-                    password.push(c);
-                    print!("*");
-                    io::stdout().flush().context("failed flushing stdout")?;
-                }
-                _ => {}
-            }
-        }
-        Ok(password)
-    })();
-
-    disable_raw_mode().context("failed disabling raw terminal mode")?;
-    println!();
-    result
 }
 
 fn prompt_yes_no(prompt: &str, default_yes: bool) -> Result<bool> {
@@ -1617,7 +1714,8 @@ mod tests {
         assert!(matches!(
             cli.command,
             Commands::Login {
-                email: None,
+                create_account: false,
+                no_browser: false,
                 device_name: None,
                 server: None,
             }
@@ -1649,13 +1747,8 @@ mod tests {
             data_dir: dir.clone(),
             state_dir: dir,
         };
-        let err = super::login(
-            paths,
-            Some("me@example.org".into()),
-            Some("box".into()),
-            Some("   ".into()),
-        )
-        .unwrap_err();
+        let err =
+            super::login(paths, false, true, Some("box".into()), Some("   ".into())).unwrap_err();
         assert_eq!(err.to_string(), "Server address is required");
     }
 
@@ -1685,11 +1778,147 @@ mod tests {
         assert!(matches!(
             cli.command,
             Commands::Login {
-                email: None,
                 device_name: Some(name),
                 server: None,
+                ..
             } if name == "My Box"
         ));
+    }
+
+    // CLIENT-004: `virtue login` parses --create-account and --no-browser.
+    #[test]
+    fn cli_accepts_login_browser_flags() {
+        let cli =
+            Cli::try_parse_from(["virtue", "login", "--create-account", "--no-browser"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Login {
+                create_account: true,
+                no_browser: true,
+                ..
+            }
+        ));
+    }
+
+    fn error(code: &str) -> Reply {
+        Reply::Error(virtue_core::ErrorReply {
+            code: code.into(),
+            message: format!("{code}."),
+            details: None,
+        })
+    }
+
+    /// Waits on a link that expires after 30 minutes and gets `replies` in
+    /// order, three seconds apart. Returns the result, how many it asked for
+    /// before it left the asking to the user, and what it then said.
+    fn wait_on(replies: Vec<Reply>) -> (Result<String, String>, usize, Vec<String>) {
+        let mut replies = replies.into_iter();
+        let (mut now, mut by_itself, mut said) = (0, 0, Vec::new());
+        let result = super::wait_for_approval(
+            0,
+            1_800_000,
+            |for_user| {
+                if for_user {
+                    now += 600_000;
+                } else {
+                    now += 3_000;
+                    by_itself += 1;
+                }
+                Ok(now)
+            },
+            || replies.next().expect("asked again after the last reply"),
+            |answer| {
+                said.push(answer.to_owned());
+                Ok(())
+            },
+        );
+        (result.map_err(|err| err.to_string()), by_itself, said)
+    }
+
+    fn approved() -> Reply {
+        Reply::LoggedIn {
+            device_id: "dev_0123".into(),
+        }
+    }
+
+    // CORE-036, CLIENT-004: login keeps asking whatever the answer is, and
+    // stops when the link has expired.
+    #[test]
+    fn login_waits_until_the_link_is_approved() {
+        let (result, asked, _) = wait_on(vec![
+            error("link_pending"),
+            error("cannot_reach_server"),
+            error("internal_error"),
+            approved(),
+        ]);
+        assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 4));
+
+        let (result, asked, _) = wait_on(vec![error("link_pending"), error("link_expired")]);
+        assert_eq!((result, asked), (Err("link_expired.".into()), 2));
+    }
+
+    // CORE-036: whatever the answers, login asks by itself for two minutes at
+    // most, and then once each time the user does (CLIENT-004).
+    #[test]
+    fn login_leaves_the_asking_to_the_user_after_two_minutes() {
+        for (code, message) in [
+            ("link_pending", "Not approved yet."),
+            ("cannot_reach_server", "cannot_reach_server."),
+            ("internal_error", "internal_error."),
+        ] {
+            let mut replies: Vec<_> = (0..41).map(|_| error(code)).collect();
+            replies.push(approved());
+            let (result, asked, said) = wait_on(replies);
+            assert_eq!((result.as_deref(), asked), (Ok("dev_0123"), 40), "{code}");
+            assert_eq!(said, [message, message]);
+        }
+    }
+
+    // CLIENT-004: a server that still fails once the code has expired ends it.
+    #[test]
+    fn login_ends_with_an_error_after_the_link_expires() {
+        let (result, asked, _) = wait_on((0..43).map(|_| error("cannot_reach_server")).collect());
+        assert_eq!(
+            (result, asked),
+            (Err("The sign-in code expired. Start again.".into()), 40)
+        );
+    }
+
+    // CLIENT-004: giving up stops the wait without another question.
+    #[test]
+    fn login_stops_when_the_user_gives_up() {
+        let result = super::wait_for_approval(
+            0,
+            10,
+            |_| Err(anyhow::anyhow!("Login cancelled.")),
+            || panic!("must not ask"),
+            |_| panic!("must not say anything"),
+        );
+        assert_eq!(result.unwrap_err().to_string(), "Login cancelled.");
+    }
+
+    // CLIENT-040: the reminder names the address and the web app, only while
+    // the signed-in account's email is not confirmed.
+    #[test]
+    fn an_unconfirmed_email_is_reminded_of() {
+        let mut status = ServiceStatus {
+            is_authenticated: true,
+            account_email: Some("ada@example.org".into()),
+            email_unconfirmed: Some(true),
+            ..Default::default()
+        };
+        let reminder = super::confirm_email_reminder(&status).unwrap();
+        assert!(reminder.contains("Confirm your email."), "{reminder}");
+        assert!(
+            reminder.contains("Open the link we sent to ada@example.org."),
+            "{reminder}"
+        );
+        assert!(
+            reminder.contains("https://app.virtueinitiative.org/settings"),
+            "{reminder}"
+        );
+        status.email_unconfirmed = None;
+        assert_eq!(super::confirm_email_reminder(&status), None);
     }
 
     // CLIENT-020: `virtue logout` parses.

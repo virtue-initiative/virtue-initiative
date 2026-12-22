@@ -40,7 +40,6 @@ export const handlers = [
   http.post(`${BASE}/login`, () => new HttpResponse(null, { status: 204 })),
 
   // ── Signup ─────────────────────────────────────────────────────────────
-  http.post(`${BASE}/signup-request`, () => new HttpResponse(null, { status: 204 })),
   http.post(`${BASE}/signup`, () =>
     HttpResponse.json({
       user: { id: 'test-user-id', email: 'test@example.com', email_verified: true },
@@ -64,7 +63,13 @@ export const handlers = [
   http.delete(`${BASE}/user`, () => new HttpResponse(null, { status: 204 })),
 
   // ── Email verify ───────────────────────────────────────────────────────
-  http.post(`${BASE}/user/verify-email`, () => new HttpResponse(null, { status: 204 })),
+  http.post(`${BASE}/email-verification/send`, () => new HttpResponse(null, { status: 204 })),
+
+  // ── Device links ───────────────────────────────────────────────────────
+  http.get(`${BASE}/device/link/:code`, () =>
+    HttpResponse.json({ name: 'Desk', platform: 'linux', approved: false }),
+  ),
+  http.post(`${BASE}/device/link/:code/approve`, () => new HttpResponse(null, { status: 204 })),
 
   // ── Devices ────────────────────────────────────────────────────────────
   http.get(`${BASE}/device`, () => HttpResponse.json(TEST_DEVICES)),

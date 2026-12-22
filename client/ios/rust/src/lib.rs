@@ -320,7 +320,7 @@ pub extern "C" fn virtue_ios_native_request(request_json: *const c_char) -> *mut
 /// CLIENT-015: the app shows a failed request's message; the log keeps the
 /// code and details behind it.
 fn log_failure(request: &str, reply: &Reply) {
-    if let Reply::Error(error) = reply {
+    if let Some(error) = reply.failure() {
         tracing::warn!(
             request,
             code = %error.code,
@@ -499,6 +499,7 @@ mod tests {
                 level: virtue_core::AnnouncementLevel::Urgent,
             }),
             dns_filter_domain: None,
+            owner_email_verified: None,
         });
         virtue_core::store_state(&state_path, &state).unwrap();
 

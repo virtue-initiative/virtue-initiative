@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::ApiTransport;
+use crate::api::{ApiTransport, SignIn};
 use crate::clock::{self, DaemonClock};
 use crate::config::Config;
 use crate::error::{CoreError, CoreResult, ErrorCode};
@@ -68,6 +68,13 @@ fn log_state_upgrade(saved_version: u32) {
     }
 }
 
+fn password_sign_in(email: &str, password: &str) -> SignIn {
+    SignIn::Password {
+        email: email.to_string(),
+        password: password.into(),
+    }
+}
+
 /// A caller's request to mutate the daemon's state, serviced only by the
 /// loop thread inside `run_forever`. Each variant (other than `Stop`) carries
 /// its own reply channel so a caller's public method can block until its
@@ -75,8 +82,7 @@ fn log_state_upgrade(saved_version: u32) {
 /// used to behave.
 pub(crate) enum DaemonRequest {
     Login {
-        email: String,
-        password: String,
+        sign_in: SignIn,
         device_name: Option<String>,
         server: Option<String>,
         app_transaction_id: Option<String>,
@@ -587,12 +593,10 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
     // never from a public method directly, which would deadlock against the
     // loop thread servicing its own request.
 
-    #[allow(clippy::too_many_arguments)]
     fn apply_login(
         &self,
         state: &mut DaemonState,
-        email: &str,
-        password: &str,
+        sign_in: &SignIn,
         device_name_override: Option<&str>,
         server: Option<&str>,
         app_transaction_id: Option<&str>,
@@ -607,8 +611,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             &self.api,
             &self.config.device_name,
             &self.config.platform_name,
-            email,
-            password,
+            sign_in,
             device_name_override,
             server,
             app_transaction_id,
@@ -820,8 +823,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         app_transaction_id: Option<&str>,
     ) -> CoreResult<String> {
         self.call(|reply| DaemonRequest::Login {
-            email: email.to_string(),
-            password: password.to_string(),
+            sign_in: password_sign_in(email, password),
             device_name: device_name.map(str::to_string),
             server: server.map(str::to_string),
             app_transaction_id: app_transaction_id.map(str::to_string),
@@ -953,8 +955,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
         let result = self.apply_login(
             &mut guard,
-            email,
-            password,
+            &password_sign_in(email, password),
             device_name,
             server,
             None,
@@ -1078,8 +1079,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             for req in requests {
                 match req {
                     DaemonRequest::Login {
-                        email,
-                        password,
+                        sign_in,
                         device_name,
                         server,
                         app_transaction_id,
@@ -1087,8 +1087,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                     } => {
                         let result = self.apply_login(
                             working,
-                            &email,
-                            &password,
+                            &sign_in,
                             device_name.as_deref(),
                             server.as_deref(),
                             app_transaction_id.as_deref(),

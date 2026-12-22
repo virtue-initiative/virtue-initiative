@@ -24,6 +24,27 @@
         "app_transaction_id": "2000000123456789"
       }
     },
+    "start_link": {
+      "StartLink": { "device_name": "Ada's laptop", "server": "virtue.example.org" }
+    },
+    "start_link_default_server": { "StartLink": { "device_name": "Ada's laptop" } },
+    "finish_link": {
+      "FinishLink": {
+        "device_code": "dlt_0123",
+        "device_name": "Ada's laptop",
+        "server": "virtue.example.org"
+      }
+    },
+    "finish_link_default_server": {
+      "FinishLink": { "device_code": "dlt_0123", "device_name": "Ada's laptop" }
+    },
+    "finish_link_app_store": {
+      "FinishLink": {
+        "device_code": "dlt_0123",
+        "device_name": "Ada's iPhone",
+        "app_transaction_id": "2000000123456789"
+      }
+    },
     "logout": "Logout",
     "status": "Status",
     "note_user_stop": { "NoteUserStop": { "source": "tray_stop_monitoring" } },
@@ -54,6 +75,19 @@
   },
   "replies": {
     "logged_in": { "LoggedIn": { "device_id": "dev_0123" } },
+    "link_started": {
+      "LinkStarted": {
+        "link": {
+          "device_code": "dlt_0123",
+          "user_code": "WDJB-MJHT",
+          "link_url": "https://app.example.org/link?code=WDJB-MJHT",
+          "signup_url": "https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT",
+          "enter_url": "https://app.example.org/link",
+          "expires_at_ms": 1765000006000,
+          "poll_interval_seconds": 3
+        }
+      }
+    },
     "ack": "Ack",
     "status": {
       "Status": {
@@ -63,6 +97,7 @@
           "monitoring_stopped": true,
           "monitoring_stopped_at_ms": 1765000005000,
           "account_email": "ada@example.org",
+          "email_unconfirmed": true,
           "device_id": "dev_0123",
           "device_name": "Ada's laptop",
           "partner_count": 2,
@@ -88,7 +123,7 @@
             "url": "https://example.org/update",
             "level": "urgent"
           },
-          "protocol_version": 4
+          "protocol_version": 5
         }
       }
     },

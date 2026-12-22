@@ -26,6 +26,8 @@ export const userSchema = z.object({
   email: z.string(),
   email_verified: z.boolean(),
   email_bounced_at: z.number().nullable(),
+  // API-077: when the account was created, which times the reminder to confirm the email.
+  created_at: z.number(),
   settings: z.object({
     email_frequency: emailFrequencySchema,
     timezone: z.string(),
@@ -136,14 +138,7 @@ export type SignupValidation = z.infer<typeof signupValidationSchema>;
 
 // ── Request schemas ──────────────────────────────────────────────────────────
 
-export const signupRequestSchema = z.object({
-  email: z.email(),
-  to: z.string().optional(),
-  turnstile_token: z.string().optional(),
-});
-
-export const signupSchema = z.object({
-  verification_token: z.string().min(1),
+const signupFields = z.object({
   password_auth: z.base64(),
   password_salt: z.base64(),
   pub_key: z.base64(),
@@ -154,6 +149,17 @@ export const signupSchema = z.object({
   newsletter_opt_in: z.boolean().optional(),
   timezone: z.string().optional(),
 });
+
+export const signupSchema = z.union([
+  // A signup link emailed by an earlier version (API-010).
+  signupFields.extend({ verification_token: z.string().min(1) }),
+  signupFields.extend({
+    email: z.email(),
+    // Missing is answered as a failed check rather than a malformed request (API-010).
+    turnstile_token: z.string().optional(),
+    partner_invite_token: z.string().optional(),
+  }),
+]);
 export type SignupPayload = z.infer<typeof signupSchema>;
 
 export const signupValidateSchema = z.object({ token: z.string().min(1) });
@@ -287,6 +293,14 @@ export const updateDeviceSchema = z
     dns_filter_disabled: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, { message: 'No fields to update' });
+
+// API-081: a device waiting to be signed in.
+export const deviceLinkSchema = z.object({
+  name: z.string(),
+  platform: z.string(),
+  approved: z.boolean(),
+});
+export type DeviceLink = z.infer<typeof deviceLinkSchema>;
 
 // The HPKE suite a value is sealed with (BATCH-005).
 export const keySuiteSchema = z.enum(['x25519', 'xwing']);

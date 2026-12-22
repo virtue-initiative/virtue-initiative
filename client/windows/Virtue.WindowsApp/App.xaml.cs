@@ -695,7 +695,8 @@ public partial class App : Application
             return;
         }
 
-        var sessionIsBusy = _viewModel?.IsBusy ?? false;
+        // A restart would also lose a sign-in the user is finishing in the browser (CLIENT-004).
+        var sessionIsBusy = _viewModel is { } viewModel && (viewModel.IsBusy || viewModel.PendingLink is not null);
         var mainWindowVisible = _mainWindow?.IsVisibleToUser ?? false;
 
         if (!mainWindowVisible)

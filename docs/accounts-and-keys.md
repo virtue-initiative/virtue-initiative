@@ -31,17 +31,21 @@ This page shows how the steps connect and where each one lives in the code.
 
 ## Signing up
 
-Signup happens in the web app, which is the one place that needs the private keys. It starts with
-`POST /signup-request` (API-009), which checks Turnstile and emails a link. The link opens the
-signup page, which checks its token with `POST /signup/validate` (API-011). The browser then asks
+Signup happens in the web app, which is the one place that needs the private keys. The browser asks
 `GET /user/login-material` (API-015) for the current Argon2id parameters, picks a random salt, and
 runs `derivePasswordMaterial` (`web/src/utils/api/crypto.ts`) to get both `password_auth` and the
 password wrapping key. It generates both key pairs, encrypts the private keys with the wrapping
 key, and sends `password_auth`, the salt, the public keys and the encrypted private keys to
-`POST /signup` (API-010). The server hashes `password_auth` once more with SHA-256 (`api/src/lib/password.ts`)
-and stores it with the rest.
+`POST /signup` (API-010) with the email and a Turnstile token. The server hashes `password_auth` once more with SHA-256 (`api/src/lib/password.ts`),
+stores it with the rest, and signs the browser in.
 
-`Session.fromFinishSignup` in `web/src/utils/api/session.ts` does the browser's half. It also
+The account works at once, with its email not yet confirmed (API-077). The server emails a link
+that confirms it, and until then sends that address nothing but the link, a password reset or a
+partner invite. The web app keeps a banner up, and after a day a dialog too (WEB-077), and the
+device apps show a reminder (CLIENT-040). Signup links emailed before version 0.1.12 carry a token
+in place of the email, and still work (API-011).
+
+`Session.fromSignup` in `web/src/utils/api/session.ts` does the browser's half. It also
 saves the password wrapping key in `localStorage`, so the next page load can decrypt the private
 keys again without asking for the password.
 
@@ -61,10 +65,20 @@ saved key and the log cache (WEB-013).
 
 ## Signing in on a device
 
-A device signs in with the same email and password, and derives `password_auth` the same way in
-Rust (`derive_password_auth` in `client/core/src/crypto.rs`, contract 4 in
-[`contracts.md`](contracts.md)). It sends that to `POST /d/device` (API-035), which checks it like
-a login and returns a device refresh token and the device settings. Devices only ever encrypt, so
+A device never asks for the password. It signs in with a **device link** (API-079):
+
+1. The app asks `POST /d/link` (API-080) for a link. It gets a secret `device_code`, a short
+   `user_code` such as `WDJB-MJHT`, and the web app addresses to open.
+2. The app opens one in a browser, to sign in or to create an account. The page (WEB-076) shows
+   which device is asking, and the user approves it (API-082). A signup that came from the device
+   approves it without asking. The user can also type the code into a browser on another device.
+3. Meanwhile the app sends its `device_code` to `POST /d/device` (API-035, CORE-036) every few
+   seconds. Once the link is approved, the server returns a device refresh token and the device
+   settings. If that reply is lost, asking again gets the same device until the link expires.
+
+Apps from before version 0.1.12 send the email and a `password_auth` derived in Rust instead
+(`derive_password_auth` in `client/core/src/crypto.rs`, contract 2 in
+[`contracts.md`](contracts.md)), which the server still accepts. Devices only ever encrypt, so
 the public keys in `wrapping_keys` are all they get. The password wrapping key and the private
 keys stay in the browser. Each entry carries the reader's X25519 key, and their X-Wing key when
 they have one, and the device wraps each batch key for X-Wing where there is one and for X25519

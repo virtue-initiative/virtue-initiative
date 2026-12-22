@@ -14,7 +14,7 @@ use crate::crypto::derive_password_auth;
 use crate::error::{CoreError, CoreResult, ErrorCode, is_unreachable, server_message};
 use crate::model::{
     BatchUpload, ChosenServer, DeviceAnnouncement, DeviceCredentials, DeviceSettings, HashParams,
-    NotifyPayload,
+    NotifyPayload, Redacted,
 };
 
 /// The whole codebase shares one version, tracked in `version.properties` (this crate's
@@ -38,6 +38,37 @@ pub struct UploadedBatchResponse {
 pub struct RegisteredDevice {
     pub credentials: DeviceCredentials,
     pub settings: DeviceSettings,
+    /// The account's email as the server has it (API-035), or `None` from a
+    /// server that did not say.
+    pub email: Option<String>,
+}
+
+/// What a device registers with: the account's password (CORE-008) or a link
+/// the user approved in a browser (CORE-036).
+#[derive(Debug, Clone)]
+pub enum SignIn {
+    Password {
+        email: String,
+        password: Redacted<String>,
+    },
+    Link {
+        device_code: Redacted<String>,
+    },
+}
+
+/// A sign-in waiting for the user's approval in a browser (CORE-036, API-080).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceLink {
+    /// Finishes the sign-in, so only the app that started it may see it.
+    /// `Redacted`, so logging the reply never shows it.
+    pub device_code: Redacted<String>,
+    /// What the user types when the browser is on another device.
+    pub user_code: String,
+    pub link_url: String,
+    pub signup_url: String,
+    pub enter_url: String,
+    pub expires_at_ms: i64,
+    pub poll_interval_seconds: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -66,7 +97,9 @@ pub const MAX_LOG_ATTACHMENT_BYTES: usize = 8 * 1024 * 1024;
 /// Opaque-session-token prefixes this codebase hands out (`api/src/lib/tokens.ts`'s
 /// `TOKEN_PREFIXES`) — kept in sync manually, since native clients have no
 /// build-time link to that TypeScript file.
-const SECRET_TOKEN_PREFIXES: [&str; 7] = ["wst_", "dst_", "sut_", "ect_", "evt_", "prt_", "pit_"];
+const SECRET_TOKEN_PREFIXES: [&str; 8] = [
+    "wst_", "dst_", "sut_", "ect_", "evt_", "prt_", "pit_", "dlt_",
+];
 
 /// True for a `header.payload.signature`-shaped JWT: three dot-separated
 /// base64url segments, each long enough not to false-positive on ordinary
@@ -141,6 +174,8 @@ struct DeviceSettingsResponse {
     announcement: Option<DeviceAnnouncement>,
     #[serde(default)]
     dns_filter_domain: Option<String>,
+    #[serde(default)]
+    owner_email_verified: Option<bool>,
 }
 
 impl From<DeviceSettingsResponse> for DeviceSettings {
@@ -165,6 +200,7 @@ impl From<DeviceSettingsResponse> for DeviceSettings {
                 .dns_filter_domain
                 .map(|domain| domain.trim().to_string())
                 .filter(|domain| !domain.is_empty()),
+            owner_email_verified: response.owner_email_verified,
         }
     }
 }
@@ -175,16 +211,21 @@ pub trait ApiTransport: Send + Sync {
     /// Resolves a server address the user typed into a Virtue API (CORE-028).
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer>;
     fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()>;
+    /// Asks for a device link (API-080, CORE-036).
+    fn start_device_link(
+        &self,
+        api_base_url: Option<&str>,
+        name: &str,
+        platform: &str,
+    ) -> CoreResult<DeviceLink>;
     /// `app_transaction_id` is the App Store app transaction ID, which only
     /// an App Store client has (API-035).
     /// `device_id` is the device this install was last signed in as, for the
     /// server to restore (API-035, CORE-035).
-    #[allow(clippy::too_many_arguments)]
     fn register_device(
         &self,
         api_base_url: Option<&str>,
-        email: &str,
-        password: &str,
+        sign_in: &SignIn,
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
@@ -330,11 +371,75 @@ impl ApiTransport for HttpApiClient {
         self.expect_success(response)
     }
 
+    fn start_device_link(
+        &self,
+        api_base_url: Option<&str>,
+        name: &str,
+        platform: &str,
+    ) -> CoreResult<DeviceLink> {
+        #[derive(Serialize)]
+        struct StartLinkRequest<'a> {
+            name: &'a str,
+            platform: &'a str,
+        }
+
+        #[derive(Deserialize)]
+        struct StartLinkResponse {
+            device_code: Redacted<String>,
+            user_code: String,
+            link_url: String,
+            signup_url: String,
+            enter_url: String,
+            expires_at: i64,
+            poll_interval_seconds: u64,
+        }
+
+        let response: StartLinkResponse = self
+            .expect_json(
+                self.post(api_base_url, "/d/link", None)
+                    .send_json(StartLinkRequest { name, platform })?,
+            )
+            .map_err(|mut err| {
+                // CORE-036: a server from before device links doesn't know the route.
+                if let CoreError::HttpStatus {
+                    status: 404,
+                    message,
+                    ..
+                } = &mut err
+                {
+                    *message = SERVER_TOO_OLD.to_string();
+                }
+                err
+            })?;
+
+        let base = api_base_url.unwrap_or(&self.base_url);
+        for url in [
+            &response.link_url,
+            &response.signup_url,
+            &response.enter_url,
+        ] {
+            if !is_openable(url, base) {
+                return Err(CoreError::coded(
+                    ErrorCode::BadServerReply,
+                    format!("the device link has an address that can't be opened: {url}"),
+                ));
+            }
+        }
+        Ok(DeviceLink {
+            device_code: response.device_code,
+            user_code: response.user_code,
+            link_url: response.link_url,
+            signup_url: response.signup_url,
+            enter_url: response.enter_url,
+            expires_at_ms: response.expires_at,
+            poll_interval_seconds: response.poll_interval_seconds,
+        })
+    }
+
     fn register_device(
         &self,
         api_base_url: Option<&str>,
-        email: &str,
-        password: &str,
+        sign_in: &SignIn,
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
@@ -347,9 +452,21 @@ impl ApiTransport for HttpApiClient {
         }
 
         #[derive(Serialize)]
+        #[serde(untagged)]
+        enum Proof<'a> {
+            Password {
+                email: &'a str,
+                password_auth: String,
+            },
+            Link {
+                device_code: &'a str,
+            },
+        }
+
+        #[derive(Serialize)]
         struct RegisterDeviceRequest<'a> {
-            email: &'a str,
-            password_auth: String,
+            #[serde(flatten)]
+            proof: Proof<'a>,
             name: &'a str,
             platform: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -362,22 +479,33 @@ impl ApiTransport for HttpApiClient {
         struct RegisterDeviceResponse {
             token: String,
             settings: DeviceSettingsResponse,
+            #[serde(default)]
+            email: Option<String>,
         }
 
-        let material: LoginMaterialResponse = self.expect_json(
-            self.get(api_base_url, "/user/login-material", None)
-                .query("email", email)
-                .call()?,
-        )?;
-        let password_salt =
-            base64::engine::general_purpose::STANDARD.decode(material.password_salt)?;
-        let password_auth = derive_password_auth(password, &password_salt, &material.params)?;
+        let proof = match sign_in {
+            SignIn::Password { email, password } => {
+                let material: LoginMaterialResponse = self.expect_json(
+                    self.get(api_base_url, "/user/login-material", None)
+                        .query("email", email)
+                        .call()?,
+                )?;
+                let password_salt =
+                    base64::engine::general_purpose::STANDARD.decode(material.password_salt)?;
+                let password_auth =
+                    derive_password_auth(password, &password_salt, &material.params)?;
+                Proof::Password {
+                    email,
+                    password_auth: base64::engine::general_purpose::STANDARD.encode(password_auth),
+                }
+            }
+            SignIn::Link { device_code } => Proof::Link { device_code },
+        };
 
         let response: RegisterDeviceResponse = self.expect_json(
             self.post(api_base_url, "/d/device", None)
                 .send_json(RegisterDeviceRequest {
-                    email,
-                    password_auth: base64::engine::general_purpose::STANDARD.encode(password_auth),
+                    proof,
                     name,
                     platform,
                     app_transaction_id,
@@ -394,6 +522,7 @@ impl ApiTransport for HttpApiClient {
                 server: None,
             },
             settings,
+            email: response.email,
         })
     }
 
@@ -539,6 +668,10 @@ impl HttpApiClient {
         let mut response = response;
         let body = response.body_mut().read_to_string().ok();
         let err = server_error(status, body.as_deref());
+        // CORE-036: a link the user has not approved yet is not a failure.
+        if err.code() == LINK_PENDING {
+            return Err(err);
+        }
         // CORE-032: the details are for developers, so they go to the log.
         tracing::warn!(
             status = status.as_u16(),
@@ -604,6 +737,18 @@ impl HttpApiClient {
 
 /// The `name` a Virtue API's health payload carries (API-007).
 const VIRTUE_API_NAME: &str = "Virtue Initiative API";
+
+/// The server's code for a device link the user has not approved yet (API-035).
+pub(crate) const LINK_PENDING: &str = "link_pending";
+
+/// Whether an app may open `url`, which the API at `api_base_url` sent
+/// (CORE-036): an app hands it to the system, which would as readily start
+/// another program for another kind of address.
+fn is_openable(url: &str, api_base_url: &str) -> bool {
+    let starts_with = |text: &str, prefix: &str| text.to_ascii_lowercase().starts_with(prefix);
+    starts_with(url, "https://")
+        || (starts_with(url, "http://") && starts_with(api_base_url, "http://"))
+}
 
 /// Turns a server address the user typed into a URL to try (CORE-028):
 /// trimmed, `https://` assumed, and plain `http` only for this machine.
@@ -759,6 +904,10 @@ const NOT_SENTENCES: [&str; 3] = ["Bad Request", "Unauthorized", "Not found"];
 /// How much of a body without a code is kept as details: enough to tell a
 /// proxy's page from a server's, without logging a whole HTML page.
 const MAX_BODY_DETAILS: usize = 1_000;
+
+/// CORE-036: the message for a server from before device links.
+const SERVER_TOO_OLD: &str =
+    "This server is too old for this version of Virtue. Update the server and try again.";
 
 /// The error for a non-2xx reply (CORE-026): the server's code and message
 /// when the body has both, or else `server_error` with a generic sentence and
@@ -1184,6 +1333,176 @@ mod tests {
             Duration::from_secs(60),
         );
         HttpApiClient::new(&config).unwrap()
+    }
+
+    /// An HTTP server on 127.0.0.1 that gives each request the next of
+    /// `replies`, and then returns the path and JSON body of each.
+    fn serve_replies(
+        replies: Vec<(&'static str, String)>,
+    ) -> (
+        String,
+        std::thread::JoinHandle<Vec<(String, serde_json::Value)>>,
+    ) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).unwrap();
+                let path = request_line.split_whitespace().nth(1).unwrap().to_string();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut sent = vec![0; length];
+                reader.read_exact(&mut sent).unwrap();
+                requests.push((path, serde_json::from_slice(&sent).unwrap()));
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        (url, handle)
+    }
+
+    fn link_reply(link_url: &str) -> String {
+        serde_json::json!({
+            "device_code": "dlt_0123",
+            "user_code": "WDJB-MJHT",
+            "link_url": link_url,
+            "signup_url": "https://app.example.org/signup",
+            "enter_url": "https://app.example.org/link",
+            "expires_at": 1_765_000_006_000_i64,
+            "poll_interval_seconds": 3,
+        })
+        .to_string()
+    }
+
+    // CORE-036: a link is asked for in the device's name and platform.
+    #[test]
+    fn a_device_link_is_asked_for_by_name_and_platform() {
+        let (url, server) =
+            serve_replies(vec![("200 OK", link_reply("https://app.example.org/l"))]);
+        let link = client()
+            .start_device_link(Some(&url), "Ada's laptop", "linux")
+            .unwrap();
+        assert_eq!(link.device_code.0, "dlt_0123");
+        assert_eq!(link.user_code, "WDJB-MJHT");
+        assert_eq!(link.link_url, "https://app.example.org/l");
+        assert_eq!(link.expires_at_ms, 1_765_000_006_000);
+        assert_eq!(link.poll_interval_seconds, 3);
+
+        assert_eq!(
+            server.join().unwrap(),
+            [(
+                format!("/{API_VERSION}/d/link"),
+                serde_json::json!({ "name": "Ada's laptop", "platform": "linux" }),
+            )]
+        );
+    }
+
+    // CORE-036: the app opens these addresses, so anything but a web address
+    // fails the sign-in.
+    #[test]
+    fn a_device_link_the_app_must_not_open_is_refused() {
+        for address in ["file:///etc/passwd", "javascript:alert(1)", "/link", ""] {
+            let (url, server) = serve_replies(vec![("200 OK", link_reply(address))]);
+            let err = client()
+                .start_device_link(Some(&url), "d", "p")
+                .expect_err(address);
+            assert_eq!(err.code(), "bad_server_reply", "{address}");
+            server.join().unwrap();
+        }
+    }
+
+    // CORE-036: a server from before device links is named as the problem.
+    #[test]
+    fn a_server_without_device_links_is_called_too_old() {
+        let not_found = r#"{"code":"not_found","error":"We couldn't find that."}"#;
+        let (url, server) = serve_replies(vec![("404 Not Found", not_found.to_string())]);
+        let err = client()
+            .start_device_link(Some(&url), "d", "p")
+            .unwrap_err();
+        assert_eq!(err.code(), "not_found");
+        assert_eq!(
+            err.message(),
+            "This server is too old for this version of Virtue. Update the server and try again."
+        );
+        server.join().unwrap();
+    }
+
+    // CORE-036: plain http is only for a server reached over http.
+    #[test]
+    fn a_plain_http_link_needs_a_plain_http_server() {
+        let link = "http://localhost:5173/link";
+        assert!(is_openable(link, "http://localhost:8787"));
+        assert!(!is_openable(link, "https://api.example.org"));
+        assert!(is_openable(
+            "https://app.example.org/link",
+            "http://localhost:8787"
+        ));
+    }
+
+    // CORE-036: an approved link registers the device with its code and the
+    // account's email comes from the reply.
+    #[test]
+    fn an_approved_link_registers_with_its_device_code() {
+        let registered = serde_json::json!({
+            "token": "dst_0123",
+            "email": "ada@example.org",
+            "settings": {
+                "id": "dev_0123",
+                "name": "d",
+                "platform": "p",
+                "owner_email_verified": false,
+            },
+        });
+        let (url, server) = serve_replies(vec![
+            (
+                "409 Conflict",
+                r#"{"code":"link_pending","error":"This sign-in has not been approved yet."}"#
+                    .to_string(),
+            ),
+            ("200 OK", registered.to_string()),
+        ]);
+        let sign_in = SignIn::Link {
+            device_code: "dlt_0123".into(),
+        };
+        let register =
+            || client().register_device(Some(&url), &sign_in, "d", "p", Some("2000"), Some("dev"));
+
+        assert_eq!(register().unwrap_err().code(), "link_pending");
+        let device = register().unwrap();
+        assert_eq!(device.email.as_deref(), Some("ada@example.org"));
+        assert_eq!(device.credentials.refresh_token, "dst_0123");
+        assert_eq!(device.settings.owner_email_verified, Some(false));
+
+        let sent = (
+            format!("/{API_VERSION}/d/device"),
+            serde_json::json!({
+                "device_code": "dlt_0123",
+                "name": "d",
+                "platform": "p",
+                "app_transaction_id": "2000",
+                "device_id": "dev",
+            }),
+        );
+        assert_eq!(server.join().unwrap(), [sent.clone(), sent]);
     }
 
     const HEALTH: &str =

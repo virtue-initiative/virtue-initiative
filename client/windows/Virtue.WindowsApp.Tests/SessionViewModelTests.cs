@@ -105,27 +105,261 @@ public sealed class SessionViewModelTests
         Assert.Equal(3, reports);
     }
 
-    // CLIENT-004: sign-in uses the machine name as the default device name, clears the password and refreshes status.
+    // CLIENT-004: Sign in opens the link's page, waits while it is pending, then signs in under
+    // the machine name, refreshes the status and asks for the window.
     [Fact]
-    public async Task LoginAsync_RefreshesStatusAfterSuccess()
+    public async Task SignInAsync_OpensThePageAndSignsInOnceApproved()
     {
         var fakeClient = new FakeRustInteropClient
         {
-            SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
             MonitorStatus = new MonitorStatusPayload("running", true, 0, 123, null, Headline: "active"),
+            FinishErrors = new([Pending(), Pending()]),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
+        var waits = new List<TimeSpan>();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", span =>
         {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
-        };
+            waits.Add(span);
+            return Task.CompletedTask;
+        });
+        var opened = new List<string>();
+        viewModel.OpenPageRequested += (_, url) => opened.Add(url);
+        var cameBack = false;
+        viewModel.SignedInFromBrowser += (_, _) => cameBack = viewModel.LoggedIn;
 
-        await viewModel.LoginAsync();
+        await viewModel.SignInAsync(createAccount: false);
 
-        Assert.Equal(("user@example.com", "secret", Environment.MachineName), fakeClient.LastLogin);
-        Assert.True(viewModel.LoggedIn);
+        Assert.Equal([FakeRustInteropClient.Link.LinkUrl], opened);
+        Assert.Equal((Environment.MachineName, null), fakeClient.LastStartLink);
+        Assert.Equal((FakeRustInteropClient.Link.DeviceCode, Environment.MachineName, null), fakeClient.LastFinishLink);
+        Assert.Equal(Enumerable.Repeat(TimeSpan.FromSeconds(3), 3), waits);
+        Assert.Null(viewModel.PendingLink);
+        Assert.Null(viewModel.ErrorText);
         Assert.Equal("Monitoring active", viewModel.Headline);
-        Assert.Equal(string.Empty, viewModel.PasswordInput);
+        Assert.True(cameBack);
+    }
+
+    // CLIENT-004: Create account opens the sign-up page instead, and opens it again when asked.
+    [Fact]
+    public async Task SignInAsync_OpensTheSignUpPageToCreateAnAccount()
+    {
+        var wait = new TaskCompletionSource();
+        var viewModel = new SessionViewModel(new FakeRustInteropClient(), "0.0.5.1234", _ => wait.Task);
+        var opened = new List<string>();
+        viewModel.OpenPageRequested += (_, url) => opened.Add(url);
+
+        var signIn = viewModel.SignInAsync(createAccount: true);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        viewModel.OpenLinkPage();
+        wait.SetResult();
+        await signIn;
+
+        Assert.Equal(
+            [FakeRustInteropClient.Link.SignupUrl, FakeRustInteropClient.Link.SignupUrl],
+            opened);
+    }
+
+    // CLIENT-004: while a sign-in waits, the app shows its code and nothing else has to wait for it.
+    [Fact]
+    public async Task SignInAsync_ShowsTheCodeWithoutBeingBusy()
+    {
+        var viewModel = new SessionViewModel(
+            new FakeRustInteropClient(), "0.0.5.1234", _ => new TaskCompletionSource().Task);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+
+        Assert.Equal("WDJB-MJHT", viewModel.PendingLink!.UserCode);
+        Assert.False(viewModel.IsBusy);
+        Assert.False(viewModel.LoggedIn);
+        Assert.Equal("app.example.org/link", SessionViewModel.ShortAddress(viewModel.PendingLink.EnterUrl));
+        viewModel.CancelSignIn();
+        await signIn;
+    }
+
+    // CLIENT-004: coming back to the app asks for the result at once.
+    [Fact]
+    public async Task CheckLinkNow_AsksBeforeTheIntervalIsOver()
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        Assert.Null(fakeClient.LastFinishLink);
+        viewModel.CheckLinkNow();
+        await signIn;
+
+        Assert.True(viewModel.LoggedIn);
+    }
+
+    // CLIENT-004: Cancel stops asking and returns to the signed-out view, with no error.
+    [Fact]
+    public async Task CancelSignIn_StopsAsking()
+    {
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        viewModel.CancelSignIn();
+        await signIn;
+
+        Assert.Null(fakeClient.LastFinishLink);
+        Assert.Null(viewModel.PendingLink);
+        Assert.Null(viewModel.ErrorText);
+        Assert.False(viewModel.LoggedIn);
+    }
+
+    // CLIENT-004: a cancelled sign-in that goes through anyway leaves nothing for a newer one to do.
+    [Fact]
+    public async Task SignInAsync_DropsALinkThatStartedBeforeACancelledOneWentThrough()
+    {
+        using var finish = new ManualResetEventSlim();
+        using var start = new ManualResetEventSlim();
+        var fakeClient = new FakeRustInteropClient();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+        var pages = 0;
+        viewModel.OpenPageRequested += (_, _) => pages++;
+
+        var first = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        fakeClient.BeforeFinishLink = finish.Wait;
+        viewModel.CheckLinkNow();
+        await UntilAsync(() => fakeClient.LastFinishLink is not null);
+        viewModel.CancelSignIn();
+
+        fakeClient.BeforeStartLink = start.Wait;
+        var second = viewModel.SignInAsync(createAccount: false);
+        viewModel.AdvancedExpanded = true;
+        finish.Set();
+        // The first sign-in closes Advanced once it has gone through.
+        await UntilAsync(() => !viewModel.AdvancedExpanded);
+        start.Set();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(viewModel.LoggedIn);
+        Assert.Null(viewModel.PendingLink);
+        Assert.Equal(1, pages);
+    }
+
+    // CLIENT-004: an expired link returns to the signed-out view with the core's message.
+    [Fact]
+    public async Task SignInAsync_EndsWhenTheLinkExpires()
+    {
+        var fakeClient = new FakeRustInteropClient
+        {
+            FinishErrors = new([Pending(), new CoreErrorException("link_expired", DeviceLinkWait.ExpiredMessage, null)]),
+        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
+
+        await viewModel.SignInAsync(createAccount: false);
+
+        Assert.Null(viewModel.PendingLink);
+        Assert.Equal("The sign-in code expired. Start again.", viewModel.ErrorText);
+        Assert.False(viewModel.LoggedIn);
+    }
+
+    // CORE-036: a server out of reach is asked again until the link expires.
+    [Fact]
+    public async Task SignInAsync_KeepsAskingWhileTheServerIsOutOfReach()
+    {
+        var offline = new CoreErrorException("cannot_reach_server", "Can't reach Virtue.", null);
+        var now = FakeRustInteropClient.Link.ExpiresAtMs - 1;
+
+        var back = new SessionViewModel(
+            new FakeRustInteropClient { FinishErrors = new([offline]) }, "0.0.5.1234", NoDelay, () => now);
+        await back.SignInAsync(createAccount: false);
+        Assert.True(back.LoggedIn);
+
+        var expired = new SessionViewModel(
+            new FakeRustInteropClient { FinishErrors = new([offline, offline]) },
+            "0.0.5.1234",
+            NoDelay,
+            () => now++);
+        await expired.SignInAsync(createAccount: false);
+        Assert.False(expired.LoggedIn);
+        Assert.Equal("The sign-in code expired. Start again.", expired.ErrorText);
+    }
+
+    // CORE-036: whatever the answers, only the user's own checks ask after two minutes (CLIENT-004).
+    [Theory]
+    [InlineData("link_pending", "When you have finished in your browser, select \"Check if approved\".")]
+    [InlineData("internal_error", "Server error.")]
+    [InlineData("cannot_reach_server", "Server error.")]
+    public async Task SignInAsync_StopsAskingByItselfAfterTwoMinutes(string code, string note)
+    {
+        var answer = new CoreErrorException(code, "Server error.", null);
+        var now = 0L;
+        var fakeClient = new FakeRustInteropClient
+        {
+            FinishErrors = new(Enumerable.Repeat(answer, 60).Append(Pending())),
+        };
+        var viewModel = new SessionViewModel(
+            fakeClient,
+            "0.0.5.1234",
+            wait =>
+            {
+                now += (long)wait.TotalMilliseconds;
+                return Task.CompletedTask;
+            },
+            () => now);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.LinkNote is not null);
+        Assert.Equal(note, viewModel.LinkNote);
+        Assert.Equal(code != "link_pending", viewModel.LinkNoteIsError);
+        Assert.NotNull(viewModel.PendingLink);
+        var asked = 61 - fakeClient.FinishErrors.Count;
+        Assert.Equal(120 / FakeRustInteropClient.Link.PollIntervalSeconds, asked);
+
+        // One check is one question.
+        viewModel.CheckLinkByUser();
+        await UntilAsync(() => fakeClient.FinishErrors.Count == 60 - asked);
+        await Task.Delay(50);
+        Assert.Equal(60 - asked, fakeClient.FinishErrors.Count);
+
+        fakeClient.FinishErrors.Clear();
+        viewModel.CheckLinkByUser();
+        await signIn.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(viewModel.LoggedIn);
+    }
+
+    // CLIENT-004: a check by the user says that the link is still waiting.
+    [Fact]
+    public async Task CheckLinkByUser_SaysWhenTheLinkIsNotApprovedYet()
+    {
+        var fakeClient = new FakeRustInteropClient { FinishErrors = new([Pending()]) };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", _ => new TaskCompletionSource().Task);
+
+        var signIn = viewModel.SignInAsync(createAccount: false);
+        await UntilAsync(() => viewModel.PendingLink is not null);
+        viewModel.CheckLinkByUser();
+        await UntilAsync(() => viewModel.LinkNote is not null);
+        Assert.Equal("Not approved yet. Finish in your browser, then check again.", viewModel.LinkNote);
+
+        viewModel.CancelSignIn();
+        await signIn;
+    }
+
+    // CLIENT-040: an unconfirmed email shows the reminder while signed in, and only then.
+    [Theory]
+    [InlineData(true, true, "Confirm your email. Open the link we sent to ada@example.org.")]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    public async Task ConfirmEmailReminder_FollowsTheStatus(bool loggedIn, bool unconfirmed, string? expected)
+    {
+        var viewModel = new SessionViewModel(
+            new FakeRustInteropClient
+            {
+                SessionStatus = new SessionStatusPayload(loggedIn, "device-1", "ada@example.org", "build-1"),
+                MonitorStatus = new MonitorStatusPayload(
+                    "running", loggedIn, 0, null, null, Headline: "active", EmailUnconfirmed: unconfirmed),
+            },
+            "0.0.5.1234");
+
+        await viewModel.RefreshAsync();
+
+        Assert.Equal(expected, viewModel.ConfirmEmailReminder);
     }
 
     // CLIENT-007: Status Details receives every CORE-010 field.
@@ -298,7 +532,7 @@ public sealed class SessionViewModelTests
         Assert.Equal("Monitoring active", viewModel.Headline);
     }
 
-    // CLIENT-027: signed out clears the device id, error, queue count and last screenshot but keeps the typed email.
+    // CLIENT-027: signed out clears the device id, error, queue count and last screenshot.
     [Fact]
     public async Task RefreshAsync_ClearsStaleMonitorDetailsWhenSignedOut()
     {
@@ -307,10 +541,7 @@ public sealed class SessionViewModelTests
             SessionStatus = new SessionStatusPayload(false, null, null, "build-123"),
             MonitorStatus = new MonitorStatusPayload("running", true, 4, 123, "stale error"),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
-        {
-            EmailInput = "stale@example.com",
-        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
 
         await viewModel.RefreshAsync();
 
@@ -320,7 +551,6 @@ public sealed class SessionViewModelTests
         Assert.Null(viewModel.MonitorError);
         Assert.Equal(0, viewModel.PendingRequestCount);
         Assert.Null(viewModel.LastScreenshotAtMs);
-        Assert.Equal("stale@example.com", viewModel.EmailInput);
         Assert.Equal("Signed out", viewModel.Headline);
     }
 
@@ -396,86 +626,44 @@ public sealed class SessionViewModelTests
             result.Announcement);
     }
 
-    // CLIENT-004: sign-in without an email is refused before any request.
-    [Fact]
-    public async Task LoginAsync_FailsWithMissingEmail()
-    {
-        var fakeClient = new FakeRustInteropClient();
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
-        {
-            EmailInput = "   ",
-            PasswordInput = "secret",
-        };
-
-        await viewModel.LoginAsync();
-
-        Assert.Null(fakeClient.LastLogin);
-        Assert.Equal("Email is required.", viewModel.ErrorText);
-    }
-
-    // CLIENT-004: sign-in without a password is refused before any request.
-    [Fact]
-    public async Task LoginAsync_FailsWithMissingPassword()
-    {
-        var fakeClient = new FakeRustInteropClient();
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
-        {
-            EmailInput = "user@example.com",
-            PasswordInput = string.Empty,
-        };
-
-        await viewModel.LoginAsync();
-
-        Assert.Null(fakeClient.LastLogin);
-        Assert.Equal("Password is required.", viewModel.ErrorText);
-    }
-
     // CLIENT-004: a failed sign-in shows the core's message as it is, with no prefix, and
     // never its details.
     [Theory]
-    [InlineData("invalid_credentials", "Wrong email or password.")]
-    [InlineData("invalid_credentials", "Wrong email or password. Check them and try again.")]
-    [InlineData("email_unverified", "Please verify your email before signing in.")]
     [InlineData("cannot_reach_server", "Can't reach Virtue. Check your internet connection and try again.")]
     [InlineData("not_running", "Virtue's background service isn't running. Restart Virtue and try again.")]
-    public async Task LoginAsync_ShowsTheCoresMessageAsItIs(string code, string message)
+    public async Task SignInAsync_ShowsTheCoresMessageAsItIs(string code, string message)
     {
         var fakeClient = new FakeRustInteropClient
         {
-            LoginError = new CoreErrorException(code, message, "HTTP 401 Unauthorized"),
+            StartLinkError = new CoreErrorException(code, message, "HTTP 401 Unauthorized"),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
-        {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
-        };
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
 
-        await viewModel.LoginAsync();
+        await viewModel.SignInAsync(createAccount: false);
 
         Assert.Equal(message, viewModel.ErrorText);
-        Assert.Equal("secret", viewModel.PasswordInput);
+        Assert.Null(viewModel.PendingLink);
+        Assert.Null(fakeClient.LastFinishLink);
     }
 
     // CLIENT-034: a blank custom server box means the default server.
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task LoginAsync_PassesNoServerForABlankBox(string input)
+    public async Task SignInAsync_PassesNoServerForABlankBox(string input)
     {
         var fakeClient = new FakeRustInteropClient();
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
             AdvancedExpanded = true,
             ServerAddressInput = input,
         };
 
         Assert.False(viewModel.HasCustomServer);
-        await viewModel.LoginAsync();
+        await viewModel.SignInAsync(createAccount: false);
 
-        Assert.NotNull(fakeClient.LastLogin);
-        Assert.Null(fakeClient.LastServer);
+        Assert.Equal((Environment.MachineName, null), fakeClient.LastStartLink);
+        Assert.Null(fakeClient.LastFinishLink!.Value.Server);
         Assert.Null(viewModel.ErrorText);
         // Nothing custom was used, so the next sign-in starts collapsed.
         Assert.False(viewModel.AdvancedExpanded);
@@ -483,22 +671,20 @@ public sealed class SessionViewModelTests
 
     // CLIENT-034: a custom server is passed on without surrounding whitespace.
     [Fact]
-    public async Task LoginAsync_PassesTheCustomServer()
+    public async Task SignInAsync_PassesTheCustomServer()
     {
         var fakeClient = new FakeRustInteropClient();
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
             AdvancedExpanded = true,
             ServerAddressInput = " virtue.example.org ",
         };
 
-        // The sign-up link hides for a custom server.
         Assert.True(viewModel.HasCustomServer);
-        await viewModel.LoginAsync();
+        await viewModel.SignInAsync(createAccount: false);
 
-        Assert.Equal("virtue.example.org", fakeClient.LastServer);
+        Assert.Equal((Environment.MachineName, "virtue.example.org"), fakeClient.LastStartLink);
+        Assert.Equal("virtue.example.org", fakeClient.LastFinishLink!.Value.Server);
     }
 
     // CLIENT-034: a remembered custom server opens Advanced with the box filled.
@@ -540,8 +726,6 @@ public sealed class SessionViewModelTests
         var fakeClient = new FakeRustInteropClient();
         var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
         {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
             AdvancedExpanded = true,
             ServerAddressInput = "https://virtue.example.org",
         };
@@ -550,9 +734,9 @@ public sealed class SessionViewModelTests
 
         Assert.Equal(string.Empty, viewModel.ServerAddressInput);
         Assert.False(viewModel.HasCustomServer);
-        await viewModel.LoginAsync();
-        Assert.NotNull(fakeClient.LastLogin);
-        Assert.Null(fakeClient.LastServer);
+        await viewModel.SignInAsync(createAccount: false);
+        Assert.Equal((Environment.MachineName, null), fakeClient.LastStartLink);
+        Assert.Null(fakeClient.LastFinishLink!.Value.Server);
     }
 
     // CLIENT-034: web app links follow the self-hosted server's web app.
@@ -850,40 +1034,6 @@ public sealed class SessionViewModelTests
         Assert.Equal("Build unknown", viewModel.BuildLabelText);
     }
 
-    // CLIENT-027: the email field keeps what the user typed while signed out.
-    [Fact]
-    public async Task RefreshAsync_PreservesUserEditedEmailWhenSignedOut()
-    {
-        var fakeClient = new FakeRustInteropClient
-        {
-            SessionStatus = new SessionStatusPayload(false, null, "server@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("signed_out", false, 0, null, null),
-        };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
-        viewModel.EmailInput = "typed@example.com";
-
-        await viewModel.RefreshAsync();
-
-        Assert.Equal("typed@example.com", viewModel.EmailInput);
-    }
-
-    // CLIENT-027: the email field follows the account while signed in.
-    [Fact]
-    public async Task RefreshAsync_OverwritesEmailInputWhenSignedIn()
-    {
-        var fakeClient = new FakeRustInteropClient
-        {
-            SessionStatus = new SessionStatusPayload(true, "device-1", "server@example.com", "build-123"),
-            MonitorStatus = new MonitorStatusPayload("running", true, 0, null, null),
-        };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234");
-        viewModel.EmailInput = "typed@example.com";
-
-        await viewModel.RefreshAsync();
-
-        Assert.Equal("server@example.com", viewModel.EmailInput);
-    }
-
     // CLIENT-016: a report is sent with its message, contact email and log choice.
     [Fact]
     public async Task SubmitBugReportAsync_ReturnsTrueAndForwardsFieldsOnSuccess()
@@ -1106,12 +1256,8 @@ public sealed class SessionViewModelTests
             SessionStatus = new SessionStatusPayload(true, "device-1", "user@example.com", "build-123"),
             MonitorStatus = new MonitorStatusPayload("running", true, 0, null, null),
         };
-        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234")
-        {
-            EmailInput = "user@example.com",
-            PasswordInput = "secret",
-        };
-        await viewModel.LoginAsync();
+        var viewModel = new SessionViewModel(fakeClient, "0.0.5.1234", NoDelay);
+        await viewModel.SignInAsync(createAccount: false);
         Assert.True(viewModel.LoggedIn);
 
         fakeClient.SessionStatus = fakeClient.SessionStatus with { LoggedIn = false };
@@ -1183,15 +1329,35 @@ public sealed class SessionViewModelTests
     /// <summary>A delay that doesn't really wait, for tests that don't look at it.</summary>
     private static Task NoDelay(TimeSpan _) => Task.CompletedTask;
 
+    private static CoreErrorException Pending() => new("link_pending", "Not approved yet.", null);
+
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        for (var i = 0; i < 500 && !done(); i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.True(done());
+    }
+
     private sealed class FakeRustInteropClient : IRustInteropClient
     {
         public SessionStatusPayload SessionStatus { get; set; } = new(false, null, null, "build-unknown");
 
         public MonitorStatusPayload MonitorStatus { get; set; } = new("stopped", false, 0, null, null);
 
-        public (string Email, string Password, string? DeviceName)? LastLogin { get; private set; }
+        public static readonly DeviceLinkPayload Link = new(
+            "dlt_0123",
+            "WDJB-MJHT",
+            "https://app.example.org/link?code=WDJB-MJHT",
+            "https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT",
+            "https://app.example.org/link",
+            1765000006000,
+            3);
 
-        public string? LastServer { get; private set; }
+        public (string DeviceName, string? Server)? LastStartLink { get; private set; }
+
+        public (string DeviceCode, string DeviceName, string? Server)? LastFinishLink { get; private set; }
 
         public bool StartMonitoringCalled { get; private set; }
 
@@ -1243,18 +1409,33 @@ public sealed class SessionViewModelTests
 
         public MonitorStatusPayload GetMonitorStatus() => MonitorStatus;
 
-        public Exception? LoginError { get; set; }
+        public Exception? StartLinkError { get; set; }
 
-        public void Login(string email, string password, string? deviceName = null, string? server = null)
+        /// <summary>What each <see cref="FinishLink"/> throws, in order, before one succeeds.</summary>
+        public Queue<Exception> FinishErrors { get; set; } = new();
+
+        /// <summary>Runs inside a call, to hold it up.</summary>
+        public Action? BeforeStartLink { get; set; }
+
+        public Action? BeforeFinishLink { get; set; }
+
+        public DeviceLinkPayload StartLink(string deviceName, string? server = null)
         {
-            LastLogin = (email, password, deviceName);
-            LastServer = server;
-            if (LoginError is not null)
+            BeforeStartLink?.Invoke();
+            LastStartLink = (deviceName, server);
+            return StartLinkError is null ? Link : throw StartLinkError;
+        }
+
+        public void FinishLink(string deviceCode, string deviceName, string? server = null)
+        {
+            LastFinishLink = (deviceCode, deviceName, server);
+            BeforeFinishLink?.Invoke();
+            if (FinishErrors.TryDequeue(out var error))
             {
-                throw LoginError;
+                throw error;
             }
 
-            SessionStatus = SessionStatus with { LoggedIn = true, Email = email };
+            SessionStatus = SessionStatus with { LoggedIn = true, Email = "user@example.com" };
             MonitorStatus = MonitorStatus with { State = "running", LoggedIn = true, LastError = null };
         }
 

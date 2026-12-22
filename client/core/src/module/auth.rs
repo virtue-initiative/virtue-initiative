@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::ApiTransport;
+use crate::api::{ApiTransport, DeviceLink, SignIn};
 use crate::daemon::DaemonState;
 use crate::error::CoreResult;
 use crate::module::screenshot;
@@ -44,7 +44,36 @@ pub fn write_remembered_device(state_path: &Path, device: &RememberedDevice) {
     }
 }
 
-/// Logs in. The new device is registered first, so that a failed login
+/// The name a device registers with: the one the user chose, or the
+/// platform's default when that is absent or blank (CORE-008).
+pub fn resolve_name<'a>(default: &'a str, chosen: Option<&'a str>) -> &'a str {
+    chosen
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(default)
+}
+
+/// Asks for a link that signs this device in once the user approves it in a
+/// browser (CORE-036). Changes no state: the app keeps the link's
+/// `device_code` and logs in with it.
+pub fn start_link<A: ApiTransport + ?Sized>(
+    api: &A,
+    device_name: &str,
+    platform_name: &str,
+    device_name_override: Option<&str>,
+    server: Option<&str>,
+) -> CoreResult<DeviceLink> {
+    let server = server
+        .map(|address| api.resolve_server(address))
+        .transpose()?;
+    api.start_device_link(
+        server.as_ref().map(|s| s.api_base_url.as_str()),
+        resolve_name(device_name, device_name_override),
+        platform_name,
+    )
+}
+
+/// Logs in, with a password (CORE-008) or an approved link (CORE-036). The new device is registered first, so that a failed login
 /// changes nothing (CORE-008). Then tries once to deliver the pending batch
 /// and logs out of any existing session (a login while another session is
 /// still active would otherwise leave the old device row active on the server
@@ -56,19 +85,14 @@ pub fn login<A: ApiTransport>(
     api: &A,
     device_name: &str,
     platform_name: &str,
-    email: &str,
-    password: &str,
+    sign_in: &SignIn,
     device_name_override: Option<&str>,
     server: Option<&str>,
     app_transaction_id: Option<&str>,
     remembered: Option<&RememberedDevice>,
     now_ms: i64,
 ) -> CoreResult<String> {
-    let resolved_name = device_name_override
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .unwrap_or(device_name);
-
+    let resolved_name = resolve_name(device_name, device_name_override);
     let typed_server = server.map(|address| address.trim().to_string());
     // CORE-028: a chosen server is checked before anything is sent to it.
     let server = server
@@ -81,8 +105,7 @@ pub fn login<A: ApiTransport>(
         .map(|r| r.device_id.as_str());
     let mut registered = api.register_device(
         api_base_url,
-        email,
-        password,
+        sign_in,
         resolved_name,
         platform_name,
         app_transaction_id,
@@ -97,7 +120,10 @@ pub fn login<A: ApiTransport>(
     state.auth.device_credentials = Some(registered.credentials.clone());
     // Kept so every platform's status page can name the signed-in
     // account without stashing the email separately (CORE-010).
-    state.auth.account_email = Some(email.trim().to_string());
+    state.auth.account_email = match sign_in {
+        SignIn::Password { email, .. } => Some(email.trim().to_string()),
+        SignIn::Link { .. } => registered.email,
+    };
     state.auth.remembered_server = typed_server;
     state.upload.post_login_proof_batches_remaining = POST_LOGIN_PROOF_BATCH_COUNT;
     state.upload.device_credentials = Some(registered.credentials);
@@ -132,9 +158,25 @@ mod tests {
     use super::*;
     use crate::testing::MockApiClient;
 
+    fn password(email: &str) -> SignIn {
+        SignIn::Password {
+            email: email.into(),
+            password: "secret".into(),
+        }
+    }
+
     fn login_as(state: &mut DaemonState, api: &MockApiClient, email: &str) -> CoreResult<String> {
         login(
-            state, api, "d", "p", email, "secret", None, None, None, None, 1_000,
+            state,
+            api,
+            "d",
+            "p",
+            &password(email),
+            None,
+            None,
+            None,
+            None,
+            1_000,
         )
     }
 
@@ -182,8 +224,7 @@ mod tests {
             &api,
             "test-device",
             "p",
-            "alice@example.org",
-            "secret",
+            &password("alice@example.org"),
             Some("  My Laptop  "),
             None,
             None,
@@ -203,8 +244,7 @@ mod tests {
             &api,
             "d",
             "p",
-            "alice@example.org",
-            "secret",
+            &password("alice@example.org"),
             None,
             None,
             Some("2000000123456789"),
@@ -269,8 +309,7 @@ mod tests {
             &api,
             "d",
             "p",
-            "alice@example.org",
-            "secret",
+            &password("alice@example.org"),
             None,
             Some("virtue.example.org"),
             None,
@@ -313,8 +352,7 @@ mod tests {
             &api,
             "d",
             "p",
-            "bob@example.org",
-            "secret",
+            &password("bob@example.org"),
             None,
             Some("nowhere.example.org"),
             None,
@@ -344,8 +382,7 @@ mod tests {
             &api,
             "d",
             "p",
-            "alice@example.org",
-            "secret",
+            &password("alice@example.org"),
             None,
             Some("https://virtue.example.org"),
             None,

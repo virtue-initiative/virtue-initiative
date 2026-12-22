@@ -1,5 +1,6 @@
 import {
   deleteExpiredBatchesForUsers,
+  deleteExpiredDeviceLinksChunk,
   deleteExpiredDeviceSessionsChunk,
   deleteExpiredEmailTokensChunk,
   deleteExpiredLockedPasswordsChunk,
@@ -66,6 +67,10 @@ export function pruneExpiredUserSessions(env: Env, now = Date.now()) {
 
 export function pruneExpiredDeviceSessions(env: Env, now = Date.now()) {
   return drain(() => deleteExpiredDeviceSessionsChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
+}
+
+export function pruneExpiredDeviceLinks(env: Env, now = Date.now()) {
+  return drain(() => deleteExpiredDeviceLinksChunk(env.DB, now, PRUNE_CHUNK_LIMIT));
 }
 
 export function pruneExpiredLockedPasswords(env: Env, now = Date.now()) {

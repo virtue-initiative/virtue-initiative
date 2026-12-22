@@ -1,22 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import {
-  api,
-  describeError,
-  finishSignup,
-  login,
-  requestSignup,
-  useSetAPIClient,
-} from '../../utils/api';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { api, describeError, errorCode, login, signUp, useSetAPIClient } from '../../utils/api';
 import { newAccountMaterial } from '../../utils/api/session';
+import { approveDeviceLink, deviceCodeInPath, inviteTokenInPath } from '../../utils/device-link';
 import './style.css';
 import {
   Alert,
   Button,
   Card,
   Checkbox,
-  Dialog,
-  DialogActions,
-  DialogHeader,
   Field,
   Input,
   SegmentedControl,
@@ -45,11 +36,24 @@ function navigate(path: string, replace = false) {
  * `/\`, and no control characters (browsers strip them, which could turn `/\t/x` into `//x`).
  * Anything else is dropped, which sends the user to `/`.
  */
-function sameSitePath(to: string | null): string {
+export function sameSitePath(to: string | null): string {
   if (!to || !to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) return '';
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(to)) return '';
   return to;
+}
+
+/**
+ * WEB-030: the account was just made to sign in this device, so it is approved without asking
+ * again. A failure is left to the page the user goes to next, which looks the link up itself.
+ */
+async function signInDevice(code: string): Promise<void> {
+  try {
+    const { name } = await api.getDeviceLink(code);
+    await approveDeviceLink(code, name);
+  } catch (err) {
+    console.warn('[signup] could not approve the device link', err);
+  }
 }
 
 export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' }) {
@@ -84,18 +88,17 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       : mode === 'signup' && signupToken
         ? 'finish-signup'
         : mode;
-  // Gated on the finish step rather than the request step: this is where the
-  // account is actually created, and the emailed link may be opened on a
-  // different device than the one that requested it.
-  const requiresTermsAcceptance = authMode === 'finish-signup';
+  const isSignup = authMode === 'signup' || authMode === 'finish-signup';
+  const deviceCode = authMode === 'signup' ? deviceCodeInPath(toParam) : null;
   // The two flows where the user picks a password. Login only checks an
   // existing one, so the policy must not apply there.
-  const isNewPassword = authMode === 'finish-signup' || authMode === 'reset';
+  const isNewPassword = isSignup || authMode === 'reset';
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [accountExists, setAccountExists] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [resetTokenValid, setResetTokenValid] = useState(!resetToken);
@@ -103,12 +106,10 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   // Opt-in only: starts unchecked and never gates the submit button.
   const [newsletterOptIn, setNewsletterOptIn] = useState(false);
-  const [signupVerificationEmail, setSignupVerificationEmail] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
-  // Bumped after each signup request to remount the widget, since a token works only once.
+  // Bumped after each signup attempt to remount the widget, since a token works only once.
   const [turnstileKey, setTurnstileKey] = useState(0);
   const pwnedCount = usePwnedPasswordCount(password, isNewPassword);
-  const signupVerificationDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (!resetToken || authMode !== 'reset') return;
@@ -147,11 +148,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
   async function handleSubmit(e: Event) {
     e.preventDefault();
     setError(null);
+    setAccountExists(false);
     setStatus(null);
     setLoading(true);
 
     try {
-      if (requiresTermsAcceptance && !acceptedTerms) {
+      if (isSignup && !acceptedTerms) {
         throw new Error('Please accept the Terms of Use and Privacy Policy to continue.');
       }
 
@@ -159,17 +161,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         const client = await login(email, password);
         navigate(toParam || '/', true);
         setClient(client);
-      } else if (authMode === 'signup') {
-        await requestSignup(email, toParam || undefined, turnstileToken);
-        setStatus(null);
-        setSignupVerificationEmail(email);
-        signupVerificationDialogRef.current?.showModal();
-        setPassword('');
-        setConfirm('');
-      } else if (authMode === 'finish-signup') {
-        if (!signupToken) {
-          throw new Error('Signup token is missing');
-        }
+      } else if (isSignup) {
         if (!signupTokenValid) {
           throw new Error('Signup token is invalid or expired');
         }
@@ -180,17 +172,23 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         if (lengthError) {
           throw new Error(lengthError);
         }
-        const client = await finishSignup(
-          signupToken,
-          name.trim() || undefined,
+        const inviteToken = inviteTokenInPath(toParam);
+        const client = await signUp(
+          signupToken
+            ? { verification_token: signupToken }
+            : {
+                email: email.trim(),
+                ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+                ...(inviteToken ? { partner_invite_token: inviteToken } : {}),
+              },
           password,
-          newsletterOptIn,
+          { name: name.trim() || undefined, newsletterOptIn },
         );
-        setClient(client);
-        setName('');
-        setPassword('');
-        setConfirm('');
+        if (deviceCode) {
+          await signInDevice(deviceCode);
+        }
         navigate(toParam || '/', true);
+        setClient(client);
       } else if (authMode === 'forgot') {
         await api.requestPasswordReset(email);
         setStatus('If that email exists, a reset link has been sent.');
@@ -226,6 +224,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       }
     } catch (err: unknown) {
       setError(describeError(err, 'Something went wrong'));
+      setAccountExists(errorCode(err) === 'account_exists');
     } finally {
       setLoading(false);
       if (authMode === 'signup') {
@@ -291,6 +290,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             Welcome! Finish creating your account by choosing a password.
           </p>
         )}
+        {deviceCode && (
+          <p class="hint-text auth-flow-hint">Creating your account also signs in your device.</p>
+        )}
 
         <form class="auth-form" method="post" onSubmit={handleSubmit}>
           <Field label="Email" id="email">
@@ -308,7 +310,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             />
           </Field>
 
-          {authMode === 'finish-signup' && (
+          {isSignup && (
             <Field label="Name" id="name">
               <Input
                 id="name"
@@ -322,14 +324,10 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </Field>
           )}
 
-          {authMode !== 'forgot' && authMode !== 'signup' && (
+          {authMode !== 'forgot' && (
             <PasswordField
               label={
-                authMode === 'reset'
-                  ? 'New password'
-                  : authMode === 'finish-signup'
-                    ? 'Choose a password'
-                    : 'Password'
+                authMode === 'reset' ? 'New password' : isSignup ? 'Choose a password' : 'Password'
               }
               id="password"
               name="password"
@@ -361,7 +359,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
           <PwnedPasswordWarning count={pwnedCount} class="auth-flow-hint" linkClass="auth-link" />
 
-          {(authMode === 'reset' || authMode === 'finish-signup') && (
+          {isNewPassword && (
             <PasswordField
               label="Confirm password"
               id="password-confirm"
@@ -378,14 +376,14 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             />
           )}
 
-          {requiresTermsAcceptance && (
+          {isSignup && (
             <div class="auth-terms">
               <Checkbox
                 id="accept-terms"
                 name="accept-terms"
                 checked={acceptedTerms}
                 onChange={(e) => setAcceptedTerms((e.target as HTMLInputElement).checked)}
-                disabled={authMode === 'finish-signup' && !signupTokenValid}
+                disabled={!signupTokenValid}
               />
               <label class="hint-text auth-terms-label" for="accept-terms">
                 I have read and agree to the{' '}
@@ -406,7 +404,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </div>
           )}
 
-          {authMode === 'finish-signup' && (
+          {isSignup && (
             <div class="auth-terms">
               <Checkbox
                 id="newsletter-opt-in"
@@ -422,7 +420,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </div>
           )}
 
-          {(authMode === 'signup' || authMode === 'finish-signup') && (
+          {isSignup && (
             <p class="hint-text">
               During sign-up, Virtue creates an end-to-end encryption key for your account. It
               protects your uploaded logs, screenshots, and blocks so only you and partners you
@@ -433,7 +431,24 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           {authMode === 'signup' && <Turnstile key={turnstileKey} onToken={setTurnstileToken} />}
 
           {status && <Alert variant="success">{status}</Alert>}
-          {error && <Alert variant="error">{error}</Alert>}
+          {error && (
+            <Alert variant="error">
+              {error}
+              {accountExists && (
+                <>
+                  {' '}
+                  <a class="auth-link" href={loginUrl}>
+                    Log in
+                  </a>{' '}
+                  or{' '}
+                  <a class="auth-link" href={forgotUrl}>
+                    reset your password
+                  </a>
+                  .
+                </>
+              )}
+            </Alert>
+          )}
 
           <Button
             variant="primary"
@@ -441,7 +456,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             class="auth-submit"
             disabled={
               loading ||
-              (requiresTermsAcceptance && !acceptedTerms) ||
+              (isSignup && !acceptedTerms) ||
               (authMode === 'signup' && TURNSTILE_SITE_KEY !== '' && !turnstileToken)
             }
           >
@@ -449,13 +464,11 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               ? 'Please wait…'
               : authMode === 'login'
                 ? 'Log in'
-                : authMode === 'signup'
-                  ? 'Send verification email'
-                  : authMode === 'finish-signup'
-                    ? 'Create account'
-                    : authMode === 'forgot'
-                      ? 'Send reset link'
-                      : 'Reset password'}
+                : isSignup
+                  ? 'Create account'
+                  : authMode === 'forgot'
+                    ? 'Send reset link'
+                    : 'Reset password'}
           </Button>
         </form>
 
@@ -471,24 +484,6 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             </a>
           )}
         </div>
-
-        <Dialog dialogRef={signupVerificationDialogRef}>
-          <DialogHeader>Check your email</DialogHeader>
-          <p class="invite-desc">
-            We sent a verification link to{' '}
-            <strong>{signupVerificationEmail || 'your email'}</strong>. Open the link from your
-            email to finish setting up your account.
-          </p>
-          <DialogActions>
-            <Button
-              variant="primary"
-              type="button"
-              onClick={() => signupVerificationDialogRef.current?.close()}
-            >
-              Got it
-            </Button>
-          </DialogActions>
-        </Dialog>
       </Card>
     </div>
   );

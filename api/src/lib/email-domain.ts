@@ -26,7 +26,6 @@ export const emailKinds = [
   'dns_filter_check_changed',
   'daily_digest',
   'weekly_digest',
-  'account_exists_notice',
   'email_in_use_notice',
   'bug_report',
   'bug_report_confirmation',
@@ -35,6 +34,9 @@ export const emailKinds = [
 
 export type EmailKind = (typeof emailKinds)[number];
 
+// API-020: an email change.
 export const EMAIL_VERIFICATION_TTL_MS = 1000 * 60 * 60 * 24;
+// API-078: a new account's address, which nothing waits for.
+export const EMAIL_CONFIRMATION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 export const PASSWORD_RESET_TTL_MS = 1000 * 60 * 60;
 export const PARTNER_INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 7;

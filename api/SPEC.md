@@ -11,7 +11,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
 - `UUID`: UUIDv4 string
 - `DateTime`: millisecond Unix timestamp
 - `Base64`: base64-encoded binary
-- `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate`.
+- `RefreshToken`: opaque web-session string, prefixed by purpose (e.g. `wst_...`). Set as the HTTPOnly `refresh_token` cookie by `POST /login`, `POST /signup`, and `POST /email-verification/validate` for an email change.
 - `HashServerToken`: an opaque placeholder string that carries no authority. The hash server is gone (API-076), so the server MUST return the fixed string `unused` wherever a `HashServerToken` appears. Clients before version 0.1.11 require the field to be a non-empty string and send it back to `POST /hash` (API-076), which ignores it.
 - `DeviceRefreshToken`: opaque string returned by `POST /d/device`
 
@@ -37,6 +37,7 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "email": "user@example.com",
   "email_verified": true,
   "email_bounced_at": DateTime | null,
+  "created_at": DateTime,
   "settings": {
     "email_frequency": "none" | "alerts-only" | "daily" | "weekly",
     "timezone": "America/New_York"
@@ -50,6 +51,8 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   "feature_flags": ["flag_key", ...]
 }
 ```
+
+`email_verified` says whether the user has confirmed their email (see API-077). `created_at` is when the account was created.
 
 `feature_flags` lists the keys of the flags enabled for this user (see API-061).
 
@@ -124,10 +127,13 @@ This spec defines the main API server for Virtue Initiative. It handles users, d
   ],
   "hash_base_url": "https://...",
   "hash_token": HashServerToken, // always "unused" (API-076)
+  "owner_email_verified": true | false,
   "feature_flags": ["flag_key", ...],
   "announcement": DeviceAnnouncement | null
 }
 ```
+
+`owner_email_verified` says whether the device's owner has confirmed their email (see API-077), so the device can remind them.
 
 `xwing_pub_key` is present when that user has an X-Wing key (BATCH-005). `pub_key` MUST be the X25519 key either way.
 
@@ -287,35 +293,21 @@ The same payload MUST also be served at `/api`.
 
 ## API-008 Users and authentication
 
-### API-009 `POST /signup-request`
+### API-077 Confirming an email
 
-The client MUST provide this shape.
+An account is created before its email is confirmed, and confirming MUST NOT be required for anything: an unconfirmed account can sign in, add devices, invite partners and read logs. The server MUST mark an account's email as confirmed (`email_verified`) when:
 
-```js
-{
-  "email": "user@example.com",
-  "partner_invite_token": "opaque-string" | undefined,
-  "turnstile_token": "opaque-string"
-}
-```
+- its owner follows the link in a confirmation email while signed in to that account (API-017);
+- it signs up with, or accepts, a partner invite that was emailed to the same address (API-010, API-025);
+- it follows the link in an email change (API-017) or a password reset (API-014).
 
-The server MUST verify `turnstile_token` with Cloudflare Turnstile before anything else. If it is missing or does not verify, or the server has no Turnstile secret configured, the server MUST NOT send any email and MUST respond **HTTP 403** with this shape.
+Until then, nobody has shown that the account's owner reads mail at that address, so it may be a typo or someone else's address. The server therefore:
 
-```js
-{ "error": "...", "code": "turnstile_failed" }
-```
+- MUST NOT send the account any email except a confirmation email and a password reset. Mail that does not come from the account, namely a partner invite, a newsletter confirmation (API-058) and the reply to a bug report (API-042), is not affected;
+- MUST say in a partner invite (API-023) from an unconfirmed account that its email has not been confirmed;
+- MUST NOT let an unconfirmed account cause more than 10 emails in any 24 hours, counting confirmation emails (the one sent at signup included), email changes (API-020) and partner invites together, whether or not the account withdrew the invite since. A request that would send another MUST change nothing and get **HTTP 429** with `code` `email_limit_reached`.
 
-If a user at that email does not exist, the server MUST send a signup link to that email.
-
-If a user at that email already exists, the server MUST send a notification to that email saying that their account already exists.
-
-In BOTH cases, the server MUST respond **HTTP 204**.
-
-If the email has a permanent bounce (see API-056), the server MUST NOT send either email. It MUST respond **HTTP 422** with this shape, whether or not a user exists at that email.
-
-```js
-{ "error": "...", "code": "email_bounced" }
-```
+An unconfirmed account MUST NOT expire, since that would delete the logs of someone who only missed an email.
 
 ### API-010 `POST /signup`
 
@@ -323,7 +315,9 @@ The client MUST provide this request shape.
 
 ```js
 {
-  "verification_token": "opaque-string",
+  "email": "user@example.com",
+  "turnstile_token": "opaque-string",
+  "partner_invite_token": "opaque-string" | undefined,
   "password_auth": Base64,
   "password_salt": Base64,
   "pub_key": Base64,
@@ -337,13 +331,23 @@ The client MUST provide this request shape.
 }
 ```
 
+A `verification_token` from a signup link emailed by an earlier version MAY be sent in place of `email` and `turnstile_token`. The account then gets the email that link was sent to, already confirmed. The server SHOULD reject an invalid `verification_token` with **HTTP 400**. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
+
+Otherwise the server MUST check these in order, and create nothing if one fails:
+
+1. It MUST verify `turnstile_token` with Cloudflare Turnstile. If it is missing or does not verify, or the server has no Turnstile secret configured, the server MUST respond **HTTP 403** with `code` `turnstile_failed`.
+2. If the email has a permanent bounce (see API-056), it MUST respond **HTTP 422** with `code` `email_bounced`, whether or not a user exists at that email.
+3. If a user at that email already exists, it MUST respond **HTTP 409** with `code` `account_exists`. This tells whoever asks that the address has an account. Turnstile keeps that from being done in bulk.
+
+The server MUST compare and store `email` trimmed and lowercased.
+
 The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST respond **HTTP 400** to a request without either X-Wing field.
 
 The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid. It MUST respond **HTTP 400** to a public key that a device cannot seal a batch key to (BATCH-005), and change nothing: an X25519 key of small order, or an X-Wing key with an ML-KEM-768 coefficient that is not below 3329. It MUST also refuse an X-Wing key whose X25519 part is of small order, which a device would accept but which gets no protection from X25519.
 
-If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account, already confirmed, because the signup verified the address. An existing unconfirmed row for the email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
+The account's email MUST start unconfirmed (API-077), and the server MUST send it a confirmation email (API-078), unless `partner_invite_token` names a pending invite that was emailed to the same address, which confirms it. Any other `partner_invite_token` MUST be ignored. A failure to send the email MUST NOT fail the signup.
 
-The server SHOULD reject an invalid `verification_token` with **HTTP 400**. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session. Note: A `verification_token` becomes invalid as soon as any account with that email is created.
+If `newsletter_opt_in` is `true`, the server SHOULD add the account's email to the newsletter list (see API-058) after creating the account. The row MUST be confirmed at once for an email that starts confirmed, and otherwise when the account's email is confirmed (API-017). An existing unconfirmed row for a confirmed email SHOULD become confirmed. The server MUST NOT add the email when `newsletter_opt_in` is absent or `false`, and MUST NOT resubscribe an address that has previously unsubscribed. A failure to add the email MUST NOT fail the signup.
 
 The server MUST return a `refresh_token` cookie containing the refresh token.
 
@@ -356,13 +360,15 @@ The server MUST create an account for the user, with `settings.email_frequency` 
   "user": {
     "id": UUID,
     "email": "user@example.com",
-    "email_verified": true,
+    "email_verified": true | false,
     "name": "Name" | undefined
   }
 }
 ```
 
 ### API-011 `POST /signup/validate`
+
+This serves only signup links emailed by an earlier version (API-010).
 
 The client MUST send a signup verification token.
 
@@ -393,6 +399,8 @@ The client MUST send the email to request a password reset:
 ```
 
 If the account exists, the server SHOULD send a password reset email. It MUST NOT send any email to an address with no account, because this endpoint has no Turnstile check and could otherwise be used to send mail to anyone.
+
+The reset email MUST also be sent to an account whose email is not confirmed (API-077).
 
 The server SHOULD always respond with **HTTP 204**. It MUST look up the account and send the email only after responding, so that neither the response nor its timing reveals whether the account exists, and a failure to send MUST NOT change the response. It MUST NOT issue the token if the account's email changed after the lookup, since the link would go to the old address (API-017).
 
@@ -441,7 +449,9 @@ The server SHOULD validate the `password_auth`, `password_salt`, `pub_key` and `
 
 The server MUST respond **HTTP 400** if the token is invalid or not found. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST update the user with the new information and return **HTTP 204**. In the same step it MUST end every web session of the user and invalidate every outstanding `password_reset` and `email_change` token, so that nothing begun with the old password outlives the reset. It MUST NOT remove the account's devices or partnerships, or end its device sessions.
+The server MUST update the user with the new information, mark the email as confirmed, since the link was sent to it, and return **HTTP 204**.
+
+In the same step as the new password, a reset MUST end every web session of the account and invalidate every outstanding `password_reset` and `email_change` token, so that nothing begun with the old password outlives it. Whoever holds a session may not be the person who reads mail at its address: someone else can have made the account before its email was confirmed (API-077). A reset MUST NOT remove the account's devices or partnerships, or end its device sessions, whether or not the email was confirmed before it.
 
 Because the client cannot recover the old private keys without the old password, a reset replaces the user's key pairs, and the user loses the ability to decrypt batches wrapped for the old public keys. A client SHOULD warn the user of this before finalizing and SHOULD point a user who still knows their password to `POST /user/password` (see API-050) instead.
 
@@ -488,17 +498,7 @@ The client MUST send this request shape
 
 The server MUST check if the user exists and then check the `password_auth` against the database and return **HTTP 401** if it doesn't match.
 
-If the email has been marked as unverified, the server SHOULD send a verification email and return `403` with
-
-```
-  { "error": "Please verify your email before logging in. A verification email has been sent." }
-```
-
-If that verification email was not sent because the email has a permanent bounce (see API-056), the server MUST instead return `403` with
-
-```js
-{ "error": "...", "code": "email_bounced" }
-```
+The server MUST NOT refuse a login because the email is not confirmed (API-077).
 
 If it matches, the server MUST send **HTTP 204** and set the `refresh_token` cookie. It MUST NOT create the session if the password was changed or reset while the login ran.
 
@@ -518,7 +518,9 @@ The client MUST provide a email token in the body.
 
 The server MUST return **HTTP 400** on an unknown or expired token. It MUST NOT use **HTTP 401** for this, since clients treat a 401 as an expired session.
 
-The server MUST mark the email as verified and, if it is a email change request, change the email. In the same step as an email change, the server MUST invalidate every outstanding `password_reset` and `email_change` token of the user, since a reset link went to the old address.
+For an `email_verification` token, the client MUST also be signed in, with a **Web Token**, to the account the token belongs to. If it is not, the server MUST respond **HTTP 403** with `code` `sign_in_to_confirm`, change nothing and leave the token valid. Otherwise someone could sign up with another person's address, and that person's click would confirm it for them. The server MUST NOT open a session for this token, and MUST NOT confirm an address the account no longer has.
+
+The server MUST mark the email as verified and, if it is a email change request, change the email. In the same step as an email change, the server MUST invalidate every outstanding `password_reset` and `email_change` token of the user, since a reset link went to the old address. An `email_change` token needs no session.
 
 The server MUST respond with **HTTP 200**:
 
@@ -528,6 +530,16 @@ The server MUST respond with **HTTP 200**:
   "purpose": "email_change" | "email_verification"
 }
 ```
+
+### API-078 `POST /email-verification/send`
+
+The client MUST authenticate with a **Web Token**.
+
+The server MUST send the user a confirmation email with a new `email_verification` token, linking to `/verify-email` (WEB-033) and saying that someone signed up with this address and that the mail can be ignored if it was not the reader. It MUST NOT contain the account's name, since whoever signed up chose that text and may have typed a stranger's address. The token MUST last 7 days. Sending one MUST invalidate the account's earlier ones, and of two sent at once exactly one MUST stay valid.
+
+The server MUST rate limit this endpoint by client IP, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The daily limit of API-077 applies too.
+
+The server MUST respond **HTTP 204**, including when the email is already confirmed, in which case it MUST send nothing. If the email was not sent because the address has a permanent bounce (see API-056), it MUST respond **HTTP 422** with `code` `email_bounced`.
 
 ### API-018 `POST /logout`
 
@@ -578,7 +590,7 @@ A request whose `email` differs from the current one MUST carry `current_passwor
 
 When it accepts such a request, the server SHOULD email the current address that a change was asked for, if that address is confirmed. It MUST do so before it emails the new address, so that a client that hangs up cannot get the link without the warning. The email names the new address and says how to stop the change. The server MUST send it whether or not the new address is in use, so that it does not tell the requester which. A failure to send it MUST NOT fail the request.
 
-The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email.
+The server SHOULD NOT change the email, instead it should send an `email_change` token to the new email address. If the email address is being used by an existing account, it MUST return the same response, but send a "Email already in use." email to the new email. For an unconfirmed account the daily limit of API-077 applies to both.
 
 The server SHOULD always update all the other fields in the database.
 
@@ -650,11 +662,11 @@ The client MUST authenticate with a **Web Token** and send
 }
 ```
 
-The server SHOULD send a partner request email to the provided email address.
+The server SHOULD send a partner request email to the provided email address. If the user's own email is not confirmed, the invite MUST say so, and the daily limit of API-077 applies.
 
 The server MUST compare and store `email` trimmed and lowercased. If it is the user's own email, the server MUST respond **HTTP 400**.
 
-If `replace_id` is provided, it MUST name a partnership the user owns that has not been accepted, otherwise the server MUST respond **HTTP 404**. The server MUST delete that partnership and its invite token before creating the new one. This is how a failed invite is resent.
+If `replace_id` is provided, it MUST name a partnership the user owns that has not been accepted, otherwise the server MUST respond **HTTP 404**. The server MUST delete that partnership and end its invite token before creating the new one. This is how a failed invite is resent.
 
 The server SHOULD then respond **HTTP 200**
 
@@ -704,6 +716,8 @@ The client MUST be authenticated with a **Web Token** and send
 ```
 
 The server MUST respond **HTTP 409** if the caller is the one who sent the invite.
+
+If the caller's email is not confirmed and is the address the invite was sent to, the server MUST mark it as confirmed, because the token reached that address.
 
 The server MUST finalize the partnership and return **HTTP 200**:
 
@@ -864,6 +878,43 @@ The server SHOULD delete the device with the stored batches and email the owner 
 
 On success, the server SHOULD return `204 No Content`.
 
+### API-079 Device links
+
+A device signs in without a password by way of a **device link**. The device asks for one (API-080) and shows the user its `user_code` or opens its page, the user approves it in a browser signed in to their account (API-081, API-082), and the device then registers with its `device_code` (API-035).
+
+- `device_code` is a secret opaque string that only the device holds. The server MUST store only its hash.
+- `user_code` is what a person can type. It MUST be 8 letters drawn at random from `BCDFGHJKLMNPQRSTVWXZ`, shown as two groups of four joined by a hyphen. The server MUST read it without regard to case, spaces or hyphens.
+- A link MUST expire 30 minutes after it is created, and the server SHOULD delete expired links hourly.
+- A link MUST register at most one device, under the name and platform it was created with, since those are what its approver was shown.
+
+A link gives its approver's account a device, and gives the device nothing but what API-035 returns: a device token and public keys. It MUST NOT give the device access to anything the account can read.
+
+### API-081 `GET /device/link/:user_code`
+
+The client MUST be authenticated with a **Web Token**.
+
+The server MUST rate limit this endpoint and API-082 per account, so that nobody can find a waiting code by guessing, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds.
+
+The server MUST respond **HTTP 404** with `code` `link_not_found` if no unexpired link has that code, or another account has approved it.
+
+Otherwise the server MUST return **HTTP 200** with
+
+```js
+{
+  "name": "My Laptop",
+  "platform": "linux",
+  "approved": true | false
+}
+```
+
+### API-082 `POST /device/link/:user_code/approve`
+
+The client MUST be authenticated with a **Web Token**.
+
+The server MUST respond **HTTP 404** with `code` `link_not_found` in the same cases as API-081.
+
+Otherwise the server MUST tie the link to the caller's account and respond **HTTP 204**. Approving a link again from the same account MUST respond **HTTP 204** and change nothing. Two accounts MUST NOT both be told that they approved one link.
+
 ## API-032 Data
 
 ### API-033 `GET /data`
@@ -891,28 +942,63 @@ The server MUST only return batches where `created_at > since`.
 
 The server MUST rate limit `GET /d/device` and `POST /d/batch` per authenticated device, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded. The limit is 60 requests per 60 seconds, and one device's requests MUST NOT count against another's.
 
+### API-080 `POST /d/link`
+
+Requires no authentication. The client MUST send
+
+```js
+{
+  "name": "My Laptop",
+  "platform": "linux"
+}
+```
+
+The server MUST rate limit this endpoint by client IP, and MUST respond **HTTP 429** with `{ "code": "too_many_requests" }` once the limit is exceeded.
+
+The server MUST create a device link (API-079) and return **HTTP 200** with
+
+```js
+{
+  "device_code": "opaque-string",
+  "user_code": "WDJB-MJHT",
+  "link_url": "https://app.virtueinitiative.org/link?code=WDJB-MJHT",
+  "signup_url": "https://app.virtueinitiative.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT",
+  "enter_url": "https://app.virtueinitiative.org/link",
+  "expires_at": DateTime,
+  "poll_interval_seconds": 3
+}
+```
+
+`link_url` signs the device in with an existing account, `signup_url` does so with a new one, and `enter_url` is where the code can be typed on another device (WEB-076). Each MUST be under this server's web app URL (API-007).
+
 ### API-035 `POST /d/device`
 
 The client MUST send
 
 ```js
 {
-  "email": "user@example.com",
-  "password_auth": Base64,
-  "name": "My Laptop",
-  "platform": "linux",
+  "device_code": "opaque-string", // from API-080
   "app_transaction_id": "..." | undefined,
   "device_id": UUID | undefined // the id this install was given when it last signed in
 }
 ```
 
+The device is registered under the name and platform of its link (API-079). The server MUST ignore a `name` or `platform` sent with a `device_code`.
+
 `app_transaction_id` is the App Store app transaction ID of the app that registers the device. Only an App Store client sends it. The server MUST store it with the device so `RESCIND_CONSENT` can find the device (see API-072).
 
-The server MUST validate the login (see `POST /login`) and create a long lived refresh token. For an unverified account it MUST behave as `POST /login` does, including the verification email and the `email_bounced` response, and MUST NOT register a device. Like `POST /login`, it SHOULD fill in a missing newsletter location.
+The server MUST register the device for the account that approved the link (API-082), and create a long lived refresh token. Until then it MUST NOT register a device, and MUST respond:
 
-If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device still has (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the credential check and the ownership check both pass first, the id is not a secret.
+- **HTTP 409** with `code` `link_pending` while the link is waiting for approval. The client SHOULD ask again after `poll_interval_seconds`.
+- **HTTP 400** with `code` `link_expired` if the code is unknown or expired, or if its device has since signed out (API-037) or been deleted (API-031).
 
-When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+A reply can be lost on its way, so until the link expires the same `device_code` MUST get the same device again, with a new refresh token in place of the earlier one. Asking again MUST NOT create another device or send a second email about its return, but MUST send the one an interrupted request did not get to. A request that is still running when the client asks again MUST NOT revoke the token the later request gets.
+
+Instead of `device_code`, clients before version 0.1.12 send `"email"`, `"password_auth"`, `"name"` and `"platform"`. The server MUST accept these, MUST validate them as `POST /login` does, and MUST respond **HTTP 400** to a request that has neither form. Like `POST /login`, it SHOULD fill in a missing newsletter location either way.
+
+If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device had when the request arrived (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the sign-in and the ownership check both pass first, the id is not a secret.
+
+When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request. The reply MUST NOT wait for the emails, which could delay it past the client's timeout.
 
 It should also return the device settings (see `GET /d/device`)
 
@@ -923,6 +1009,7 @@ On success, it must return **HTTP 200** with
 ```js
 {
   "token": DeviceRefreshToken,
+  "email": "user@example.com", // the account the device was registered for
   "settings": DeviceSettings
 }
 ```
@@ -1077,7 +1164,7 @@ When the server sends an email for an email token, it SHOULD tag the message wit
 
 The server MUST NOT send any email to an address that has a permanent bounce. If that email was for an email token, the server MUST instead set that bounce on the token immediately.
 
-The server SHOULD delete an email's bounces when a `signup`, `email_change` or `email_verification` token for that email is consumed, since that proves the address receives mail.
+The server SHOULD delete an email's bounces when a `signup` or `email_change` token for that email is consumed, or when it is confirmed (API-077), since that proves the address receives mail.
 
 ### API-072 `POST /app-store/notifications`
 
@@ -1138,7 +1225,7 @@ email=user@example.com
 cf-turnstile-response=opaque-string
 ```
 
-The server SHOULD rate limit this endpoint by client IP. It MUST verify `cf-turnstile-response` with Cloudflare Turnstile, as in API-009.
+The server SHOULD rate limit this endpoint by client IP. It MUST verify `cf-turnstile-response` with Cloudflare Turnstile, as in API-010.
 
 If `email` is a valid address and the token verifies, the server MUST add the lowercased email to the newsletter list, unconfirmed, with the request's location. It MUST then email the address a confirmation link to `{LANDING_URL}/newsletter/confirm?token={token}`, which leads to API-059. It MUST send that email through the `newsletter` SES configuration set, so a complaint about it is handled as a newsletter complaint (API-041). It MUST NOT send another confirmation email to the same address within an hour, and MUST NOT send one to an address that is confirmed and not unsubscribed, or that has a permanent bounce (see API-056). Before emailing an unsubscribed row, the server MUST give it a new `token`, so links in emails sent before it unsubscribed stop working. It MUST NOT change an existing row's confirmed or unsubscribed state. In every one of these cases the server MUST respond **HTTP 303** to `{LANDING_URL}/newsletter/check-email`.
 
@@ -1406,4 +1493,4 @@ A failed email and password check MUST use `code` `invalid_credentials`.
 
 An error response MAY carry `details` for developers, whose shape is specific to the endpoint. Clients MUST NOT show `details` to a person. The HTTP status of an error response MUST stay the status that endpoint already specifies.
 
-Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-009), `email_bounced` (API-009, API-016, API-035), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.
+Codes already read by clients MUST keep their names: `invalid_session` (API-003), `device_not_found` (API-036, API-038), `turnstile_failed` (API-010), `email_bounced` (API-010), `link_pending` and `link_expired` (API-035), and `full_scan` inside `details` (API-055). Released clients decide by HTTP status or `code`, not by the text of `error`, except that an `error` string a released client matches on MUST keep its exact value.

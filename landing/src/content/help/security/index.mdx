@@ -8,7 +8,7 @@ order: 5
 
 import SecurityFlow from './security-flow.svg?raw';
 
-Last Updated: 2026-12-05
+Last Updated: 2026-12-19
 
 The following is a document that lays out our security model and the
 cryptography that we use.
@@ -76,13 +76,26 @@ AES-256-GCM(
 
 and upload them to the server.
 
-On login, the browser/device requests the hash parameters and salt from the
+On login, the browser requests the hash parameters and salt from the
 server and then produces `Argon2id(password, salt, params)`. Next it logs in
-using `HKDF-SHA256("auth", Argon2id(...))`. A device only needs public keys, so
-it stops there. The browser also derives `HKDF-SHA256("key", Argon2id(...))`,
+using `HKDF-SHA256("auth", Argon2id(...))`. It also derives `HKDF-SHA256("key", Argon2id(...))`,
 stores that key locally, and uses it to download and decrypt the private keys
 each time the page loads. Anyone with access to your browser profile can read that
 stored key.
+
+### Signing in a device
+
+Since version 0.1.12 the apps do not ask for your password. The device asks the
+server for a short code and opens our website, where you sign in and approve that
+device. The device holds a second, secret code that only it and the server know,
+and uses it to collect its own sign-in once you approve. The server stores only a
+hash of the secret code, and both codes stop working after 30 minutes or once one
+device has signed in. A device only ever gets public keys, so approving one
+does not let it read your logs.
+
+Only approve a device you are signing in yourself. Apps before version 0.1.12
+ask for your email and password, and send the same `HKDF-SHA256("auth", ...)`
+value the browser does.
 
 ### Email addresses
 

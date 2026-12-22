@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use crate::api::{
-    ApiTransport, BugReportRequest, DeviceState, RegisteredDevice, UploadedBatchResponse,
+    ApiTransport, BugReportRequest, DeviceLink, DeviceState, RegisteredDevice, SignIn,
+    UploadedBatchResponse,
 };
 use crate::error::CoreResult;
 use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, DeviceSettings, NotifyPayload};
@@ -30,6 +31,8 @@ pub struct MockApiClient {
 pub struct MockApiState {
     // --- recordings ---
     pub logout_calls: Vec<String>,
+    /// The name and platform of every `start_device_link` call (CORE-036).
+    pub start_device_link_calls: Vec<(String, String)>,
     pub register_device_calls: Vec<RegisterDeviceCall>,
     pub get_device_settings_calls: Vec<String>,
     pub batch_uploads: Vec<BatchCall>,
@@ -47,6 +50,7 @@ pub struct MockApiState {
     // --- canned responses (FIFO per method) ---
     pub resolve_server_responses: VecDeque<CoreResult<ChosenServer>>,
     pub logout_responses: VecDeque<CoreResult<()>>,
+    pub start_device_link_responses: VecDeque<CoreResult<DeviceLink>>,
     pub register_device_responses: VecDeque<CoreResult<RegisteredDevice>>,
     pub get_device_settings_responses: VecDeque<CoreResult<DeviceState>>,
     pub batch_responses: VecDeque<CoreResult<UploadedBatchResponse>>,
@@ -73,8 +77,7 @@ impl MockApiState {
 
 #[derive(Debug, Clone)]
 pub struct RegisterDeviceCall {
-    pub email: String,
-    pub password: String,
+    pub sign_in: SignIn,
     pub name: String,
     pub platform: String,
     pub app_transaction_id: Option<String>,
@@ -110,6 +113,7 @@ impl Default for MockApiState {
     fn default() -> Self {
         Self {
             logout_calls: Vec::new(),
+            start_device_link_calls: Vec::new(),
             register_device_calls: Vec::new(),
             get_device_settings_calls: Vec::new(),
             batch_uploads: Vec::new(),
@@ -120,6 +124,7 @@ impl Default for MockApiState {
 
             resolve_server_responses: VecDeque::new(),
             logout_responses: VecDeque::new(),
+            start_device_link_responses: VecDeque::new(),
             register_device_responses: VecDeque::new(),
             get_device_settings_responses: VecDeque::new(),
             batch_responses: VecDeque::new(),
@@ -139,6 +144,7 @@ impl Default for MockApiState {
                 feature_flags: Vec::new(),
                 announcement: None,
                 dns_filter_domain: None,
+                owner_email_verified: None,
             },
             batch_id_counter: 0,
             server_clock: None,
@@ -164,6 +170,10 @@ impl MockApiClient {
 
     pub fn program_resolve_server(&self, response: CoreResult<ChosenServer>) {
         self.state().resolve_server_responses.push_back(response);
+    }
+
+    pub fn program_start_device_link(&self, response: CoreResult<DeviceLink>) {
+        self.state().start_device_link_responses.push_back(response);
     }
 
     pub fn program_register_device(&self, response: CoreResult<RegisteredDevice>) {
@@ -255,11 +265,40 @@ impl ApiTransport for MockApiClient {
         }
     }
 
+    fn start_device_link(
+        &self,
+        api_base_url: Option<&str>,
+        name: &str,
+        platform: &str,
+    ) -> CoreResult<DeviceLink> {
+        let mut state = self.state();
+        state
+            .api_base_urls
+            .push(("start_device_link", api_base_url.map(String::from)));
+        state
+            .start_device_link_calls
+            .push((name.to_string(), platform.to_string()));
+        state
+            .start_device_link_responses
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(DeviceLink {
+                    device_code: "dlt_mock".into(),
+                    user_code: "WDJB-MJHT".to_string(),
+                    link_url: "https://app.example.org/link?code=WDJB-MJHT".to_string(),
+                    signup_url: "https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT"
+                        .to_string(),
+                    enter_url: "https://app.example.org/link".to_string(),
+                    expires_at_ms: 1_800_000,
+                    poll_interval_seconds: 3,
+                })
+            })
+    }
+
     fn register_device(
         &self,
         api_base_url: Option<&str>,
-        email: &str,
-        password: &str,
+        sign_in: &SignIn,
         name: &str,
         platform: &str,
         app_transaction_id: Option<&str>,
@@ -270,8 +309,7 @@ impl ApiTransport for MockApiClient {
             .api_base_urls
             .push(("register_device", api_base_url.map(String::from)));
         state.register_device_calls.push(RegisterDeviceCall {
-            email: email.to_string(),
-            password: password.to_string(),
+            sign_in: sign_in.clone(),
             name: name.to_string(),
             platform: platform.to_string(),
             app_transaction_id: app_transaction_id.map(str::to_string),
@@ -290,6 +328,10 @@ impl ApiTransport for MockApiClient {
                     server: None,
                 },
                 settings: state.default_device_settings.clone(),
+                email: match sign_in {
+                    SignIn::Password { email, .. } => Some(email.clone()),
+                    SignIn::Link { .. } => Some("linked@example.org".to_string()),
+                },
             })
         };
         if response.is_ok() {

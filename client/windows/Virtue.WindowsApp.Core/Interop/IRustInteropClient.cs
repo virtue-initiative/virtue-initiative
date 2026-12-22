@@ -13,7 +13,12 @@ public interface IRustInteropClient
     SessionStatusPayload GetSessionStatus();
     MonitorStatusPayload GetMonitorStatus();
     /// <param name="server">A self-hosted server address, or null for the default server (CLIENT-034).</param>
-    void Login(string email, string password, string? deviceName = null, string? server = null);
+    DeviceLinkPayload StartLink(string deviceName, string? server = null);
+    /// <summary>
+    /// Signs in with a link the user approved. Until they have, throws a
+    /// <see cref="CoreErrorException"/> with the code <c>link_pending</c> (CORE-036).
+    /// </summary>
+    void FinishLink(string deviceCode, string deviceName, string? server = null);
     void Logout();
     ForceCapturePayload ForceScreenshotAndUpload();
     void ReportIssue(string message, string? contactEmail, bool includeLogs);

@@ -15,24 +15,31 @@ public static class CoreRequest
     public const string ForceCapture = "\"ForceCapture\"";
     public const string NoteUserStart = "\"NoteUserStart\"";
 
-    /// <param name="deviceName">Blank or null for the machine name (CORE-008).</param>
+    /// <summary>Asks for a device link (CORE-036).</summary>
     /// <param name="server">A self-hosted server address, or null for the default server (CLIENT-034).</param>
-    public static string Login(string email, string password, string? deviceName, string? server)
+    public static string StartLink(string deviceName, string? server)
     {
-        var fields = new JsonObject
-        {
-            ["email"] = email,
-            ["password"] = password,
-        };
-        if (deviceName is not null)
-        {
-            fields["device_name"] = deviceName;
-        }
+        var fields = new JsonObject { ["device_name"] = deviceName };
         if (server is not null)
         {
             fields["server"] = server;
         }
-        return Named("Login", fields);
+        return Named("StartLink", fields);
+    }
+
+    /// <summary>Signs in with the link, once the user has approved it (CORE-036).</summary>
+    public static string FinishLink(string deviceCode, string deviceName, string? server)
+    {
+        var fields = new JsonObject
+        {
+            ["device_code"] = deviceCode,
+            ["device_name"] = deviceName,
+        };
+        if (server is not null)
+        {
+            fields["server"] = server;
+        }
+        return Named("FinishLink", fields);
     }
 
     /// <param name="contactEmail">Left out when null or blank.</param>
@@ -57,7 +64,7 @@ public static class CoreRequest
 /// </summary>
 public sealed class CoreReply
 {
-    private static readonly JsonSerializerOptions StatusOptions = new()
+    private static readonly JsonSerializerOptions CoreOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         PropertyNameCaseInsensitive = true,
@@ -136,7 +143,13 @@ public sealed class CoreReply
     /// <summary>The status of a <c>Status</c> reply (CORE-010), or null for any other.</summary>
     public CoreServiceStatus? Status =>
         Kind == "Status" && Body is { } body && body.TryGetProperty("status", out var status)
-            ? status.Deserialize<CoreServiceStatus>(StatusOptions)
+            ? status.Deserialize<CoreServiceStatus>(CoreOptions)
+            : null;
+
+    /// <summary>The link of a <c>LinkStarted</c> reply (CORE-036), or null for any other.</summary>
+    public DeviceLinkPayload? Link =>
+        Kind == "LinkStarted" && Body is { } body && body.TryGetProperty("link", out var link)
+            ? link.Deserialize<DeviceLinkPayload>(CoreOptions)
             : null;
 
     /// <summary>Throws the error of an <c>Error</c> reply, as every other interop failure does.</summary>
@@ -177,6 +190,8 @@ public sealed class CoreServiceStatus
     public bool MonitoringStopped { get; init; }
     public long? MonitoringStoppedAtMs { get; init; }
     public string? AccountEmail { get; init; }
+    /// <summary>True while the account's email is not confirmed, and null otherwise (CLIENT-040).</summary>
+    public bool? EmailUnconfirmed { get; init; }
     public string? DeviceId { get; init; }
     public string? DeviceName { get; init; }
     public int? PartnerCount { get; init; }

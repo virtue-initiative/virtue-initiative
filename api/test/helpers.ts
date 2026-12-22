@@ -98,69 +98,77 @@ function bytesToUuid(value: ArrayBuffer) {
   return normalizeUuidString(hex);
 }
 
+/** The body of a one-step POST /signup, or of one for an emailed link (API-010). */
+export async function signupFieldsFor(email: string, password = 'password123') {
+  return {
+    password_auth: await passwordAuthFor(password),
+    password_salt: await passwordSaltFor(email),
+    pub_key: await publicKeyFor(email),
+    encrypted_priv_key: privateKeyFor(email),
+    ...(await xwingKeysFor(email)),
+  };
+}
+
+/** Signs up, and leaves the email unconfirmed. */
+export async function signupUnconfirmed(
+  email: string,
+  password = 'password123',
+  extra: Record<string, unknown> = {},
+): Promise<{ cookie: string; userId: string }> {
+  const res = await SELF.fetch(`${BASE}/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email,
+      turnstile_token: TEST_TURNSTILE_TOKEN,
+      ...(await signupFieldsFor(email, password)),
+      ...extra,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`signup failed: ${res.status} ${await res.text()}`);
+  }
+
+  const { user } = (await res.json()) as { user: { id: string } };
+  const cookie = res.headers.get('Set-Cookie')?.match(/refresh_token=([^;]+)/)?.[1];
+  if (!cookie) {
+    throw new Error('No refresh_token cookie in signup response');
+  }
+  return { cookie, userId: user.id };
+}
+
+/** The token in the newest confirmation email sent to an address (API-078). */
+export function confirmationTokenFor(email: string) {
+  const delivery = listMockEmailDeliveries().findLast(
+    (sent) => sent.kind === 'email_verification' && sent.recipient_email === email.toLowerCase(),
+  );
+  const token = delivery && extractTokenFromDelivery(delivery, 'token');
+  if (!token) {
+    throw new Error(`no confirmation email for ${email}`);
+  }
+  return token;
+}
+
+/** Signs up and confirms the email, as most tests need. */
 export async function signupAndGetCookie(
   email: string,
   password = 'password123',
   name?: string,
   timezone?: string,
 ): Promise<{ cookie: string; userId: string }> {
-  const password_auth = await passwordAuthFor(password);
-  const password_salt = await passwordSaltFor(email);
-  const pub_key = await publicKeyFor(email);
-  const priv_key = privateKeyFor(email);
-
-  const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, turnstile_token: TEST_TURNSTILE_TOKEN }),
+  const account = await signupUnconfirmed(email, password, {
+    ...(name ? { name } : {}),
+    ...(timezone ? { timezone } : {}),
   });
-
-  if (!requestRes.ok) {
-    throw new Error(`signup-request failed: ${requestRes.status} ${await requestRes.text()}`);
-  }
-
-  const deliveries = listMockEmailDeliveries();
-  const signupDelivery = [...deliveries]
-    .reverse()
-    .find(
-      (delivery) => delivery.kind === 'email_verification' && delivery.recipient_email === email,
-    );
-
-  if (!signupDelivery) {
-    throw new Error(`signup verification delivery not found for ${email}`);
-  }
-
-  const verificationToken = extractTokenFromDelivery(signupDelivery, 'signup_token');
-  if (!verificationToken) {
-    throw new Error(`signup verification token not found for ${email}`);
-  }
-
-  const signupRes = await SELF.fetch(`${BASE}/signup`, {
+  const res = await SELF.fetch(`${BASE}/email-verification/validate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      verification_token: verificationToken,
-      password_auth,
-      password_salt,
-      pub_key,
-      encrypted_priv_key: priv_key,
-      ...(await xwingKeysFor(email)),
-      ...(name ? { name } : {}),
-      ...(timezone ? { timezone } : {}),
-    }),
+    headers: authHeaders(account.cookie),
+    body: JSON.stringify({ token: confirmationTokenFor(email) }),
   });
-
-  if (!signupRes.ok) {
-    throw new Error(`signup failed: ${signupRes.status} ${await signupRes.text()}`);
+  if (!res.ok) {
+    throw new Error(`confirming failed: ${res.status} ${await res.text()}`);
   }
-
-  const signupBody = (await signupRes.json()) as { user: { id: string } };
-  const setCookie = signupRes.headers.get('Set-Cookie') ?? '';
-  const match = setCookie.match(/refresh_token=([^;]+)/);
-  if (!match) {
-    throw new Error('No refresh_token cookie in signup response');
-  }
-  return { cookie: match[1], userId: signupBody.user.id };
+  return account;
 }
 
 export function authHeaders(cookie: string): Record<string, string> {
@@ -352,6 +360,7 @@ export async function clearDB(): Promise<void> {
   await env.DB.prepare('DELETE FROM locked_passwords').run();
   await env.DB.prepare('DELETE FROM partners').run();
   await env.DB.prepare('DELETE FROM devices').run();
+  await env.DB.prepare('DELETE FROM device_links').run();
   await env.DB.prepare('DELETE FROM users').run();
   await env.DONATE_DB.prepare('DELETE FROM newsletter_signups').run();
 }

@@ -8,12 +8,15 @@ it is more than 2 minutes late, so a kill that is restarted within a minute or s
 
 ## Signup flow
 
-1. Create a fresh account.
-2. Log in on one client device.
-3. Confirm the device appears in the web dashboard.
+1. On one client device, choose **Create account** and make a fresh account in the browser.
+2. Confirm the device signs in by itself and appears in the web dashboard.
+3. Confirm the web app and the device both ask you to confirm your email, and stop once you open
+   the emailed link (the device stops after its next upload).
 4. Wait for screenshots to upload.
 5. Confirm logs and screenshots render on web.
 6. Confirm gallery view works
+7. On a second device, choose **Sign in**, enter its code in a browser on another machine, and
+   confirm it signs in.
 
 ## Partners
 
@@ -33,7 +36,7 @@ it is more than 2 minutes late, so a kill that is restarted within a minute or s
 2. Restart the client machine.
 3. Confirm monitoring resumes automatically.
 
-4. Confirm a bad email/password is rejected in the client
+4. Start signing in on a client and cancel; confirm it returns to the signed-out view.
 5. Confirm a bad email/password is rejected on the web
 
 ## Capture checks

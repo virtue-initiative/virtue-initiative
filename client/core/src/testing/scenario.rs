@@ -67,6 +67,7 @@ impl Scenario {
             feature_flags: Vec::new(),
             announcement: None,
             dns_filter_domain: None,
+            owner_email_verified: None,
         };
         Self::build(Some(auth), Some(settings))
     }

@@ -2,17 +2,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import {
   BASE,
-  clearDB,
-  extractTokenFromDelivery,
-  listEmailDeliveries,
-  passwordAuthFor,
-  passwordSaltFor,
-  privateKeyFor,
-  publicKeyFor,
-  xwingKeysFor,
-  signupAndGetCookie,
   TEST_TURNSTILE_TOKEN,
+  passwordAuthFor,
+  signupUnconfirmed,
+  confirmationTokenFor,
+  signupAndGetCookie,
+  authHeaders,
+  listEmailDeliveries,
+  clearDB,
 } from './helpers';
+import { login } from './auth-helpers';
 
 const LANDING_URL = env.LANDING_URL;
 const CALIFORNIA = { country: 'US', regionCode: 'CA' } as IncomingRequestCfProperties;
@@ -34,25 +33,19 @@ async function signupRow(email: string) {
     .first<SignupRow>();
 }
 
-async function signUp(email: string, newsletterOptIn: boolean) {
-  await SELF.fetch(`${BASE}/signup-request`, {
+/** Signs up and, in a separate request, confirms the email. */
+async function signUpAndConfirm(email: string, newsletterOptIn: boolean) {
+  const { cookie } = await signupUnconfirmed(email, 'pw', { newsletter_opt_in: newsletterOptIn });
+  expect((await signupRow(email))?.confirmed_at ?? null).toBeNull();
+  await confirm(email, cookie);
+  return cookie;
+}
+
+async function confirm(email: string, cookie: string) {
+  const res = await SELF.fetch(`${BASE}/email-verification/validate`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, turnstile_token: TEST_TURNSTILE_TOKEN }),
-  });
-  const [delivery] = await listEmailDeliveries();
-  const res = await SELF.fetch(`${BASE}/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      verification_token: extractTokenFromDelivery(delivery!, 'signup_token'),
-      password_auth: await passwordAuthFor('pw'),
-      password_salt: await passwordSaltFor(email),
-      pub_key: await publicKeyFor(email),
-      encrypted_priv_key: privateKeyFor(email),
-      ...(await xwingKeysFor(email)),
-      newsletter_opt_in: newsletterOptIn,
-    }),
+    headers: authHeaders(cookie),
+    body: JSON.stringify({ token: confirmationTokenFor(email) }),
     cf: CALIFORNIA,
   });
   expect(res.status).toBe(200);
@@ -76,23 +69,44 @@ async function confirmationDeliveries() {
 }
 
 describe('newsletter opt-in at signup (API-010)', () => {
-  it('records the email as confirmed, with the location of the signup', async () => {
-    await signUp('reader@example.com', true);
+  it('records the email once it is confirmed, with the location of that request', async () => {
+    await signUpAndConfirm('reader@example.com', true);
     const row = await signupRow('reader@example.com');
     expect(row).toMatchObject({ country: 'US', region: 'CA', unsubscribed_at: null });
     expect(typeof row?.confirmed_at).toBe('number');
   });
 
   it('records nothing without the opt-in', async () => {
-    await signUp('reader@example.com', false);
+    await signUpAndConfirm('reader@example.com', false);
     expect(await signupRow('reader@example.com')).toBeNull();
+  });
+
+  it('asks the newsletter list once, and never shows the waiting opt-in to the client', async () => {
+    const { cookie } = await signupUnconfirmed('reader@example.com', 'pw', {
+      newsletter_opt_in: true,
+    });
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    expect(await me.text()).not.toContain('newsletter');
+
+    // Changing the settings while it waits keeps it.
+    const patched = await SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ settings: { email_frequency: 'daily' } }),
+    });
+    expect(patched.status).toBe(200);
+    await confirm('reader@example.com', cookie);
+    expect(typeof (await signupRow('reader@example.com'))?.confirmed_at).toBe('number');
+
+    const stored = await env.DB.prepare('SELECT settings FROM users').first<{ settings: string }>();
+    expect(JSON.parse(stored!.settings)).toEqual({ email_frequency: 'daily', timezone: 'UTC' });
   });
 
   it('confirms an unconfirmed row from the landing form', async () => {
     await env.DONATE_DB.prepare('INSERT INTO newsletter_signups (email) VALUES (?)')
       .bind('reader@example.com')
       .run();
-    await signUp('reader@example.com', true);
+    await signUpAndConfirm('reader@example.com', true);
     expect(typeof (await signupRow('reader@example.com'))?.confirmed_at).toBe('number');
   });
 
@@ -102,7 +116,7 @@ describe('newsletter opt-in at signup (API-010)', () => {
     )
       .bind('reader@example.com')
       .run();
-    await signUp('reader@example.com', true);
+    await signUpAndConfirm('reader@example.com', true);
     expect(await signupRow('reader@example.com')).toMatchObject({
       confirmed_at: null,
       unsubscribed_at: 1,
@@ -305,20 +319,5 @@ describe('POST /newsletter/unsubscribe (API-060)', () => {
     expect(oneClick.status).toBe(400);
     const button = await postForm('/newsletter/unsubscribe', { token: 'nope' });
     expect(button.headers.get('Location')).toBe(`${LANDING_URL}/newsletter/error`);
-  });
-});
-
-describe('Turnstile on /signup-request (API-009)', () => {
-  it('refuses to send a signup email without a valid token', async () => {
-    for (const token of [undefined, 'forged']) {
-      const res = await SELF.fetch(`${BASE}/signup-request`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'bot@example.com', turnstile_token: token }),
-      });
-      expect(res.status).toBe(403);
-      expect(await res.json()).toMatchObject({ code: 'turnstile_failed' });
-    }
-    expect(await listEmailDeliveries()).toHaveLength(0);
   });
 });

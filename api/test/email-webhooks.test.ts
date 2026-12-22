@@ -1,18 +1,19 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { env, fetchMock, SELF } from 'cloudflare:test';
 import {
-  authHeaders,
   BASE,
-  TEST_TURNSTILE_TOKEN,
-  clearDB,
-  latestEmailToken,
-  listEmailDeliveries,
-  markUserEmailVerified,
   passwordAuthFor,
-  signupAndGetCookie,
   uuidToBytes,
+  confirmationTokenFor,
+  signupUnconfirmed,
+  signupAndGetCookie,
+  authHeaders,
+  listEmailDeliveries,
+  latestEmailToken,
+  markUserEmailVerified,
+  clearDB,
 } from './helpers';
-import { postPasswordReset } from './auth-helpers';
+import { signUp, postPasswordReset } from './auth-helpers';
 import { TEST_OTHER_SNS_PRIVATE_KEY, TEST_SNS_CERT, TEST_SNS_PRIVATE_KEY } from './sns-test-keys';
 
 const SNS_ORIGIN = 'https://sns.us-east-1.amazonaws.com';
@@ -596,34 +597,25 @@ describe('Email webhooks', () => {
     expect(await listWatchers(cookie)).toHaveLength(1);
   });
 
-  it('tells signup-request that the address bounced instead of sending (API-009)', async () => {
+  it('tells a signup that the address bounced and creates no account (API-010)', async () => {
     await postBounce('gone@example.com', 'Permanent');
 
-    const res = await SELF.fetch(`${BASE}/signup-request`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'gone@example.com', turnstile_token: TEST_TURNSTILE_TOKEN }),
-    });
+    const res = await signUp('gone@example.com');
     expect(res.status).toBe(422);
     expect(((await res.json()) as { code: string }).code).toBe('email_bounced');
     expect(await listEmailDeliveries()).toHaveLength(0);
   });
 
-  it('reports the bounce instead of resending verification at login (API-016)', async () => {
-    const { userId } = await signupAndGetCookie('gone@example.com', 'pw');
-    await markUserEmailVerified(userId);
+  it('reports the bounce instead of sending another confirmation email (API-078)', async () => {
+    const { cookie } = await signupUnconfirmed('gone@example.com');
     await postBounce('gone@example.com', 'Permanent');
 
     const before = (await listEmailDeliveries()).length;
-    const res = await SELF.fetch(`${BASE}/login`, {
+    const res = await SELF.fetch(`${BASE}/email-verification/send`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'gone@example.com',
-        password_auth: await passwordAuthFor('pw'),
-      }),
+      headers: authHeaders(cookie),
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(422);
     expect(((await res.json()) as { code?: string }).code).toBe('email_bounced');
     expect((await listEmailDeliveries()).length).toBe(before);
     const token = await latestEmailToken('email_verification');
@@ -654,26 +646,13 @@ describe('Email webhooks', () => {
   });
 
   it('clears bounces for an address once a verification link sent to it is used (API-056)', async () => {
-    const { userId } = await signupAndGetCookie('back@example.com', 'pw');
-    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-      .bind(uuidToBytes(userId))
-      .run();
-    await SELF.fetch(`${BASE}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'back@example.com',
-        password_auth: await passwordAuthFor('pw'),
-      }),
-    });
-    const delivery = (await listEmailDeliveries()).reverse()[0];
-    const verifyUrl = (JSON.parse(delivery.metadata) as { verifyUrl: string }).verifyUrl;
-    const token = new URL(verifyUrl).searchParams.get('token');
+    const { cookie } = await signupUnconfirmed('back@example.com');
+    const token = confirmationTokenFor('back@example.com');
     await postBounce('back@example.com', 'Permanent');
 
     const res = await SELF.fetch(`${BASE}/email-verification/validate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders(cookie),
       body: JSON.stringify({ token }),
     });
     expect(res.status).toBe(200);

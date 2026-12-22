@@ -2,18 +2,19 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fetchMock, SELF } from 'cloudflare:test';
 import {
   BASE,
-  acceptPartnerInvite,
-  authHeaders,
-  batchMetadataForm,
-  clearDB,
-  createDeviceForUser,
-  invitePartner,
-  listEmailDeliveries,
-  markUserEmailVerified,
   passwordAuthFor,
   signupAndGetCookie,
+  authHeaders,
+  createDeviceForUser,
+  batchMetadataForm,
+  listEmailDeliveries,
+  markUserEmailVerified,
+  clearDB,
+  invitePartner,
+  acceptPartnerInvite,
   uploadBatch,
 } from './helpers';
+import { postAndSettle } from './auth-helpers';
 
 beforeAll(() => {
   fetchMock.activate();
@@ -22,22 +23,21 @@ beforeAll(() => {
 
 beforeEach(clearDB);
 
-/** POST /d/device with an optional `device_id`, as a client signing in again. */
+/**
+ * POST /d/device with an optional `device_id`, as a client signing in again. Waits for the emails
+ * the reply does not wait for.
+ */
 async function signIn(
   email: string,
   extra: Record<string, unknown> = {},
   fields: { name?: string; platform?: string } = {},
 ) {
-  const res = await SELF.fetch(`${BASE}/d/device`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email,
-      password_auth: await passwordAuthFor('password123'),
-      name: fields.name ?? 'Laptop',
-      platform: fields.platform ?? 'linux',
-      ...extra,
-    }),
+  const res = await postAndSettle('/d/device', {
+    email,
+    password_auth: await passwordAuthFor('password123'),
+    name: fields.name ?? 'Laptop',
+    platform: fields.platform ?? 'linux',
+    ...extra,
   });
   const body = (await res.json()) as { token: string; settings: { id: string } };
   return { status: res.status, token: body.token, id: body.settings?.id };
@@ -168,22 +168,6 @@ describe('POST /d/device with device_id (API-035)', () => {
     await signIn('txn@example.com', { device_id: first.id });
     expect(await stored()).toBeNull();
   });
-
-  it('does not touch the device for an unverified account', async () => {
-    await signupAndGetCookie('unverified-back@example.com');
-    const device = await createDeviceForUser('unverified-back@example.com');
-    await logout(device.refresh_token);
-    const { env } = await import('cloudflare:test');
-    await env.DB.prepare('UPDATE users SET email_verified = 0').run();
-
-    const result = await signIn('unverified-back@example.com', { device_id: device.id });
-    expect(result.status).toBe(403);
-    const row = await env.DB.prepare('SELECT deleted_at FROM devices').first<{
-      deleted_at: number | null;
-    }>();
-    expect(row?.deleted_at).not.toBeNull();
-    expect(await signedBackInEmails()).toHaveLength(0);
-  });
 });
 
 describe('device signed back in email (API-035)', () => {
@@ -214,6 +198,38 @@ describe('device signed back in email (API-035)', () => {
     const partnerMail = emails.find((e) => e.recipient_email === 'mail-partner@example.com')!;
     expect(partnerMail.text).toContain('signed the device "Den PC" (linux) back in');
     expect(partnerMail.text).toContain('It signed out on');
+  });
+
+  it('does not hold up the reply when the mail service is slow (API-035)', async () => {
+    await signupAndGetCookie('mail-late@example.com');
+    const device = await createDeviceForUser('mail-late@example.com');
+    fetchMock
+      .get('https://email.us-east-1.amazonaws.com')
+      .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+      .reply(200, JSON.stringify({ MessageId: 'slow' }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+      .delay(1000);
+    let repliedAt = 0;
+    const res = await postAndSettle(
+      '/d/device',
+      {
+        email: 'mail-late@example.com',
+        password_auth: await passwordAuthFor('password123'),
+        name: 'Laptop',
+        platform: 'linux',
+        device_id: device.id,
+      },
+      {
+        bindings: { EMAIL_DELIVERY_MODE: 'ses' },
+        atReply: async () => {
+          repliedAt = Date.now();
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(Date.now() - repliedAt).toBeGreaterThan(500);
+    fetchMock.assertNoPendingInterceptors();
   });
 
   it('says when the device last uploaded if it was never signed out', async () => {

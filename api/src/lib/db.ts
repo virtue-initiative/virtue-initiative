@@ -18,6 +18,10 @@ function parseFlagOverrides(json: string | null): Map<string, boolean> {
   }
 }
 
+// Account settings the API never returns, kept in the same JSON column: whether a signup
+// asked for the newsletter and is waiting for its email to be confirmed (API-010).
+const NEWSLETTER_PENDING = 'newsletter_pending';
+
 function parseUserSettings(json: string | null): { email_frequency: string; timezone: string } {
   try {
     const parsed = JSON.parse(json ?? '{}') as Record<string, unknown>;
@@ -185,6 +189,7 @@ export async function findUserById(db: D1Database, userId: string) {
     name: string | null;
     email_verified: number;
     email_bounced_at: number | null;
+    created_at: number;
     settings: string;
     pub_key: ArrayBuffer | null;
     encrypted_priv_key: ArrayBuffer | null;
@@ -195,7 +200,7 @@ export async function findUserById(db: D1Database, userId: string) {
   }>(
     db
       .prepare(
-        `SELECT id, email, name, email_verified, email_bounced_at, settings,
+        `SELECT id, email, name, email_verified, email_bounced_at, created_at, settings,
                 pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key,
                 feature_flags, dns_filter_domain
          FROM users
@@ -308,10 +313,6 @@ export async function setBounceOnOutstandingEmailTokens(
     .run();
 }
 
-export async function deleteEmailTokenById(db: D1Database, tokenId: string) {
-  return db.prepare('DELETE FROM email_tokens WHERE id = ?').bind(uuidToBytes(tokenId)).run();
-}
-
 export async function createUser(
   db: D1Database,
   input: {
@@ -326,16 +327,18 @@ export async function createUser(
     encrypted_xwing_priv_key: ArrayBuffer;
     name?: string;
     email_verified?: boolean;
+    newsletter_pending?: boolean;
     timezone?: string;
   },
 ) {
-  return db
+  const result = await db
     .prepare(
       `INSERT INTO users (
         id, email, password_hash, password_salt, password_params_version,
         name, email_verified, settings,
         pub_key, encrypted_priv_key, xwing_pub_key, encrypted_xwing_priv_key, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (email) DO NOTHING`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -345,7 +348,11 @@ export async function createUser(
       input.passwordParamsVersion,
       input.name ?? null,
       input.email_verified ? 1 : 0,
-      JSON.stringify({ email_frequency: 'weekly', timezone: input.timezone ?? 'UTC' }),
+      JSON.stringify({
+        email_frequency: 'weekly',
+        timezone: input.timezone ?? 'UTC',
+        ...(input.newsletter_pending ? { [NEWSLETTER_PENDING]: true } : {}),
+      }),
       input.pub_key,
       input.encrypted_priv_key,
       input.xwing_pub_key,
@@ -353,6 +360,32 @@ export async function createUser(
       Date.now(),
     )
     .run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * API-077: marks the account's email as confirmed, as long as it is still the address that was
+ * proven. Returns null if it is not, and otherwise whether its signup asked for the newsletter
+ * and has been waiting for this (API-010), which is true only once.
+ */
+export async function confirmUserEmail(db: D1Database, userId: string, email: string) {
+  const id = uuidToBytes(userId);
+  const [pending, updated] = await db.batch<{ pending: number | null }>([
+    db
+      .prepare(
+        `SELECT json_extract(settings, '$.${NEWSLETTER_PENDING}') AS pending FROM users WHERE id = ?`,
+      )
+      .bind(id),
+    db
+      .prepare(
+        `UPDATE users SET email_verified = 1, email_bounced_at = NULL,
+                settings = json_remove(settings, '$.${NEWSLETTER_PENDING}')
+         WHERE id = ? AND email = ?`,
+      )
+      .bind(id, email),
+  ]);
+  if (updated.meta.changes === 0) return null;
+  return { newsletterPending: pending.results[0]?.pending === 1 };
 }
 
 export async function updateUser(
@@ -539,6 +572,7 @@ export async function changeUserPassword(
   return updated.meta.changes > 0;
 }
 
+/** Does nothing if the device exists, which is a link's second request overtaking its first. */
 export async function createDevice(
   db: D1Database,
   input: {
@@ -553,7 +587,8 @@ export async function createDevice(
   return db
     .prepare(
       `INSERT INTO devices (id, owner, name, platform, app_version, app_transaction_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO NOTHING`,
     )
     .bind(
       uuidToBytes(input.id),
@@ -647,18 +682,24 @@ export async function restoreDevice(
     app_version: string | null;
     app_transaction_id?: string | null;
   },
-) {
+  requestedAt: number,
+): Promise<boolean> {
   const id = uuidToBytes(deviceId);
-  await db.batch([
-    db.prepare('DELETE FROM device_sessions WHERE device_id = ?').bind(id),
+  const [undeleted] = await db.batch([
+    db
+      .prepare('UPDATE devices SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL')
+      .bind(id),
+    db
+      .prepare('DELETE FROM device_sessions WHERE device_id = ? AND created_at <= ?')
+      .bind(id, requestedAt),
     db
       .prepare(
-        `UPDATE devices SET deleted_at = NULL, name = ?, platform = ?, app_version = ?,
-                app_transaction_id = ?
+        `UPDATE devices SET name = ?, platform = ?, app_version = ?, app_transaction_id = ?
          WHERE id = ?`,
       )
       .bind(input.name, input.platform, input.app_version, input.app_transaction_id ?? null, id),
   ]);
+  return undeleted.meta.changes > 0;
 }
 
 // API-036: callers write only when the version changed, so a settings fetch
@@ -717,11 +758,13 @@ export async function updateDevice(
     .run();
 }
 
+/** Signs a device out, and ends the link that could sign it in again (API-035, API-037). */
 export async function markDeviceDeleted(db: D1Database, deviceId: string, deletedAt: number) {
-  return db
-    .prepare('UPDATE devices SET deleted_at = ? WHERE id = ?')
-    .bind(deletedAt, uuidToBytes(deviceId))
-    .run();
+  const id = uuidToBytes(deviceId);
+  await db.batch([
+    db.prepare('DELETE FROM device_links WHERE device_id = ?').bind(id),
+    db.prepare('UPDATE devices SET deleted_at = ? WHERE id = ?').bind(deletedAt, id),
+  ]);
 }
 
 export async function deleteDeviceSessionsByDeviceId(db: D1Database, deviceId: string) {
@@ -744,6 +787,7 @@ export async function deleteDeviceById(db: D1Database, deviceId: string, ownerId
         'DELETE FROM batches WHERE user_id = ? AND device_id = ? RETURNING id, user_id, version',
       )
       .bind(uuidToBytes(ownerId), deviceIdBytes),
+    db.prepare('DELETE FROM device_links WHERE device_id = ?').bind(deviceIdBytes),
     db.prepare('DELETE FROM devices WHERE id = ?').bind(deviceIdBytes),
   ]);
   return (deleted.results as { id: unknown; user_id: unknown; version: string }[]).map((row) => ({
@@ -936,6 +980,117 @@ export async function deleteExpiredEmailTokensChunk(db: D1Database, cutoff: numb
     .prepare(
       `DELETE FROM email_tokens WHERE id IN (
          SELECT id FROM email_tokens WHERE expires_at < ? ORDER BY expires_at ASC LIMIT ?
+       )`,
+    )
+    .bind(cutoff, limit)
+    .run();
+  return result.meta.changes;
+}
+
+export async function createDeviceLink(
+  db: D1Database,
+  input: {
+    id: string;
+    device_code_hash: string;
+    user_code: string;
+    device_name: string;
+    platform: string;
+    expires_at: number;
+    created_at: number;
+  },
+) {
+  return db
+    .prepare(
+      `INSERT INTO device_links
+         (id, device_code_hash, user_code, device_name, platform, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      uuidToBytes(input.id),
+      input.device_code_hash,
+      input.user_code,
+      input.device_name,
+      input.platform,
+      input.expires_at,
+      input.created_at,
+    )
+    .run();
+}
+
+/** API-081: an unexpired link that nobody else has approved. */
+export async function findDeviceLinkForUser(
+  db: D1Database,
+  userCode: string,
+  userId: string,
+  now: number,
+) {
+  return db
+    .prepare(
+      `SELECT device_name, platform, approved_by IS NOT NULL AS approved FROM device_links
+       WHERE user_code = ? AND expires_at > ? AND (approved_by IS NULL OR approved_by = ?)`,
+    )
+    .bind(userCode, now, uuidToBytes(userId))
+    .first<{ device_name: string; platform: string; approved: number }>();
+}
+
+/** API-082: one statement, so two accounts can't both approve a link. False if it can't be. */
+export async function approveDeviceLink(
+  db: D1Database,
+  userCode: string,
+  userId: string,
+  now: number,
+) {
+  const result = await db
+    .prepare(
+      `UPDATE device_links SET approved_by = ?1
+       WHERE user_code = ?2 AND expires_at > ?3 AND (approved_by IS NULL OR approved_by = ?1)`,
+    )
+    .bind(uuidToBytes(userId), userCode, now)
+    .run();
+  return result.meta.changes > 0;
+}
+
+/** API-035: the unexpired link with this device code. `approved_by` is null until it is approved. */
+export async function findDeviceLinkByCode(db: D1Database, deviceCodeHash: string, now: number) {
+  return firstWithUuidFields<{
+    id: string;
+    device_name: string;
+    platform: string;
+    approved_by: string | null;
+  }>(
+    db
+      .prepare(
+        `SELECT id, device_name, platform, approved_by FROM device_links
+         WHERE device_code_hash = ? AND expires_at > ?`,
+      )
+      .bind(deviceCodeHash, now),
+    ['id', 'approved_by'],
+  );
+}
+
+/**
+ * API-079: gives a link the one device it registers, which is `deviceId` unless an earlier request
+ * chose another. `first` is whether this request chose it. Null if the link is gone by now.
+ */
+export async function claimDeviceLink(db: D1Database, linkId: string, deviceId: string) {
+  const id = uuidToBytes(linkId);
+  const claimed = await db
+    .prepare('UPDATE device_links SET device_id = ? WHERE id = ? AND device_id IS NULL')
+    .bind(uuidToBytes(deviceId), id)
+    .run();
+  if (claimed.meta.changes > 0) return { deviceId, first: true };
+  const link = await firstWithUuidFields<{ device_id: string }>(
+    db.prepare('SELECT device_id FROM device_links WHERE id = ?').bind(id),
+    ['device_id'],
+  );
+  return link && { deviceId: link.device_id, first: false };
+}
+
+export async function deleteExpiredDeviceLinksChunk(db: D1Database, cutoff: number, limit: number) {
+  const result = await db
+    .prepare(
+      `DELETE FROM device_links WHERE id IN (
+         SELECT id FROM device_links WHERE expires_at < ? ORDER BY expires_at ASC LIMIT ?
        )`,
     )
     .bind(cutoff, limit)
@@ -1260,16 +1415,20 @@ type AccessRecipientRow = {
   xwing_pub_key: ArrayBuffer | null;
 };
 
-// Also returns the owner's flag overrides (API-061) and DNS check domain (CORE-029),
-// since the owner's row is already being read here for their public key.
+// Also returns the owner's flag overrides (API-061), DNS check domain (CORE-029) and
+// whether their email is confirmed (API-077), since the owner's row is already being read here for their public key.
 export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId: string) {
   const [owner, partners] = await Promise.all([
     firstWithUuidFields<
-      AccessRecipientRow & { feature_flags: string; dns_filter_domain: string | null }
+      AccessRecipientRow & {
+        feature_flags: string;
+        dns_filter_domain: string | null;
+        email_verified: number;
+      }
     >(
       db
         .prepare(
-          'SELECT id, pub_key, xwing_pub_key, feature_flags, dns_filter_domain FROM users WHERE id = ?',
+          'SELECT id, pub_key, xwing_pub_key, feature_flags, dns_filter_domain, email_verified FROM users WHERE id = ?',
         )
         .bind(uuidToBytes(ownerId)),
       ['id'],
@@ -1294,6 +1453,7 @@ export async function listBatchAccessRecipientsForOwner(db: D1Database, ownerId:
     ],
     ownerFlagOverrides: parseFlagOverrides(owner?.feature_flags ?? null),
     ownerDnsFilterDomain: owner?.dns_filter_domain ?? null,
+    ownerEmailVerified: owner?.email_verified === 1,
   };
 }
 
@@ -1327,26 +1487,70 @@ export async function listAcceptedNotificationTargetsForUser(db: D1Database, use
     .filter((row) => row.settings.email_frequency !== 'none');
 }
 
-/** Creates no reset link for an address the account has moved away from (API-012). */
+/** API-077: how many emails an unconfirmed account may cause in 24 hours. */
+const UNCONFIRMED_DAILY_EMAILS = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Stores a token. With `limited`, it stores nothing and returns false once the user has caused as
+ * many emails as an unconfirmed account may (API-077). Every token lasts at least a day, so the
+ * rows are the count, and one statement keeps requests sent at once from passing it together.
+ */
 export async function createEmailToken(
   db: D1Database,
-  input: {
-    id: string;
-    user_id?: string | null;
-    email: string;
-    purpose: string;
-    token_hash: string;
-    expires_at: number;
-    created_at: number;
-    /** Creates nothing if this is no longer the user's password. */
-    password_hash?: string;
-  },
+  input: EmailTokenInput,
+  limited = false,
 ): Promise<boolean> {
-  const result = await db
+  const result = await insertEmailToken(db, input, limited).run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * Creates a token as createEmailToken does, and ends the user's earlier ones of its purpose. One
+ * transaction, so that of two made at once the later one stays valid.
+ */
+export async function replaceEmailToken(
+  db: D1Database,
+  input: EmailTokenInput & { user_id: string },
+  limited = false,
+): Promise<boolean> {
+  const id = uuidToBytes(input.id);
+  const [created] = await db.batch([
+    insertEmailToken(db, input, limited),
+    db
+      .prepare(
+        `UPDATE email_tokens SET consumed_at = ?1
+         WHERE user_id = ?2 AND purpose = ?3 AND consumed_at IS NULL AND id <> ?4
+           AND EXISTS (SELECT 1 FROM email_tokens WHERE id = ?4)`,
+      )
+      .bind(input.created_at, uuidToBytes(input.user_id), input.purpose, id),
+  ]);
+  return created.meta.changes > 0;
+}
+
+interface EmailTokenInput {
+  id: string;
+  user_id?: string | null;
+  email: string;
+  purpose: string;
+  token_hash: string;
+  expires_at: number;
+  created_at: number;
+  /** Creates nothing if this is no longer the user's password. */
+  password_hash?: string;
+}
+
+function insertEmailToken(db: D1Database, input: EmailTokenInput, limited: boolean) {
+  return db
     .prepare(
       `INSERT INTO email_tokens (id, user_id, email, purpose, token_hash, expires_at, created_at)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-       WHERE (?8 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?8))
+       WHERE (?8 = 0 OR (
+         SELECT COUNT(*) FROM email_tokens
+         WHERE user_id = ?2 AND created_at > ?9
+           AND purpose IN ('email_verification', 'email_change', 'partner_invite')
+       ) < ?10)
+         AND (?11 IS NULL OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND password_hash = ?11))
          AND (?4 <> 'password_reset' OR EXISTS (SELECT 1 FROM users WHERE id = ?2 AND email = ?3))`,
     )
     .bind(
@@ -1357,10 +1561,11 @@ export async function createEmailToken(
       input.token_hash,
       input.expires_at,
       input.created_at,
+      limited ? 1 : 0,
+      input.created_at - DAY_MS,
+      UNCONFIRMED_DAILY_EMAILS,
       input.password_hash ?? null,
-    )
-    .run();
-  return result.meta.changes > 0;
+    );
 }
 
 /**
@@ -1446,10 +1651,12 @@ function useAccountLinks(db: D1Database, token: { id: string; user_id: string })
     .bind(Date.now(), uuidToBytes(token.user_id), uuidToBytes(token.id));
 }
 
+/** Ends a user's tokens of one purpose. */
 export async function invalidateEmailTokens(db: D1Database, userId: string, purpose: string) {
   return db
     .prepare(
-      'UPDATE email_tokens SET consumed_at = ? WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL',
+      `UPDATE email_tokens SET consumed_at = ?
+       WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL`,
     )
     .bind(Date.now(), uuidToBytes(userId), purpose)
     .run();

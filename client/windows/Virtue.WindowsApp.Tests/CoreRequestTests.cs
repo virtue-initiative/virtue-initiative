@@ -27,11 +27,17 @@ public sealed class CoreRequestTests
         AssertSameJson(Example("requests", "force_capture"), CoreRequest.ForceCapture);
         AssertSameJson(Example("requests", "note_user_start"), CoreRequest.NoteUserStart);
         AssertSameJson(
-            Example("requests", "login"),
-            CoreRequest.Login("ada@example.org", "correct horse", "Ada's laptop", "virtue.example.org"));
+            Example("requests", "start_link"),
+            CoreRequest.StartLink("Ada's laptop", "virtue.example.org"));
         AssertSameJson(
-            Example("requests", "login_default_server"),
-            CoreRequest.Login("ada@example.org", "correct horse", "Ada's laptop", null));
+            Example("requests", "start_link_default_server"),
+            CoreRequest.StartLink("Ada's laptop", null));
+        AssertSameJson(
+            Example("requests", "finish_link"),
+            CoreRequest.FinishLink("dlt_0123", "Ada's laptop", "virtue.example.org"));
+        AssertSameJson(
+            Example("requests", "finish_link_default_server"),
+            CoreRequest.FinishLink("dlt_0123", "Ada's laptop", null));
         AssertSameJson(
             Example("requests", "report_issue"),
             CoreRequest.ReportIssue("Monitoring stopped after an update.", "ada@example.org", true));
@@ -47,6 +53,17 @@ public sealed class CoreRequestTests
         Assert.Equal("dev_0123", Reply("logged_in").Field("device_id"));
         Assert.Equal("Ack", Reply("ack").Kind);
         Assert.Null(Reply("ack").ErrorMessage);
+        Assert.Equal(
+            new DeviceLinkPayload(
+                "dlt_0123",
+                "WDJB-MJHT",
+                "https://app.example.org/link?code=WDJB-MJHT",
+                "https://app.example.org/signup?to=%2Flink%3Fcode%3DWDJB-MJHT",
+                "https://app.example.org/link",
+                1765000006000,
+                3),
+            Reply("link_started").Link);
+        Assert.Null(Reply("ack").Link);
 
         var status = Reply("status").Status!;
         Assert.True(status.IsAuthenticated);
@@ -54,6 +71,7 @@ public sealed class CoreRequestTests
         Assert.True(status.MonitoringStopped);
         Assert.Equal(1765000005000, status.MonitoringStoppedAtMs);
         Assert.Equal("ada@example.org", status.AccountEmail);
+        Assert.True(status.EmailUnconfirmed);
         Assert.Equal("dev_0123", status.DeviceId);
         Assert.Equal("paused", status.Headline);
         Assert.Equal("Ada's laptop", status.DeviceName);
@@ -74,7 +92,7 @@ public sealed class CoreRequestTests
         Assert.Equal(
             new AnnouncementPayload("Update Virtue this week.", "https://example.org/update", "urgent"),
             status.Announcement);
-        Assert.Equal(4, status.ProtocolVersion);
+        Assert.Equal(5, status.ProtocolVersion);
 
         var captured = Reply("captured");
         Assert.Equal("not_captured", captured.Field("outcome"));
@@ -97,6 +115,13 @@ public sealed class CoreRequestTests
         Assert.Equal("Wrong email or password.", ex.Message);
         Assert.Equal("invalid_credentials", ex.Code);
         Assert.Equal("{\"attempts_left\":4}", ex.Details);
+    }
+
+    // CORE-036: the code that finishes a sign-in never reaches a log through the payload's text.
+    [Fact]
+    public void ALinksTextLeavesOutItsDeviceCode()
+    {
+        Assert.DoesNotContain("dlt_", Reply("link_started").Link!.ToString());
     }
 
     // CLIENT-015: an error with no message reads as CORE-032's `failed` sentence.
@@ -127,6 +152,8 @@ public sealed class CoreRequestTests
         Assert.Equal("0.1.10", session.BuildLabel);
         Assert.Equal("virtue.example.org", session.RememberedServer);
 
+        // CLIENT-040: so does whether the email still needs confirming.
+        Assert.True(monitor.EmailUnconfirmed);
         // CORE-033: the pause and when it began reach the window.
         Assert.True(monitor.MonitoringStopped);
         // CORE-010: so does the headline the core picked.

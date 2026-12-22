@@ -112,7 +112,10 @@ enum NativeBridge {
             consumeOptionalString(virtue_mac_native_request(requestCString))
         }
         let reply = CoreReply.decode(fromJson: raw)
-        if let code = reply.errorCode, code != "not_running" || !isStatusRequest(json) {
+        // `link_pending` is the routine answer while a sign-in waits (CORE-036).
+        if let code = reply.errorCode, code != "link_pending",
+            code != "not_running" || !isStatusRequest(json)
+        {
             NSLog(
                 "%@", "Virtue request failed: code=\(code) details=\(reply.errorDetails ?? "")")
         }
@@ -140,12 +143,16 @@ enum NativeBridge {
 
     /// `server` is a self-hosted server address, or nil for the default
     /// server (CLIENT-034).
-    static func login(email: String, password: String, deviceName: String, server: String?)
+    static func startLink(deviceName: String, server: String?) -> CoreReply {
+        request(CoreRequest.startLink(deviceName: deviceName, server: server))
+    }
+
+    /// `deviceCode` is a secret, so the request is never logged.
+    static func finishLink(deviceCode: String, deviceName: String, server: String?)
         -> CoreReply
     {
         request(
-            CoreRequest.login(
-                email: email, password: password, deviceName: deviceName, server: server))
+            CoreRequest.finishLink(deviceCode: deviceCode, deviceName: deviceName, server: server))
     }
 
     static func logout() -> String? {

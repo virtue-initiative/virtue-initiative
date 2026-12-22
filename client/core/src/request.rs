@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::api::{ApiTransport, BugReportRequest};
+use crate::api::{ApiTransport, BugReportRequest, DeviceLink, LINK_PENDING, SignIn};
 use crate::build_info::BUILD_LABEL;
 use crate::config::Config;
 use crate::daemon::{Daemon, DaemonRequest, DaemonState};
@@ -25,15 +25,15 @@ use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::force_capture;
 use crate::logging::log_attachment;
 use crate::model::{DeviceCredentials, Redacted, ServiceStatus};
-use crate::module::status;
 use crate::module::upload::Upload;
+use crate::module::{auth, status};
 use crate::platform::{PlatformHooks, ReportHooks};
 use crate::state::read_state;
 
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
 /// or changed, so an app can tell what the daemon it talks to understands.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Something an app asks of the core.
 ///
@@ -54,6 +54,25 @@ pub enum Request {
         server: Option<String>,
         /// The App Store app transaction ID, which only an App Store client
         /// has (CORE-008). Absent from requests older apps send.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        app_transaction_id: Option<String>,
+    },
+    /// CORE-036. Changes nothing, so it needs no loop.
+    StartLink {
+        #[serde(default)]
+        device_name: Option<String>,
+        /// CORE-028; `None` for the build's default server.
+        #[serde(default)]
+        server: Option<String>,
+    },
+    /// CORE-036: `Login` with the link instead of a password.
+    FinishLink {
+        /// `Redacted`, so logging the request never shows it.
+        device_code: Redacted<String>,
+        #[serde(default)]
+        device_name: Option<String>,
+        #[serde(default)]
+        server: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app_transaction_id: Option<String>,
     },
@@ -86,6 +105,8 @@ impl Request {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Login { .. } => "Login",
+            Self::StartLink { .. } => "StartLink",
+            Self::FinishLink { .. } => "FinishLink",
             Self::Logout => "Logout",
             Self::Status => "Status",
             Self::NoteUserStop { .. } => "NoteUserStop",
@@ -106,6 +127,9 @@ impl Request {
 pub enum Reply {
     LoggedIn {
         device_id: String,
+    },
+    LinkStarted {
+        link: DeviceLink,
     },
     Ack,
     /// Boxed: by far the largest payload, and an unboxed one would size
@@ -167,6 +191,16 @@ impl Reply {
             message: err.message(),
             details: err.details(),
         })
+    }
+
+    /// The error to log when the request failed. A link the user has not
+    /// approved yet (CORE-036) is an `Error` too, but an app asks every few
+    /// seconds and waiting is not a failure.
+    pub fn failure(&self) -> Option<&ErrorReply> {
+        match self {
+            Self::Error(error) if error.code != LINK_PENDING => Some(error),
+            _ => None,
+        }
     }
 
     fn from_result(result: CoreResult<()>) -> Self {
@@ -231,25 +265,38 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 device_name,
                 server,
                 app_transaction_id,
-            } => {
-                let build = |reply| DaemonRequest::Login {
-                    email,
-                    password: password.0,
-                    device_name,
-                    server,
-                    app_transaction_id,
-                    reply,
-                };
-                let result = if once {
-                    self.call_once(build)
-                } else {
-                    self.call(build)
-                };
-                match result.and_then(|r| r) {
-                    Ok(device_id) => Reply::LoggedIn { device_id },
-                    Err(err) => Reply::failed(&err),
-                }
-            }
+            } => self.sign_in(
+                SignIn::Password { email, password },
+                device_name,
+                server,
+                app_transaction_id,
+                once,
+            ),
+            Request::StartLink {
+                device_name,
+                server,
+            } => match auth::start_link(
+                &self.api,
+                &self.config.device_name,
+                &self.config.platform_name,
+                device_name.as_deref(),
+                server.as_deref().filter(|s| !s.trim().is_empty()),
+            ) {
+                Ok(link) => Reply::LinkStarted { link },
+                Err(err) => Reply::failed(&err),
+            },
+            Request::FinishLink {
+                device_code,
+                device_name,
+                server,
+                app_transaction_id,
+            } => self.sign_in(
+                SignIn::Link { device_code },
+                device_name,
+                server,
+                app_transaction_id,
+                once,
+            ),
             Request::Logout => {
                 let build = |reply| DaemonRequest::Logout { reply };
                 let result = if once {
@@ -303,6 +350,34 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                     include_logs,
                 )
             }
+        }
+    }
+
+    /// Has the loop, or one `tick_once` when `once`, register this device
+    /// (CORE-008, CORE-036).
+    fn sign_in(
+        &self,
+        sign_in: SignIn,
+        device_name: Option<String>,
+        server: Option<String>,
+        app_transaction_id: Option<String>,
+        once: bool,
+    ) -> Reply {
+        let build = |reply| DaemonRequest::Login {
+            sign_in,
+            device_name,
+            server,
+            app_transaction_id,
+            reply,
+        };
+        let result = if once {
+            self.call_once(build)
+        } else {
+            self.call(build)
+        };
+        match result.and_then(|r| r) {
+            Ok(device_id) => Reply::LoggedIn { device_id },
+            Err(err) => Reply::failed(&err),
         }
     }
 
@@ -474,6 +549,20 @@ mod tests {
         }
     }
 
+    // CORE-036: an app waiting for a link's approval has nothing to log.
+    #[test]
+    fn a_pending_link_is_not_a_failure() {
+        let mut error = ErrorReply {
+            code: "link_pending".to_string(),
+            message: "Not approved yet.".to_string(),
+            details: None,
+        };
+        assert_eq!(Reply::Error(error.clone()).failure(), None);
+        assert_eq!(Reply::Ack.failure(), None);
+        error.code = "link_expired".to_string();
+        assert_eq!(Reply::Error(error.clone()).failure(), Some(&error));
+    }
+
     /// The saved state for `scenario`, and the mock API its `ReportIssue`
     /// sends through.
     fn saved_state(scenario: &Scenario) -> (SavedState<MockApiClient>, MockApiClient) {
@@ -524,6 +613,23 @@ mod tests {
         .unwrap();
         assert!(!format!("{request:?}").contains("hunter2"));
         assert_eq!(request.name(), "Login");
+    }
+
+    // CORE-030: nor does logging a link's request or reply show its device code.
+    #[test]
+    fn a_logged_link_hides_the_device_code() {
+        let request: Request =
+            serde_json::from_str(r#"{"FinishLink":{"device_code":"dlt_secret"}}"#).unwrap();
+        assert!(!format!("{request:?}").contains("dlt_secret"));
+
+        let scenario = Scenario::new();
+        let reply = scenario.daemon.handle(Request::StartLink {
+            device_name: None,
+            server: None,
+        });
+        assert!(matches!(reply, Reply::LinkStarted { .. }), "{reply:?}");
+        assert!(reply.to_json().contains("dlt_mock"));
+        assert!(!format!("{reply:?}").contains("dlt_mock"));
     }
 
     // CORE-030: a request that does not decode gets `unknown_request`.
@@ -701,6 +807,8 @@ mod tests {
 
         let every_request = [
             "Login",
+            "StartLink",
+            "FinishLink",
             "Logout",
             "Status",
             "NoteUserStop",
@@ -711,7 +819,14 @@ mod tests {
             "ReportIssue",
         ];
         assert_eq!(request_kinds, every_request.map(String::from).into());
-        let every_reply = ["LoggedIn", "Ack", "Status", "Captured", "Error"];
+        let every_reply = [
+            "LoggedIn",
+            "LinkStarted",
+            "Ack",
+            "Status",
+            "Captured",
+            "Error",
+        ];
         assert_eq!(reply_kinds, every_reply.map(String::from).into());
         // A new field on the status must get an example too.
         let status = &vectors["replies"]["status"]["Status"]["status"];

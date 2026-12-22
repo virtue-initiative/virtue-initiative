@@ -1,11 +1,11 @@
 import {
-  renderAccountExistsTemplate,
   renderBugReportConfirmationTemplate,
   renderBugReportTemplate,
   renderDeviceDeletedTemplate,
   renderDnsFilterCheckChangedTemplate,
   renderDeviceLoggedOutTemplate,
   renderDeviceSignedBackInTemplate,
+  renderEmailConfirmationTemplate,
   renderEmailInUseTemplate,
   renderEmailVerificationTemplate,
   renderLockedPasswordAccessedTemplate,
@@ -283,6 +283,20 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       email: renderPartnerInviteTemplate({
         ownerName: 'Alex Kim',
         ownerEmail: 'alex@example.com',
+        ownerEmailConfirmed: true,
+        appName,
+        inviteUrl: link('/invite/abc123'),
+        appUrl,
+      }),
+    },
+    {
+      id: 'partner-invite-unconfirmed',
+      label: 'Partner invitation, unconfirmed sender',
+      to: viewer,
+      email: renderPartnerInviteTemplate({
+        ownerName: 'Alex Kim',
+        ownerEmail: 'alex@example.com',
+        ownerEmailConfirmed: false,
         appName,
         inviteUrl: link('/invite/abc123'),
         appUrl,
@@ -326,8 +340,18 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       }),
     },
     {
+      id: 'email-confirmation',
+      label: 'Confirm email',
+      to: viewer,
+      email: renderEmailConfirmationTemplate({
+        appName,
+        verifyUrl: link('/verify-email?token=abc123'),
+        appUrl,
+      }),
+    },
+    {
       id: 'email-verification',
-      label: 'Verify email',
+      label: 'Verify new email',
       to: viewer,
       email: renderEmailVerificationTemplate({
         appName,
@@ -366,18 +390,6 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
         appName,
         recipientName: 'Jordan',
         newEmail: 'jordan.new@example.com',
-        forgotPasswordUrl: link('/forgot-password'),
-        appUrl,
-      }),
-    },
-    {
-      id: 'account-exists',
-      label: 'Sign-up for existing account',
-      to: viewer,
-      email: renderAccountExistsTemplate({
-        appName,
-        recipientName: 'Jordan',
-        loginUrl: link('/login'),
         forgotPasswordUrl: link('/forgot-password'),
         appUrl,
       }),

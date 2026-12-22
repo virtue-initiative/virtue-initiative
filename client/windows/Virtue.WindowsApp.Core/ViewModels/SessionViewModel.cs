@@ -23,11 +23,10 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private readonly IRustInteropClient _interopClient;
     private readonly string _windowsPackageVersion;
     private readonly Func<TimeSpan, Task> _delay;
+    private readonly Func<long> _nowMs;
     private string _buildLabel = "unknown";
     private bool _loggedIn;
     private string _accountEmail = string.Empty;
-    private string _emailInput = string.Empty;
-    private string _passwordInput = string.Empty;
     private string _deviceNameInput = string.Empty;
     private bool _advancedExpanded;
     private string _serverAddressInput = string.Empty;
@@ -40,8 +39,14 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     private MonitorStatusPayload? _monitorStatus;
     private bool _isBusy;
     private bool _hasLoadedStatus;
-    private bool _isHydratingEmailInput;
-    private bool _hasUserEditedEmailInput;
+    private DeviceLinkPayload? _pendingLink;
+    private string? _linkPage;
+    private string? _linkNote;
+    private bool _linkNoteIsError;
+    private bool _linkCheckedByUser;
+    /// <summary>How many sign-ins have gone through.</summary>
+    private int _signIns;
+    private TaskCompletionSource _askNow = new();
     private string? _transitionMessage;
     private string? _errorText;
     private bool _updateReady;
@@ -59,13 +64,16 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         seconds == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {seconds} seconds...";
 
     /// <param name="delay">Waits out a delay; tests pass one that doesn't really wait.</param>
+    /// <param name="nowMs">The time now, which tests can set.</param>
     public SessionViewModel(
         IRustInteropClient interopClient,
         string? windowsPackageVersion = null,
-        Func<TimeSpan, Task>? delay = null)
+        Func<TimeSpan, Task>? delay = null,
+        Func<long>? nowMs = null)
     {
         _interopClient = interopClient;
         _delay = delay ?? (span => Task.Delay(span));
+        _nowMs = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         _windowsPackageVersion = windowsPackageVersion?.Trim() ?? string.Empty;
         RefreshCommand = new DelegateCommand(RefreshAsync, () => !IsBusy);
         LogoutCommand = new DelegateCommand(LogoutAsync, () => !IsBusy);
@@ -78,6 +86,12 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     /// so the window can show each result of a check it started.
     /// </summary>
     public event EventHandler? UpdateCheckReported;
+
+    /// <summary>Raised with the page to open in the browser to sign in (CLIENT-004).</summary>
+    public event EventHandler<string>? OpenPageRequested;
+
+    /// <summary>Raised once the user has finished signing in in the browser, so the window can come forward.</summary>
+    public event EventHandler? SignedInFromBrowser;
 
     public DelegateCommand RefreshCommand { get; }
 
@@ -147,24 +161,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         ? "Loading..."
         : !LoggedIn ? "Not signed in"
         : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
-
-    public string EmailInput
-    {
-        get => _emailInput;
-        set
-        {
-            if (SetProperty(ref _emailInput, value) && !_isHydratingEmailInput)
-            {
-                _hasUserEditedEmailInput = true;
-            }
-        }
-    }
-
-    public string PasswordInput
-    {
-        get => _passwordInput;
-        set => SetProperty(ref _passwordInput, value);
-    }
 
     public string DeviceNameInput
     {
@@ -513,41 +509,170 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         });
     }
 
-    public async Task LoginAsync()
+    /// <summary>The sign-in waiting for approval in the browser, or null (CLIENT-004).</summary>
+    public DeviceLinkPayload? PendingLink
     {
-        if (string.IsNullOrWhiteSpace(EmailInput))
-        {
-            ErrorText = "Email is required.";
-            return;
-        }
+        get => _pendingLink;
+        private set => SetProperty(ref _pendingLink, value);
+    }
 
-        if (string.IsNullOrEmpty(PasswordInput))
+    /// <summary>What the last check found, shown under the code, or null (CLIENT-004).</summary>
+    public string? LinkNote
+    {
+        get => _linkNote;
+        private set => SetProperty(ref _linkNote, value);
+    }
+
+    /// <summary>Whether <see cref="LinkNote"/> is an error.</summary>
+    public bool LinkNoteIsError
+    {
+        get => _linkNoteIsError;
+        private set => SetProperty(ref _linkNoteIsError, value);
+    }
+
+    /// <summary>What <see cref="TransitionMessage"/> says while a sign-in starts.</summary>
+    public const string StartingSignIn = "Opening your browser...";
+
+    /// <summary>
+    /// Starts signing in: asks for a link, has its page opened, and waits until the user
+    /// approves it there, cancels it, or it fails (CLIENT-004). The wait is not
+    /// <see cref="IsBusy"/>, so nothing else has to wait for it.
+    /// </summary>
+    public async Task SignInAsync(bool createAccount)
+    {
+        if (PendingLink is not null)
         {
-            ErrorText = "Password is required.";
             return;
         }
 
         var server = HasCustomServer ? ServerAddressInput.Trim() : null;
-
         var deviceName = string.IsNullOrWhiteSpace(DeviceNameInput)
             ? Environment.MachineName
             : DeviceNameInput.Trim();
 
-        await RunBusyAsync(async () =>
+        DeviceLinkPayload? link = null;
+        var signInsAtStart = _signIns;
+        await RunBusyAsync(
+            async () => link = await Task.Run(() => _interopClient.StartLink(deviceName, server)),
+            StartingSignIn);
+        // A cancelled sign-in may have gone through meanwhile. The device is then signed in, so
+        // this link has nothing to do.
+        if (link is null || _signIns != signInsAtStart)
         {
-            var email = EmailInput.Trim();
-            var password = PasswordInput;
-            await Task.Run(() => _interopClient.Login(email, password, deviceName, server));
-            PasswordInput = string.Empty;
-            // The next sign-in starts open only for a custom server (CLIENT-034).
-            if (server is null)
+            return;
+        }
+
+        PendingLink = link;
+        _linkPage = createAccount ? link.SignupUrl : link.LinkUrl;
+        OpenLinkPage();
+        await WaitForApprovalAsync(link, deviceName, server);
+    }
+
+    /// <summary>Opens the waiting sign-in's page, again if the user closed it.</summary>
+    public void OpenLinkPage()
+    {
+        if (PendingLink is not null && _linkPage is not null)
+        {
+            OpenPageRequested?.Invoke(this, _linkPage);
+        }
+    }
+
+    /// <summary>Asks at once whether the link was approved, for when the user comes back to the app.</summary>
+    public void CheckLinkNow() => _askNow.TrySetResult();
+
+    /// <summary>Check if approved: asks at once, and says so if the link is still waiting.</summary>
+    public void CheckLinkByUser()
+    {
+        _linkCheckedByUser = true;
+        CheckLinkNow();
+    }
+
+    /// <summary>Stops waiting and returns to the signed-out view.</summary>
+    public void CancelSignIn()
+    {
+        PendingLink = null;
+        CheckLinkNow();
+    }
+
+    private async Task WaitForApprovalAsync(DeviceLinkPayload link, string deviceName, string? server)
+    {
+        var interval = TimeSpan.FromSeconds(Math.Max(1, link.PollIntervalSeconds));
+        var stopAskingAtMs = _nowMs() + DeviceLinkWait.AutoAskMs;
+        var asksByItself = true;
+        string? problem = null;
+        LinkNote = null;
+        LinkNoteIsError = false;
+        _linkCheckedByUser = false;
+        while (true)
+        {
+            _askNow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (asksByItself && _nowMs() >= stopAskingAtMs)
             {
-                AdvancedExpanded = false;
+                asksByItself = false;
+                LinkNoteIsError = problem is not null;
+                LinkNote = problem ?? DeviceLinkWait.StoppedMessage;
+            }
+            await (asksByItself ? Task.WhenAny(_delay(interval), _askNow.Task) : _askNow.Task);
+            if (PendingLink != link)
+            {
+                return;
             }
 
-            await RefreshInternalAsync();
-        }, "Signing in...");
+            try
+            {
+                await Task.Run(() => _interopClient.FinishLink(link.DeviceCode, deviceName, server));
+                break;
+            }
+            catch (Exception ex)
+            {
+                var message = DeviceLinkWait.EndMessage(ex, _nowMs(), link.ExpiresAtMs);
+                // Cancelled while asking: the user no longer waits for an answer.
+                if (PendingLink != link)
+                {
+                    return;
+                }
+                if (message is not null)
+                {
+                    PendingLink = null;
+                    ErrorText = message;
+                    return;
+                }
+
+                problem = DeviceLinkWait.Problem(ex);
+                if (_linkCheckedByUser)
+                {
+                    _linkCheckedByUser = false;
+                    LinkNoteIsError = problem is not null;
+                    LinkNote = problem ?? DeviceLinkWait.NotApprovedMessage;
+                }
+            }
+        }
+
+        // Even if the user cancelled while asking, the device is signed in now.
+        _signIns++;
+        PendingLink = null;
+        ErrorText = null;
+        // The next sign-in starts open only for a custom server (CLIENT-034).
+        if (server is null)
+        {
+            AdvancedExpanded = false;
+        }
+
+        // A refresh is ignored while another action runs.
+        await WaitForIdleAsync();
+        await RefreshAsync();
+        SignedInFromBrowser?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>The address the code can be typed at, short enough to copy by hand.</summary>
+    public static string ShortAddress(string url) =>
+        url.Split("://", 2)[^1];
+
+    /// <summary>CLIENT-040: the reminder to confirm the email, or null when there is nothing to confirm.</summary>
+    public string? ConfirmEmailReminder =>
+        LoggedIn && MonitorStatus is { EmailUnconfirmed: true }
+            ? $"Confirm your email. Open the link we sent to {AccountEmail}."
+            : null;
 
     public async Task LogoutAsync()
     {
@@ -651,15 +776,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         PendingRequestCount = isSignedIn ? monitorStatus.PendingRequestCount : 0;
         LastScreenshotAtMs = isSignedIn ? monitorStatus.LastScreenshotAtMs : null;
         MonitorStatus = monitorStatus;
-        if (isSignedIn)
-        {
-            SetEmailInput(status.Email ?? string.Empty);
-        }
-        else if (!_hasUserEditedEmailInput)
-        {
-            SetEmailInput(status.Email ?? string.Empty);
-        }
-
         // CLIENT-034: offer the last sign-in's server, once, so a refresh
         // never undoes what the user picked.
         if (!_hasHydratedServer)
@@ -689,20 +805,6 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             "signed_out" => "starting",
             _ => monitorState,
         };
-    }
-
-    private void SetEmailInput(string value)
-    {
-        _isHydratingEmailInput = true;
-        try
-        {
-            EmailInput = value;
-            _hasUserEditedEmailInput = false;
-        }
-        finally
-        {
-            _isHydratingEmailInput = false;
-        }
     }
 
     public async Task StopMonitoringAsync()

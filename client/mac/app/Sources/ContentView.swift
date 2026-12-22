@@ -408,55 +408,41 @@ private struct ScreenRecordingSteps: View {
 
 private struct SignInForm: View {
     @ObservedObject var coordinator: MonitoringCoordinator
-    @State private var isPasswordVisible = false
     @FocusState private var focused: Field?
 
-    private enum Field { case email, password, deviceName, server }
+    private enum Field { case deviceName, server }
 
     var body: some View {
+        if let link = coordinator.pendingLink {
+            DeviceLinkWaitingView(
+                link, note: coordinator.linkNote, isError: coordinator.linkNoteIsError
+            ) {
+                VStack(spacing: 10) {
+                    Button("Open Browser Again", action: coordinator.openLinkPage)
+                        .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+                    Button("Check if Approved", action: coordinator.checkLink)
+                        .buttonStyle(VirtueButtonStyle(large: true))
+                    Button("Cancel", action: coordinator.cancelSignIn)
+                        .buttonStyle(VirtueButtonStyle(large: true))
+                }
+                .padding(.top, 4)
+            }
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Log in")
+            Text("Sign in")
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(VirtueBrand.text)
                 .accessibilityAddTraits(.isHeader)
-            Text("Log in to start monitoring on this device.")
+            Text("Sign in to start monitoring on this device.")
                 .font(.system(size: 14))
                 .foregroundStyle(VirtueBrand.textMuted)
                 .padding(.bottom, 8)
 
-            TextField("Email", text: $coordinator.email)
-                .textContentType(.username)
-                .focused($focused, equals: .email)
-                .modifier(InputStyle(isFocused: focused == .email))
-            ZStack(alignment: .trailing) {
-                Group {
-                    // SwiftUI has no reveal on SecureField, so swap in a plain
-                    // TextField. Both bind the same text.
-                    if isPasswordVisible {
-                        TextField("Password", text: $coordinator.password)
-                    } else {
-                        SecureField("Password", text: $coordinator.password)
-                    }
-                }
-                .textContentType(.password)
-                .focused($focused, equals: .password)
-                .padding(.trailing, 26)
-                .modifier(InputStyle(isFocused: focused == .password))
-                Button {
-                    isPasswordVisible.toggle()
-                    focused = .password
-                } label: {
-                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
-                        .foregroundStyle(VirtueBrand.textMuted)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointingHandCursor()
-                .padding(.trailing, 8)
-                .help(isPasswordVisible ? "Hide password" : "Show password")
-                .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
-            }
             TextField(
                 "Device name (default \"\(NativeBridge.defaultDeviceName())\")",
                 text: $coordinator.deviceName
@@ -478,41 +464,25 @@ private struct SignInForm: View {
             }
             .disclosureGroupStyle(AccordionStyle())
 
-            Button(coordinator.isSigningIn ? "Logging In…" : "Log In", action: coordinator.login)
+            Button("Sign In") { coordinator.signIn(createAccount: false) }
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(coordinator.isSigningIn)
                 .padding(.top, 4)
+            Button("Create Account") { coordinator.signIn(createAccount: true) }
+                .buttonStyle(VirtueButtonStyle(large: true))
+                .disabled(coordinator.isSigningIn)
 
-            // A daemon that failed to start would fail the login too, so say
-            // why up front (CLIENT-024).
+            // A daemon that failed to start would fail the sign-in too, so
+            // say why up front (CLIENT-024).
             ForEach(
                 [coordinator.loginError, coordinator.unexpectedStopMessage].compactMap { $0 },
                 id: \.self
             ) { message in
-                Text(message.replacingOccurrences(of: "\n\n", with: " "))
-                    .font(.system(size: 13))
-                    .foregroundStyle(VirtueBrand.bad)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // A custom server's accounts are made on its own website.
-            if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
-                Link(
-                    "Don't have an account? Sign up",
-                    destination: WebAppLink.url("/signup", webAppUrl: nil)
-                )
-                .font(.system(size: 13))
-                .foregroundStyle(VirtueBrand.link)
-                .pointingHandCursor()
-                .frame(maxWidth: .infinity)
+                SignInMessage(message.replacingOccurrences(of: "\n\n", with: " "))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onSubmit(coordinator.login)
-        .onAppear {
-            if coordinator.email.isEmpty { focused = .email }
-        }
     }
 }
 
@@ -608,6 +578,13 @@ private struct StatusFocus: View {
             }
             .frame(maxWidth: 300)
             .padding(.top, 10)
+
+            // CLIENT-040: not dismissible, and it changes nothing else.
+            if let reminder = coordinator.coreStatus?.emailReminder {
+                AnnouncementBanner(reminder)
+                    .frame(maxWidth: 300)
+                    .padding(.top, 6)
+            }
 
             // CLIENT-033: below the main actions, while signed in.
             if let announcement = coordinator.coreStatus?.announcement {

@@ -3,29 +3,29 @@ import { env, fetchMock, SELF } from 'cloudflare:test';
 import endWebSessions from '../src/schema/migrations/0026_end_web_sessions.sql?raw';
 import {
   BASE,
-  acceptPartnerInvite,
-  clearDB,
-  createDeviceForUser,
-  invitePartner,
   passwordAuthFor,
   passwordSaltFor,
-  privateKeyFor,
   publicKeyFor,
+  privateKeyFor,
+  xwingPublicKeyFor,
+  xwingKeysFor,
   removeXWingKey,
   signupAndGetCookie,
-  xwingKeysFor,
-  xwingPublicKeyFor,
+  createDeviceForUser,
+  clearDB,
+  invitePartner,
+  acceptPartnerInvite,
 } from './helpers';
 import {
+  postJson,
   bearer,
   cookieOnly,
   login,
   loginCookie,
-  newPasswordMaterial,
-  postJson,
-  requestPasswordResetToken,
-  requestSignupToken,
+  oldSignupLinkToken,
   signupBody,
+  requestPasswordResetToken,
+  newPasswordMaterial,
   sendWithRequestInBetween,
 } from './auth-helpers';
 
@@ -113,7 +113,7 @@ describe('POST /signup X-Wing fields (API-010)', () => {
   it.each(badXWingFields)(
     'rejects %s with 400 and creates no account (API-010)',
     async (_name, override) => {
-      const token = await requestSignupToken(EMAIL);
+      const token = await oldSignupLinkToken(EMAIL);
       const res = await postJson('/signup', await signupBody(EMAIL, token, override));
       expect(res.status).toBe(400);
       expect((await login(EMAIL)).status).toBe(401);
@@ -178,21 +178,13 @@ describe('POST /login X-Wing fields (API-016)', () => {
     for (const name of XWING_FIELDS) expect(user).not.toHaveProperty(name);
   });
 
-  it.each([
-    ['a wrong password', 'not-my-password', 1, 401],
-    ['an unverified email', 'password123', 0, 403],
-  ])(
-    'stores nothing from a login that fails with %s (API-016)',
-    async (_name, password, verified, status) => {
-      const { cookie } = await legacyAccount();
-      await env.DB.prepare('UPDATE users SET email_verified = ? WHERE email = ?')
-        .bind(verified, EMAIL)
-        .run();
-      expect((await login(EMAIL, password, await xwingKeysFor('failed'))).status).toBe(status);
-      const user = await getUser(cookie);
-      for (const name of XWING_FIELDS) expect(user).not.toHaveProperty(name);
-    },
-  );
+  it('stores nothing from a login with the wrong password (API-016)', async () => {
+    const { cookie } = await legacyAccount();
+    const res = await login(EMAIL, 'not-my-password', await xwingKeysFor('failed'));
+    expect(res.status).toBe(401);
+    const user = await getUser(cookie);
+    for (const name of XWING_FIELDS) expect(user).not.toHaveProperty(name);
+  });
 
   it.each([
     ['of the wrong length', Buffer.alloc(32, 1)],

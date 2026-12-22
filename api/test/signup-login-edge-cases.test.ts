@@ -4,30 +4,36 @@ import worker from '../src/index';
 import type { Env } from '../src/types/bindings';
 import {
   BASE,
-  TEST_TURNSTILE_TOKEN,
-  authHeaders,
-  clearDB,
-  extractTokenFromDelivery,
-  listEmailDeliveries,
   passwordAuthFor,
   passwordSaltFor,
   publicKeyFor,
   privateKeyFor,
-  signupAndGetCookie,
   uuidToBytes,
+  signupUnconfirmed,
+  confirmationTokenFor,
+  signupAndGetCookie,
+  authHeaders,
+  createDeviceForUser,
+  listEmailDeliveries,
+  latestEmailToken,
+  extractTokenFromDelivery,
+  clearDB,
 } from './helpers';
 import {
+  postJson,
   cookieFrom,
-  expireEmailTokens,
+  bearer,
+  cookieOnly,
   login,
   loginCookie,
-  newPasswordMaterial,
-  postJson,
-  postPasswordReset,
-  recordBounce,
-  requestPasswordResetToken,
-  requestSignupToken,
+  oldSignupLinkToken,
   signupBody,
+  signUp,
+  postPasswordReset,
+  requestPasswordResetToken,
+  newPasswordMaterial,
+  expireEmailTokens,
+  recordBounce,
   snapshot,
 } from './auth-helpers';
 
@@ -46,18 +52,6 @@ async function canLogIn(email: string, password = 'password123') {
   return (await login(email, password)).status === 204;
 }
 
-/** Marks the account unverified and returns the token from the verification email a login sends. */
-async function unverifiedUserToken(email: string) {
-  const { userId } = await signupAndGetCookie(email);
-  await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-    .bind(uuidToBytes(userId))
-    .run();
-  const res = await login(email);
-  expect(res.status).toBe(403);
-  const delivery = (await deliveriesOfKind('email_verification')).at(-1)!;
-  return extractTokenFromDelivery(delivery, 'token')!;
-}
-
 /** Token-making steps for tokens that must be refused wherever a given kind is required. */
 type TokenCase = [name: string, make: () => Promise<string>];
 
@@ -66,147 +60,130 @@ const unknownTokens: TokenCase[] = [
   ['an unknown token with a real prefix', async () => `sut_${'x'.repeat(40)}`],
 ];
 
-const signupLinkToken = async (email: string) => requestSignupToken(email);
 const resetLinkToken = async (email: string) => {
   await signupAndGetCookie(email);
   return requestPasswordResetToken(email);
 };
 
-describe('POST /signup-request (API-009)', () => {
-  const request = (body: unknown) => postJson('/signup-request', body);
+describe('POST /signup in one step (API-010)', () => {
+  it('signs the account in with its email unconfirmed, and omits name when none was given (API-010)', async () => {
+    const res = await signUp('Fresh.Person@Example.COM');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toMatch(/refresh_token=wst_.*HttpOnly/i);
+    const body = (await res.json()) as { user: Record<string, unknown> };
+    expect(body).toEqual({
+      user: {
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        email: 'fresh.person@example.com',
+        email_verified: false,
+      },
+    });
 
-  it('refuses a missing or unverified Turnstile token with 403 turnstile_failed and sends nothing (API-009)', async () => {
-    for (const body of [
-      { email: 'new@example.com' },
-      { email: 'new@example.com', turnstile_token: '' },
-      { email: 'new@example.com', turnstile_token: 'not-the-test-token' },
-    ]) {
-      const res = await request(body);
-      expect(res.status).toBe(403);
-      expect(await res.json()).toMatchObject({ code: 'turnstile_failed' });
-    }
-    expect(await listEmailDeliveries()).toHaveLength(0);
-    expect(await canLogIn('new@example.com')).toBe(false);
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookieFrom(res)!) });
+    expect(await me.json()).toMatchObject({
+      id: body.user.id,
+      email_verified: false,
+      settings: { email_frequency: 'weekly', timezone: 'UTC' },
+    });
+    expect(await canLogIn('FRESH.person@example.com')).toBe(true);
   });
 
-  it('checks Turnstile before the account lookup and the bounce check (API-009)', async () => {
+  it('refuses a missing or failed Turnstile token before looking at the address (API-010)', async () => {
     await signupAndGetCookie('taken@example.com');
     await recordBounce('bounced@example.com');
     const before = (await listEmailDeliveries()).length;
 
     for (const email of ['taken@example.com', 'bounced@example.com', 'new@example.com']) {
-      const res = await request({ email, turnstile_token: 'bad' });
-      expect(res.status).toBe(403);
-      expect(await res.json()).toMatchObject({ code: 'turnstile_failed' });
+      for (const turnstile_token of [undefined, '', 'not-the-test-token']) {
+        const res = await signUp(email, { turnstile_token });
+        expect(res.status).toBe(403);
+        expect(res.headers.get('set-cookie')).toBeNull();
+        expect(await res.json()).toMatchObject({ code: 'turnstile_failed' });
+      }
     }
+    expect(await listEmailDeliveries()).toHaveLength(before);
+    expect(await canLogIn('new@example.com')).toBe(false);
+  });
+
+  it('answers 409 account_exists for an address with an account, changes nothing and sends nothing (API-010)', async () => {
+    await signupAndGetCookie('taken@example.com');
+    const before = (await listEmailDeliveries()).length;
+    const res = await signUp('TAKEN@Example.com', { password_auth: await passwordAuthFor('evil') });
+    expect(res.status).toBe(409);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await res.json()).toMatchObject({ code: 'account_exists', error: expect.any(String) });
+    expect(await canLogIn('taken@example.com')).toBe(true);
+    expect(await canLogIn('taken@example.com', 'evil')).toBe(false);
     expect(await listEmailDeliveries()).toHaveLength(before);
   });
 
-  it('sends one signup link to a new address, and a notification to an existing one, with identical responses (API-009)', async () => {
-    await signupAndGetCookie('taken@example.com');
-    const before = (await listEmailDeliveries()).length;
-
-    const fresh = await request({
-      email: 'fresh@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    const existing = await request({
-      email: 'taken@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-
-    expect(await snapshot(fresh)).toEqual(await snapshot(existing));
-    expect(fresh.status).toBe(204);
-
-    const sent = (await listEmailDeliveries()).slice(before);
-    expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([
-      ['email_verification', 'fresh@example.com'],
-      ['account_exists_notice', 'taken@example.com'],
-    ]);
+  it('makes one account when the same address signs up twice at once (API-010)', async () => {
+    const statuses = (
+      await Promise.all([signUp('twice@example.com'), signUp('twice@example.com')])
+    ).map((res) => res.status);
+    expect(statuses.sort()).toEqual([200, 409]);
   });
 
-  it('matches addresses case-insensitively (API-009)', async () => {
-    await signupAndGetCookie('taken@example.com');
-
-    await request({ email: 'TAKEN@Example.COM', turnstile_token: TEST_TURNSTILE_TOKEN });
-    expect((await deliveriesOfKind('account_exists_notice')).map((d) => d.recipient_email)).toEqual(
-      ['taken@example.com'],
-    );
-
-    // A mixed-case request for a new address yields a link that signs up the lowercase address.
-    const res = await request({
-      email: 'Mixed@Example.COM',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    expect(res.status).toBe(204);
-    const delivery = (await deliveriesOfKind('email_verification')).at(-1)!;
-    expect(delivery.recipient_email).toBe('mixed@example.com');
-    const validate = await postJson('/signup/validate', {
-      token: extractTokenFromDelivery(delivery, 'signup_token'),
-    });
-    expect(await validate.json()).toEqual({ email: 'mixed@example.com' });
-  });
-
-  it('accepts a partner_invite_token alongside the email (API-009)', async () => {
-    const res = await request({
-      email: 'invited@example.com',
-      partner_invite_token: 'pit_whatever',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    expect(res.status).toBe(204);
-    expect(await deliveriesOfKind('email_verification')).toHaveLength(1);
-  });
-
-  it.each([
-    ['an address with a new account', undefined],
-    ['an address with an existing account', 'exists'],
-  ])(
-    'refuses a permanently bounced address with 422 email_bounced and sends nothing: %s (API-009)',
-    async (_name, existing) => {
-      if (existing) await signupAndGetCookie('bounced@example.com');
-      await recordBounce('bounced@example.com');
-      const before = (await listEmailDeliveries()).length;
-
-      const res = await request({
-        email: 'bounced@example.com',
-        turnstile_token: TEST_TURNSTILE_TOKEN,
-      });
-      expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({ code: 'email_bounced' });
-      expect(await listEmailDeliveries()).toHaveLength(before);
-    },
-  );
-
-  it('answers a bounced address identically whether or not an account exists (API-009)', async () => {
+  it('answers a permanently bounced address identically whether or not it has an account (API-010)', async () => {
     await signupAndGetCookie('taken@example.com');
     await recordBounce('taken@example.com');
     await recordBounce('fresh@example.com');
+    const before = (await listEmailDeliveries()).length;
 
-    const existing = await request({
-      email: 'taken@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    const fresh = await request({
-      email: 'fresh@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
-    });
-    expect(await snapshot(existing)).toEqual(await snapshot(fresh));
+    const fresh = await snapshot(await signUp('fresh@example.com'));
+    expect(fresh.status).toBe(422);
+    expect(JSON.parse(fresh.body)).toMatchObject({ code: 'email_bounced' });
+    expect(await snapshot(await signUp('taken@example.com'))).toEqual(fresh);
+    expect(await listEmailDeliveries()).toHaveLength(before);
+    expect(await canLogIn('fresh@example.com')).toBe(false);
   });
 
-  it('does not treat a temporary bounce as permanent (API-009)', async () => {
+  it('does not treat a temporary bounce as permanent (API-010)', async () => {
     await recordBounce('flaky@example.com', 'temporary');
-    const res = await request({
-      email: 'flaky@example.com',
-      turnstile_token: TEST_TURNSTILE_TOKEN,
+    expect((await signUp('flaky@example.com')).status).toBe(200);
+  });
+
+  describe('with a partner invite', () => {
+    async function inviteTo(email: string) {
+      const { cookie } = await signupAndGetCookie('owner@example.com');
+      const res = await postJson('/partner', { email }, cookieOnly(cookie));
+      expect(res.status).toBe(200);
+      const delivery = (await deliveriesOfKind('partner_invite')).at(-1)!;
+      return (JSON.parse(delivery.metadata) as { inviteToken: string }).inviteToken;
+    }
+
+    const verified = async (res: Response) =>
+      ((await res.json()) as { user: { email_verified: boolean } }).user.email_verified;
+
+    it('confirms the email at once when the invite was sent to it (API-010)', async () => {
+      const partner_invite_token = await inviteTo('friend@example.com');
+      const before = (await listEmailDeliveries()).length;
+      const res = await signUp('Friend@Example.com', { partner_invite_token });
+      expect(await verified(res)).toBe(true);
+      expect(await listEmailDeliveries()).toHaveLength(before);
     });
-    expect(res.status).toBe(204);
-    expect(await deliveriesOfKind('email_verification')).toHaveLength(1);
+
+    it('leaves another address, a withdrawn or expired invite, and a made-up token unconfirmed (API-010)', async () => {
+      const partner_invite_token = await inviteTo('friend@example.com');
+      expect(await verified(await signUp('other@example.com', { partner_invite_token }))).toBe(
+        false,
+      );
+      expect(
+        await verified(
+          await signUp('another@example.com', { partner_invite_token: 'pit_whatever' }),
+        ),
+      ).toBe(false);
+      await expireEmailTokens('friend@example.com');
+      expect(await verified(await signUp('friend@example.com', { partner_invite_token }))).toBe(
+        false,
+      );
+    });
   });
 });
 
-describe('POST /signup (API-010)', () => {
+describe('POST /signup with a link from an earlier version (API-010)', () => {
   it('returns a session cookie that works, and omits name when none was given (API-010)', async () => {
-    const token = await requestSignupToken('cookie@example.com');
+    const token = await oldSignupLinkToken('cookie@example.com');
     const res = await postJson('/signup', await signupBody('cookie@example.com', token));
     expect(res.status).toBe(200);
 
@@ -227,7 +204,7 @@ describe('POST /signup (API-010)', () => {
   });
 
   it('creates the account with weekly email frequency and the stored key material (API-010)', async () => {
-    const token = await requestSignupToken('fresh@example.com');
+    const token = await oldSignupLinkToken('fresh@example.com');
     const res = await postJson('/signup', await signupBody('fresh@example.com', token));
     const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookieFrom(res)!) });
     expect(await me.json()).toMatchObject({
@@ -240,7 +217,7 @@ describe('POST /signup (API-010)', () => {
   });
 
   it('accepts the optional email_digest_minutes_utc field (API-010)', async () => {
-    const token = await requestSignupToken('digest@example.com');
+    const token = await oldSignupLinkToken('digest@example.com');
     const res = await postJson(
       '/signup',
       await signupBody('digest@example.com', token, { email_digest_minutes_utc: 480 }),
@@ -249,7 +226,7 @@ describe('POST /signup (API-010)', () => {
   });
 
   it('signs up the lowercase form of the requested address (API-010)', async () => {
-    const token = await requestSignupToken('Mixed.Case@Example.COM');
+    const token = await oldSignupLinkToken('Mixed.Case@Example.COM');
     const res = await postJson('/signup', await signupBody('mixed.case@example.com', token));
     expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
       'mixed.case@example.com',
@@ -263,7 +240,7 @@ describe('POST /signup (API-010)', () => {
     [
       'an expired token',
       async () => {
-        const token = await requestSignupToken('new@example.com');
+        const token = await oldSignupLinkToken('new@example.com');
         await expireEmailTokens('new@example.com');
         return token;
       },
@@ -271,7 +248,7 @@ describe('POST /signup (API-010)', () => {
     [
       'a token whose email has since registered',
       async () => {
-        const token = await requestSignupToken('new@example.com');
+        const token = await oldSignupLinkToken('new@example.com');
         await signupAndGetCookie('new@example.com', 'someone-else');
         return token;
       },
@@ -279,7 +256,7 @@ describe('POST /signup (API-010)', () => {
     [
       'an already used token',
       async () => {
-        const token = await requestSignupToken('new@example.com');
+        const token = await oldSignupLinkToken('new@example.com');
         const first = await postJson('/signup', await signupBody('new@example.com', token));
         expect(first.status).toBe(200);
         return token;
@@ -304,7 +281,7 @@ describe('POST /signup (API-010)', () => {
   );
 
   it('burns a token used on a successful signup so a second signup cannot take over the account (API-010)', async () => {
-    const token = await requestSignupToken('once@example.com');
+    const token = await oldSignupLinkToken('once@example.com');
     expect((await postJson('/signup', await signupBody('once@example.com', token))).status).toBe(
       200,
     );
@@ -325,7 +302,7 @@ describe('POST /signup (API-010)', () => {
     ['pub_key of small order', { pub_key: Buffer.alloc(32).toString('base64') }],
     ['an empty encrypted_priv_key', { encrypted_priv_key: '' }],
   ])('rejects %s with 400 and creates no account (API-010)', async (_name, override) => {
-    const token = await requestSignupToken('badkeys@example.com');
+    const token = await oldSignupLinkToken('badkeys@example.com');
     const res = await postJson('/signup', await signupBody('badkeys@example.com', token, override));
     expect(res.status).toBe(400);
     expect(res.headers.get('set-cookie')).toBeNull();
@@ -337,7 +314,7 @@ describe('POST /signup/validate (API-011)', () => {
   const validate = (token: string) => postJson('/signup/validate', { token });
 
   it('returns the lowercase email and does not consume the token (API-011)', async () => {
-    const token = await requestSignupToken('Pending@Example.com');
+    const token = await oldSignupLinkToken('Pending@Example.com');
     for (let i = 0; i < 2; i += 1) {
       const res = await validate(token);
       expect(res.status).toBe(200);
@@ -353,7 +330,7 @@ describe('POST /signup/validate (API-011)', () => {
     [
       'an expired token',
       async () => {
-        const token = await requestSignupToken('new@example.com');
+        const token = await oldSignupLinkToken('new@example.com');
         await expireEmailTokens('new@example.com');
         return token;
       },
@@ -361,7 +338,7 @@ describe('POST /signup/validate (API-011)', () => {
     [
       'an already used token',
       async () => {
-        const token = await requestSignupToken('new@example.com');
+        const token = await oldSignupLinkToken('new@example.com');
         await postJson('/signup', await signupBody('new@example.com', token));
         return token;
       },
@@ -417,8 +394,8 @@ describe('POST /password-reset (API-012)', () => {
 const notResetTokens: TokenCase[] = [
   ...unknownTokens,
   ['an unknown token with the reset prefix', async () => `prt_${'x'.repeat(40)}`],
-  ['a signup token', async () => signupLinkToken('new@example.com')],
-  ['an email-verification token', async () => unverifiedUserToken('unverified@example.com')],
+  ['a signup token', async () => oldSignupLinkToken('new@example.com')],
+  ['an email-verification token', async () => (await unconfirmedAccount()).token],
   [
     'an expired token',
     async () => {
@@ -708,42 +685,22 @@ describe('POST /login (API-016)', () => {
     expect(((await me.json()) as { settings: { timezone: string } }).settings.timezone).toBe('UTC');
   });
 
-  it('refuses an unverified account with 403, a session-less response and a verification email (API-016)', async () => {
-    const token = await unverifiedUserToken('unverified@example.com');
-    expect(token).toBeTruthy();
-    const res = await login('unverified@example.com');
-    expect(res.status).toBe(403);
-    expect(res.headers.get('set-cookie')).toBeNull();
-    expect(await res.json()).toEqual({
-      code: 'email_unverified',
-      error: 'Please verify your email before logging in. A verification email has been sent.',
-    });
-    const verification = (await deliveriesOfKind('email_verification')).at(-1)!;
-    expect(verification.recipient_email).toBe('unverified@example.com');
-  });
-
-  it('does not reveal that an account is unverified to someone with the wrong password (API-016)', async () => {
-    await unverifiedUserToken('unverified@example.com');
+  it('signs in an unconfirmed account and sends it no email (API-016, API-077)', async () => {
+    await signupUnconfirmed('unconfirmed@example.com');
     const before = (await listEmailDeliveries()).length;
-    const wrong = await login('unverified@example.com', 'wrong');
-    expect(wrong.status).toBe(401);
-    expect(await listEmailDeliveries()).toHaveLength(before);
-  });
-
-  it('answers an unverified account with a permanently bounced address with 403 email_bounced (API-016)', async () => {
-    await unverifiedUserToken('unverified@example.com');
-    await recordBounce('unverified@example.com');
-    const before = (await listEmailDeliveries()).length;
-
-    const res = await login('unverified@example.com');
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ code: 'email_bounced', error: expect.any(String) });
+    expect(await canLogIn('unconfirmed@example.com')).toBe(true);
     expect(await listEmailDeliveries()).toHaveLength(before);
   });
 });
 
+async function unconfirmedAccount() {
+  const account = await signupUnconfirmed('unconfirmed@example.com');
+  return { ...account, token: confirmationTokenFor('unconfirmed@example.com') };
+}
+
 describe('POST /email-verification/validate (API-017)', () => {
-  const verify = (token: string) => postJson('/email-verification/validate', { token });
+  const verify = (token: string, cookie?: string) =>
+    postJson('/email-verification/validate', { token }, cookie ? cookieOnly(cookie) : {});
 
   async function emailChangeToken(from: string, to: string) {
     const { cookie } = await signupAndGetCookie(from);
@@ -766,13 +723,13 @@ describe('POST /email-verification/validate (API-017)', () => {
     ['an unknown token', async () => 'not-a-real-token'],
     ['an unknown email-verification token', async () => `evt_${'x'.repeat(40)}`],
     ['an unknown email-change token', async () => `ect_${'x'.repeat(40)}`],
-    ['a signup token', async () => signupLinkToken('new@example.com')],
+    ['a signup token', async () => oldSignupLinkToken('new@example.com')],
     ['a password-reset token', async () => resetLinkToken('someone@example.com')],
     [
       'an expired email-verification token',
       async () => {
-        const token = await unverifiedUserToken('unverified@example.com');
-        await expireEmailTokens('unverified@example.com');
+        const token = (await unconfirmedAccount()).token;
+        await expireEmailTokens('unconfirmed@example.com');
         return token;
       },
     ],
@@ -787,8 +744,8 @@ describe('POST /email-verification/validate (API-017)', () => {
     [
       'an already used email-verification token',
       async () => {
-        const token = await unverifiedUserToken('unverified@example.com');
-        expect((await verify(token)).status).toBe(200);
+        const { token, cookie } = await unconfirmedAccount();
+        expect((await verify(token, cookie)).status).toBe(200);
         return token;
       },
     ],
@@ -832,15 +789,246 @@ describe('POST /email-verification/validate (API-017)', () => {
     expect(await canLogIn('contested@example.com')).toBe(false);
   });
 
-  it('marks an unverified account verified and reports the verification purpose (API-017)', async () => {
-    const token = await unverifiedUserToken('unverified@example.com');
-    const res = await verify(token);
+  it('confirms the account that is signed in, keeps its session and opens no new one (API-017, API-077)', async () => {
+    const { token, cookie } = await unconfirmedAccount();
+    const res = await verify(token, cookie);
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      email: 'unverified@example.com',
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(await res.json()).toEqual({
+      ok: true,
+      email: 'unconfirmed@example.com',
       purpose: 'email_verification',
     });
-    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookieFrom(res)!) });
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
     expect(await me.json()).toMatchObject({ email_verified: true });
+  });
+
+  it('refuses a good link without a session for that account, and leaves it usable (API-017, API-077)', async () => {
+    const { token, cookie } = await unconfirmedAccount();
+    const other = await signupAndGetCookie('other@example.com');
+    const device = await createDeviceForUser('unconfirmed@example.com');
+
+    for (const session of [undefined, other.cookie, device.refresh_token, 'wst_made-up']) {
+      const res = await verify(token, session);
+      expect(res.status).toBe(403);
+      expect(res.headers.get('set-cookie')).toBeNull();
+      expect(await res.json()).toMatchObject({ code: 'sign_in_to_confirm' });
+    }
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    expect(await me.json()).toMatchObject({ email_verified: false });
+    expect((await verify(token, cookie)).status).toBe(200);
+  });
+
+  it('refuses a link for an address the account no longer has (API-077)', async () => {
+    const { token, cookie, userId } = await unconfirmedAccount();
+    await env.DB.prepare("UPDATE users SET email = 'moved@example.com' WHERE id = ?")
+      .bind(uuidToBytes(userId))
+      .run();
+    expect((await verify(token, cookie)).status).toBe(400);
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    expect(await me.json()).toMatchObject({ email_verified: false });
+  });
+});
+
+describe('POST /email-verification/send (API-078)', () => {
+  const send = (cookie?: string) =>
+    postJson('/email-verification/send', {}, cookie ? cookieOnly(cookie) : {});
+
+  it('emails a new link that replaces the last one and works for 7 days (API-078)', async () => {
+    const { token, cookie } = await unconfirmedAccount();
+    expect((await send(cookie)).status).toBe(204);
+    const newer = confirmationTokenFor('unconfirmed@example.com');
+    expect(newer).not.toBe(token);
+
+    const stored = await latestEmailToken('email_verification');
+    const days = (stored!.expires_at - stored!.created_at) / (24 * 60 * 60 * 1000);
+    expect(days).toBe(7);
+
+    const validate = (value: string) =>
+      postJson('/email-verification/validate', { token: value }, cookieOnly(cookie));
+    expect((await validate(token)).status).toBe(400);
+    expect((await validate(newer)).status).toBe(200);
+  });
+
+  it('leaves exactly one link working when several are sent at once (API-078)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    // Enough to overlap, and within the day's limit (API-077).
+    await Promise.all(Array.from({ length: 8 }, () => send(cookie)));
+    const unused = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM email_tokens WHERE purpose = 'email_verification' AND consumed_at IS NULL",
+    ).first<{ count: number }>();
+    expect(unused?.count).toBe(1);
+  });
+
+  it('does not repeat the name typed at signup, which may reach a stranger (API-078)', async () => {
+    const { cookie } = await signupUnconfirmed('stranger@example.com', 'password123', {
+      name: 'Buy at evil.example',
+    });
+    expect((await send(cookie)).status).toBe(204);
+    const sent = (await deliveriesOfKind('email_verification')).filter(
+      (d) => d.recipient_email === 'stranger@example.com',
+    );
+    expect(sent).toHaveLength(2);
+    for (const { subject, text, html } of sent) {
+      expect(subject + text + html).not.toContain('evil.example');
+    }
+  });
+
+  it('sends nothing for an account that is already confirmed, and needs a session (API-078)', async () => {
+    const { cookie } = await signupAndGetCookie('done@example.com');
+    const before = (await listEmailDeliveries()).length;
+    expect((await send(cookie)).status).toBe(204);
+    expect((await send()).status).toBe(401);
+    expect(await listEmailDeliveries()).toHaveLength(before);
+  });
+});
+
+describe('An unconfirmed account (API-077)', () => {
+  const resend = (cookie: string) =>
+    postJson(
+      '/email-verification/send',
+      {},
+      {
+        ...cookieOnly(cookie),
+        'CF-Connecting-IP': crypto.randomUUID(),
+      },
+    );
+  const invite = (cookie: string, email: string, replace_id?: string) =>
+    postJson('/partner', { email, replace_id }, cookieOnly(cookie));
+  const changeUser = async (cookie: string, fields: Record<string, unknown>) =>
+    SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({
+        ...fields,
+        current_password_auth: await passwordAuthFor('password123'),
+      }),
+    });
+  const ageTokens = (ms: number) =>
+    env.DB.prepare('UPDATE email_tokens SET created_at = created_at - ?').bind(ms).run();
+  async function expectLimited(res: Response) {
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ code: 'email_limit_reached' });
+  }
+
+  it('can cause 10 emails a day of every kind together, and one past that changes nothing (API-020, API-023, API-077, API-078)', async () => {
+    await signupAndGetCookie('taken@example.com');
+    const before = (await listEmailDeliveries()).length;
+    const { cookie } = await unconfirmedAccount(); // 1
+    for (let i = 0; i < 3; i++) expect((await resend(cookie)).status).toBe(204); // 4
+    expect((await changeUser(cookie, { email: 'next@example.com' })).status).toBe(200); // 5
+    expect((await changeUser(cookie, { email: 'taken@example.com' })).status).toBe(200); // 6
+    const first = await invite(cookie, 'one@example.com'); // 7
+    const { id } = (await first.json()) as { id: string };
+    const second = await invite(cookie, 'one@example.com', id); // 8, which replaces the first
+    const { id: current } = (await second.json()) as { id: string };
+    const withdrawn = await invite(cookie, 'two@example.com'); // 9
+    const { id: gone } = (await withdrawn.json()) as { id: string };
+    await SELF.fetch(`${BASE}/partner/${gone}`, {
+      method: 'DELETE',
+      headers: cookieOnly(cookie),
+    });
+    expect((await resend(cookie)).status).toBe(204); // 10
+    expect(await listEmailDeliveries()).toHaveLength(before + 10);
+
+    await expectLimited(await resend(cookie));
+    await expectLimited(await invite(cookie, 'three@example.com'));
+    await expectLimited(await invite(cookie, 'one@example.com', current));
+    for (const email of ['third@example.com', 'taken@example.com']) {
+      await expectLimited(await changeUser(cookie, { email, name: 'Changed' }));
+    }
+    expect(await listEmailDeliveries()).toHaveLength(before + 10);
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    expect(await me.json()).not.toMatchObject({ name: 'Changed' });
+    const partners = await SELF.fetch(`${BASE}/partner`, { headers: authHeaders(cookie) });
+    expect(await partners.json()).toMatchObject({ watchers: [{ id: current }] });
+
+    // What sends no email still works, and so does everything a day later.
+    expect((await changeUser(cookie, { name: 'Changed' })).status).toBe(200);
+    await ageTokens(24 * 60 * 60 * 1000);
+    expect((await resend(cookie)).status).toBe(204);
+  });
+
+  it('keeps its newest confirmation link when another one is refused, and has no limit once confirmed (API-077)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    // All at once, which must not get past the limit either.
+    const results = await Promise.all(Array.from({ length: 15 }, () => resend(cookie)));
+    expect(results.filter((res) => res.status === 204)).toHaveLength(9);
+
+    await ageTokens(24 * 60 * 60 * 1000);
+    for (let i = 0; i < 10; i++) expect((await resend(cookie)).status).toBe(204);
+    await expectLimited(await resend(cookie));
+    const token = confirmationTokenFor('unconfirmed@example.com');
+    const confirm = await postJson('/email-verification/validate', { token }, cookieOnly(cookie));
+    expect(confirm.status).toBe(200);
+    for (let i = 0; i < 12; i++) {
+      expect((await invite(cookie, `friend${i}@example.com`)).status).toBe(200);
+    }
+  });
+
+  it('can reset its password, which confirms the email, logs out every browser and keeps its devices and partners (API-012, API-014, API-077)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    const { cookie: other } = await signupAndGetCookie('other@example.com');
+    const device = await createDeviceForUser('unconfirmed@example.com');
+    await postJson('/partner', { email: 'other@example.com' }, cookieOnly(cookie));
+    const res = await postJson('/password-reset/finalize', {
+      token: await requestPasswordResetToken('unconfirmed@example.com'),
+      ...(await newPasswordMaterial('unconfirmed@example.com', 'brand-new')),
+    });
+    expect(res.status).toBe(204);
+
+    const get = (path: string, headers: Record<string, string>) =>
+      SELF.fetch(`${BASE}${path}`, { headers });
+    expect((await get('/user', authHeaders(cookie))).status).toBe(401);
+    expect((await get('/user', authHeaders(other))).status).toBe(200);
+    expect((await get('/d/device', bearer(device.refresh_token))).status).toBe(200);
+
+    const again = authHeaders(await loginCookie('unconfirmed@example.com', 'brand-new'));
+    expect(await (await get('/user', again)).json()).toMatchObject({ email_verified: true });
+    const devices = (await (await get('/device', again)).json()) as { id: string }[];
+    expect(devices.map((d) => d.id)).toEqual([device.id]);
+    const { watchers } = (await (await get('/partner', again)).json()) as { watchers: unknown[] };
+    expect(watchers).toHaveLength(1);
+  });
+
+  it('sends invites that say its address is not confirmed, and a confirmed one does not (API-023, API-077)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    await postJson('/partner', { email: 'friend@example.com' }, cookieOnly(cookie));
+    const warned = (await deliveriesOfKind('partner_invite')).at(-1)!;
+    expect(warned.text).toContain('unconfirmed@example.com but has not confirmed');
+
+    const { cookie: confirmed } = await signupAndGetCookie('confirmed@example.com');
+    await postJson('/partner', { email: 'friend@example.com' }, cookieOnly(confirmed));
+    expect((await deliveriesOfKind('partner_invite')).at(-1)!.text).not.toContain('not confirmed');
+  });
+
+  it('is confirmed by accepting an invite sent to its address, but not one sent elsewhere (API-025, API-077)', async () => {
+    const { cookie: owner } = await signupAndGetCookie('owner@example.com');
+    const { cookie } = await unconfirmedAccount();
+    const { cookie: elsewhere } = await signupUnconfirmed('elsewhere@example.com');
+    const invite = async (from: string, email: string) => {
+      await postJson('/partner', { email }, cookieOnly(from));
+      const { metadata } = (await deliveriesOfKind('partner_invite')).at(-1)!;
+      return (JSON.parse(metadata) as { inviteToken: string }).inviteToken;
+    };
+    const verified = async (session: string) => {
+      const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(session) });
+      return ((await me.json()) as { email_verified: boolean }).email_verified;
+    };
+
+    const forwarded = await invite(owner, 'alias@example.com');
+    await postJson('/partner/accept', { token: forwarded }, cookieOnly(elsewhere));
+    expect(await verified(elsewhere)).toBe(false);
+
+    const direct = await invite(owner, 'unconfirmed@example.com');
+    await postJson('/partner/accept', { token: direct }, cookieOnly(cookie));
+    expect(await verified(cookie)).toBe(true);
+  });
+
+  it('tells its owner when it was created (API-019)', async () => {
+    const { cookie } = await unconfirmedAccount();
+    const me = await SELF.fetch(`${BASE}/user`, { headers: authHeaders(cookie) });
+    const { created_at } = (await me.json()) as { created_at: number };
+    expect(Math.abs(Date.now() - created_at)).toBeLessThan(60_000);
   });
 });

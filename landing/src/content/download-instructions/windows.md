@@ -2,8 +2,21 @@
 
 1. If you do not have one, [create an account](/signup).
 2. Install Virtue from the [Microsoft Store]({WINDOWS_DOWNLOAD}).
+
+:::until{version="0.1.12"}
+
 3. Once complete, launch Virtue and sign in with your account.
    ![virtue login](./win-login.png)
+
+:::
+
+:::release{version="0.1.12"}
+
+3. Once complete, launch Virtue and click **Sign in**. Your browser opens. Sign in there with your account, then click **Sign in this device**.
+   ![The Virtue window, with Sign in highlighted](./win-sign-in.png)
+
+:::
+
 4. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them from the logs page on the website.
 
 ## Usage

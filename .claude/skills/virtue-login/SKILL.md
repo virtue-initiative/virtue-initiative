@@ -6,9 +6,8 @@ description: Build, install, and log in to the Virtue Initiative Linux client ag
 # Virtue dev login
 
 Builds the Linux client `.deb` against the local dev API, installs it with `dpkg`, and logs
-in. The password prompt is read from a raw terminal, so a pty helper (`login.py`) types it
-in; a plain stdin pipe will not work. After the password, `virtue login` also prompts for a
-device name, which `login.py` answers too.
+in. `virtue login` prints a code and waits for someone to approve it in a browser (CLIENT-004);
+`client/linux/scripts/ci-login.ts` reads the code and approves it over the API instead.
 
 The API URL is baked into the binary at compile time. There is no runtime config file, so
 pointing the client at a different API means rebuilding it (see `client/README.md`).
@@ -40,36 +39,16 @@ It builds `client/target/debian/virtue-linux_<label>_<arch>.deb` and installs it
 `sudo dpkg -i`. The package's `postinst` (re)starts the per-user `virtue.service`, which
 `virtue login` connects to. If it isn't running: `systemctl --user restart virtue.service`.
 
-### 4. Ensure the credentials file exists
-
-`login.py` reads `email`/`password` (and an optional `device_name`) from
-`.claude/skills/virtue-login/credentials.json` (gitignored). If it is missing, create it from
-the account `just seed` creates:
-
-```json
-{
-  "email": "dev@dev.com",
-  "password": "devpassword"
-}
-```
-
-See `credentials.example.json` for the format. To point at a different file, set
-`VIRTUE_LOGIN_CONFIG=/path/to/creds.json`.
-
-`device_name` is optional:
-
-- omitted/empty — `login.py` presses Enter at the device-name prompt, registering
-  the device under the machine hostname (the default).
-- set — `login.py` passes it as `virtue login --device-name <name>`, so the device
-  registers under that exact name.
-
-### 5. Log in
+### 4. Log in
 
 ```bash
-python3 .claude/skills/virtue-login/login.py
+bun client/linux/scripts/ci-login.ts --email dev@dev.com --password devpassword
 ```
 
-### 6. Confirm
+That is the account `just seed` creates. The device registers under the machine's hostname
+unless you pass `--device-name <name>`. To try the browser flow itself, run `virtue login`.
+
+### 5. Confirm
 
 ```bash
 virtue status --advanced

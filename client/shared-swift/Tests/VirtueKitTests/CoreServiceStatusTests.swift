@@ -28,6 +28,22 @@ final class CoreServiceStatusTests: XCTestCase {
         )
     }
 
+    // CLIENT-040: the reminder shows only while signed in with an email the
+    // core says is unconfirmed, and links to the web app's Settings page.
+    func testRemindsToConfirmAnUnconfirmedEmail() {
+        let extra = ",\"account_email\":\"ada@example.org\""
+        XCTAssertNil(decode(extra)?.emailReminder)
+        XCTAssertNil(decode(extra + ",\"email_unconfirmed\":false")?.emailReminder)
+        XCTAssertNil(decode(",\"email_unconfirmed\":true")?.emailReminder)
+        let reminder = decode(extra + ",\"email_unconfirmed\":true")?.emailReminder
+        XCTAssertEqual(
+            reminder?.message, "Confirm your email. Open the link we sent to ada@example.org.")
+        XCTAssertEqual(reminder?.url, "https://app.virtueinitiative.org/settings")
+        let selfHosted =
+            extra + ",\"email_unconfirmed\":true,\"web_app_url\":\"https://app.example.org\""
+        XCTAssertEqual(decode(selfHosted)?.emailReminder?.url, "https://app.example.org/settings")
+    }
+
     // CORE-010, CLIENT-034: the server to offer at sign-in decodes from status
     // and is absent when the core sends none.
     func testDecodesTheRememberedServer() {

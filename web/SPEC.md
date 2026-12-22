@@ -21,6 +21,7 @@ A signed-in user MUST be able to reach these pages:
 | `/admin`                                                     | Admin (WEB-065)              |
 | `/invite-accept?partner_token=…`                             | Invite acceptance (WEB-053)  |
 | `/verify-email?token=…`                                      | Email verification (WEB-033) |
+| `/link`, `/link?code=…`                                      | Sign in a device (WEB-076)   |
 
 Each page MUST have a heading naming it, and the browser tab title MUST name it too: "<page> - The Virtue Initiative", for example "Partners - The Virtue Initiative". `/logs/gallery` and `/logs/:userId/gallery` MUST keep working as aliases of the gallery view, so old links still open. Any other path MUST show the 404 page (WEB-070).
 
@@ -47,8 +48,9 @@ A session is opened by logging in (WEB-029), finishing sign-up (WEB-031) or rese
 A signed-out user MUST be able to open `/login`, `/signup`, `/forgot-password` and `/verify-email`. Any other path MUST redirect to `/login?to=<path and query>`.
 
 - After logging in or finishing sign-up, the app MUST go to the `to` path when present, and otherwise to `/`. It MUST use `to` exactly as the query gives it, and only when it is a path on this site (a single leading `/`); any other `to` MUST be treated as `/`.
-- Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`. A sign-up request MUST pass `to` to the server so that the emailed link returns there (API-009).
-- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`.
+- Switching between **Log in**, **Sign up** and **Forgot your password?** MUST keep `to`.
+- A signed-in user who opens `/login`, `/signup` or `/forgot-password` MUST be redirected to `/`, except as follows.
+- A signed-in user who opens `/signup` with a device link in `to` (WEB-076) came from **Create account** on a device. The app MUST NOT redirect them. It MUST name the account that is signed in, and offer to log out and create an account, which MUST keep `to`, or to go to `to` and sign in the device to the current account.
 
 > OPEN: the redirect for signed-in users also swallows emailed sign-up links (`/signup?signup_token=…`) and reset links (`/forgot-password?token=…`), with no message — should those links instead say that another account is signed in?
 
@@ -205,21 +207,19 @@ The login, sign-up and password reset pages MUST show the product name, the line
 
 ### WEB-030 Sign up
 
-- The page MUST ask only for an email, plus the Turnstile check when it is configured. **Send verification email** MUST stay disabled until Turnstile passes. Accepting the terms MUST NOT be required at this step.
+- The page MUST ask for an email, an optional name, a password and its confirmation (WEB-021), plus the Turnstile check when it is configured.
+- **Create account** MUST stay disabled until Turnstile passes and the user ticks agreement to the Terms of Use and Privacy Policy, both linked.
 - If Turnstile cannot load or errors, the page MUST say "The verification check could not load. Reload the page and try again." Each attempt MUST get a fresh Turnstile check, since a token works once.
-- On success the app MUST open a "Check your email" dialog naming the address (API-009). Errors, such as a bounced address or a failed check, MUST show the server's message.
-- The page MUST explain that sign-up creates an end-to-end encryption key for the account.
+- A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
+- The page MUST explain that sign-up creates an end-to-end encryption key for the account. The account MUST be created with both key pairs (API-010), and its timezone MUST be the browser's, or UTC.
+- Errors, such as a bounced address or a failed check, MUST show the server's message. For an address that already has an account (`account_exists`), the page MUST also link to logging in and to resetting the password, keeping `to`.
+- On success the user MUST be signed in and taken to `to` or `/`, without waiting for their email to be confirmed (WEB-077).
+- When `to` is a partner invite (WEB-053), the page MUST send its token, so that an account at the invited address starts confirmed (API-010).
+- When `to` is a device link (WEB-076), the page MUST say that creating the account also signs in the device. After creating the account it MUST approve that link without asking again, and go to `to`, which shows the result.
 
 ### WEB-031 Finish sign-up
 
-The emailed link opens `/signup?signup_token=…`.
-
-- The app MUST validate the token (API-011) and show the account's email, read-only. If the token is invalid, it MUST show the error and disable the password fields and checkboxes.
-- The form MUST ask for an optional name, a password and its confirmation (WEB-021).
-- **Create account** MUST stay disabled until the user ticks agreement to the Terms of Use and Privacy Policy, both linked.
-- A newsletter checkbox MUST start unticked and MUST NOT block submitting; the opt-in MUST be sent only when it is ticked (API-010).
-- The account MUST be created with both key pairs (API-010).
-- On success the user MUST be signed in and taken to `to` or `/`. The account's timezone MUST be the browser's, or UTC.
+A signup link emailed by an earlier version opens `/signup?signup_token=…`. The app MUST validate the token (API-011), show the account's email, read-only, and otherwise offer the form of WEB-030 without the Turnstile check. If the token is invalid, it MUST show the error and disable the password fields and checkboxes.
 
 ### WEB-032 Forgot and reset password
 
@@ -231,9 +231,24 @@ The emailed link opens `/signup?signup_token=…`.
 
 ### WEB-033 Email verification
 
-`/verify-email?token=…` MUST work signed in or out. It MUST show "Verifying…", then either "Email updated" with "Your email address has been successfully updated." and a **Go to settings** button, or "Verification failed" with "This verification link is invalid or has expired." A link without a token MUST show the error.
+`/verify-email?token=…` MUST work signed in or out. It MUST show "Verifying…", then one of:
 
-> OPEN: the page says "Email updated" even when API-017 reports `purpose: "email_verification"` rather than an email change, and **Go to settings** sends a signed-out user to the login page — should the message depend on the purpose?
+- for an email change, "Email updated" with "Your email address has been successfully updated." and a **Go to settings** button;
+- for a new account's email, "Email confirmed" with "Thanks, your email address is confirmed." and a **Go to Virtue** button, and the reminders of WEB-077 MUST be gone;
+- when the link needs its account to be signed in (`sign_in_to_confirm`, API-017), "Sign in to confirm your email" with "Sign in to the account you made with this email address." and, if that was not the reader, that they can ignore the email. Signed out, it MUST offer **Log in**, which MUST return to this link. Signed in to another account, it MUST name that account and offer **Log out**, which MUST then lead to logging in and back to this link;
+- "Verification failed" with "This verification link is invalid or has expired.", also for a link without a token. Signed in with an unconfirmed email, it MUST offer **Resend email** (API-078).
+
+> OPEN: **Go to settings** sends a signed-out user to the login page.
+
+### WEB-077 Reminder to confirm the email
+
+While the signed-in user's `email_verified` is false:
+
+- Every page with the sidebar MUST show a banner at the top saying "Confirm your email. We sent a link to <email>. Until you open it, we can't send you alerts or reports." It MUST offer **Resend email** (API-078) and **Change email**, which opens Settings with the email field focused (WEB-060), and MUST NOT be possible to dismiss. When the address has bounced, it MUST instead say that email to it bounced and offer only **Change email**.
+- Once the account is 24 hours old (`created_at`), the same message MUST also open as a dialog each time the app loads, and again 10 minutes after it was closed. The dialog MUST be possible to close, and MUST NOT open on top of another dialog.
+- The reminder MUST NOT show on `/link`, `/verify-email` or `/invite-accept`, where it would interrupt what the user came to do. It MUST NOT block anything else.
+- It SHOULD go away when the user returns to a tab after confirming in another one.
+- After **Resend email** succeeds, it MUST say "Email sent. Check your inbox and spam folder." A failure MUST show the server's message.
 
 ## WEB-034 Devices
 
@@ -248,7 +263,7 @@ Each card MUST show the device's name, status tag (WEB-019), platform, **Last up
 
 ### WEB-036 Add device
 
-**Add device** MUST open a dialog with the setup steps (download, install, log in on that device) and links to the download page. It MUST mention that the iPhone and iPad app is in TestFlight.
+**Add device** MUST open a dialog with the setup steps (download, install, sign in on that device), a link to enter a device's code (WEB-076) and links to the download page. It MUST mention that the iPhone and iPad app is in TestFlight.
 
 ### WEB-037 Rename and delete
 
@@ -382,6 +397,16 @@ Each alert card MUST show the category, concern badge, device, time and a plain 
 - `alert`: its message.
 
 Clicking a card or screenshot MUST open the detail dialog (WEB-044), stepping within that row.
+
+### WEB-076 Sign in a device
+
+A device asks to sign in with a code (API-079). Its app opens `/link?code=…`, or the user opens `/link` in a browser where they are signed in and types the code. Signed out, the user MUST log in or sign up first and then return here (WEB-005).
+
+- Without a code, the page MUST ask for one in a single field. It MUST accept a code typed in lower case and with or without the hyphen.
+- With a code, the page MUST look it up (API-081) and ask "Sign in <device name>?", naming the platform and the account it would be signed in to. It MUST show the code, as the device does, and say to check that the two match. It MUST say to continue only if the user has this device and just started signing in on it. **Sign in this device** MUST approve it (API-082). Opening the page MUST NOT approve anything.
+- Once it is approved, the page MUST say "<device name> is signed in. Go back to Virtue on that device to finish setting it up." and offer **Invite a partner**, which opens the Partners page.
+- A browser tab that approved a link MUST keep showing that result for it after a reload, although the server forgets the link when it expires (API-079).
+- An unknown or expired code MUST say "This code is wrong or has expired. Start again on your device to get a new one." and offer the field again.
 
 ## WEB-049 Partners
 

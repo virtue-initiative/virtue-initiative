@@ -195,7 +195,7 @@ pub fn request(request: Request) -> Reply {
     };
     // CLIENT-015: the app shows the message; the log keeps the code and
     // details behind it.
-    if let Reply::Error(error) = &reply {
+    if let Some(error) = reply.failure() {
         tracing::warn!(
             request = name,
             code = %error.code,

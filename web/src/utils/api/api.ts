@@ -7,6 +7,7 @@ import type {
   HashParams,
   LoginMaterial,
   Device,
+  DeviceLink,
   Batch,
   DataLog,
   DataPage,
@@ -49,6 +50,7 @@ export type {
   HashParams,
   LoginMaterial,
   Device,
+  DeviceLink,
   Batch,
   DataLog,
   DataPage,
@@ -107,6 +109,11 @@ export function reportUnauthorized() {
 
 /** WEB-006: the code the API gives a missing, invalid or expired session (API-003). */
 export const INVALID_SESSION_CODE = 'invalid_session';
+
+/** The machine-readable code of an API error (API-075), if it has one. */
+export function errorCode(err: unknown): string | undefined {
+  return (err as { code?: string } | null)?.code;
+}
 
 export function describeError(err: unknown, fallback: string): string | null {
   if (err && typeof err === 'object' && 'toastHandled' in err) {
@@ -196,16 +203,6 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  signupRequest: (email: string, to?: string, turnstileToken?: string) =>
-    req<void>('/signup-request', {
-      method: 'POST',
-      body: JSON.stringify({
-        email,
-        ...(to ? { to } : {}),
-        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-      }),
-    }),
-
   signup: (payload: SignupPayload) =>
     req<SignupResponse>('/signup', {
       method: 'POST',
@@ -238,6 +235,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ token }),
     }),
+
+  sendConfirmationEmail: () => req<void>('/email-verification/send', { method: 'POST' }),
+
+  getDeviceLink: (code: string) => req<DeviceLink>(`/device/link/${encodeURIComponent(code)}`),
+
+  approveDeviceLink: (code: string) =>
+    req<void>(`/device/link/${encodeURIComponent(code)}/approve`, { method: 'POST' }),
 
   requestPasswordReset: (email: string) =>
     req<void>('/password-reset', {

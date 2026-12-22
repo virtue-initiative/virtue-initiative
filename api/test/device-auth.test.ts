@@ -2,16 +2,17 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { env, fetchMock, SELF } from 'cloudflare:test';
 import {
   BASE,
+  passwordAuthFor,
+  publicKeyFor,
+  signupUnconfirmed,
+  confirmationTokenFor,
+  signupAndGetCookie,
   authHeaders,
-  clearDB,
   createDeviceForUser,
   listEmailDeliveries,
-  passwordAuthFor,
-  signupAndGetCookie,
-  uuidToBytes,
-  publicKeyFor,
+  clearDB,
 } from './helpers';
-import { bearer, cookieOnly, expireDeviceSessions, recordBounce, snapshot } from './auth-helpers';
+import { bearer, cookieOnly, expireDeviceSessions, snapshot } from './auth-helpers';
 
 beforeAll(() => {
   fetchMock.activate();
@@ -54,7 +55,8 @@ describe('POST /d/device (API-035)', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
 
     const body = (await res.json()) as { token: string; settings: Record<string, any> };
-    expect(Object.keys(body).sort()).toEqual(['settings', 'token']);
+    expect(Object.keys(body).sort()).toEqual(['email', 'settings', 'token']);
+    expect(body).toMatchObject({ email: EMAIL });
     expect(body.token).toMatch(/^dst_/);
     expect(body.settings).toMatchObject({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
@@ -122,45 +124,23 @@ describe('POST /d/device (API-035)', () => {
     expect(await list.json()).toEqual([]);
   });
 
-  it('refuses an unverified account with 403 and registers nothing (API-035)', async () => {
-    const { cookie, userId } = await signupAndGetCookie(EMAIL);
-    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-      .bind(uuidToBytes(userId))
-      .run();
+  it('registers a device for an unconfirmed account, whose settings say so until it confirms (API-035, API-077)', async () => {
+    const { cookie } = await signupUnconfirmed(EMAIL);
     const res = await register();
-    expect(res.status).toBe(403);
-    expect(await res.json()).toHaveProperty('error');
-    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(res.status).toBe(200);
+    const { token, settings } = (await res.json()) as {
+      token: string;
+      settings: { owner_email_verified: boolean };
+    };
+    expect(settings.owner_email_verified).toBe(false);
 
-    // Registration was refused, so the account has no device once it is verified again.
-    const list = await SELF.fetch(`${BASE}/device`, { headers: authHeaders(cookie) });
-    expect(await list.json()).toEqual([]);
-  });
-
-  it('sends a verification email when the account is unverified, as POST /login does (API-035)', async () => {
-    const { userId } = await signupAndGetCookie(EMAIL);
-    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-      .bind(uuidToBytes(userId))
-      .run();
-    const before = (await listEmailDeliveries()).length;
-    const res = await register();
-    const sent = (await listEmailDeliveries()).slice(before);
-    expect(sent.map((d) => [d.kind, d.recipient_email])).toEqual([['email_verification', EMAIL]]);
-    expect(await res.json()).toEqual({
-      code: 'email_unverified',
-      error: 'Please verify your email before logging in. A verification email has been sent.',
+    const confirmed = await SELF.fetch(`${BASE}/email-verification/validate`, {
+      method: 'POST',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ token: confirmationTokenFor(EMAIL) }),
     });
-  });
-
-  it('answers 403 with email_bounced for an unverified account with a bounced address, as POST /login does (API-035)', async () => {
-    const { userId } = await signupAndGetCookie(EMAIL);
-    await env.DB.prepare('UPDATE users SET email_verified = 0 WHERE id = ?')
-      .bind(uuidToBytes(userId))
-      .run();
-    await recordBounce(EMAIL);
-    const res = await register();
-    expect(res.status).toBe(403);
-    expect(await res.json()).toHaveProperty('code', 'email_bounced');
+    expect(confirmed.status).toBe(200);
+    expect(await (await getSettings(token)).json()).toMatchObject({ owner_email_verified: true });
   });
 
   it('fills a missing newsletter location from the registration request and keeps an existing one (API-035)', async () => {

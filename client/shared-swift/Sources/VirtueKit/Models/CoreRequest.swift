@@ -9,18 +9,23 @@ public enum CoreRequest {
     public static let noteUserStart = "\"NoteUserStart\""
     public static let forceCapture = "\"ForceCapture\""
 
-    /// `server` is a self-hosted server address, or nil for the default one
-    /// (CLIENT-034).
-    /// `appTransactionID` is the App Store app transaction ID, which only the
-    /// iOS app has (CORE-008). Nil leaves it out.
-    public static func login(
-        email: String, password: String, deviceName: String, server: String?,
-        appTransactionID: String? = nil
+    /// Starts a device link (CORE-036). `server` is a self-hosted server
+    /// address, or nil for the default one (CLIENT-034).
+    public static func startLink(deviceName: String, server: String?) -> String {
+        named("StartLink", LinkFields(deviceName: deviceName, server: server))
+    }
+
+    /// Asks whether the link was approved (CORE-036), with the same
+    /// `deviceName` and `server` as `startLink`. `appTransactionID` is the App
+    /// Store app transaction ID, which only the iOS app has (CORE-008). Nil
+    /// leaves it out. `deviceCode` is a secret: keep the result out of logs.
+    public static func finishLink(
+        deviceCode: String, deviceName: String, server: String?, appTransactionID: String? = nil
     ) -> String {
         named(
-            "Login",
-            LoginFields(
-                email: email, password: password, deviceName: deviceName, server: server,
+            "FinishLink",
+            LinkFields(
+                deviceCode: deviceCode, deviceName: deviceName, server: server,
                 appTransactionID: appTransactionID))
     }
 
@@ -41,15 +46,15 @@ public enum CoreRequest {
                 includeLogs: includeLogs))
     }
 
-    private struct LoginFields: Encodable {
-        let email: String
-        let password: String
+    private struct LinkFields: Encodable {
+        var deviceCode: String? = nil
         let deviceName: String
         let server: String?
-        let appTransactionID: String?
+        var appTransactionID: String? = nil
 
         enum CodingKeys: String, CodingKey {
-            case email, password, server
+            case server
+            case deviceCode = "device_code"
             case deviceName = "device_name"
             case appTransactionID = "app_transaction_id"
         }
@@ -78,6 +83,7 @@ public enum CoreRequest {
 public enum CoreReply {
     case loggedIn(deviceId: String)
     case ack
+    case linkStarted(DeviceLink)
     case status(CoreServiceStatus)
     /// `outcome` is `uploaded`, `not_captured`, `paused` or `pending`;
     /// `message` is the wording to show (CLIENT-008).
@@ -139,6 +145,12 @@ public enum CoreReply {
         switch kind {
         case "LoggedIn":
             return .loggedIn(deviceId: fields["device_id"] as? String ?? "")
+        case "LinkStarted":
+            guard let link = fields["link"] as? [String: Any], let decoded = DeviceLink(link)
+            else {
+                return unknown(kind)
+            }
+            return .linkStarted(decoded)
         case "Status":
             guard let status = fields["status"],
                 let statusData = try? JSONSerialization.data(withJSONObject: status),

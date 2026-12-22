@@ -27,6 +27,12 @@ struct VirtueMacApp: App {
                     openWindow(id: MonitoringCoordinator.mainWindowID)
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                // CLIENT-004: show the signed-in window, even if it was closed
+                // while the browser had the user's attention.
+                .onReceive(coordinator.didSignIn) {
+                    openWindow(id: MonitoringCoordinator.mainWindowID)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
         }
 
         Window("Virtue", id: MonitoringCoordinator.mainWindowID) {
@@ -41,7 +47,7 @@ struct VirtueMacApp: App {
     }
 }
 
-/// Ports `build_tray_menu` from `main.rs`: Open Virtue / Log In / Stop
+/// Ports `build_tray_menu` from `main.rs`: Open Virtue / Sign In / Stop
 /// Monitoring and Quit·Quit. Logout is intentionally not offered here — the
 /// user opens the app window for that.
 private struct MenuBarMenuContent: View {
@@ -57,7 +63,7 @@ private struct MenuBarMenuContent: View {
 
         if !coordinator.loggedIn {
             Divider()
-            Button("Log In") {
+            Button("Sign In") {
                 openWindow(id: MonitoringCoordinator.mainWindowID)
                 NSApp.activate(ignoringOtherApps: true)
             }
