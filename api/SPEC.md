@@ -381,7 +381,7 @@ The server MUST compare and store `email` trimmed and lowercased.
 
 The client MUST create both an X25519 and an X-Wing key pair (BATCH-005) and send both. The server MUST respond **HTTP 400** to a request without either X-Wing field.
 
-The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid.
+The server SHOULD verify that `password_auth`, `password_salt`, `pub_key` and `xwing_pub_key` are all valid. It MUST respond **HTTP 400** to a public key that a device cannot seal a batch key to (BATCH-005), and change nothing: an X25519 key of small order, or an X-Wing key with an ML-KEM-768 coefficient that is not below 3329. It MUST also refuse an X-Wing key whose X25519 part is of small order, which a device would accept but which gets no protection from X25519.
 
 The account's email MUST start unconfirmed (API-077), and the server MUST send it a confirmation email (API-078), unless `partner_invite_token` names a pending invite that was emailed to the same address, which confirms it. Any other `partner_invite_token` MUST be ignored. A failure to send the email MUST NOT fail the signup.
 

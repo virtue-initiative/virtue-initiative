@@ -98,7 +98,7 @@ For each recipient, the producer MUST use X-Wing with the recipient's `xwing_pub
 
 The wrapped key is `enc || ciphertext`, where `enc` is the encapsulated key and `ciphertext` is the sealed 32-byte batch key with its tag. It MUST be sent as standard padded Base64.
 
-The recipients are the device's `wrapping_keys` (see `DeviceSettings` in API-002): the owner and every accepted partner. The producer MUST NOT build a batch with no recipients. The wrapped keys are sent as `access_keys`, a map from recipient user ID to wrapped key (API-038).
+The recipients are the device's `wrapping_keys` (see `DeviceSettings` in API-002): the owner and every accepted partner. The producer MUST leave out a recipient whose key it cannot seal to, such as a malformed one, and MUST log that it did, so that one bad key does not keep the batch from everyone else. It MUST NOT use that recipient's `pub_key` in place of a bad `xwing_pub_key`. The producer MUST NOT build a batch with no recipients, or with none left. The wrapped keys are sent as `access_keys`, a map from recipient user ID to wrapped key (API-038).
 
 The consumer receives only its own wrapped key, as `encrypted_key` (see `BatchData` in API-002). It MUST pick the suite by the decoded length, 80 bytes for `x25519` and 1,168 bytes for `xwing`, and MUST fail any other length. It MUST open the wrapped key with the user's private key for that suite to recover the batch key.
 
