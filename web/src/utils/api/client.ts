@@ -134,13 +134,15 @@ export class APIClient {
 
   /** API-020: asks to change the email, which needs the current password. */
   async changeEmail(email: string, currentPassword: string): Promise<UpdateSettingsResult> {
-    const user = this.userCache ?? (await api.getUser());
+    // The cached email is old if a change was confirmed in another tab, and the password proof is
+    // made with that address's salt.
+    const user = await api.getUser();
     const current_password_auth = await currentPasswordAuth(user.email, currentPassword);
     return this.updateSettings({ email, current_password_auth });
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    const user = this.userCache ?? (await api.getUser());
+    const user = await api.getUser(); // For the current email, as in changeEmail.
     const hadPrivateKey = this.session.privateKey != null;
     await this.session.changePassword(user.email, currentPassword, newPassword);
     // The key pairs are unchanged, so the cache only needs the keys if it never had them.
