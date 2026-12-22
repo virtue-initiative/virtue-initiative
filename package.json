@@ -11,6 +11,9 @@
   "overrides": {
     "esbuild": "0.27.3"
   },
+  "patchedDependencies": {
+    "@cloudflare/vitest-pool-workers@0.12.21": "patches/@cloudflare%2Fvitest-pool-workers@0.12.21.patch"
+  },
   "devDependencies": {
     "@cloudflare/config": "1.0.0-rc.1",
     "@cloudflare/workers-types": "^4.20260702.1",
