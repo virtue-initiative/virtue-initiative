@@ -132,6 +132,8 @@ async function openDatabase(): Promise<void> {
   }
   createSchema();
   db.exec(`PRAGMA user_version = ${CACHE_SCHEMA_VERSION}`);
+  // Releases up to 0.1.10 deleted events without their images.
+  sqlDeleteOrphanedImages();
   console.log('[cache-worker] init: done');
 }
 
@@ -256,6 +258,10 @@ function sqlGetUnmaterializedBatches(
   return batches;
 }
 
+function sqlHasBatch(batchId: string): boolean {
+  return db.selectValue(`SELECT 1 FROM batches WHERE id=?`, [batchId]) !== undefined;
+}
+
 function sqlWriteMaterializedEvents(
   viewerId: string,
   targetUserId: string,
@@ -347,8 +353,15 @@ function sqlQueryEvents(viewerId: string, targetUserId: string, query: CacheQuer
   return combined;
 }
 
+// WEB-013: call after deleting events. An image is written in the same transaction as its
+// event, so one without an event is always left over, never on its way in.
+function sqlDeleteOrphanedImages(): void {
+  db.exec(`DELETE FROM event_images WHERE event_id NOT IN (SELECT id FROM events)`);
+}
+
 function sqlPruneOldData(viewerId: string, cutoffTs: number): void {
   db.exec(`DELETE FROM events WHERE viewer_id=? AND ts<?`, { bind: [viewerId, cutoffTs] });
+  sqlDeleteOrphanedImages();
 }
 
 function sqlDeleteDeviceData(viewerId: string, deviceId: string): void {
@@ -358,6 +371,7 @@ function sqlDeleteDeviceData(viewerId: string, deviceId: string): void {
   db.exec(`DELETE FROM batches WHERE viewer_id=? AND device_id=?`, {
     bind: [viewerId, deviceId],
   });
+  sqlDeleteOrphanedImages();
 }
 
 function sqlGetEventImage(eventId: string): Uint8Array | null {
@@ -735,11 +749,14 @@ async function fetchAndDecrypt(targetUserId: string, force: boolean): Promise<vo
       const batch = queue.shift()!;
       try {
         const events = await decryptAndFlattenBatch(batch, openBatchKey);
-        sqlWriteMaterializedEvents(viewerId, targetUserId, batch.id, events);
-        for (const ev of events) {
-          const data = { ...ev.data };
-          delete data.image;
-          deltaBuffer.push({ ...ev, data });
+        // WEB-013: its device may have been deleted, or the cache cleared, while it downloaded.
+        if (sqlHasBatch(batch.id)) {
+          sqlWriteMaterializedEvents(viewerId, targetUserId, batch.id, events);
+          for (const ev of events) {
+            const data = { ...ev.data };
+            delete data.image;
+            deltaBuffer.push({ ...ev, data });
+          }
         }
       } catch (err) {
         if (err instanceof DecryptionError) {

@@ -65,7 +65,8 @@ export async function decryptAndFlattenBatch(
     }
 
     return {
-      id: typeof event.id === 'string' ? event.id : `${batch.id}:${index}`,
+      // WEB-013: never the event's own `id`, which could name another batch's cached event.
+      id: `${batch.id}:${index}`,
       device_id: batch.device_id,
       ts: typeof event.ts === 'number' ? event.ts : batch.end_time,
       type: typeof event.type === 'string' ? event.type : 'unknown',

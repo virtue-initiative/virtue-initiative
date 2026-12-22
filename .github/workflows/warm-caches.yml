@@ -1,0 +1,35 @@
+name: Warm Caches
+
+# PRs build the clients in the debug profile, and a PR can only read caches saved on its own
+# branch or on staging. Pushes to staging build release, so nothing there would save a debug
+# cache. This runs the same checks a PR does, on staging, whenever the cache keys change:
+# the workflows pick debug for any event but a push, and publish nothing.
+# The weekly run covers a new stable Rust, which is part of the keys too.
+
+on:
+  push:
+    branches: [staging]
+    paths:
+      - client/Cargo.lock
+      - client/Cargo.toml
+      - client/*/Cargo.toml
+      - client/*/rust/Cargo.toml
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  warm:
+    name: Start debug builds on staging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start each client workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in linux macos ios android windows; do
+            gh workflow run "client-$workflow.yml" --ref staging --repo "$GITHUB_REPOSITORY"
+          done
