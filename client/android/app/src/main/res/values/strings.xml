@@ -184,6 +184,9 @@
     <string name="a11y_disclosure_shared">&lt;b>What is shared.&lt;/b> Before a screenshot leaves this device, Virtue blacks out any text it finds, shrinks and blurs the image, and rates it for explicit content. The screenshot is then encrypted and uploaded, and only you and the partners you choose can see it.</string>
     <string name="a11y_disclosure_not_collected">&lt;b>What is not collected.&lt;/b> Virtue does not record what you type or tap, website addresses, app names, or window titles. It never controls your device or changes your settings.</string>
     <string name="a11y_disclosure_turn_off">You can turn the permission off at any time in Accessibility settings. Your partners may be alerted when monitoring stops.</string>
+    <!-- The notification about the new disclosure (DisclosureNotice.kt). It can show on a lock screen. -->
+    <string name="disclosure_notice_title">Virtue has a new check</string>
+    <string name="disclosure_notice_text">With each screenshot, Virtue can check whether an app on your screen blocks screenshots. Nothing changes until you agree. Tap to review it.</string>
     <string name="a11y_disclosure_agree">Agree</string>
     <string name="a11y_disclosure_decline">No thanks</string>
     <string name="a11y_declined_body">Virtue can\'t monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you\'re ready.</string>

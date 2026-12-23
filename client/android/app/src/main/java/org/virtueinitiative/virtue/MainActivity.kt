@@ -768,6 +768,7 @@ class MainActivity : AppCompatActivity() {
                             signedOut = {
                                 VirtueAccessibilityService.stopLoop()
                                 ScreenshotService.stop(app)
+                                DisclosureNotice.remove(app)
                                 Session.passwordDraft = ""
                                 Session.activity?.apply {
                                     lastHomeKey = null
@@ -867,6 +868,7 @@ class MainActivity : AppCompatActivity() {
     // notification's tap target depends on the answer (CLIENT-037).
     private fun onConsentChanged() {
         binding.scroll.scrollTo(0, 0)
+        DisclosureNotice.onAnswered(this)
         ScreenshotService.refreshNotification()
         // With the service on, Home leaves the disclosure for what it covers.
         if (screen == Screen.HOME) renderHome()

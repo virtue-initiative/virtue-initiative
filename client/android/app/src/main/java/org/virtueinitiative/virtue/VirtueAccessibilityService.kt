@@ -46,6 +46,7 @@ class VirtueAccessibilityService : AccessibilityService() {
         // A signed-in user who never saw the notification gets it now
         // (CLIENT-030).
         if (loggedIn) ScreenshotService.start(this)
+        DisclosureNotice.postIfDue(this, signedIn = loggedIn)
 
         // The daemon loop must be running before login can succeed: a login request
         // sends a request over the daemon's mpsc channel and blocks for a reply
