@@ -251,6 +251,14 @@ the same chance" requirement. Two gates then run:
    and compared against the **last uploaded** fingerprint (never the previous
    capture, so slow sub-threshold drift eventually crosses the threshold).
 
+A platform that finds that an app blocked the screenshot returns
+`CoreError::ProtectedScreen` instead of a picture (Android, CLIENT-041).
+When the app is a web browser, `commit` then queues a `protected_screen` event at 90% risk and sets
+`ScreenshotState.last_protected_at_ms`, so later ones in the same stretch go out at
+0%. The stretch ends when a capture succeeds at least 10 minutes after the last
+protected one (CORE-038). For any other app it queues the event at 0% and leaves the
+stretch alone.
+
 ### State persistence
 
 `Daemon::new` loads `DaemonState` from `event_state.json`

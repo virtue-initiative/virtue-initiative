@@ -33,8 +33,10 @@ describe('third party notices (LAND-014)', () => {
     expect(prepare.stderr + prepare.stdout).toContain('release data');
     expect(prepare.status).toBe(0);
 
+    // A production build needs the stable version once a page holds something back (LAND-015).
     const run = spawnSync('bunx', ['astro', 'build', '--outDir', outDir], {
       cwd: process.cwd(),
+      env: { ...process.env, VIRTUE_STABLE_VERSION: '0.1.10' },
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });

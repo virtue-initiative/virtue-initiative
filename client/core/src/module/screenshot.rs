@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 use crate::model::{DeviceSettings, ScreenshotSkipReason, StatusSkipReason, UploadKind};
 use crate::module::capture_availability::{self, CaptureAvailabilityState};
+use crate::module::lifecycle::EXTRA_HIGH_RISK;
 use crate::module::upload::{self, UploadState};
 use crate::platform::ScreenshotHooks;
 use crate::rng::RandomSource;
@@ -55,6 +56,26 @@ pub struct ScreenshotState {
     pub last_capture_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+    /// When a web browser last blocked a capture of the current stretch. While
+    /// this is set, further ones don't alert again (CORE-038).
+    #[serde(default)]
+    pub last_protected_at_ms: Option<i64>,
+}
+
+/// A capture has to succeed at least this long after the last protected one
+/// to end the stretch, so a dialog or the notification shade over a protected
+/// screen doesn't bring a second alert (CORE-038).
+const PROTECTED_STRETCH_GAP_MS: i64 = 10 * 60 * 1000;
+
+impl ScreenshotState {
+    /// Ends the protected stretch if a capture succeeding at `now_ms` may. A
+    /// clock behind the last protected capture always ends it, so a clock
+    /// change can't silence alerts for good. See CORE-038.
+    fn note_success_after_protected(&mut self, now_ms: i64) {
+        self.last_protected_at_ms = self
+            .last_protected_at_ms
+            .filter(|&at| (at..at + PROTECTED_STRETCH_GAP_MS).contains(&now_ms));
+    }
 }
 
 /// Draws the next screenshot time via an exponential inter-arrival: every
@@ -193,6 +214,11 @@ pub enum CaptureOutcome {
     /// The platform had nothing to capture (CORE-003): not a failure, and
     /// nothing is uploaded.
     NothingToCapture,
+    /// An app blocked the screenshot (CORE-038): partners are told, and
+    /// nothing is uploaded.
+    ProtectedScreen {
+        browser: bool,
+    },
     Uploaded {
         risk: f32,
         kind: UploadKind,
@@ -241,6 +267,9 @@ fn capture_and_process_inner(
     let screenshot = match hooks.take_screenshot() {
         Ok(s) => s,
         Err(CoreError::NothingToCapture) => return CaptureOutcome::NothingToCapture,
+        Err(CoreError::ProtectedScreen { browser }) => {
+            return CaptureOutcome::ProtectedScreen { browser };
+        }
         Err(err) => {
             return CaptureOutcome::Failed {
                 reason: format!("take_screenshot failed: {err}"),
@@ -346,7 +375,22 @@ pub fn commit(
             capture_availability::note_failure(availability, now_ms);
         }
         Some(CaptureOutcome::NothingToCapture) => {}
+        Some(CaptureOutcome::ProtectedScreen { browser }) => {
+            state.last_skip_reason = Some(StatusSkipReason::ProtectedScreen);
+            let risk = if !browser || state.last_protected_at_ms.is_some() {
+                0.0
+            } else {
+                EXTRA_HIGH_RISK
+            };
+            // Only a browser's stretch counts, or a banking app would use up
+            // the alert for the private browsing after it.
+            if browser {
+                state.last_protected_at_ms = Some(now_ms);
+            }
+            upload::enqueue(upload, now_ms, risk, UploadKind::ProtectedScreen);
+        }
         Some(CaptureOutcome::StaticFrame) => {
+            state.note_success_after_protected(now_ms);
             state.last_skip_reason = Some(StatusSkipReason::StaticScreen);
             capture_availability::note_success(availability);
             upload::enqueue(
@@ -363,6 +407,7 @@ pub fn commit(
             kind,
             fingerprint,
         }) => {
+            state.note_success_after_protected(now_ms);
             state.last_capture_at_ms = Some(now_ms);
             state.last_skip_reason = None;
             capture_availability::note_success(availability);

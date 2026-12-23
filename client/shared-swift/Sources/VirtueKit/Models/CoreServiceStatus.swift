@@ -20,6 +20,7 @@ public enum CoreSkipReason: String, Decodable {
     case staticScreen = "static_screen"
     case lockedOrScreensaver = "locked_or_screensaver"
     case captureFailed = "capture_failed"
+    case protectedScreen = "protected_screen"
     case unknown
 
     public init(from decoder: Decoder) throws {
@@ -32,6 +33,7 @@ public enum CoreSkipReason: String, Decodable {
         case .staticScreen: return "Screen unchanged since the last upload"
         case .lockedOrScreensaver: return "Screen locked or screensaver active"
         case .captureFailed: return "Capture failed"
+        case .protectedScreen: return "An app blocked screenshots"
         case .unknown: return "Unknown"
         }
     }

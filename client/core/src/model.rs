@@ -53,6 +53,7 @@ pub enum StatusSkipReason {
     StaticScreen,
     LockedOrScreensaver,
     CaptureFailed,
+    ProtectedScreen,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -93,6 +94,10 @@ pub enum UploadKind {
         message: String,
     },
     CaptureFailed,
+    /// An app blocked screenshots, so nothing could be captured. Risk 90% for
+    /// the first of a web browser's stretch, which emails partners, and 0% for
+    /// the rest and for any other app. See CORE-038.
+    ProtectedScreen,
     Dev {
         title: String,
         details: Option<String>,
@@ -182,6 +187,7 @@ impl std::fmt::Debug for UploadKind {
             }
             UploadKind::Alert { message } => write!(f, "Alert {{ message: {message:?} }}"),
             UploadKind::CaptureFailed => write!(f, "CaptureFailed"),
+            UploadKind::ProtectedScreen => write!(f, "ProtectedScreen"),
             UploadKind::Dev { title, details } => {
                 write!(f, "Dev {{ title: {title:?}, details: {details:?} }}")
             }

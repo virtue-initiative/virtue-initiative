@@ -26,3 +26,11 @@ When a screenshot scores in the Alert range, an email notifying accountability
 partners is sent immediately, rather than waiting for the next regular
 summary. This is meant to surface the small number of events that are most
 likely to need prompt attention.
+
+:::release{version="0.1.12"}
+Some entries that are not screenshots are also in the Alert range, such as
+[Monitoring Stopped by User](/help/web/log-types#monitoring-stopped-by-user) and
+[Protected Screen](/help/web/log-types#protected-screen). Those scores are fixed.
+They say that monitoring was interrupted, not that anything explicit was on the
+screen.
+:::

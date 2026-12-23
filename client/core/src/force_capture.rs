@@ -69,6 +69,9 @@ impl ForcedCaptureOutcome {
             Self::NotCaptured(Some(StatusSkipReason::CaptureFailed)) => {
                 "The screen could not be captured. See the status page for details."
             }
+            Self::NotCaptured(Some(StatusSkipReason::ProtectedScreen)) => {
+                "No screenshot was taken: an app on the screen blocks screenshots."
+            }
             Self::NotCaptured(None) => "No screenshot was taken.",
             Self::Paused => "No screenshot was taken: monitoring is paused.",
             Self::Pending => {
@@ -232,6 +235,19 @@ mod tests {
             "No screenshot was taken: monitoring is paused."
         );
         assert_eq!(slept, Duration::ZERO);
+    }
+
+    // CLIENT-008, CORE-038: a protected screen has its own wording.
+    #[test]
+    fn says_when_an_app_blocked_the_screenshot() {
+        let before = status_at(Some(1_000), Some(2_000));
+        let mut blocked = status_at(Some(1_000), Some(2_000));
+        blocked.last_skip_reason = Some(StatusSkipReason::ProtectedScreen);
+        let (outcome, _) = run(&before, vec![blocked], DEFAULT_UPLOAD_TIMEOUT);
+        assert_eq!(
+            outcome.message(),
+            "No screenshot was taken: an app on the screen blocks screenshots."
+        );
     }
 
     #[test]

@@ -630,6 +630,7 @@ fn skip_reason_label(reason: &StatusSkipReason) -> &'static str {
         StatusSkipReason::StaticScreen => "screen unchanged since the last upload",
         StatusSkipReason::LockedOrScreensaver => "screen locked or screensaver active",
         StatusSkipReason::CaptureFailed => "capture failed",
+        StatusSkipReason::ProtectedScreen => "an app blocked screenshots",
     }
 }
 
@@ -1154,6 +1155,7 @@ fn all_send_kinds() -> Vec<UploadKind> {
                 message: "Developer test alert".to_string(),
             },
             UploadKind::CaptureFailed,
+            UploadKind::ProtectedScreen,
             UploadKind::Dev {
                 title: "Developer CLI log".to_string(),
                 details: None,

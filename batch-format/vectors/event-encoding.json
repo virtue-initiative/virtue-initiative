@@ -253,6 +253,24 @@
         "type": "user_start"
       },
       "name": "user_start_plain"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe5b238a47269736bca3f666666a474797065b070726f7465637465645f73637265656e",
+      "event": {
+        "risk": 0.9,
+        "ts": 1700000019000,
+        "type": "protected_screen"
+      },
+      "name": "protected_screen_alert"
+    },
+    {
+      "encoded_hex": "83a27473cf0000018bcfe5b620a47269736bca00000000a474797065b070726f7465637465645f73637265656e",
+      "event": {
+        "risk": 0.0,
+        "ts": 1700000020000,
+        "type": "protected_screen"
+      },
+      "name": "protected_screen_repeat"
     }
   ],
   "description": "Event encoding (BATCH-003, BATCH-004). `event` is the logical event; bytes inside it are {\"$hex\": ...}. `encoded_hex` is the msgpack the Rust producer emits for it (lowercase hex). Floats in `risk`, `skin_detection` and `nsfw_detection` are stored as msgpack float32; a consumer sees the float32 value widened to a double."

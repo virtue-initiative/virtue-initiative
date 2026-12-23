@@ -11,7 +11,9 @@ Everything runs in the app's process:
 - **`VirtueAccessibilityService`** is both the capture permission and the host of the daemon
   loop. It takes screenshots with `AccessibilityService.takeScreenshot()` and runs
   `nativeRunDaemonLoop` while it is connected and monitoring isn't paused. Turning
-  Accessibility off stops the loop.
+  Accessibility off stops the loop. On Android 14 and later it also asks for
+  `canRetrieveWindowContent` (`app/src/main/res/xml-v34/`), which Android requires before it lists the windows
+  on the screen. Only the protected screen check uses it (CLIENT-041).
 - **`ScreenshotService`** is a small foreground service that only holds the "Monitoring active"
   notification and keeps the process alive. If Android refuses to start it, monitoring carries
   on without it.

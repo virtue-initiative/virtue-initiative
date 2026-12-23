@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 14 and later: like xml/accessibility_service_config.xml, plus what
+     the protected screen check needs (CLIENT-041). Android gives a service the
+     list of windows on the screen, with their ids and apps, only with both
+     canRetrieveWindowContent and flagRetrieveInteractiveWindows. Older phones
+     can't tell which window blocks screenshots, so they aren't asked for it. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:description="@string/accessibility_service_description_windows"
+    android:notificationTimeout="100"
+    android:settingsActivity=".MainActivity" />
