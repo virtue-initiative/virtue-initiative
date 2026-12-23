@@ -71,6 +71,8 @@ within 30 minutes). This usually points to a configuration or permissions
 problem with screen capture. See the [installation guide](/download) for your
 platform.
 
+:::release{version="0.1.12"}
+
 ## Protected Screen
 
 An app blocked screenshots, so Virtue could not capture the screen. No picture is sent, and the
@@ -90,6 +92,7 @@ recorded only when it fills most of the screen.
 
 Only Android 14 and later sends this entry. Older versions of Android send a
 black picture instead.
+:::
 
 ## DNS Filter Off
 
