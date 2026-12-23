@@ -18,7 +18,7 @@ Usage:
 Options:
   --platform <mac|ios>           The app to build (required)
   --host <ssh-host>              The Mac. Default: $VIRTUE_APPLE_BUILD_HOST, else
-                                 virtue-ios@$VD_MAC_HOST (default 10.27.27.6)
+                                 virtue-ios@$VD_MAC_HOST (default 10.27.28.6)
   --profile <debug|release>      Default: debug
   --arch <x86_64|arm64|universal>
                                  Default: the Mac's own arch. iOS takes x86_64 or arm64 only.
@@ -50,7 +50,7 @@ if [[ -f "${VIRTUE_DEV_ENV:-$HOME/.config/virtue-dev.env}" ]]; then
 fi
 
 PLATFORM=""
-HOST="${VIRTUE_APPLE_BUILD_HOST:-virtue-ios@${VD_MAC_HOST:-10.27.27.6}}"
+HOST="${VIRTUE_APPLE_BUILD_HOST:-virtue-ios@${VD_MAC_HOST:-10.27.28.6}}"
 PROFILE="debug"
 ARCH=""
 DESTINATION="simulator"
@@ -122,7 +122,8 @@ if [[ $PRUNE -eq 1 ]]; then
   while read -r key source; do
     if [[ -n "$key" && ! -d "$source" ]]; then
       echo "Removing $key (worktree $source is gone)"
-      mac "rm -rf ~/virtue-builds/$key /Users/Shared/virtue-builds/$key"
+      # Without /dev/null, ssh reads the rest of the list, and the loop ends after one.
+      mac "rm -rf ~/virtue-builds/$key /Users/Shared/virtue-builds/$key" </dev/null
     fi
   done < <(mac 'for d in ~/virtue-builds/*/; do [ -f "$d/source" ] && echo "$(basename "$d") $(cat "$d/source")"; done')
   exit 0
@@ -237,7 +238,8 @@ logged bun "$REPO_ROOT/scripts/notices.ts" "$([[ "$PLATFORM" == "mac" ]] && echo
 echo "Copying to $HOST..."
 mac "mkdir -p $BUILD_DIR/client && echo $(printf '%q' "$REPO_ROOT") > $BUILD_DIR/source"
 logged rsync -az --delete \
-  --exclude=target --exclude='.derived-data*' --exclude=dist \
+  --exclude=target --exclude=/target-docker --exclude=/.docker-cargo-home \
+  --exclude='.derived-data*' --exclude=dist \
   --exclude=android --exclude=windows --exclude=linux \
   "$CLIENT_ROOT/" "$HOST:$BUILD_DIR/client/"
 for target in "${TARGETS[@]}"; do
