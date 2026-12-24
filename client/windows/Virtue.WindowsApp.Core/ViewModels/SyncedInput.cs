@@ -29,7 +29,7 @@ public sealed class SyncedInput
     /// <summary>Call from the box's change event.</summary>
     public void BoxChanged()
     {
-        // Recorded first: writing the value can run a sync right away.
+        // Recorded first: writing the value could run a sync right away.
         _agreed = _readBox();
         _writeValue(_agreed);
     }

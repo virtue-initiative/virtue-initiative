@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Virtue.WindowsApp.Tests;
 
-// CLIENT-027: a refresh never overwrites typing in the sign-in form, and a
+// CLIENT-027: updating the sign-in form never overwrites typing, and a
 // value the app changes still reaches its field.
 public sealed class SyncedInputTests
 {
