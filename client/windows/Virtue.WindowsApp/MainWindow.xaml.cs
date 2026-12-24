@@ -140,6 +140,10 @@ public sealed partial class MainWindow : Window
     private readonly PasswordBox _passwordBox = new();
     private readonly TextBox _deviceNameTextBox = new();
     private readonly TextBox _serverAddressTextBox = new();
+    private readonly SyncedInput _emailInput;
+    private readonly SyncedInput _passwordInput;
+    private readonly SyncedInput _deviceNameInput;
+    private readonly SyncedInput _serverAddressInput;
     private readonly AccordionButton _signInAdvancedToggle = new();
     private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private HyperlinkButton? _signUpLink;
@@ -179,6 +183,26 @@ public sealed partial class MainWindow : Window
         ViewModel = viewModel;
         Title = "Virtue";
 
+        _emailInput = new SyncedInput(
+            () => ViewModel.EmailInput,
+            value => ViewModel.EmailInput = value,
+            () => _emailTextBox.Text,
+            value => _emailTextBox.Text = value);
+        _passwordInput = new SyncedInput(
+            () => ViewModel.PasswordInput,
+            value => ViewModel.PasswordInput = value,
+            () => _passwordBox.Password,
+            value => _passwordBox.Password = value);
+        _deviceNameInput = new SyncedInput(
+            () => ViewModel.DeviceNameInput,
+            value => ViewModel.DeviceNameInput = value,
+            () => _deviceNameTextBox.Text,
+            value => _deviceNameTextBox.Text = value);
+        _serverAddressInput = new SyncedInput(
+            () => ViewModel.ServerAddressInput,
+            value => ViewModel.ServerAddressInput = value,
+            () => _serverAddressTextBox.Text,
+            value => _serverAddressTextBox.Text = value);
         _appWindow = ResolveAppWindow();
         Content = BuildContent();
         ConfigureTitleBar();
@@ -434,7 +458,7 @@ public sealed partial class MainWindow : Window
         _emailTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.EmailSmtpAddress) } };
         _emailTextBox.TextChanged += (_, _) =>
         {
-            ViewModel.EmailInput = _emailTextBox.Text;
+            _emailInput.BoxChanged();
             ClearStaleError();
         };
         AutomationProperties.SetName(_emailTextBox, "Email");
@@ -444,8 +468,7 @@ public sealed partial class MainWindow : Window
         _signInPanel.Children.Add(BuildPasswordField());
 
         _deviceNameTextBox.PlaceholderText = $"Device name (default \"{Environment.MachineName}\")";
-        _deviceNameTextBox.Text = ViewModel.DeviceNameInput;
-        _deviceNameTextBox.TextChanged += (_, _) => ViewModel.DeviceNameInput = _deviceNameTextBox.Text;
+        _deviceNameTextBox.TextChanged += (_, _) => _deviceNameInput.BoxChanged();
         AutomationProperties.SetName(_deviceNameTextBox, "Device name");
         StyleInput(_deviceNameTextBox);
         _signInPanel.Children.Add(_deviceNameTextBox);
@@ -467,7 +490,7 @@ public sealed partial class MainWindow : Window
         _serverAddressTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Url) } };
         _serverAddressTextBox.TextChanged += (_, _) =>
         {
-            ViewModel.ServerAddressInput = _serverAddressTextBox.Text;
+            _serverAddressInput.BoxChanged();
             ClearStaleError();
         };
         AutomationProperties.SetName(_serverAddressTextBox, "Custom server URL");
@@ -512,7 +535,7 @@ public sealed partial class MainWindow : Window
         _passwordBox.PasswordRevealMode = PasswordRevealMode.Hidden;
         _passwordBox.PasswordChanged += (_, _) =>
         {
-            ViewModel.PasswordInput = _passwordBox.Password;
+            _passwordInput.BoxChanged();
             ClearStaleError();
         };
         AutomationProperties.SetName(_passwordBox, "Password");
@@ -1110,10 +1133,7 @@ public sealed partial class MainWindow : Window
         _toastText.Text = toast ?? string.Empty;
         _toast.Visibility = VisibleIf(toast is not null);
 
-        if (_emailTextBox.Text != ViewModel.EmailInput)
-        {
-            _emailTextBox.Text = ViewModel.EmailInput;
-        }
+        _emailInput.Sync();
 
         var advanced = ViewModel.AdvancedExpanded;
         _serverAddressTextBox.Visibility = VisibleIf(advanced);
@@ -1126,20 +1146,9 @@ public sealed partial class MainWindow : Window
             _signUpLink.Visibility = VisibleIf(!ViewModel.HasCustomServer);
         }
 
-        if (_serverAddressTextBox.Text != ViewModel.ServerAddressInput)
-        {
-            _serverAddressTextBox.Text = ViewModel.ServerAddressInput;
-        }
-
-        if (_passwordBox.Password != ViewModel.PasswordInput)
-        {
-            _passwordBox.Password = ViewModel.PasswordInput;
-        }
-
-        if (_deviceNameTextBox.Text != ViewModel.DeviceNameInput)
-        {
-            _deviceNameTextBox.Text = ViewModel.DeviceNameInput;
-        }
+        _serverAddressInput.Sync();
+        _passwordInput.Sync();
+        _deviceNameInput.Sync();
 
         if (_screen == Screen.Details)
         {
