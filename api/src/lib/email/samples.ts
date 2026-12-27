@@ -140,7 +140,7 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
     },
     {
       id: 'alert-screenshot',
-      label: 'Tamper alert, screenshot',
+      label: 'Screenshot alert',
       to: viewer,
       email: renderTamperAlertTemplate({
         type: 'screenshot',
