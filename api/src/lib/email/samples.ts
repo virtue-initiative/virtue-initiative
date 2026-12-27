@@ -171,7 +171,7 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
     },
     {
       id: 'alert-protected-screen',
-      label: 'Tamper alert, protected screen',
+      label: 'Protected screen alert',
       to: viewer,
       email: renderTamperAlertTemplate({
         type: 'protected_screen',
