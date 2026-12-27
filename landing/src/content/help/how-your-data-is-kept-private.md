@@ -30,8 +30,9 @@ Some things are not encrypted, because Virtue needs them to work:
 
 - Your email address and name, and who your partners are.
 - Your devices and when each one last checked in.
-- The other entries in your log feed, such as sign-ins and alerts, so Virtue can email alerts
-  and summaries to your partners.
+- How many logs and screenshots each batch holds, and how many of them looked concerning, so
+  Virtue can email summaries to your partners.
+- The title and details of each alert, so Virtue can email it to your partners.
 
 ## Locked passwords
 

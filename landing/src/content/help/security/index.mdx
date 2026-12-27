@@ -8,7 +8,7 @@ order: 5
 
 import SecurityFlow from './security-flow.svg?raw';
 
-Last Updated: 2026-12-05
+Last Updated: 2026-12-21
 
 The following is a document that lays out our security model and the
 cryptography that we use.
@@ -35,7 +35,7 @@ devices to partners.
 | Private Keys          | Browser | Plaintext, in memory                                   | Browser          |
 | Password-based Key    | Browser | Plaintext                                              | Browser          |
 | Public Keys           | Server  | Plaintext (X25519 and X-Wing)                          | Anyone           |
-| Batch List            | Server  | Plaintext                                              | Partners         |
+| Batch List            | Server  | Plaintext, with risk counts (see **Batch list**)       | Partners         |
 | Batch Key             | Server  | `HPKE(batch_key)`, one copy per reader (see **HPKE**)  | Partners         |
 | Batches               | Server  | `AES-256-GCM(batch_key)`                               | Anyone with UUID |
 | Latest Batch          | Device  | Plaintext                                              | Device           |
@@ -135,10 +135,13 @@ plaintext.
 
 ```
 owner
+device
 start time
 end time
+upload time
 download url
-verification hash
+number of high-risk logs
+number of medium-risk logs
 encryption keys
   user1: HPKE(encrypted batch key)
   partner1: HPKE(encrypted batch key)
@@ -151,8 +154,14 @@ The batch key is encrypted separately for each reader with their public key (see
 
 Batches and the batch items are deleted after 30 days.
 
-> Note: The verification hash is a combined hash of each screenshot in the
-> batch. See **Verification** for more details.
+The risk counts are the most sensitive part of this list. They tell the server
+how many logs in a batch looked concerning, though not what was in them. The
+server uses them for the summary emails it sends to partners. The device also
+sends the total number of logs and screenshots, which the server does not store.
+
+When a device raises an alert, it also sends the alert's title and details to the
+server in plaintext next to the batch, because the server emails them to your
+partners.
 
 ### Batches
 
@@ -178,22 +187,19 @@ that could open it, and have no endpoint that would let them try. The server
 stores and returns the sealed value without ever being able to read it
 itself.
 
-### Verification
+### What encryption does not prove
 
-The verification hash is used to verify that the content of the final batch is
-the same as what the client had been tracking (to prevent locally deleting
-screenshots before they are uploaded).
+Encryption keeps logs private. It does not prove that they are genuine or
+complete. HPKE has no signature from the sender, and the public keys that
+devices encrypt to are not secret, so the server, or anyone who has a device's
+login token, could upload a batch that the device never made. The server could
+also leave out a batch, send an old one again, or change the times shown for it.
+Your browser has no way to detect this, so you are trusting the server to pass on
+everything your devices send.
 
-The verification hash looks like this:
-
-```
-state_0 = 32 zero bytes
-state_n = SHA256(state_n-1 || SHA256(log_n))
-```
-
-For every log, the client sends `SHA256(log)`, and the server combines it with the running hash as shown above. The state starts again from zero after each batch. The partner can verify that the batch is
-correct by doing the same process on their end when downloading and decrypting
-the batch.
+Versions before 0.1.11 sent a hash of each log to the server, which was meant to
+show when a log was deleted from a device before its upload. We removed it, and
+nothing checks those hashes now.
 
 ## Known tradeoffs
 
@@ -204,7 +210,7 @@ the batch.
   that exfiltrates the data after it is decrypted, breaking E2EE. We might try
   to think about a solution in the future, but that is a hard problem to solve.
 - We use public R2 URLs for cost reasons. The data is inaccessible without both
-  the ID (which is unpredictable, ≥128 bits entropy) and the random encryption key, both of which are
+  the ID (which is unpredictable, with 122 random bits) and the random encryption key, both of which are
   stored in the database and only accessible to partners.
 - A batch key is only protected from a quantum computer if every copy of it uses
   X-Wing. One X25519 copy is enough to open the batch. That happens when the
@@ -215,11 +221,16 @@ the batch.
 - The server hands devices the public keys, and we have no way yet to check them
   independently. A malicious server could substitute a key, add one of its own, or
   withhold an X-Wing key so that a device falls back to X25519.
-- Only batch keys and locked passwords use X-Wing. Our login token signatures,
-  software signing and the encrypted connections from devices to our servers are
-  not post-quantum.
-- Metadata about the batches is unencrypted. We consider this acceptable since
+- Only batch keys and locked passwords use X-Wing. Our software signing and
+  the encrypted connections from devices to our servers are not post-quantum.
+- Metadata about the batches is unencrypted, including the risk counts and the
+  text of alerts (see **Batch list**). We consider this acceptable since
   it is only accessible to the server and the partners. Additionally, because logs are batched, the time resolution is fairly coarse.
+- Whoever controls your email address can reset your password. They cannot read
+  logs uploaded before the reset, but they can read what is uploaded after it.
+- Removing a partner stops new batches from being encrypted for them and stops the
+  server from listing the old ones. It cannot take back what they already
+  downloaded or what their browser still has stored.
 
 ## Possible weaknesses or improvements
 
