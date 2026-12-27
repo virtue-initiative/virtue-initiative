@@ -141,6 +141,9 @@ cp .dev.vars.example .dev.vars
 apply_shared_env "STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET"
 yes | bun run db:migrate:local
 
+# Only `launch.sh DOMAIN` needs Caddy. VIRTUE_SKIP_CADDY=1 leaves it out, for test machines and for anyone
+# whose ports 80 and 443 belong to something else: starting Caddy would take them.
+if [ "${VIRTUE_SKIP_CADDY:-}" != 1 ]; then
 # Caddy — install if missing
 if ! command -v caddy > /dev/null 2>&1; then
   echo "Installing Caddy..."
@@ -183,6 +186,7 @@ fi
 if [ "$(curl -sf http://localhost:2019/config/apps/http/servers/dev 2>/dev/null)" = "null" ] || \
    [ "$(curl -sf http://localhost:2019/config/apps/http/servers/dev-http 2>/dev/null)" = "null" ]; then
     caddy reload --config "$ROOT/scripts/caddy-base.json" > /dev/null 2>&1
+fi
 fi
 
 cd "$initial_dir"
