@@ -73,8 +73,9 @@ declares `isMonitoringTool`. The one restricted permission it asks for is
 stops when Android puts the app to sleep, so partners would miss activity and get false alerts.
 Play reviewers read the wording of the Accessibility disclosure, so change it with the Play
 Console declaration in mind, and raise the version in `AccessibilityConsent.version` when users
-should see it again. When the app uses the Accessibility API for something new, submit the
-declaration again before the release. On Android 14 and later it uses the API for two things:
+should see it again. The disclosure must name every type of data ticked in that declaration, in
+Google's words: a build was turned down for leaving out "other user-generated content". When the
+app uses the Accessibility API for something new, submit the declaration again before the release. On Android 14 and later it uses the API for two things:
 screenshots, and the check for apps that block them (CLIENT-041).
 
 ## Pointing it at a local API

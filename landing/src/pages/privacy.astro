@@ -179,15 +179,16 @@ import SiteLayout from '../layouts/SiteLayout.astro';
       <li>We do not train models on your screenshots, logs, or any other data you send us.</li>
     </ul>
     <p>
-      On Android, the app uses an accessibility service to capture screenshots. On Android 14 and
-      later, it also uses the service to check whether an app on the screen blocks screenshots. For
-      that check it looks only at which apps have a window on the screen, whether each one is a web
-      browser, and whether it blocks screenshots. A blocked screenshot is recorded in the encrypted
-      batches that only you and your partners can read. When a web browser blocks one, the app also
-      tells our server so, which emails your partners. The app's name is used on the device for the
-      check and is never stored or sent. Apart from screenshots, the app does not read, record, or
-      transmit the content of the screen through that service, and it does not process accessibility
-      events.
+      On Android, the app collects screenshots through the AccessibilityService API, even when the
+      app is closed or not in use. A screenshot is a picture of whatever is on the screen, so it can
+      include photos and other user-generated content. On Android 14 and later, the app also uses
+      the API to check whether an app on the screen blocks screenshots. For that check it looks only
+      at which apps have a window on the screen, whether each one is a web browser, and whether it
+      blocks screenshots. A blocked screenshot is recorded in the encrypted batches that only you
+      and your partners can read. When a web browser blocks one, the app also tells our server so,
+      which emails your partners. The app's name is used on the device for the check and is never
+      stored or sent. Apart from screenshots, the app does not read, record, or transmit the content
+      of the screen through that API, and it does not process accessibility events.
     </p>
 
     <h2>5. Data retention</h2>
@@ -227,6 +228,12 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         <strong>Amazon Web Services</strong> - delivers our outgoing email (Simple Email Service) and
         reports bounces and complaints back to us. Email we send - alerts, digests, invitations, account
         mail, and newsletters - passes through AWS, as do issue reports you submit.
+      </li>
+      <li>
+        <strong>Google ML Kit</strong> - finds the text to black out in screenshots on Android. It runs
+        on your device, and your screenshots and their text are not sent to Google. The library does send
+        Google diagnostic and usage data about itself: the device's model and Android version, the app's
+        version, how the library was used and performed, and an ID for this installation of the app.
       </li>
       <li>
         <strong>Stripe</strong> - processes donations. Payment card details go directly to Stripe and

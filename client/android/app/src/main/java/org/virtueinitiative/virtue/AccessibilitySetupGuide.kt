@@ -183,9 +183,12 @@ object AccessibilitySetupGuide {
         // CLIENT-041: Android before 14 has no check of what is on the screen.
         val checksWindows = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
         listOfNotNull(
-            if (checksWindows) R.string.a11y_disclosure_intro_windows else R.string.a11y_disclosure_intro,
+            R.string.a11y_disclosure_intro,
+            R.string.a11y_disclosure_content,
             R.string.a11y_disclosure_windows.takeIf { checksWindows },
+            R.string.a11y_disclosure_when,
             R.string.a11y_disclosure_shared,
+            if (checksWindows) R.string.a11y_disclosure_alerts_windows else R.string.a11y_disclosure_alerts,
             R.string.a11y_disclosure_not_collected,
             R.string.a11y_disclosure_turn_off,
         ).forEach { res ->

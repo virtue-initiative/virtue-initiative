@@ -71,7 +71,7 @@ within 30 minutes). This usually points to a configuration or permissions
 problem with screen capture. See the [installation guide](/download) for your
 platform.
 
-:::release{version="0.1.12"}
+:::release{version="0.1.11"}
 
 ## Protected Screen
 
