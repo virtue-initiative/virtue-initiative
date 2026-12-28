@@ -27,7 +27,7 @@ Each partner chooses in **Settings** how often they hear from Virtue:
 - **Daily** or **Weekly** summaries give the number of screenshots and alerts for each person
   they monitor, and name any device that sent nothing.
 
-:::release{version="0.1.12"}
+:::release{version="0.1.11"}
 
 - Some events are emailed straight away, whatever the summary setting, unless the partner chose
   **None**: stopping monitoring in the app, repeated restarts, signing a device out, a web
@@ -35,7 +35,7 @@ Each partner chooses in **Settings** how often they hear from Virtue:
 
 :::
 
-:::until{version="0.1.12"}
+:::until{version="0.1.11"}
 
 - Some events are emailed straight away, whatever the summary setting, unless the partner chose
   **None**: stopping monitoring in the app, repeated restarts, signing a device out, and
