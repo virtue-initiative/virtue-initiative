@@ -50,6 +50,7 @@ Known types and their `data` fields:
 | `screenshot_skipped`       | `reason`: `"static_screen"` or `"locked_or_screensaver"`                                   |
 | `screenshot_missed`        | none                                                                                       |
 | `capture_failed`           | none                                                                                       |
+| `protected_screen`         | none                                                                                       |
 | `heartbeat`                | none                                                                                       |
 | `user_stop`                | none                                                                                       |
 | `user_start`               | none                                                                                       |

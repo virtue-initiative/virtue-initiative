@@ -34,7 +34,7 @@ class ScreenshotService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        createNotificationChannel()
+        createNotificationChannel(this)
         // Android can still refuse a foreground-service start (e.g. a
         // background start with no exemption in effect), and uncaught that
         // throw crashes the whole process ("Virtue keeps closing", #709).
@@ -43,7 +43,7 @@ class ScreenshotService : Service() {
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
             foreground = true
-            postedWhileHidden = !notificationsShown()
+            postedWhileHidden = !notificationsShown(this)
         } catch (e: IllegalStateException) {
             Log.w(TAG, "Foreground service start refused", e)
             stop()
@@ -106,13 +106,13 @@ class ScreenshotService : Service() {
     fun updateNotification() {
         if (!foreground) return
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
-        postedWhileHidden = !notificationsShown()
+        postedWhileHidden = !notificationsShown(this)
     }
 
     /** Posts the notification again if Android dropped it while notifications were off (CLIENT-030). */
     private fun repostIfMissing() {
         if (!foreground) return
-        val shownNow = notificationsShown()
+        val shownNow = notificationsShown(this)
         val showing = getSystemService(NotificationManager::class.java)
             .activeNotifications.any { it.id == NOTIFICATION_ID }
         if (MonitoringNotice.needsRepost(postedWhileHidden, shownNow, showing)) {
@@ -120,22 +120,6 @@ class ScreenshotService : Service() {
         } else if (shownNow) {
             postedWhileHidden = false
         }
-    }
-
-    /** Whether Android would show a notification on our channel right now. */
-    private fun notificationsShown(): Boolean {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
-        val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return true
-        return channel.importance != NotificationManager.IMPORTANCE_NONE
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val channel = NotificationChannel(CHANNEL_ID, "Virtue monitoring", NotificationManager.IMPORTANCE_LOW)
-        channel.description = "Background screenshot accountability monitoring"
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
@@ -166,7 +150,7 @@ class ScreenshotService : Service() {
     companion object {
         private const val TAG = "ScreenshotService"
         private const val ACTION_STOP = "org.virtueinitiative.virtue.STOP"
-        private const val CHANNEL_ID = "virtue_monitoring"
+        internal const val CHANNEL_ID = "virtue_monitoring"
         private const val NOTIFICATION_ID = 1001
 
         @Volatile
@@ -175,6 +159,22 @@ class ScreenshotService : Service() {
         /** Follows the Accessibility service connecting or disconnecting. A no-op when the service is not running. */
         fun refreshNotification() {
             runCatching { instance?.updateNotification() }
+        }
+
+        /** Whether Android would show a notification on our channel right now. */
+        internal fun notificationsShown(context: Context): Boolean {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val channel = manager.getNotificationChannel(CHANNEL_ID) ?: return true
+            return channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        internal fun createNotificationChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val channel = NotificationChannel(CHANNEL_ID, "Virtue monitoring", NotificationManager.IMPORTANCE_LOW)
+            channel.description = "Background screenshot accountability monitoring"
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
         fun start(context: Context): String? {

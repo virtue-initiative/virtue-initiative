@@ -55,7 +55,14 @@ const ENCOURAGEMENT_NOTE =
 const DIGEST_NOTE =
   'If you need to reach out to your partner, remember the goal is not to bring shame, but to bring encouragement to live with integrity.';
 
-const ALERT_NOTE = `This email was sent because our automated checks found something possibly questionable. Please review the activity and talk with your partner. ${ENCOURAGEMENT_NOTE}`;
+// API-038: nothing was found on a protected screen, so its alert must not say so.
+function alertNote(type: string) {
+  const reason =
+    type === 'protected_screen'
+      ? 'an app blocked screenshots'
+      : 'our automated checks found something possibly questionable';
+  return `This email was sent because ${reason}. Please review the activity and talk with your partner. ${ENCOURAGEMENT_NOTE}`;
+}
 
 function paragraph(text: string) {
   return `<p style="${inlineStyle({
@@ -735,6 +742,7 @@ export function renderTamperAlertTemplate(input: {
   const detailText = input.details?.trim();
   const deviceLine = `Device: ${input.deviceName}`;
   const alertLabel = `${alertSeverityLabels[input.severity]} alert`;
+  const note = alertNote(input.type);
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -745,7 +753,7 @@ export function renderTamperAlertTemplate(input: {
       input.title,
       ...(detailText ? ['', detailText] : []),
       '',
-      ALERT_NOTE,
+      note,
       '',
       `Review recent screenshots and logs: ${input.appUrl}`,
       ...(limitNote ? ['', limitNote] : []),
@@ -755,7 +763,7 @@ export function renderTamperAlertTemplate(input: {
       paragraph(deviceLine),
       paragraph(input.title),
       ...(detailText ? [paragraph(detailText)] : []),
-      paragraph(ALERT_NOTE),
+      paragraph(note),
       actionButton(input.appUrl, 'Review screenshots and logs'),
       ...(limitNote ? [paragraph(limitNote)] : []),
     ],

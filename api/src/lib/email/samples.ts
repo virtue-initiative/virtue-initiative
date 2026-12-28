@@ -185,6 +185,23 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
       }),
     },
     {
+      id: 'alert-protected-screen',
+      label: 'Protected screen alert',
+      to: viewer,
+      email: renderTamperAlertTemplate({
+        type: 'protected_screen',
+        severity: 'critical',
+        ownerName: 'Alex Kim',
+        ownerEmail: 'alex@example.com',
+        deviceName: 'Pixel 8',
+        title: 'Protected screen.',
+        details:
+          'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.',
+        appName,
+        appUrl,
+      }),
+    },
+    {
       id: 'locked-password-accessed',
       label: 'Locked password accessed',
       to: viewer,

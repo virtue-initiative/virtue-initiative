@@ -33,3 +33,11 @@ are not limited.
 
 The app also takes screenshots about once a minute for the next 10 minutes. Another
 screenshot in the Alert range starts the 10 minutes again.
+
+:::release{version="0.1.12"}
+Some entries that are not screenshots are also in the Alert range, such as
+[Monitoring Stopped by User](/help/web/log-types#monitoring-stopped-by-user) and
+[Protected Screen](/help/web/log-types#protected-screen). Those scores are fixed.
+They say that monitoring was interrupted, not that anything explicit was on the
+screen.
+:::

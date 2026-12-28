@@ -1240,16 +1240,16 @@ mod tests {
     // which is not the same as there being no Virtue server there.
     #[test]
     fn resolve_server_reports_an_unreachable_server_as_unreachable() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-        let err = client().resolve_server(&url).unwrap_err();
+        // Port 1: nothing listens there, and the system never hands it out. A port that was free a
+        // moment ago can go to another test's server.
+        let url = "http://127.0.0.1:1";
+        let err = client().resolve_server(url).unwrap_err();
         assert_eq!(err.code(), "cannot_reach_server");
         assert_eq!(
             err.message(),
             "Can't reach Virtue. Check your internet connection and try again."
         );
-        assert!(err.details().unwrap().contains(&url), "{:?}", err.details());
+        assert!(err.details().unwrap().contains(url), "{:?}", err.details());
     }
 
     // CORE-028: addresses are trimmed and `https://` is assumed.

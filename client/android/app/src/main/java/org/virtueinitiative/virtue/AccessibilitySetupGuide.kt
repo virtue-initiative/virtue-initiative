@@ -163,7 +163,13 @@ object AccessibilitySetupGuide {
     // and ending in an explicit choice (CLIENT-037).
     private fun renderDisclosure(context: Context, container: LinearLayout, rerender: () -> Unit) {
         if (AccessibilityConsent.declined) {
-            container.addView(bodyText(context, context.getString(R.string.a11y_declined_body)))
+            // With the service still on, screenshots go on as before.
+            val body = if (VirtueAccessibilityService.isConnected()) {
+                R.string.a11y_declined_body_on
+            } else {
+                R.string.a11y_declined_body
+            }
+            container.addView(bodyText(context, context.getString(body)))
             container.addView(context.filledButton(context.getString(R.string.a11y_declined_review)) {
                 AccessibilityConsent.declined = false
                 rerender()
@@ -174,8 +180,11 @@ object AccessibilitySetupGuide {
         container.addView(context.text(context.getString(R.string.a11y_disclosure_title), 26f, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         })
-        listOf(
-            R.string.a11y_disclosure_intro,
+        // CLIENT-041: Android before 14 has no check of what is on the screen.
+        val checksWindows = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        listOfNotNull(
+            if (checksWindows) R.string.a11y_disclosure_intro_windows else R.string.a11y_disclosure_intro,
+            R.string.a11y_disclosure_windows.takeIf { checksWindows },
             R.string.a11y_disclosure_shared,
             R.string.a11y_disclosure_not_collected,
             R.string.a11y_disclosure_turn_off,
