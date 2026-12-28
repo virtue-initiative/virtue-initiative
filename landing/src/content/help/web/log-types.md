@@ -71,6 +71,29 @@ within 30 minutes). This usually points to a configuration or permissions
 problem with screen capture. See the [installation guide](/download) for your
 platform.
 
+:::release{version="0.1.12"}
+
+## Protected Screen
+
+An app blocked screenshots, so Virtue could not capture the screen. No picture is sent, and the
+entry does not name the app.
+
+An alert means that the app was a web browser. Private browsing causes this, such as Chrome's
+Incognito tabs. A browser can also block screenshots of a password or payment screen, and Virtue
+cannot tell the two apart, so an alert does not mean that anyone did something wrong.
+
+The first entry from a web browser is an alert, and partners are emailed right away. While the
+browser keeps blocking screenshots, each later entry shows 0% and no email is sent. Once
+Virtue has taken a normal screenshot 10 minutes or more after the last one a browser blocked, the
+next one it blocks is a new alert.
+
+Any other app, such as a banking app or a password manager, shows 0% and sends no email. It is
+recorded only when it fills most of the screen.
+
+Only Android 14 and later sends this entry. Older versions of Android send a
+black picture instead.
+:::
+
 ## DNS Filter Off
 
 The device looked up its DNS check domain and got a normal answer, so the DNS

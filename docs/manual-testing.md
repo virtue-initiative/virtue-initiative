@@ -100,7 +100,9 @@ Install the APK and launch.
 5. Force-stop the app from Android Settings → Apps and leave it more than 2 minutes; confirm a Screenshot Missed entry once monitoring resumes.
 6. Pause monitoring; confirm the confirmation prompt, a Monitoring Stopped by User entry and email, and that the notification reads "Monitoring paused". Force-stop the app, reboot, and turn Accessibility off and on again; confirm it stays paused with no Monitoring Resumed by User entry. Resume monitoring; confirm a Monitoring Resumed by User entry.
 7. Turn off the Accessibility service mid-session; confirm the app does not crash, capture stops with a Monitoring Stopped by User entry, and capture resumes with a Monitoring Resumed by User entry when it is turned back on.
-8. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
+8. On Android 14 or later, open a Chrome Incognito tab until a screenshot is due; confirm a Protected Screen entry and one email. Do the same in an app that blocks screenshots and is not a browser, such as a banking app; confirm a Protected Screen entry at 0% and no email.
+9. On Android 14 or later, install this version over one that has the older Accessibility disclosure while signed in; confirm one "Virtue has a new check" notification that opens the new disclosure, that agreeing removes it, and that a reboot does not bring it back.
+10. Sign out; confirm the device shows Deactivated, partners are emailed, and the login screen is shown.
 
 ## iOS
 

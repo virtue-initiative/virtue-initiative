@@ -59,8 +59,11 @@ export interface Report {
   medium: RiskGroup;
   /** Every screenshot captured in the window, flagged or not. */
   screenshotCount: number;
+  /** Captures an app blocked (CORE-038), flagged or not. */
+  protectedCount: number;
   /**
-   * Screenshots plus captures skipped because the screen hadn't changed. Zero
+   * Screenshots, captures skipped because the screen hadn't changed and captures
+   * an app blocked. Zero
    * means the window has no screen activity to report on at all.
    */
   captureCount: number;
@@ -86,13 +89,16 @@ export function buildReport(logs: FeedLog[], window: ReportWindow): Report {
     high: { alerts: [], screenshots: [] },
     medium: { alerts: [], screenshots: [] },
     screenshotCount: 0,
+    protectedCount: 0,
     captureCount: 0,
   };
 
   for (const log of logs) {
     if (log.ts < window.start || log.ts > window.end) continue;
     if (isScreenshot(log)) report.screenshotCount++;
-    if (isScreenshot(log) || isUnchangedScreenSkip(log)) report.captureCount++;
+    const isProtected = log.type === 'protected_screen';
+    if (isProtected) report.protectedCount++;
+    if (isScreenshot(log) || isUnchangedScreenSkip(log) || isProtected) report.captureCount++;
 
     const level = getRiskLevel(log.risk);
     const group =
@@ -159,6 +165,8 @@ export function explainAlert(
       return 'Scheduled screenshots were taken late or not at all while the device was awake. The monitoring app may have been stopped, killed or frozen, or the device may have been too busy to run it on time.';
     case 'capture_failed':
       return 'The device failed to take several screenshots in a row. This often follows a permissions or settings change.';
+    case 'protected_screen':
+      return 'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.';
     case 'dns_filter_inactive':
       return `The device resolved its DNS check domain${dnsDomainLabel(data)} normally, so its DNS filter is not blocking it. The filter may be turned off or bypassed.`;
     case 'dns_filter_check_removed':

@@ -97,6 +97,19 @@ describe('DNS filter events (WEB-041, CORE-029)', () => {
   });
 });
 
+describe('protected screens (WEB-041, CORE-038)', () => {
+  it('names the device and the cause, and links to the help section', () => {
+    const event = log('protected_screen');
+    expect(getLogCategory(event)).toBe('Protected Screen');
+    expect(getLogMessage(event, 'Pixel')).toBe(
+      'An app on Pixel blocked screenshots, so this screen could not be captured.',
+    );
+    expect(getLogHelpUrl(event)).toBe(
+      'https://virtueinitiative.org/help/web/log-types#protected-screen',
+    );
+  });
+});
+
 describe('getLogHelpAnchor / getLogHelpUrl (WEB-041)', () => {
   it('slugifies the category title into an anchor', () => {
     expect(getLogHelpAnchor(log('lifecycle_alert', { reason: 'unexpected_gap' }))).toBe(

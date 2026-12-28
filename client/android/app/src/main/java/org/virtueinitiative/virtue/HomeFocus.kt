@@ -8,8 +8,17 @@ enum class HomeFocus {
     STATUS;
 
     companion object {
-        fun of(accessibilityConnected: Boolean, signedIn: Boolean, notificationsEnabled: Boolean): HomeFocus = when {
-            !accessibilityConnected -> SETUP_GUIDE
+        /**
+         * [disclosureDue] is a disclosure the user has neither accepted nor turned down since
+         * the app started. The guide shows it in place of its steps (CLIENT-037).
+         */
+        fun of(
+            accessibilityConnected: Boolean,
+            disclosureDue: Boolean,
+            signedIn: Boolean,
+            notificationsEnabled: Boolean,
+        ): HomeFocus = when {
+            !accessibilityConnected || disclosureDue -> SETUP_GUIDE
             signedIn -> STATUS
             // Nobody signs in without the "Monitoring active" notification.
             !notificationsEnabled -> ALLOW_NOTIFICATIONS

@@ -403,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         val permissions = state == HomeHeadline.A11Y_OFF && AccessibilitySetupGuide.permissionsGranted(this)
         val focus = HomeFocus.of(
             accessibilityConnected = state != HomeHeadline.A11Y_OFF,
+            disclosureDue = !AccessibilityConsent.isGiven(this) && !AccessibilityConsent.declined,
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
@@ -767,6 +768,7 @@ class MainActivity : AppCompatActivity() {
                             signedOut = {
                                 VirtueAccessibilityService.stopLoop()
                                 ScreenshotService.stop(app)
+                                DisclosureNotice.remove(app)
                                 Session.passwordDraft = ""
                                 Session.activity?.apply {
                                     lastHomeKey = null
@@ -866,7 +868,10 @@ class MainActivity : AppCompatActivity() {
     // notification's tap target depends on the answer (CLIENT-037).
     private fun onConsentChanged() {
         binding.scroll.scrollTo(0, 0)
+        DisclosureNotice.onAnswered(this)
         ScreenshotService.refreshNotification()
+        // With the service on, Home leaves the disclosure for what it covers.
+        if (screen == Screen.HOME) renderHome()
     }
 
     private fun openAccessibilitySettings() {
@@ -966,8 +971,12 @@ class MainActivity : AppCompatActivity() {
         val content = binding.content
         content.removeAllViews()
         content.addView(text(getString(R.string.monitoring_summary), 16f).topMargin(8))
-        listOf(
+        val checksWindows = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        listOfNotNull(
             R.string.monitors_every_app,
+            // Android before 14 can't tell (CLIENT-041).
+            R.string.monitors_protected.takeIf { checksWindows },
+            R.string.monitors_protected_other.takeIf { checksWindows },
             R.string.monitors_blurred,
             R.string.monitors_locked,
             R.string.monitors_no_input,
@@ -1150,6 +1159,7 @@ class MainActivity : AppCompatActivity() {
             "static_screen" -> "Screen unchanged since the last upload"
             "locked_or_screensaver" -> "Screen locked or screensaver active"
             "capture_failed" -> "Capture failed"
+            "protected_screen" -> "An app blocked screenshots"
             else -> StatusTimestamp.NONE
         }
         // The capture loop is Android's daemon (CLIENT-007).

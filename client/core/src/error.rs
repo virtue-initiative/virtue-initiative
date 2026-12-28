@@ -54,6 +54,11 @@ pub enum CoreError {
     /// no web page open in Safari. The core skips it quietly (CORE-003).
     #[error("nothing to capture")]
     NothingToCapture,
+    /// An app on screen blocks screenshots, so the platform's picture would
+    /// be black. The core tells partners instead of uploading it, and alerts them only
+    /// when the app is a web `browser` (CORE-038).
+    #[error("an app blocked the screenshot")]
+    ProtectedScreen { browser: bool },
     #[error("external command failed: {0}")]
     CommandFailed(String),
     #[error("classifier error: {0}")]

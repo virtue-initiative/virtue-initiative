@@ -632,6 +632,14 @@ fn named_events() -> Vec<(&'static str, Value)> {
         "user_start_plain",
         json!({"ts": 1700000018000_i64, "type": "user_start"}),
     ));
+    v.push((
+        "protected_screen_alert",
+        json!({"ts": 1700000019000_i64, "risk": 0.9, "type": "protected_screen"}),
+    ));
+    v.push((
+        "protected_screen_repeat",
+        json!({"ts": 1700000020000_i64, "risk": 0.0, "type": "protected_screen"}),
+    ));
     v
 }
 

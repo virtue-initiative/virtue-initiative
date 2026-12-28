@@ -1521,6 +1521,7 @@ fn shift_times(state: &mut DaemonState, delta_ms: i64) {
     shift(&mut state.next_wakeup_at_ms);
     state.last_tick_at_ms.as_mut().map(shift);
     state.screenshot.next_screenshot_at_ms.as_mut().map(shift);
+    state.screenshot.last_protected_at_ms.as_mut().map(shift);
     state.upload.last_batch_at_ms.as_mut().map(shift);
     shift(&mut state.upload.batch_backoff.next_attempt_at_ms);
     shift(&mut state.heartbeat.last_heartbeat_ms);

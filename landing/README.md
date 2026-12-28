@@ -59,7 +59,9 @@ release, and staging and `astro dev` always show it.
 
   Before 0.1.11 is stable, production shows the `until` text and drops the `release` text. After,
   it shows the `release` text. Staging always shows the `release` text. A `:::` line must start
-  at the left edge, with a blank line before the block, and a version needs three numbers.
+  at the left edge, with a blank line before the block, and a version needs three numbers. When the
+  block ends in a list, leave a blank line before the closing `:::`, or it becomes part of the list
+  and the rest of the page goes with the block.
 
 - **Links:** the production build fails, naming both files, when a page it shows links to a page it
   holds back. Put the link inside a `:::release` block, or add it after the release.
