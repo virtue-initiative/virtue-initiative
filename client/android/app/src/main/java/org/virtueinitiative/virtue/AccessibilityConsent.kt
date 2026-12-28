@@ -17,12 +17,13 @@ object AccessibilityConsent {
     private const val KEY_VERSION = "accepted_version"
 
     /**
-     * 2 added the check for apps that block screenshots, which only Android 14
-     * and later has (CLIENT-041). Older phones keep 1, whose text is unchanged
-     * for them, so an upgrade to Android 14 shows the new text.
+     * Android 14 and later has one number more, because its text also covers the
+     * check for apps that block screenshots (CLIENT-041). So an upgrade to
+     * Android 14 shows the disclosure again. 3 and 4 named the types of data
+     * collected; 1 and 2 did not.
      */
     internal fun version(sdk: Int): Int =
-        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 2 else 1
+        if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) 4 else 3
 
     /**
      * Set when the user taps "No thanks"; cleared when they review it again and

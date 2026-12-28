@@ -111,11 +111,11 @@ class ProtectedScreenTest {
         )
     }
 
-    // CLIENT-037: Android 14 and later has a new disclosure to accept.
+    // CLIENT-037: Android 14 and later has its own disclosure to accept.
     @Test
     fun theNewUseNeedsANewAgreement() {
-        assertEquals(1, AccessibilityConsent.version(33))
-        assertEquals(2, AccessibilityConsent.version(34))
+        assertEquals(3, AccessibilityConsent.version(33))
+        assertEquals(4, AccessibilityConsent.version(34))
     }
 
     // CLIENT-041: a blocked screenshot is taken again after a wait, and the
