@@ -22,12 +22,6 @@ Virtue uses the Accessibility permission only to take screenshots. It does not r
 - No screenshot is taken while the screen is off.
 - If the screen has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 
-:::release{version="0.1.11"}
-
-- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
-
-:::
-
 :::release{version="0.1.12"}
 
 - Some apps block screenshots, including Chrome's Incognito tabs and some banking apps. Virtue cannot see those screens.
@@ -35,6 +29,12 @@ Virtue uses the Accessibility permission only to take screenshots. It does not r
 - When another app that fills most of the screen blocks screenshots, your partners see an entry with no alert. If the app fills less of the screen, Virtue sends a picture with a black area.
 - The entry never names the app. See [Protected Screen](/help/web/log-types#protected-screen).
 - On Android 11 to 13, Virtue sends a black picture instead, with no alert.
+
+:::
+
+:::release{version="0.1.11"}
+
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
 
 :::
 

@@ -27,19 +27,19 @@ partners is sent immediately, rather than waiting for the next regular
 summary. This is meant to surface the small number of events that are most
 likely to need prompt attention.
 
-:::release{version="0.1.11"}
-Each partner gets at most one email about a screenshot in the Alert range per
-device every 10 minutes. The logs still show every screenshot. Emails about
-anything else, such as stopping the app, are not limited.
-
-The app also takes screenshots about once a minute for the next 10 minutes. Another
-screenshot in the Alert range starts the 10 minutes again.
-:::
-
 :::release{version="0.1.12"}
 Some entries that are not screenshots are also in the Alert range, such as
 [Monitoring Stopped by User](/help/web/log-types#monitoring-stopped-by-user) and
 [Protected Screen](/help/web/log-types#protected-screen). Those scores are fixed.
 They say that monitoring was interrupted, not that anything explicit was on the
 screen.
+:::
+
+:::release{version="0.1.11"}
+Each partner gets at most one email about a screenshot in the Alert range per
+device every 10 minutes. The logs still show every screenshot. Emails about
+anything else, such as stopping the app, are not limited.
+
+After a screenshot in the Alert range, the app takes screenshots about once a minute
+for the next 10 minutes. Another one starts the 10 minutes again.
 :::
