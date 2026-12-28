@@ -27,12 +27,14 @@ partners is sent immediately, rather than waiting for the next regular
 summary. This is meant to surface the small number of events that are most
 likely to need prompt attention.
 
-Each partner gets at most one of these emails per device every 10 minutes. The logs
-still show every screenshot. Emails about anything else, such as stopping the app,
-are not limited.
+:::release{version="0.1.11"}
+Each partner gets at most one email about a screenshot in the Alert range per
+device every 10 minutes. The logs still show every screenshot. Emails about
+anything else, such as stopping the app, are not limited.
 
 The app also takes screenshots about once a minute for the next 10 minutes. Another
 screenshot in the Alert range starts the 10 minutes again.
+:::
 
 :::release{version="0.1.12"}
 Some entries that are not screenshots are also in the Alert range, such as

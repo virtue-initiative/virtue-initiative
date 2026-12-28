@@ -16,9 +16,12 @@ this page.
 
 A screenshot was captured on the device. This is the most common entry. The
 monitoring app captures the screen at random moments, about every five
-minutes on average, while it is running. After a screenshot scores in the [Alert
-range](/help/web/concern-scores), it captures the screen about once a minute for
-10 minutes.
+minutes on average, while it is running.
+
+:::release{version="0.1.11"}
+After a screenshot scores in the [Alert range](/help/web/concern-scores), the app
+captures the screen about once a minute for 10 minutes.
+:::
 
 ## Screenshot Skipped
 
