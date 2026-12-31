@@ -54,7 +54,7 @@ The sign-in form MUST take an email, a password and an optional device name, and
 
 ## CLIENT-005 Signing out and monitoring while signed out
 
-Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted, and alerted again when you sign back in." on its own line, and leaves out the alert sentences from the main text.) Confirming MUST call CORE-009, which also drops the account email.
+Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted, and alerted again when you sign back in." on its own line, and leaves out the alert sentences from the main text.) Confirming MUST call CORE-009, which also drops the account email. Signing out offline works the same, and the server is told later (CORE-039).
 
 While signed out, no screenshots are taken (CORE-009):
 
@@ -62,6 +62,12 @@ While signed out, no screenshots are taken (CORE-009):
 - Android: sign-out MUST also stop the daemon loop and remove the persistent notification.
 - iOS: sign-out MUST also turn the monitoring switch off (CLIENT-032).
 - iOS: sign-out MUST also clear the previous account's Safari capture state, so the next sign-in does not inherit it: the last page and its title, the capture status and errors, a pending Capture Next Safari Page request and the saved frame. It MUST keep the facts about the device: whether the extension is on and the Safari permissions it reported.
+
+When the server could not be reached, the unsent sign-out goes out the next time the core runs (CORE-039). An app MUST NOT add background work to make that sooner:
+
+- Linux, macOS and Windows: the running daemon retries.
+- Android: the loop is stopped, so it goes out when the loop next starts (the Accessibility service reconnecting, as after a reboot, or a sign-in) or when the app's process next starts.
+- iOS: nothing ticks while signed out, so it goes out when the app's process next starts or at the next sign-in.
 
 If sign-out fails, Android MUST show the error, and MUST leave monitoring running and the remembered email as they were, because the device may still be signed in.
 
@@ -239,11 +245,11 @@ Each platform MUST supply the following to the core. A signal that cannot be rea
 
 ## CLIENT-019 Text recognition for redaction
 
-Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text. Recognition MUST free the memory it uses, so that a long-running daemon does not grow with each screenshot.
+Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text. A picture that can't be read, including one that can't be decoded, MUST be reported as a failure, never as no text (CORE-004). Recognition MUST free the memory it uses, so that a long-running daemon does not grow with each screenshot.
 
 - Linux: Tesseract with English by default, using the language data bundled in the package and the system data otherwise, with automatic page layout. Words below confidence 50 MUST be dropped from the text but kept as boxes; a word with no confidence counts as 100. Lines with fewer than 3 characters MUST be dropped from the text. Paragraphs MUST be joined by a blank line and lines by a newline. HTML entities MUST be decoded.
 - macOS and iOS: Apple Vision. Windows: Windows OCR.
-- Android: ML Kit, called back from the core. Each record MUST be `text|left|top|right|bottom`; empty records, records without five fields and empty text MUST be skipped. Recognition MUST fail with an initialization error if no engine was registered.
+- Android: ML Kit, called back from the core. Each record MUST be `text|left|top|right|bottom`; the word may contain `|`. Only empty records MUST be skipped, and a record that does not end in four whole numbers MUST fail the read. Recognition MUST fail with an initialization error if no engine was registered.
 
 ## CLIENT-038 Third party notices
 
@@ -464,7 +470,7 @@ Labels MUST follow the platform's own convention, and sentence case where it has
 
 There is one Android build, and it MUST meet Google Play's rules whether it comes from Google Play or is sideloaded from the APK on GitHub Releases.
 
-- Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off, and MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered. When an update uses the permission for something new, the app MUST NOT do so until the user accepts the new disclosure. To a user whose service is already on, Home MUST show that disclosure once each time the app starts, until it is accepted. "No thanks" MUST then return to Home, with screenshots going on as before.
+- Until the user accepts it, the app MUST show a disclosure in place of the setup guide (Home and Setup Steps). It MUST say what the Accessibility permission is used for, what leaves the device and who can see it, what is not collected, and how to turn it off. It MUST name each type of data collected through the AccessibilityService API that is declared in Play Console, in Google's words (such as "other user-generated content"), and say that collection goes on while the app is closed or not in use. It MUST end in "Agree" and "No thanks". "No thanks" MUST say that nothing is being collected and offer "Review again". Acceptance MUST be remembered. When an update uses the permission for something new, the app MUST NOT do so until the user accepts the new disclosure. To a user whose service is already on, Home MUST show that disclosure once each time the app starts, until it is accepted. "No thanks" MUST then return to Home, with screenshots going on as before.
 - On Android 14 and later, the app MUST also post one notification about a new disclosure when the Accessibility service connects, the user is signed in and the disclosure is not accepted. It MUST use the "Virtue monitoring" channel, say what the new check does and that nothing changes until the user agrees, and open the disclosure when tapped. It can show on a lock screen, so it MUST NOT mention partners or private browsing. It MUST be posted once for each new disclosure, so not again after a restart, a dismissal, a tap or "No thanks". Answering the disclosure or signing out MUST remove it. While Android would not show it, the app MUST NOT count it as posted, and MUST go on without it.
 - "Delete account" MUST open the Settings page of the web app of the server signed in to (CLIENT-034).
 - The app MUST NOT update itself. Google Play updates the installs it made, and a sideloaded install is updated by installing a newer APK over it.

@@ -980,6 +980,10 @@ export async function deleteExpiredDeviceSessionsChunk(
 // stored before that clamp, from devices whose clock ran ahead.
 const BATCH_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
 
+// API-038: the most one batch can count of any kind of event. Far above what a
+// device reports, and low enough that a SUM of them cannot overflow.
+export const MAX_EVENT_COUNT = 1_000_000;
+
 /**
  * Sums up, in SQL, what digests need about a set of watched users over one
  * window (API-057), so no batch rows come back however many there are. There
@@ -1026,8 +1030,8 @@ export async function listDigestActivity(
         `SELECT d.id, d.owner, d.name, d.created_at,
                 CAST(SUM(MAX(1, ROUND((MIN(b.end_time, ?1) - MAX(b.start_time, ?2)) * 1.0 / ?3)))
                      AS INTEGER) AS screenshots,
-                SUM(b.high_risk_count) AS critical,
-                SUM(b.medium_risk_count) AS warning,
+                SUM(MIN(b.high_risk_count, ${MAX_EVENT_COUNT})) AS critical,
+                SUM(MIN(b.medium_risk_count, ${MAX_EVENT_COUNT})) AS warning,
                 CASE WHEN b.end_time > MAX(?2, d.created_at)
                      THEN (SELECT COUNT(*) FROM json_each(?4)
                            WHERE value <= MAX(b.start_time, ?2, d.created_at)) - 1

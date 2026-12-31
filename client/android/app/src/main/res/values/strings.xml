@@ -124,7 +124,7 @@
     <string name="monitors_protected">Your partners are alerted when a web browser blocks screenshots, as private browsing does.</string>
     <string name="monitors_protected_other">When another app that fills most of the screen blocks screenshots, your partners see an entry with no alert. Virtue never tells them which app it was.</string>
     <string name="monitors_blurred">Screenshots are blurred and text is blacked out on your phone before they are uploaded.</string>
-    <string name="monitors_locked">Nothing is captured while the screen is locked.</string>
+    <string name="monitors_locked">Nothing is captured while the screen is off.</string>
     <string name="monitors_no_input">Taps, typing and other interactions are not recorded.</string>
     <string name="monitors_who_sees">Only you and your partners can see the screenshots.</string>
 
@@ -177,12 +177,18 @@
     <!-- Accessibility disclosure, shown before the setup steps until the user
          agrees (AccessibilityConsent.kt). Google Play reviews this wording. -->
     <string name="a11y_disclosure_title">How Virtue uses Accessibility</string>
-    <string name="a11y_disclosure_intro">Virtue needs the Android Accessibility permission to work. It uses this permission only to take screenshots of your screen, about every 5 minutes on average while monitoring is on.</string>
-    <!-- Android 14 and later (CLIENT-041), in place of a11y_disclosure_intro. -->
-    <string name="a11y_disclosure_intro_windows">Virtue needs the Android Accessibility permission to work. It uses this permission to take screenshots of your screen, about every 5 minutes on average while monitoring is on, and to check whether an app on your screen blocks screenshots.</string>
-    <string name="a11y_disclosure_windows">&lt;b>What Virtue checks.&lt;/b> The permission lets an app read what is on your screen. With each screenshot, Virtue looks only at which apps are on your screen, whether each one is a web browser and whether it blocks screenshots. Your partners are alerted when a web browser blocks screenshots, as private browsing does. When another app does, they may see an entry with no alert. Virtue never tells them which app it was.</string>
-    <string name="a11y_disclosure_shared">&lt;b>What is shared.&lt;/b> Before a screenshot leaves this device, Virtue blacks out any text it finds, shrinks and blurs the image, and rates it for explicit content. The screenshot is then encrypted and uploaded, and only you and the partners you choose can see it.</string>
-    <string name="a11y_disclosure_not_collected">&lt;b>What is not collected.&lt;/b> Virtue does not record what you type or tap, website addresses, app names, or window titles. It never controls your device or changes your settings.</string>
+    <!-- Google compares this with the Accessibility declaration in Play Console, so every type of
+         data ticked there has to be named here in Google's words (client/android/README.md). -->
+    <string name="a11y_disclosure_intro">Virtue collects &lt;b>screenshots of your screen, which can include photos and other user-generated content&lt;/b>, through Android\'s AccessibilityService API (the Accessibility permission), even when the app is closed or not in use. It does this so that the partners you choose can see how you use this device and help you stay away from pornography. Virtue cannot work without it.</string>
+    <string name="a11y_disclosure_content">&lt;b>What is collected.&lt;/b>&lt;br>• Screenshots, which are pictures of whatever is on your screen, in any app.&lt;br>• Photos and other user-generated content that those screenshots show. This means things that you or other people make or post, such as posts, comments, drawings and videos.</string>
+    <string name="a11y_disclosure_when">&lt;b>When.&lt;/b> While monitoring is on, Virtue usually takes a screenshot about every 5 minutes, whichever app you are using.</string>
+    <!-- Android 14 and later only (CLIENT-041). -->
+    <string name="a11y_disclosure_windows">&lt;b>Blocked screenshots.&lt;/b> Some apps block screenshots. With each screenshot, Virtue also uses the permission to see which apps are on your screen, whether each one is a web browser and whether it blocks screenshots. If one does, Virtue may record that a screenshot was blocked, but it never saves or sends the name of the app.</string>
+    <string name="a11y_disclosure_shared">&lt;b>How it is used and shared.&lt;/b> Before a screenshot leaves this device, Virtue blacks out any text it finds, shrinks and blurs the image, and rates it for explicit content. The screenshot is then encrypted and uploaded. Only you and the partners you choose can see it. The Virtue Initiative can see how many screenshots were rated as explicit, but not the screenshots.</string>
+    <string name="a11y_disclosure_alerts">&lt;b>Alerts.&lt;/b> Your partners may get an email when a screenshot is rated as explicit.</string>
+    <!-- Android 14 and later, in place of a11y_disclosure_alerts. -->
+    <string name="a11y_disclosure_alerts_windows">&lt;b>Alerts.&lt;/b> Your partners may get an email when a screenshot is rated as explicit, or when a web browser blocks screenshots, as private browsing does. If another app blocks them, your partners may see an entry but get no email.</string>
+    <string name="a11y_disclosure_not_collected">&lt;b>What is not collected.&lt;/b> Virtue does not use the permission to record what you type or tap, website addresses, app names or window titles. It never controls your device or changes your settings.</string>
     <string name="a11y_disclosure_turn_off">You can turn the permission off at any time in Accessibility settings. Your partners may be alerted when monitoring stops.</string>
     <!-- The notification about the new disclosure (DisclosureNotice.kt). It can show on a lock screen. -->
     <string name="disclosure_notice_title">Virtue has a new check</string>
@@ -192,7 +198,7 @@
     <string name="a11y_declined_body">Virtue can\'t monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_body_on">Virtue still takes screenshots while Accessibility is on, but it does not check whether an app blocks them. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_review">Review again</string>
-    <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. No interaction data is collected.</string>
+    <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. It does not record what you type or tap.</string>
     <string name="a11y_guide_restricted_note">Android blocks this permission for apps installed from a downloaded file, so it takes a few extra steps.</string>
     <string name="a11y_section_downloaded_apps">Downloaded apps</string>
     <string name="a11y_section_installed_apps_aside">" (\"Installed apps\" on some phones)"</string>
@@ -222,9 +228,9 @@
 
     <!-- Accessibility service -->
     <string name="accessibility_service_label">Virtue Screen Monitor</string>
-    <string name="accessibility_service_description">Virtue uses accessibility permission to capture screenshots for accountability monitoring. No interaction data is collected.</string>
+    <string name="accessibility_service_description">Virtue uses this permission to collect screenshots of your screen, even when the app is closed, and shares them with the partners you choose. It does not record what you type or tap.</string>
     <!-- Android 14 and later (CLIENT-041). -->
-    <string name="accessibility_service_description_windows">Virtue uses accessibility permission to capture screenshots for accountability monitoring, and to check whether a web browser or another app on your screen blocks them. It does not read the text on your screen. No interaction data is collected.</string>
+    <string name="accessibility_service_description_windows">Virtue uses this permission to collect screenshots of your screen, even when the app is closed, and to check whether an app on your screen blocks them. It shares both with the partners you choose. It does not record what you type or tap.</string>
     <plurals name="msg_force_capture_waiting">
         <item quantity="one">Taking screenshot in %d second…</item>
         <item quantity="other">Taking screenshot in %d seconds…</item>

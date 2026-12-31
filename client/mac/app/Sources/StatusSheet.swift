@@ -221,7 +221,7 @@ struct StatusDetailsView: View {
             ("Last loop", coordinator.formatStatusTimestamp(status?.lastLoopAtMs)),
             ("Last attempt", coordinator.formatStatusTimestamp(status?.lastScreenshotAttemptAtMs)),
             ("Last screenshot", coordinator.formatStatusTimestamp(status?.lastScreenshotAtMs)),
-            ("Last skip reason", status?.lastSkipReason?.label ?? "<none>"),
+            ("Last skip reason", status?.lastSkipMessage ?? "<none>"),
         ]
         let errors = status?.recentErrors ?? []
         if errors.isEmpty {

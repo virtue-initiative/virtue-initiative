@@ -233,6 +233,7 @@ thread) can drive the daemon synchronously.
 | `dns_filter`           | `DnsFilterState`                                             | `plan()`/`execute()`/`commit()`, `next_check_at_ms()` — CORE-029; lookups and TLS handshakes go through the injectable `DnsProbe` (`SystemDnsProbe` by default, `Daemon::with_dns_probe`), run off the loop by a `DnsCheckRunner` (`Daemon::with_dns_check_runner`) |
 | `errors`               | `ErrorState` (`recent: VecDeque<StatusError>`, capped at 20) | `record()`, `record_all()` — the recent-errors ring the status page shows (CORE-018)                                                                                                                                                                                |
 | `status`               | nothing                                                      | `build()` — pure `ServiceStatus` assembly from `&DaemonState` + `&Config` (CORE-010)                                                                                                                                                                                |
+| `sign_out`             | `Vec<UnsentSignOut>`                                         | `send_due()`, `take_events_of()`, `next_try_at_ms()` — sign-outs the server has not heard of yet (CORE-039)                                                                                                                                                         |
 
 ### Screenshot dedup (two gates) + random cadence
 
@@ -282,6 +283,23 @@ client before CORE-033) the source `legacy_stop`, so it stays stopped and
 ends like any other user stop. A file from a newer client keeps its version and
 runs no steps. A breaking change to the shape bumps `DAEMON_STATE_VERSION`
 and adds its step to `upgrade`.
+
+### Signing out
+
+`auth::logout` makes no request. It moves the session's credentials and queued events into
+`DaemonState.unsent_sign_outs` and resets the rest, so a sign-out is saved and answered at once.
+The tick that follows every request then calls `sign_out::send_due`, which sends the events and
+then `POST /d/logout`, and drops the entry (CORE-039). A failure backs off and is retried on
+later ticks, across restarts, and once in `Daemon::new`. The entries live outside `auth` and
+`upload`, so nothing that asks whether the device is signed in sees them.
+
+A login that gets the same device back takes over the entry's events and drops its logout,
+because the server ended the old session when it restored the device (API-035). It sends nothing
+before it registers: an upload or a logout just before would make the server's "signed back in"
+email give that moment as the start of the gap.
+
+An older client ignores the list and drops it on its next write, so a downgrade loses a sign-out
+that is still unsent, and nothing else.
 
 ### IPC: the socket (Linux/Mac only)
 

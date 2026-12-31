@@ -13,32 +13,6 @@ public struct CoreStatusError: Decodable {
     }
 }
 
-/// Why the most recent capture attempt produced no screenshot —
-/// `virtue_core::StatusSkipReason`. `unknown` covers a value written by a
-/// newer core than this app was built against.
-public enum CoreSkipReason: String, Decodable {
-    case staticScreen = "static_screen"
-    case lockedOrScreensaver = "locked_or_screensaver"
-    case captureFailed = "capture_failed"
-    case protectedScreen = "protected_screen"
-    case unknown
-
-    public init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = CoreSkipReason(rawValue: raw) ?? .unknown
-    }
-
-    public var label: String {
-        switch self {
-        case .staticScreen: return "Screen unchanged since the last upload"
-        case .lockedOrScreensaver: return "Screen locked or screensaver active"
-        case .captureFailed: return "Capture failed"
-        case .protectedScreen: return "An app blocked screenshots"
-        case .unknown: return "Unknown"
-        }
-    }
-}
-
 /// How prominently an announcement is shown — `virtue_core::AnnouncementLevel`
 /// (CLIENT-033). A level from a newer core reads as `info`.
 public enum CoreAnnouncementLevel: String, Decodable {
@@ -90,7 +64,9 @@ public struct CoreServiceStatus: Decodable {
     public let lastLoopAtMs: Int64?
     public let lastScreenshotAttemptAtMs: Int64?
     public let lastScreenshotAtMs: Int64?
-    public let lastSkipReason: CoreSkipReason?
+    /// Why the most recent capture attempt produced no screenshot, in the
+    /// core's words (CORE-018).
+    public let lastSkipMessage: String?
     public let lastBatchAtMs: Int64?
     /// The headline row the core picked (CLIENT-006).
     public let headline: CoreHeadline
@@ -124,7 +100,7 @@ public struct CoreServiceStatus: Decodable {
         case lastLoopAtMs = "last_loop_at_ms"
         case lastScreenshotAttemptAtMs = "last_screenshot_attempt_at_ms"
         case lastScreenshotAtMs = "last_screenshot_at_ms"
-        case lastSkipReason = "last_skip_reason"
+        case lastSkipMessage = "last_skip_message"
         case lastBatchAtMs = "last_batch_at_ms"
         case headline
         case recentErrors = "recent_errors"

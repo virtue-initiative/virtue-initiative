@@ -49,6 +49,8 @@ export async function notifyPartnersAboutRiskLog(
   }
 
   const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
+  // API-038: one failed send must not keep the other partners from being told.
+  let failure: { error: unknown } | undefined;
   for (const target of targets) {
     const email = renderTamperAlertTemplate({
       type: input.type,
@@ -64,45 +66,49 @@ export async function notifyPartnersAboutRiskLog(
 
     // Claimed before sending, so that two uploads at once can't both send.
     const claimId = input.type === 'screenshot' ? uuidv4() : null;
-    if (claimId) {
-      const claimed = await claimScreenshotAlert(db, {
-        id: claimId,
-        device_id: input.deviceId,
-        target,
-        now: Date.now(),
-        interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
-      });
-      if (!claimed) continue;
-    }
+    try {
+      if (claimId) {
+        const claimed = await claimScreenshotAlert(db, {
+          id: claimId,
+          device_id: input.deviceId,
+          target,
+          now: Date.now(),
+          interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
+        });
+        if (!claimed) continue;
+      }
 
-    const sent = await sendEmail({
-      env,
-      db,
-      kind: 'tamper_alert',
-      recipient: target.watcher_email,
-      recipientEmailVerified: target.watcher_email_verified,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: input.userId,
-      related_partnership_id: target.partnership_id,
-      metadata: {
-        email_frequency: target.settings.email_frequency,
-        logId: input.logId,
-        deviceName: input.deviceName,
-        risk: input.risk,
-        severity: input.severity,
-        happenedAt: input.happenedAt,
-      },
-    }).then(
-      (result) => !result.skipped,
-      (err) => {
-        console.error('Alert email failed', err);
-        return false;
-      },
-    );
-    if (!sent && claimId) {
-      await deleteEmailTokenById(db, claimId);
+      const result = await sendEmail({
+        env,
+        db,
+        kind: 'tamper_alert',
+        recipient: target.watcher_email,
+        recipientEmailVerified: target.watcher_email_verified,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+        related_user_id: input.userId,
+        related_partnership_id: target.partnership_id,
+        metadata: {
+          email_frequency: target.settings.email_frequency,
+          logId: input.logId,
+          deviceName: input.deviceName,
+          risk: input.risk,
+          severity: input.severity,
+          happenedAt: input.happenedAt,
+        },
+      });
+      if (result.skipped && claimId) {
+        await deleteEmailTokenById(db, claimId);
+      }
+    } catch (error) {
+      failure ??= { error };
+      if (claimId) {
+        await deleteEmailTokenById(db, claimId);
+      }
     }
+  }
+  if (failure) {
+    throw failure.error;
   }
 }

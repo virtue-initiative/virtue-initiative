@@ -1358,7 +1358,7 @@ public sealed partial class MainWindow : Window
             ("Last loop", FormatTimestamp(status?.LastLoopAtMs)),
             ("Last attempt", FormatTimestamp(status?.LastScreenshotAttemptAtMs)),
             ("Last screenshot", FormatTimestamp(ViewModel.LastScreenshotAtMs)),
-            ("Last skip reason", SkipReasonLabel(status?.LastSkipReason)),
+            ("Last skip reason", string.IsNullOrEmpty(status?.LastSkipReason) ? "<none>" : status.LastSkipReason),
         };
 
         var errors = status?.RecentErrors;
@@ -1380,17 +1380,6 @@ public sealed partial class MainWindow : Window
         rows.Add(("Logs", DisplayOrPlaceholder(status?.LogDirectory)));
         return rows;
     }
-
-    private static string SkipReasonLabel(string? reason) =>
-        reason switch
-        {
-            null or "" => "<none>",
-            "static_screen" => "Screen unchanged since the last upload",
-            "locked_or_screensaver" => "Screen locked or screensaver active",
-            "capture_failed" => "Capture failed",
-            "protected_screen" => "An app blocked screenshots",
-            _ => reason,
-        };
 
     // ---- Actions -----------------------------------------------------------
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cleanDeviceName, cleanName } from './text';
 
 export const emailFrequencySchema = z.enum(['none', 'alerts-only', 'daily', 'weekly']);
 export type EmailFrequency = z.infer<typeof emailFrequencySchema>;
@@ -150,7 +151,7 @@ export const signupSchema = z.object({
   encrypted_priv_key: z.base64(),
   xwing_pub_key: z.base64(),
   encrypted_xwing_priv_key: z.base64(),
-  name: z.string().min(1).optional(),
+  name: z.string().min(1).transform(cleanName).optional(),
   newsletter_opt_in: z.boolean().optional(),
   timezone: z.string().optional(),
 });
@@ -235,7 +236,7 @@ export const updateUserSchema = z
     email: z.email().optional(),
     // API-020: needed to change the email.
     current_password_auth: z.base64().optional(),
-    name: z.string().min(1).optional(),
+    name: z.string().min(1).transform(cleanName).optional(),
     settings: z
       .object({
         email_frequency: emailFrequencySchema.optional(),
@@ -282,7 +283,7 @@ export const inviteTokenSchema = z.object({ token: z.string().min(1) });
 
 export const updateDeviceSchema = z
   .object({
-    name: z.string().min(1).optional(),
+    name: z.string().min(1).transform(cleanDeviceName).optional(),
     // CORE-029: true turns the DNS filter check off for this device only.
     dns_filter_disabled: z.boolean().optional(),
   })

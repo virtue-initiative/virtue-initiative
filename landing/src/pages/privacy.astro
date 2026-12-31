@@ -1,5 +1,11 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
+import { isReleased } from '../lib/release-gate';
+import { gate } from '../lib/site-gate';
+
+// LAND-015: 0.1.11 removes the hash server. Until it is stable, production keeps saying what the
+// released server does. After the release, delete this and the text it hides.
+const hashServerGone = isReleased('0.1.11', gate);
 ---
 
 <SiteLayout pageTitle="Privacy Policy">
@@ -42,7 +48,8 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         so the service can index and summarize it without reading it. Your device sends the time range
         the batch covers and counts of the events and screenshots inside it. We store the device it came
         from, the time range, and how many of its events were scored as medium or high concern, along
-        with the key material and integrity hash for that batch. We do not store the contents of any event.
+        with the key material{hashServerGone ? '' : ' and integrity hash'} for that batch. We do not store
+        the contents of any event.
       </li>
       <li>
         <strong>Alert details</strong> - when a client records a high-concern event (for example, you
@@ -179,15 +186,16 @@ import SiteLayout from '../layouts/SiteLayout.astro';
       <li>We do not train models on your screenshots, logs, or any other data you send us.</li>
     </ul>
     <p>
-      On Android, the app uses an accessibility service to capture screenshots. On Android 14 and
-      later, it also uses the service to check whether an app on the screen blocks screenshots. For
-      that check it looks only at which apps have a window on the screen, whether each one is a web
-      browser, and whether it blocks screenshots. A blocked screenshot is recorded in the encrypted
-      batches that only you and your partners can read. When a web browser blocks one, the app also
-      tells our server so, which emails your partners. The app's name is used on the device for the
-      check and is never stored or sent. Apart from screenshots, the app does not read, record, or
-      transmit the content of the screen through that service, and it does not process accessibility
-      events.
+      On Android, the app collects screenshots through the AccessibilityService API, even when the
+      app is closed or not in use. A screenshot is a picture of whatever is on the screen, so it can
+      include photos and other user-generated content. On Android 14 and later, the app also uses
+      the API to check whether an app on the screen blocks screenshots. For that check it looks only
+      at which apps have a window on the screen, whether each one is a web browser, and whether it
+      blocks screenshots. A blocked screenshot is recorded in the encrypted batches that only you
+      and your partners can read. When a web browser blocks one, the app also tells our server so,
+      which emails your partners. The app's name is used on the device for the check and is never
+      stored or sent. Apart from screenshots, the app does not read, record, or transmit the content
+      of the screen through that API, and it does not process accessibility events.
     </p>
 
     <h2>5. Data retention</h2>
@@ -220,13 +228,20 @@ import SiteLayout from '../layouts/SiteLayout.astro';
     <ul>
       <li>
         <strong>Cloudflare</strong> - hosts the API and web apps and stores account data and encrypted
-        batches (Workers, D1, and R2 object storage), and provides the network tunnel to our tamper-evidence
-        server.
+        batches (Workers, D1, and R2 object storage){
+          hashServerGone ? '.' : ', and provides the network tunnel to our tamper-evidence server.'
+        }
       </li>
       <li>
         <strong>Amazon Web Services</strong> - delivers our outgoing email (Simple Email Service) and
         reports bounces and complaints back to us. Email we send - alerts, digests, invitations, account
         mail, and newsletters - passes through AWS, as do issue reports you submit.
+      </li>
+      <li>
+        <strong>Google ML Kit</strong> - finds the text to black out in screenshots on Android. It runs
+        on your device, and your screenshots and their text are not sent to Google. The library does send
+        Google diagnostic and usage data about itself: the device's model and Android version, the app's
+        version, how the library was used and performed, and an ID for this installation of the app.
       </li>
       <li>
         <strong>Stripe</strong> - processes donations. Payment card details go directly to Stripe and
@@ -241,11 +256,15 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         a public database of passwords exposed in known breaches. Only the first five characters of a
         hash of the password are sent, never the password itself, and we do not receive or store the result.
       </li>
-      <li>
-        <strong>Our own tamper-evidence server</strong> - a server we operate that stores a running hash
-        chain per device, used to detect whether monitoring data has been altered or removed. It stores
-        hashes and device identifiers only, never your content.
-      </li>
+      {
+        !hashServerGone && (
+          <li>
+            <strong>Our own tamper-evidence server</strong> - a server we operate that stores a
+            running hash chain per device, used to detect whether monitoring data has been altered
+            or removed. It stores hashes and device identifiers only, never your content.
+          </li>
+        )
+      }
     </ul>
     <p>We may also disclose data where required by law.</p>
 

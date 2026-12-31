@@ -33,7 +33,7 @@ use crate::state::read_state;
 /// The version of the requests and replies this core speaks, sent in every
 /// status (CORE-030). It goes up by one whenever a request or reply is added
 /// or changed, so an app can tell what the daemon it talks to understands.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Something an app asks of the core.
 ///
@@ -753,5 +753,7 @@ mod tests {
             Reply::Ack
         ));
         assert!(!scenario.daemon.status().is_authenticated);
+        // The same tick told the server (CORE-039).
+        assert_eq!(scenario.api.state().logout_calls.len(), 1);
     }
 }

@@ -455,8 +455,9 @@ export function Settings() {
         <h2>DNS filter check</h2>
         <p class="hint-text settings-section-hint">
           Add a domain to your DNS filter's block list, then enter it here. All your devices check
-          that it stays blocked. Virtue alerts your partners if it stops being blocked, and notifies
-          them when you turn the check off.
+          that it stays blocked. If it stops being blocked, your partners can see that in your logs
+          and reports, but they are not emailed about it. They are emailed when you change the
+          domain or turn the check off, for all devices or for one.
         </p>
         <div class="settings-form">
           <Switch
@@ -528,8 +529,8 @@ export function Settings() {
           <DialogHeader>Change the DNS check domain?</DialogHeader>
           <p class="invite-desc">
             Add the new domain to your DNS filter's block list first. If it is not blocked, your
-            devices report the filter as off and your partners get an alert. Your partners are
-            notified of the change.
+            devices report the filter as off. Your partners can see that in your logs and reports.
+            Your partners are emailed about the change.
           </p>
           <DialogActions>
             <Button

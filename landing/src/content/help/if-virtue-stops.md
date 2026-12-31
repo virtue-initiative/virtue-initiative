@@ -29,7 +29,7 @@ everyday interruptions are expected and are not treated as a problem.
 | You signed out of the Virtue app                       | The device shows **Deactivated**, and partners are emailed                                                                                                                    |
 | Virtue was uninstalled, or stopped and never restarted | Nothing more can be sent. The device shows **Offline**, and their summary email names it. On a Mac, uninstalling starts with stopping monitoring, which is reported as above. |
 
-:::release{version="0.1.12"}
+:::release{version="0.1.11"}
 On Android 14 and later, partners also see a **Protected Screen** entry when a web browser blocks
 screenshots. It is emailed to them straight away.
 :::

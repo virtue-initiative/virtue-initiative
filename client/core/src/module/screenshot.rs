@@ -13,7 +13,18 @@ use crate::module::upload::{self, UploadState};
 use crate::platform::ScreenshotHooks;
 use crate::rng::RandomSource;
 use risk_classifier::{RiskClassifier, Screen};
-use virtue_text_detection::ScreenshotOCR;
+use virtue_text_detection::{OcrError, OcrResult, ScreenshotOCR};
+
+/// What finds the text to black out: the platform's OCR engine, or a stand-in in tests.
+pub trait TextReader {
+    fn detect(&self, image: &[u8]) -> Result<OcrResult, OcrError>;
+}
+
+impl TextReader for ScreenshotOCR {
+    fn detect(&self, image: &[u8]) -> Result<OcrResult, OcrError> {
+        ScreenshotOCR::detect(self, image)
+    }
+}
 
 #[cfg(not(test))]
 const MODEL_BYTES: &[u8] = include_bytes!("../../models/nsfw_small_v1.nnef.tar");
@@ -261,7 +272,7 @@ pub fn capture_and_process(
     hooks: &dyn ScreenshotHooks,
     classifier: Option<&RiskClassifier>,
     scoring: Scoring,
-    ocr: Option<&ScreenshotOCR>,
+    ocr: Option<&dyn TextReader>,
 ) -> CaptureOutcome {
     let run = std::panic::AssertUnwindSafe(|| {
         capture_and_process_inner(plan, hooks, classifier, scoring, ocr)
@@ -287,7 +298,7 @@ fn capture_and_process_inner(
     hooks: &dyn ScreenshotHooks,
     classifier: Option<&RiskClassifier>,
     scoring: Scoring,
-    ocr: Option<&ScreenshotOCR>,
+    ocr: Option<&dyn TextReader>,
 ) -> CaptureOutcome {
     let screenshot = match hooks.take_screenshot() {
         Ok(s) => s,
@@ -355,7 +366,7 @@ fn capture_and_process_inner(
     };
     let (model_runs, images) = details.unzip();
 
-    let redacted = redact_if_ocr(ocr, &screenshot.bytes, decoded);
+    let redacted = redact_text(ocr, &screenshot.bytes, decoded);
     let processed =
         match image_pipeline::ImagePipeline.process_image(redacted, screenshot.captured_at_ms) {
             Ok(p) => p,
@@ -453,27 +464,47 @@ pub fn commit(
 
 /// Detects and blacks out on-screen text, operating on the already-decoded frame (`img`) so
 /// this doesn't need its own PNG decode — `engine.detect` still needs the original encoded
-/// `bytes` since Vision/Tesseract/etc. decode the frame themselves internally.
-fn redact_if_ocr(
-    ocr: Option<&ScreenshotOCR>,
+/// `bytes` since Vision/Tesseract/etc. decode the frame themselves internally. When the text
+/// can't be read, the whole frame is blurred instead (CORE-004).
+fn redact_text(
+    ocr: Option<&dyn TextReader>,
     bytes: &[u8],
     img: image::DynamicImage,
 ) -> image::DynamicImage {
     let Some(engine) = ocr else {
-        return img;
+        tracing::warn!("no OCR engine, blurring the whole screenshot");
+        return blur_whole(img);
     };
     match engine.detect(bytes) {
         Ok(result) if !result.regions.is_empty() => redact_text_regions(img, &result.regions),
         Ok(_) => img,
         Err(err) => {
-            tracing::warn!(error = %err, "OCR failed, uploading unredacted");
-            img
+            tracing::warn!(error = %err, "OCR failed, blurring the whole screenshot");
+            blur_whole(img)
         }
     }
 }
 
+/// How many pixels of detail [`blur_whole`] leaves along the shorter side. The shorter side,
+/// so that monitors side by side each keep what one alone would.
+const UNREAD_SHORT_SIDE: u32 = 12;
+
+/// Shrinks the frame to [`UNREAD_SHORT_SIDE`] and scales it back up. Nothing finer than that
+/// survives, whatever is done to the picture afterwards.
+fn blur_whole(img: image::DynamicImage) -> image::DynamicImage {
+    use image::imageops::FilterType::Triangle;
+
+    let (width, height) = (img.width(), img.height());
+    let short = width.min(height).max(1);
+    let shrink = |dim: u32| (dim * UNREAD_SHORT_SIDE).div_ceil(short).max(1);
+    let tiny = img.resize_exact(shrink(width), shrink(height), Triangle);
+    // Freed before the full-size copy is made, which matters on iOS.
+    drop(img);
+    tiny.resize_exact(width, height, Triangle)
+}
+
 /// Blacks out each detected text region. Public so `examples/redaction_demo.rs` can run the
-/// same step without `redact_if_ocr`'s fall back to the unredacted frame.
+/// same step on its own.
 pub fn redact_text_regions(
     img: image::DynamicImage,
     regions: &[virtue_text_detection::TextRegion],
@@ -505,14 +536,15 @@ pub fn load_classifier() -> Option<RiskClassifier> {
 }
 
 /// Loads the OCR engine used to redact text before upload. `None` (with a
-/// logged warning) if unavailable on this platform.
+/// logged warning) if unavailable on this platform, so that every screenshot
+/// is blurred whole (CORE-004).
 pub fn load_ocr() -> Option<ScreenshotOCR> {
     #[cfg(not(test))]
     {
         match ScreenshotOCR::new(Default::default()) {
             Ok(ocr) => Some(ocr),
             Err(err) => {
-                tracing::warn!(error = %err, "OCR disabled, text will not be redacted");
+                tracing::warn!(error = %err, "OCR unavailable, screenshots will be blurred whole");
                 None
             }
         }
@@ -526,7 +558,7 @@ pub fn load_ocr() -> Option<ScreenshotOCR> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{BatchRecipient, DeviceCredentials, DeviceSettings};
+    use crate::model::{BatchRecipient, DeviceCredentials, DeviceSettings, Screenshot};
     use crate::testing::{TestPlatformHooks, TestRandomSource};
 
     #[allow(clippy::field_reassign_with_default)]
@@ -859,5 +891,160 @@ mod tests {
             &TestRandomSource::new(),
         );
         assert!(!availability.failing, "an unchanged screen is a success");
+    }
+
+    /// Stands in for the platform's OCR engine: the regions it "finds" as `(x, y, w, h)`, or a
+    /// failure.
+    struct StandInReader(Option<Vec<(f32, f32, f32, f32)>>);
+
+    impl TextReader for StandInReader {
+        fn detect(&self, _image: &[u8]) -> Result<OcrResult, OcrError> {
+            let Some(found) = &self.0 else {
+                return Err(OcrError::Recognition("stand-in failure".into()));
+            };
+            let regions = found
+                .iter()
+                .map(|&(x, y, width, height)| virtue_text_detection::TextRegion {
+                    text: "word".into(),
+                    bounding_box: virtue_text_detection::BoundingBox {
+                        x,
+                        y,
+                        width,
+                        height,
+                    },
+                })
+                .collect();
+            Ok(OcrResult {
+                regions,
+                text: String::new(),
+            })
+        }
+    }
+
+    /// A screen whose top half has stripes as thick as the strokes of a large heading, above a
+    /// red and a blue block with a little skin tone in one.
+    fn striped_screenshot() -> Screenshot {
+        let img = image::RgbImage::from_fn(1920, 1080, |x, y| {
+            image::Rgb(match (x, y) {
+                (_, 0..540) if (x / 24) % 2 == 0 => [0, 0, 0],
+                (_, 0..540) => [255, 255, 255],
+                (100..400, 700..900) => [210, 150, 120],
+                (0..960, _) => [200, 30, 30],
+                _ => [30, 30, 200],
+            })
+        });
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        Screenshot {
+            captured_at_ms: 1_000,
+            bytes,
+            content_type: "image/png".into(),
+        }
+    }
+
+    /// Runs one capture of [`striped_screenshot`].
+    fn capture_striped(
+        ocr: Option<&dyn TextReader>,
+        anchor: Option<fingerprint::Fingerprint>,
+    ) -> CaptureOutcome {
+        let hooks = TestPlatformHooks::new();
+        hooks.set_default_screenshot(striped_screenshot());
+        // The little skin tone stays under the gate, so the empty model is never loaded.
+        let classifier = RiskClassifier::new(&[]);
+        capture_and_process(
+            CapturePlan { anchor },
+            &hooks,
+            Some(&classifier),
+            Scoring::WholeFrame,
+            ocr,
+        )
+    }
+
+    /// The uploaded picture, its risk and skin score, and its fingerprint.
+    fn uploaded(outcome: CaptureOutcome) -> (Vec<u8>, f32, Option<f32>, fingerprint::Fingerprint) {
+        let CaptureOutcome::Uploaded {
+            risk,
+            kind:
+                UploadKind::Screenshot {
+                    image,
+                    skin_detection,
+                    ..
+                },
+            fingerprint,
+        } = outcome
+        else {
+            panic!("expected an uploaded screenshot");
+        };
+        (image, risk, skin_detection, fingerprint.unwrap())
+    }
+
+    /// The difference between the lightest and darkest pixel along a row of the 240x135
+    /// picture, from column `from` to `to`.
+    fn contrast(webp: &[u8], row: u32, from: u32, to: u32) -> u32 {
+        let img = webp::Decoder::new(webp).decode().unwrap().to_image();
+        assert_eq!((img.width(), img.height()), (240, 135));
+        let img = img.to_luma8();
+        let values: Vec<u8> = (from..to).map(|x| img.get_pixel(x, row).0[0]).collect();
+        u32::from(values.iter().max().unwrap() - values.iter().min().unwrap())
+    }
+
+    // CORE-004: when the text can't be read, the whole picture is blurred and uploaded as usual,
+    // with the score of the original.
+    #[test]
+    fn unread_text_blurs_the_whole_screenshot() {
+        let (normal, risk, skin, fp) = uploaded(capture_striped(
+            Some(&StandInReader(Some(Vec::new()))),
+            None,
+        ));
+        assert!(risk > 0.0);
+        assert!(contrast(&normal, 33, 20, 220) > 100);
+
+        let failing = StandInReader(None);
+        for ocr in [None, Some(&failing as &dyn TextReader)] {
+            let (image, unread_risk, unread_skin, unread_fp) = uploaded(capture_striped(ocr, None));
+            assert!(contrast(&image, 33, 20, 220) < 40);
+            assert_eq!((unread_risk, unread_skin), (risk, skin));
+
+            // The colors of large areas remain.
+            let img = webp::Decoder::new(&image).decode().unwrap().to_image();
+            let img = img.to_rgb8();
+            let (left, right) = (img.get_pixel(80, 125).0, img.get_pixel(200, 100).0);
+            assert!(left[0] > 150 && left[2] < 90, "{left:?}");
+            assert!(right[2] > 150 && right[0] < 90, "{right:?}");
+
+            // An unchanged screen is still recognized as one.
+            assert!(!fingerprint::changed(&fp, &unread_fp));
+            assert!(matches!(
+                capture_striped(ocr, Some(unread_fp)),
+                CaptureOutcome::StaticFrame
+            ));
+        }
+    }
+
+    // CORE-004: the text the engine finds is blacked out, and only that.
+    #[test]
+    fn found_text_is_blacked_out() {
+        let reader = StandInReader(Some(vec![(0.0, 0.0, 960.0, 540.0)]));
+        let (image, ..) = uploaded(capture_striped(Some(&reader), None));
+        let img = webp::Decoder::new(&image).decode().unwrap().to_image();
+        assert!(img.to_luma8().get_pixel(60, 33).0[0] < 20);
+        assert!(contrast(&image, 33, 10, 110) < 20);
+        assert!(contrast(&image, 33, 130, 230) > 100);
+    }
+
+    // CORE-004: an engine that works and finds no text leaves the picture alone.
+    #[test]
+    fn no_text_found_leaves_the_picture_alone() {
+        let reader = StandInReader(Some(Vec::new()));
+        let (image, ..) = uploaded(capture_striped(Some(&reader), None));
+        let expected = image_pipeline::ImagePipeline
+            .process(striped_screenshot())
+            .unwrap();
+        assert_eq!(image, expected.bytes);
     }
 }

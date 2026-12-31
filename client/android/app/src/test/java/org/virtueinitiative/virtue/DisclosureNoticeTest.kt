@@ -25,11 +25,11 @@ class DisclosureNoticeTest {
         listOf(
             Case("after the update", true),
             Case("a later Android", true, sdk = 36),
-            Case("an older disclosure was handled", true, handled = 1),
+            Case("an older disclosure was handled", true, handled = 2),
             Case("Android 13", false, sdk = 33),
             Case("signed out", false, signedIn = false),
             Case("already accepted", false, accepted = true),
-            Case("already posted or answered", false, handled = 2),
+            Case("already posted or answered", false, handled = 4),
             Case("notifications off", false, canShow = false),
         ).forEach {
             assertEquals(
