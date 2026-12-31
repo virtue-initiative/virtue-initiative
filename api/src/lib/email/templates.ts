@@ -242,32 +242,34 @@ export function renderEmailVerificationTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Verify your email',
+    headline: t('api.email.verify_headline'),
     textLines: [
       greeting,
       '',
-      `Please verify your email address for ${appName} by opening this link:`,
+      t('api.email.verify_text_intro', { app: appName }),
       input.verifyUrl,
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph(`Please verify your email address for ${appName}.`),
-      actionButton(input.verifyUrl, 'Verify email'),
+      paragraph(t('api.email.verify_html_intro', { app: appName })),
+      actionButton(input.verifyUrl, t('api.email.verify_button')),
       `<p style="${inlineStyle({
         margin: '0 0 16px 0',
         color: EMAIL_COLORS.textMuted,
         'font-size': '13px',
         'line-height': '1.5',
-      })}">If the button does not work, open this link: ${themedLink(input.verifyUrl, input.verifyUrl)}</p>`,
+      })}">${t('api.email.verify_html_fallback')} ${themedLink(input.verifyUrl, input.verifyUrl)}</p>`,
     ],
   });
 
   return {
-    subject: `Verify your ${appName.replace('The', '').trim()} email`,
+    subject: t('api.email.verify_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -280,29 +282,31 @@ export function renderPasswordResetTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Reset your password',
+    headline: t('api.email.reset_headline'),
     textLines: [
       greeting,
       '',
-      'A password reset was requested for your account. Use this link to set a new password:',
+      t('api.email.reset_text_intro'),
       input.resetUrl,
       '',
-      'If you did not request this, you can safely ignore this email.',
+      t('api.email.reset_ignore'),
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph('A password reset was requested for your account.'),
-      actionButton(input.resetUrl, 'Reset password'),
-      paragraph('If you did not request this, you can safely ignore this email.'),
+      paragraph(t('api.email.reset_html_intro')),
+      actionButton(input.resetUrl, t('api.email.reset_button')),
+      paragraph(t('api.email.reset_ignore')),
     ],
   });
 
   return {
-    subject: `Reset your ${appName.replace('The', '').trim()} password`,
+    subject: t('api.email.reset_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -315,31 +319,32 @@ export function renderPasswordChangedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
-  const summary =
-    'The password for your account was just changed. Any other browsers signed in to your account were logged out. Your devices are still being monitored.';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const summary = t('api.email.changed_summary');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Your password was changed',
+    headline: t('api.email.changed_headline'),
     textLines: [
       greeting,
       '',
       summary,
       '',
-      `If you did not do this, reset your password now: ${input.forgotPasswordUrl}`,
+      t('api.email.changed_text_reset', { url: input.forgotPasswordUrl }),
       HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
-      paragraph(`If you did not do this, reset your password now. ${HELP_LINE}`),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
+      paragraph(`${t('api.email.changed_html_reset')} ${HELP_LINE}`),
+      actionButton(input.forgotPasswordUrl, t('api.email.changed_button')),
     ],
   });
 
   return {
-    subject: `Your ${appName.replace('The', '').trim()} password was changed`,
+    subject: t('api.email.changed_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
