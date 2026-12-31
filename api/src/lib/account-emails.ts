@@ -34,7 +34,7 @@ export async function prepareAccountDeletedEmails(
             ownerEmail: user.email,
           }),
         }),
-        watchers,
+        { targets: watchers },
       ),
     // The people this account monitored hear what they would if it removed itself (API-027).
     ...partnerships

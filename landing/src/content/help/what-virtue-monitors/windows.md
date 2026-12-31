@@ -14,6 +14,12 @@ This page lists everything the Virtue app on Windows captures and sends.
 - No screenshot is taken while the screen is locked or the screensaver is on.
 - If the screen has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 
+:::release{version="0.1.11"}
+
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
+
+:::
+
 ## Privacy
 
 - Before a screenshot leaves this PC, Virtue blacks out any text it finds, then shrinks and blurs the image.

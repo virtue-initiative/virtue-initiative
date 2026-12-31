@@ -19,6 +19,12 @@ browsers off your device.
 - Private Browsing tabs are captured when the extension is allowed in Private Browsing.
 - If the page has not changed since the last screenshot, Virtue sends a note saying so instead of a new screenshot.
 
+:::release{version="0.1.11"}
+
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes while you use Safari. Another one in that range starts the 10 minutes again.
+
+:::
+
 ## Privacy
 
 - Before a screenshot leaves your device, Virtue blacks out any text it finds, then shrinks and blurs the image.
