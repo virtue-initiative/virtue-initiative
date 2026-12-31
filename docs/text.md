@@ -6,13 +6,24 @@ its wording.
 | File                                                           | What it is                                            |
 | -------------------------------------------------------------- | ----------------------------------------------------- |
 | `text/strings/en.json`                                         | The English text, one flat `"key": "text"` per string |
-| `text/origin/en.json`                                          | Who wrote each string: `"ai"` or `"human"`            |
 | `scripts/text.ts`                                              | Writes the two files below. Run it with `just text`   |
 | `web/src/generated/text.ts`                                    | Generated. Never edit it                              |
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
 
-Set a mark to `"human"` only when a person wrote or rewrote that string. Anything an agent
-writes or edits is `"ai"`.
+## Who wrote it
+
+A value that starts with `~` was written by AI. A value with no `~` was written by a person.
+The generator removes that one `~`, so users never see it.
+
+```json
+"web.login.submit": "~Log in"
+```
+
+- Agents adding or moving AI-written text MUST add the `~`. Anything an agent writes or edits
+  is AI-written.
+- A person rewriting a line removes the `~`.
+- A real `~` at the start of the text is written `~~` in AI text and `\\~` in human text (two
+  backslashes, as JSON needs).
 
 ## Keys
 
@@ -28,15 +39,14 @@ Move one screen, or a few strings, per commit.
 
 1. Before editing, write or find a test that asserts the screen's exact words, and run it.
    For Android, add the strings to a test like `SignInTextTest.kt`.
-2. Copy each string into `text/strings/en.json`, character for character. Keep `…`, curly
+2. Copy each string into `text/strings/en.json`, character for character after a `~`. Keep `…`, curly
    quotes and punctuation as they are. In Android XML, `\'` becomes `'`, `\"` becomes `"`,
    `&amp;` becomes `&` and `%1$s` becomes `{a_name_saying_what_goes_there}`.
-3. Add the same key to `text/origin/en.json` with `"ai"`.
-4. Web: replace the literal with `t('web.page.name')`, importing `t` from
+3. Web: replace the literal with `t('web.page.name')`, importing `t` from
    `src/generated/text`. With a placeholder, write `t('web.page.name', { count: 3 })`.
-5. Android: delete the `<string>` line from `strings.xml`. Code and layouts stay as they are,
+4. Android: delete the `<string>` line from `strings.xml`. Code and layouts stay as they are,
    because the resource name does not change.
-6. Run `just text`, then `just check`. The test from step 1 must still pass unchanged.
+5. Run `just text`, then `just check`. The test from step 1 must still pass unchanged.
 
 ## Stop and report instead
 
@@ -59,7 +69,7 @@ Leave these where they are, and list them in your report:
 ## Other languages
 
 There are none yet. A translation is `text/strings/<lang>.json` with the same keys (or some of
-them) and `text/origin/<lang>.json` with a mark for each. Placeholders must match the English.
+them), marked with `~` the same way. Placeholders must match the English.
 Android gets a `values-<lang>` file from it. The web app has no language switch yet, so it
 still shows English.
 

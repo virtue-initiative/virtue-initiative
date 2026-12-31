@@ -49,6 +49,13 @@ function readFlat(file: string): Flat {
   return data as Flat;
 }
 
+/**
+ * The text of a stored value. A leading `~` marks AI-written text and is not part of it. A
+ * human string that really starts with `~` is stored as `\\~`.
+ */
+const unmarked = (value: string) =>
+  value.startsWith('\\~') ? value.slice(1) : value.replace(/^~/, '');
+
 const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g;
 const placeholders = (text: string) => [
   ...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1])),
@@ -61,17 +68,22 @@ function load() {
     .map((f) => f.slice(0, -5))
     .sort();
   if (!langs.includes('en')) problems.push('text/strings/en.json is missing.');
-  const strings = new Map(langs.map((l) => [l, readFlat(`text/strings/${l}.json`)]));
+  const strings = new Map(
+    langs.map((l) => {
+      const entries = Object.entries(readFlat(`text/strings/${l}.json`));
+      return [
+        l,
+        Object.fromEntries(entries.map(([k, v]) => [k, typeof v === 'string' ? unmarked(v) : v])),
+      ];
+    }),
+  );
   const en = strings.get('en') ?? {};
 
   for (const [lang, table] of strings) {
     const file = `text/strings/${lang}.json`;
-    const marks = readFlat(`text/origin/${lang}.json`);
     for (const [key, value] of Object.entries(table)) {
       if (!/^(web\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
         problems.push(`${file}: bad key ${key}. Use web.<page>.<name> or android.<name>.`);
-      if (marks[key] !== 'ai' && marks[key] !== 'human')
-        problems.push(`text/origin/${lang}.json: ${key} needs the mark "ai" or "human".`);
       if (typeof value !== 'string') continue;
       if (/[{}]/.test(value.replace(PLACEHOLDER, '')))
         problems.push(`${file}: ${key} has a brace that is not a {named_placeholder}.`);
@@ -79,10 +91,6 @@ function load() {
       if (!(key in en)) problems.push(`${file}: ${key} is not in the English file.`);
       else if (placeholders(value).sort().join() !== placeholders(en[key]).sort().join())
         problems.push(`${file}: ${key} must have the same placeholders as the English.`);
-    }
-    for (const key of Object.keys(marks)) {
-      if (!(key in table))
-        problems.push(`text/origin/${lang}.json: ${key} marks a string that does not exist.`);
     }
   }
   return { strings, en };

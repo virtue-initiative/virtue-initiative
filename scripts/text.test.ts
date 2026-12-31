@@ -6,15 +6,12 @@ import { join } from 'path';
 
 type Table = Record<string, string>;
 
-/** A throwaway tree holding `text/`, with every string marked `ai` unless `marks` says. */
-function tree(languages: Record<string, Table>, marks?: Table) {
+/** A throwaway tree holding `text/`. */
+function tree(languages: Record<string, Table>) {
   const root = mkdtempSync(join(tmpdir(), 'text-'));
-  for (const dir of ['text/strings', 'text/origin'])
-    mkdirSync(join(root, dir), { recursive: true });
+  mkdirSync(join(root, 'text/strings'), { recursive: true });
   for (const [lang, table] of Object.entries(languages)) {
-    const all = Object.fromEntries(Object.keys(table).map((key) => [key, 'ai']));
     writeFileSync(join(root, `text/strings/${lang}.json`), JSON.stringify(table, null, 2));
-    writeFileSync(join(root, `text/origin/${lang}.json`), JSON.stringify(marks ?? all, null, 2));
   }
   const run = (...args: string[]) => {
     const proc = Bun.spawnSync(['bun', join(import.meta.dir, 'text.ts'), '--root', root, ...args]);
@@ -52,12 +49,24 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     t.remove();
   });
 
-  test('a string without a mark fails', () => {
-    for (const marks of [{}, { 'web.a.hi': 'robot' }] as Table[]) {
-      const t = tree({ en: { 'web.a.hi': 'Hi' } }, marks);
-      expect(t.run('--check').errors).toContain('needs the mark');
-      t.remove();
-    }
+  test('the leading ~ that marks AI text is not part of the text', async () => {
+    const t = tree({
+      en: {
+        'web.a.ai': '~Hi ~ there',
+        'web.a.human': 'Hi',
+        'web.a.ai_tilde': '~~5 minutes',
+        'web.a.human_tilde': '\\~5 minutes',
+        'android.ai': '~?',
+      },
+    });
+    expect(t.run().errors).toBe('');
+    const web = await import(join(t.root, 'web/src/generated/text.ts'));
+    const keys = ['web.a.ai', 'web.a.human', 'web.a.ai_tilde', 'web.a.human_tilde'];
+    expect(keys.map((key) => web.t(key))).toEqual(['Hi ~ there', 'Hi', '~5 minutes', '~5 minutes']);
+    expect(t.read(`${RES}/values/strings_generated.xml`)).toContain(
+      '<string name="ai">\\?</string>',
+    );
+    t.remove();
   });
 
   test('a translation that loses a placeholder fails', () => {
