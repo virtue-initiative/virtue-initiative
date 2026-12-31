@@ -316,3 +316,45 @@ describe('Passwords — delete, restore, permanent delete (WEB-057, WEB-020)', (
     });
   });
 });
+
+describe('Passwords — exact wording (WEB-054, WEB-055, WEB-056, WEB-057)', () => {
+  it('shows the page intro, empty state and create dialog text as written', async () => {
+    server.use(http.get(`${BASE}/locked-password`, () => HttpResponse.json([])));
+    const user = userEvent.setup();
+    renderWithClient(<Passwords />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add password' }));
+
+    expect(
+      screen.getByText(
+        'A locked password is a secret only you can access. Revealing it permanently flags it and immediately notifies every partner watching you.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('No locked passwords')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a locked password' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Store a secret you don't want easy access to, like a Screen Time passcode. Reading it back permanently flags it and notifies your partners.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'Screen Time passcode');
+    expect(screen.getByText('Secret value')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('shows the reveal and delete confirmation text as written', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Passwords />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    expect(
+      screen.getByRole('heading', { name: `Delete "${TEST_LOCKED_PASSWORD.label}"?` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'It moves to Recently deleted for 7 days, where you can restore it or delete it permanently.',
+      ),
+    ).toBeInTheDocument();
+  });
+});

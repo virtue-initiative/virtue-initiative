@@ -27,6 +27,7 @@ import {
   useToast,
 } from '@virtueinitiative/shared-web';
 import { formatRelativeTimestamp } from '../../utils/time';
+import { t } from '../../generated/text';
 import './style.css';
 
 const textEncoder = new TextEncoder();
@@ -41,16 +42,13 @@ export function Passwords() {
   return (
     <div class="dashboard">
       <PageHeading icon={<LockIcon />} actions={<AddPasswordButton />}>
-        Passwords
+        {t('web.passwords.heading')}
       </PageHeading>
-      <p class="invite-desc">
-        A locked password is a secret only you can access. Revealing it permanently flags it and
-        immediately notifies every partner watching you.
-      </p>
+      <p class="invite-desc">{t('web.passwords.intro')}</p>
       {!loaded ? (
-        <p class="loading">Loading…</p>
+        <p class="loading">{t('web.passwords.loading')}</p>
       ) : active.length === 0 ? (
-        <p class="empty">No locked passwords</p>
+        <p class="empty">{t('web.passwords.empty')}</p>
       ) : (
         <CardGrid>
           {active.map((password) => (
@@ -62,7 +60,7 @@ export function Passwords() {
       {deleted.length > 0 && (
         <section class="dashboard-section locked-passwords-deleted-section">
           <div class="dashboard-section-header">
-            <h2>Recently deleted</h2>
+            <h2>{t('web.passwords.recently_deleted')}</h2>
           </div>
           <CardGrid>
             {deleted.map((password) => (
@@ -98,7 +96,7 @@ function AddPasswordButton() {
   async function handleSubmit(e: Event) {
     e.preventDefault();
     if (!api || !user?.pub_key) {
-      pushToast('Your account is not set up for locked passwords yet.', 'error');
+      pushToast(t('web.passwords.error_not_set_up_create'), 'error');
       return;
     }
 
@@ -115,7 +113,7 @@ function AddPasswordButton() {
         await api.createPassword(label, wrapped.toBase64(), suite);
         close();
       } catch (err) {
-        const message = describeError(err, 'Failed to create locked password');
+        const message = describeError(err, t('web.passwords.error_create_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setSaving(false);
@@ -126,29 +124,26 @@ function AddPasswordButton() {
   return (
     <>
       <Button variant="primary" type="button" onClick={open}>
-        Add password
+        {t('web.passwords.add_button')}
       </Button>
       <Dialog dialogRef={dialogRef} busy={saving}>
-        <DialogHeader>Add a locked password</DialogHeader>
-        <p class="invite-desc">
-          Store a secret you don't want easy access to, like a Screen Time passcode. Reading it back
-          permanently flags it and notifies your partners.
-        </p>
+        <DialogHeader>{t('web.passwords.add_title')}</DialogHeader>
+        <p class="invite-desc">{t('web.passwords.add_desc')}</p>
         <form onSubmit={handleSubmit}>
-          <Field label="Name" id="locked-password-label">
+          <Field label={t('web.passwords.field_name')} id="locked-password-label">
             <Input
               id="locked-password-label"
               type="text"
               value={label}
               onInput={(e) => setLabel((e.target as HTMLInputElement).value)}
-              placeholder="Screen Time passcode"
+              placeholder={t('web.passwords.field_name_placeholder')}
               required
               autoFocus
               maxLength={100}
             />
           </Field>
           <PasswordField
-            label="Secret value"
+            label={t('web.passwords.field_value')}
             id="locked-password-value"
             value={value}
             onInput={(e) => setValue((e.target as HTMLInputElement).value)}
@@ -157,10 +152,10 @@ function AddPasswordButton() {
           />
           <DialogActions>
             <Button variant="ghost" type="button" onClick={close} disabled={saving}>
-              Cancel
+              {t('web.passwords.add_cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={saving}>
-              {saving ? 'Saving…' : 'Add password'}
+              {saving ? t('web.passwords.saving') : t('web.passwords.add_submit')}
             </Button>
           </DialogActions>
         </form>
@@ -181,7 +176,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
 
   async function reveal() {
     if (!api?.session.privateKey) {
-      pushToast('Your account is not set up for locked passwords yet.', 'error');
+      pushToast(t('web.passwords.error_not_set_up_reveal'), 'error');
       return;
     }
 
@@ -191,11 +186,11 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       try {
         const { wrapped_value, suite } = await api.revealPassword(password.id);
         const key = suite === 'xwing' ? xwingPrivateKey : privateKey;
-        if (!key) throw new Error('Your account is not set up for locked passwords yet.');
+        if (!key) throw new Error(t('web.passwords.error_not_set_up_reveal'));
         const plainBytes = await decryptForOwnKey(key, Uint8Array.fromBase64(wrapped_value), suite);
         setRevealedValue(textDecoder.decode(plainBytes));
       } catch (err) {
-        const message = describeError(err, 'Failed to reveal password');
+        const message = describeError(err, t('web.passwords.error_reveal_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setRevealing(false);
@@ -215,9 +210,9 @@ function PasswordCard({ password }: { password: LockedPassword }) {
     if (revealedValue === null) return;
     try {
       await navigator.clipboard.writeText(revealedValue);
-      pushToast('Copied to clipboard', 'success');
+      pushToast(t('web.passwords.copied'), 'success');
     } catch (err) {
-      const message = describeError(err, 'Failed to copy to clipboard');
+      const message = describeError(err, t('web.passwords.error_copy_failed'));
       if (message) pushToast(message, 'error');
     }
   }
@@ -229,7 +224,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
         await api?.removePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, 'Failed to delete password');
+        const message = describeError(err, t('web.passwords.error_delete_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
@@ -241,14 +236,16 @@ function PasswordCard({ password }: { password: LockedPassword }) {
     <Card>
       <CardHeader>
         <span class="vi-card__name">{password.label}</span>
-        {password.accessed_at !== null && <Badge variant="red">Accessed</Badge>}
+        {password.accessed_at !== null && (
+          <Badge variant="red">{t('web.passwords.accessed_badge')}</Badge>
+        )}
       </CardHeader>
       <dl class="vi-card__meta">
-        <dt>Added</dt>
+        <dt>{t('web.passwords.added')}</dt>
         <dd>{formatRelativeTimestamp(password.created_at)}</dd>
         {password.accessed_at !== null && (
           <>
-            <dt>Accessed</dt>
+            <dt>{t('web.passwords.accessed')}</dt>
             <dd>{formatRelativeTimestamp(password.accessed_at)}</dd>
           </>
         )}
@@ -256,7 +253,10 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       {revealedValue !== null && (
         <p class="locked-password-value">
           <code>{revealedValue}</code>
-          <IconButton aria-label="Copy to clipboard" onClick={() => handleCopy().catch(() => {})}>
+          <IconButton
+            aria-label={t('web.passwords.copy_label')}
+            onClick={() => handleCopy().catch(() => {})}
+          >
             <DocumentDuplicateIcon />
           </IconButton>
         </p>
@@ -264,11 +264,11 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       <CardActions>
         {revealedValue === null ? (
           <Button variant="primary" type="button" onClick={handleRevealClick} disabled={revealing}>
-            {revealing ? 'Revealing…' : 'Reveal'}
+            {revealing ? t('web.passwords.revealing') : t('web.passwords.reveal')}
           </Button>
         ) : (
           <Button variant="ghost" type="button" onClick={() => setRevealedValue(null)}>
-            Hide
+            {t('web.passwords.hide')}
           </Button>
         )}
         <Button
@@ -277,16 +277,13 @@ function PasswordCard({ password }: { password: LockedPassword }) {
           onClick={() => deleteDialogRef.current?.showModal()}
           disabled={deleting}
         >
-          Delete
+          {t('web.passwords.delete')}
         </Button>
       </CardActions>
 
       <Dialog dialogRef={confirmRevealRef} busy={revealing}>
-        <DialogHeader>Reveal "{password.label}"?</DialogHeader>
-        <p class="invite-desc">
-          This permanently flags this password as accessed and immediately emails every partner
-          watching you. This can't be undone.
-        </p>
+        <DialogHeader>{t('web.passwords.reveal_title', { label: password.label })}</DialogHeader>
+        <p class="invite-desc">{t('web.passwords.reveal_desc')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -294,7 +291,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => confirmRevealRef.current?.close()}
             disabled={revealing}
           >
-            Cancel
+            {t('web.passwords.reveal_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -305,17 +302,14 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             }}
             disabled={revealing}
           >
-            Reveal anyway
+            {t('web.passwords.reveal_anyway')}
           </Button>
         </DialogActions>
       </Dialog>
 
       <Dialog dialogRef={deleteDialogRef} busy={deleting}>
-        <DialogHeader>Delete "{password.label}"?</DialogHeader>
-        <p class="invite-desc">
-          It moves to Recently deleted for 7 days, where you can restore it or delete it
-          permanently.
-        </p>
+        <DialogHeader>{t('web.passwords.delete_title', { label: password.label })}</DialogHeader>
+        <p class="invite-desc">{t('web.passwords.delete_desc')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -323,7 +317,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => deleteDialogRef.current?.close()}
             disabled={deleting}
           >
-            Cancel
+            {t('web.passwords.delete_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -331,7 +325,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => handleDeleteConfirmed().catch(() => {})}
             disabled={deleting}
           >
-            {deleting ? 'Deleting…' : 'Delete'}
+            {deleting ? t('web.passwords.deleting') : t('web.passwords.delete')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -353,7 +347,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
       try {
         await api?.restorePassword(password.id);
       } catch (err) {
-        const message = describeError(err, 'Failed to restore password');
+        const message = describeError(err, t('web.passwords.error_restore_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setRestoring(false);
@@ -368,7 +362,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
         await api?.permanentlyDeletePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, 'Failed to delete password');
+        const message = describeError(err, t('web.passwords.error_delete_permanent_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
@@ -382,7 +376,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
         <span class="vi-card__name">{password.label}</span>
       </CardHeader>
       <dl class="vi-card__meta">
-        <dt>Deleted</dt>
+        <dt>{t('web.passwords.deleted')}</dt>
         <dd>{formatRelativeTimestamp(password.deleted_at)}</dd>
       </dl>
       <CardActions>
@@ -392,7 +386,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
           onClick={() => handleRestore().catch(() => {})}
           disabled={restoring || deleting}
         >
-          {restoring ? 'Restoring…' : 'Restore'}
+          {restoring ? t('web.passwords.restoring') : t('web.passwords.restore')}
         </Button>
         <Button
           variant="danger"
@@ -400,13 +394,13 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
           onClick={() => deleteDialogRef.current?.showModal()}
           disabled={restoring || deleting}
         >
-          Delete permanently
+          {t('web.passwords.delete_permanently')}
         </Button>
       </CardActions>
 
       <Dialog dialogRef={deleteDialogRef} busy={deleting}>
-        <DialogHeader>Delete "{password.label}" permanently?</DialogHeader>
-        <p class="invite-desc">This can't be undone.</p>
+        <DialogHeader>{t('web.passwords.permanent_title', { label: password.label })}</DialogHeader>
+        <p class="invite-desc">{t('web.passwords.permanent_desc')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -414,7 +408,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => deleteDialogRef.current?.close()}
             disabled={deleting}
           >
-            Cancel
+            {t('web.passwords.permanent_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -422,7 +416,9 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => handlePermanentDeleteConfirmed().catch(() => {})}
             disabled={deleting}
           >
-            {deleting ? 'Deleting…' : 'Delete permanently'}
+            {deleting
+              ? t('web.passwords.deleting_permanently')
+              : t('web.passwords.delete_permanently')}
           </Button>
         </DialogActions>
       </Dialog>
