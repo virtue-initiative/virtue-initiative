@@ -1,6 +1,6 @@
 // NO-SPEC: scripts/text.ts is a developer tool; users see only the text it copies.
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -39,13 +39,12 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     t.remove();
   });
 
-  test('--check fails on a stale generated file and passes on a fresh one', () => {
+  test('--check reports a problem and writes nothing', () => {
     const t = tree({ en: { 'web.a.hi': 'Hi' } });
-    expect(t.run('--check').errors).toContain('is stale');
-    t.run();
     expect(t.run('--check').ok).toBe(true);
-    writeFileSync(join(t.root, 'text/strings/en.json'), '{ "web.a.hi": "Hello" }');
-    expect(t.run('--check').errors).toContain('is stale');
+    expect(existsSync(join(t.root, 'web/src/generated/text.ts'))).toBe(false);
+    writeFileSync(join(t.root, 'text/strings/en.json'), '{ "web.a.hi": "Hi {" }');
+    expect(t.run('--check').errors).toContain('has a brace');
     t.remove();
   });
 

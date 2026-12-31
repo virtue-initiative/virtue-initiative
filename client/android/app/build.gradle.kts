@@ -193,8 +193,16 @@ val buildRustNative by tasks.registering(Exec::class) {
     )
 }
 
+// res/values*/strings_generated.xml is not committed: scripts/text.ts writes it from text/
+// (docs/text.md). It runs on every build and leaves unchanged files alone.
+val generateText by tasks.registering(Exec::class) {
+    description = "Writes the string resources generated from text/"
+    workingDir = rootDir.parentFile.parentFile
+    commandLine("bash", "-lc", "export PATH=\"\$HOME/.bun/bin:\$PATH\"; exec bun scripts/text.ts")
+}
+
 tasks.named("preBuild").configure {
-    dependsOn(buildRustNative)
+    dependsOn(buildRustNative, generateText)
 }
 
 // ---- Third party notices (CLIENT-038) -------------------------------------

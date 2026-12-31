@@ -81,6 +81,8 @@ fi
 
 # Web deps
 setdir "." && bun install
+# The web and Android files generated from text/, so editors and type checks see them.
+bun scripts/text.ts
 
 # Rust build cache — only if this machine has opted in (see scripts/cow-cache.sh).
 # Without the cache dir or a base build, cargo just uses plain target/ dirs as usual.

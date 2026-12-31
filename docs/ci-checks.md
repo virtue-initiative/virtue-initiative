@@ -57,6 +57,7 @@ bun run build
 
 Notes:
 
+- `web/src/generated/` is not committed. Vite, Vitest and `bun run typecheck` write it from `text/` first (docs/text.md).
 - `bun run build` also writes `third-party-licenses.txt` into `dist/` and fails when a bundled package has no license, a license that is not allowed, or no license text (WEB-075). The allowlist is in `shared-web/notices.ts`.
 
 ### Landing site

@@ -10,6 +10,11 @@ its wording.
 | `web/src/generated/text.ts`                                    | Generated. Never edit it                              |
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
 
+The generated files are not committed. The web app's Vite config and `bun run typecheck`, and
+Android's Gradle build (`generateText`), run the script themselves, so `bun` must be installed.
+Run `just text` to write them by hand, for example after editing text while the dev server or
+Android Studio is open.
+
 ## Who wrote it
 
 A value that starts with `~` was written by AI. A value with no `~` was written by a person.
@@ -46,7 +51,7 @@ Move one screen, or a few strings, per commit.
    `src/generated/text`. With a placeholder, write `t('web.page.name', { count: 3 })`.
 4. Android: delete the `<string>` line from `strings.xml`. Code and layouts stay as they are,
    because the resource name does not change.
-5. Run `just text`, then `just check`. The test from step 1 must still pass unchanged.
+5. Run `just check`. The test from step 1 must still pass unchanged.
 
 ## Stop and report instead
 

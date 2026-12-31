@@ -44,7 +44,7 @@ check *args:
 text:
     bun scripts/text.ts
 
-# Check the generated files are current and every string has an ai/human mark.
+# Check the strings in text/ and test the generator.
 [group('text')]
 text-check:
     bun scripts/text.ts --check

@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // Writes the files each platform reads from the text in text/. See docs/text.md.
+// Those files are not committed: the web and Android builds run this themselves.
 //
 //   bun scripts/text.ts               # write the generated files
-//   bun scripts/text.ts --check       # exit 1 if one is stale or the text has a problem
+//   bun scripts/text.ts --check       # exit 1 if the text has a problem; writes nothing
 //   bun scripts/text.ts --root <dir>  # run against another tree (the tests)
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
@@ -196,19 +197,13 @@ const orphans = (existsSync(join(ROOT, RES)) ? readdirSync(join(ROOT, RES)) : []
   .map((dir) => `${RES}/${dir}/${ANDROID_FILE}`)
   .filter((file) => existsSync(join(ROOT, file)) && !outputs.has(file));
 
-const check = argv.includes('--check');
+if (argv.includes('--check')) process.exit(0);
+
 for (const [file, content] of outputs) {
   const path = join(ROOT, file);
   if (existsSync(path) && readFileSync(path, 'utf8') === content) continue;
-  if (check) problems.push(`${file} is stale. Run \`just text\`.`);
-  else {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, content);
-    console.log(`wrote ${file}`);
-  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+  console.log(`wrote ${file}`);
 }
-for (const file of orphans) {
-  if (check) problems.push(`${file} has no source. Run \`just text\`.`);
-  else rmSync(join(ROOT, file));
-}
-if (problems.length) fail();
+for (const file of orphans) rmSync(join(ROOT, file));

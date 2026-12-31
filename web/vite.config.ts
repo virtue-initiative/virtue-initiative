@@ -1,4 +1,5 @@
 /// <reference types="vitest" />
+import { execFileSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from 'vite';
 import preact from '@preact/preset-vite';
@@ -7,6 +8,8 @@ import { thirdPartyNotices } from '@virtueinitiative/shared-web/notices';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const rootDir = new URL('.', import.meta.url).pathname;
+  // src/generated/ is not committed. Writing it here covers every way Vite and Vitest start.
+  execFileSync('bun', [`${rootDir}../scripts/text.ts`], { stdio: 'inherit' });
   const env = loadEnv(mode, rootDir, '');
   const allowedHosts = env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS
     ?.split(',')

@@ -18,7 +18,7 @@ in `client/SPEC.md` (CLIENT-030 and CLIENT-037).
 ## One-time setup
 
 You need JDK 17, the Android SDK in `~/Android/Sdk` (or set `ANDROID_SDK_ROOT`), Rust with the
-Android targets, `cargo-ndk`, and Bun and `cargo-about` for the third party notices
+Android targets, `cargo-ndk`, Bun for the strings generated from `text/` (`docs/text.md`) and, with `cargo-about`, for the third party notices
 (`cargo install --locked cargo-about --features cli`). Install the SDK pieces the project expects (`compileSdk` and
 `targetSdk` 36, NDK `26.1.10909125`):
 

@@ -13,3 +13,7 @@ mutants.out/
 mutants.out.old/
 /web/reports/
 /web/.stryker-tmp/
+
+# Written from text/ by scripts/text.ts, which the web and Android builds run (docs/text.md).
+/web/src/generated/
+/client/android/app/src/main/res/values*/strings_generated.xml
