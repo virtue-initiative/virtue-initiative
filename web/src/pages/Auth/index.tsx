@@ -71,7 +71,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         : mode === 'forgot-password'
           ? t('web.reset.page_title')
           : t('web.auth.doc_title_login');
-    document.title = `${label} - The Virtue Initiative`;
+    document.title = t('web.app.document_title', { page: label });
   }, [mode]);
   const resetToken = useMemo(() => {
     if (typeof window === 'undefined') return '';

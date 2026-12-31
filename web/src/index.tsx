@@ -1,5 +1,6 @@
 // Installs the Uint8Array base64/hex methods where the browser lacks them.
 // Must come before any module that converts a Uint8Array.
+import { t } from './generated/text';
 import './utils/uint8array-base64';
 import * as preact from 'preact';
 import {
@@ -37,7 +38,7 @@ function DevComponentsPage() {
       setComp(() => m.ComponentsPage as () => preact.JSX.Element);
     });
   }, []);
-  if (!Comp) return <div class="splash">Loading…</div>;
+  if (!Comp) return <div class="splash">{t('web.app.loading')}</div>;
   return <Comp />;
 }
 
@@ -92,7 +93,7 @@ function RedirectToLogin() {
     }
   }, []);
 
-  return <div class="splash">Loading…</div>;
+  return <div class="splash">{t('web.app.loading')}</div>;
 }
 
 function RedirectToDashboard() {
@@ -100,7 +101,7 @@ function RedirectToDashboard() {
     navigate('/', true);
   }, []);
 
-  return <div class="splash">Loading…</div>;
+  return <div class="splash">{t('web.app.loading')}</div>;
 }
 
 function AppShell() {

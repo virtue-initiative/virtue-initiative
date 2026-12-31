@@ -1,6 +1,8 @@
 //! The daemon's own clock (CORE-027): the server's time, carried forward on
 //! the platform's boot clock, so setting the system clock doesn't move it.
 
+use crate::text;
+
 /// A response's time closer than this to the clock is left alone: `Date` is
 /// only accurate to about a second, so following every response would just
 /// make the clock jitter.
@@ -54,35 +56,33 @@ impl DaemonClock {
 
 /// The `alert` message for a correction of `correction_ms` (CORE-027).
 pub(crate) fn correction_message(correction_ms: i64) -> String {
-    let direction = if correction_ms > 0 { "behind" } else { "ahead" };
-    format!(
-        "This device's clock was {} {direction} until it reached the server, so times it recorded before then may be off by that much.",
-        format_duration(correction_ms.abs())
-    )
+    let duration = format_duration(correction_ms.abs());
+    if correction_ms > 0 {
+        text::core_clock_behind(duration)
+    } else {
+        text::core_clock_ahead(duration)
+    }
 }
 
 /// The two largest whole units of `ms`, e.g. "2 hours 5 minutes".
 fn format_duration(ms: i64) -> String {
     let minutes = ms / 60_000;
-    let units = [
-        (minutes / 1_440, "day"),
-        (minutes / 60 % 24, "hour"),
-        (minutes % 60, "minute"),
+    type Words = fn(i64) -> String;
+    let units: [(i64, Words); 3] = [
+        (minutes / 1_440, |n| text::core_duration_days(n)),
+        (minutes / 60 % 24, |n| text::core_duration_hours(n)),
+        (minutes % 60, |n| text::core_duration_minutes(n)),
     ];
-    let parts: Vec<String> = units
+    let mut parts = units
         .iter()
         .skip_while(|(count, _)| *count == 0)
         .take(2)
         .filter(|(count, _)| *count > 0)
-        .map(|(count, unit)| {
-            let plural = if *count == 1 { "" } else { "s" };
-            format!("{count} {unit}{plural}")
-        })
-        .collect();
-    if parts.is_empty() {
-        "less than a minute".to_string()
-    } else {
-        parts.join(" ")
+        .map(|(count, words)| words(*count));
+    match (parts.next(), parts.next()) {
+        (Some(larger), Some(smaller)) => text::core_duration_pair(larger, smaller),
+        (Some(only), None) => only,
+        _ => text::CORE_DURATION_UNDER_MINUTE.to_string(),
     }
 }
 

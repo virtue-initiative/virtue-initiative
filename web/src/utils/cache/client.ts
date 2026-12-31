@@ -1,3 +1,4 @@
+import { t } from '../../generated/text';
 import type { FeedLog } from '../../pages/Logs/types';
 import { reportUnauthorized } from '../api/api';
 
@@ -406,7 +407,7 @@ export function createCacheClient(): CacheClient {
         done: true,
         processed: 0,
         total: 0,
-        error: { kind: 'failed', message: 'The log cache stopped responding.' },
+        error: { kind: 'failed', message: t('web.logs.cache_stopped') },
       });
     }, STREAM_STALL_MS);
   }

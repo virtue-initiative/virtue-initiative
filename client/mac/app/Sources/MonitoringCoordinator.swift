@@ -43,7 +43,7 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var isSigningIn: Bool = false
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String?
-    @Published private(set) var deviceId: String = "<none>"
+    @Published private(set) var deviceId: String = VText.t("apple.kit.value_none")
     @Published private(set) var accountEmail: String?
 
     @Published private(set) var daemonStatus: DaemonStatus = .stopped
@@ -53,7 +53,7 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var needsScreenRecording: Bool = false
 
     @Published private(set) var pendingRequestCount: Int = 0
-    @Published private(set) var lastLoopAt: String = "<none>"
+    @Published private(set) var lastLoopAt: String = VText.t("apple.kit.value_none")
     /// The full shared status payload (CORE-010) the Status Details sheet
     /// renders. The scalars above stay for the main window's own bindings.
     @Published private(set) var coreStatus: CoreServiceStatus?
@@ -492,7 +492,7 @@ final class MonitoringCoordinator: ObservableObject {
         if let status = snapshot.coreStatus {
             applySession(status)
             pendingRequestCount = status.pendingRequestCount
-            lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? "<none>"
+            lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? VText.t("apple.kit.value_none")
         }
     }
 
@@ -501,7 +501,7 @@ final class MonitoringCoordinator: ObservableObject {
     private func applySession(_ status: CoreServiceStatus) {
         coreStatus = status
         loggedIn = status.isAuthenticated
-        deviceId = status.deviceId ?? "<none>"
+        deviceId = status.deviceId ?? VText.t("apple.kit.value_none")
         accountEmail = status.accountEmail
     }
 

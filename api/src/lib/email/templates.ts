@@ -1,4 +1,4 @@
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import { DigestFrequency, TamperSeverity } from '../email-domain';
 import { oneLine } from '../../../../shared-web/text';
 
@@ -199,17 +199,17 @@ function withFooter(input: {
       color: EMAIL_COLORS.textMuted,
       'font-size': '12px',
       'line-height': '1.6',
-    })}">Thanks,<br />${escapeHtml(input.appName)} team<br />${themedLink(settingsUrl, 'Manage email preferences')}</p>`,
+    })}">${escapeHtml(t('api.email.thanks'))}<br />${escapeHtml(t('api.email.team', { app: input.appName }))}<br />${themedLink(settingsUrl, t('api.email.preferences'))}</p>`,
   ].join('');
 
   return {
     text: [
       ...input.textLines,
       '',
-      'Thanks,',
-      `${input.appName} team`,
+      t('api.email.thanks'),
+      t('api.email.team', { app: input.appName }),
       '',
-      `Manage email preferences: ${settingsUrl}`,
+      t('api.email.preferences_line', { url: settingsUrl }),
     ].join('\n'),
     html: renderEmailDocument({
       appName: input.appName,
@@ -408,7 +408,9 @@ export function renderAccountExistsTemplate(input: {
         color: EMAIL_COLORS.textMuted,
         'font-size': '13px',
         'line-height': '1.5',
-      })}">Forgot your password? ${themedLink(input.forgotPasswordUrl, 'Reset it here')}.</p>`,
+      })}">${tx('api.email.exists_forgot_line', {
+        reset: (words) => themedLink(input.forgotPasswordUrl, words),
+      }).join('')}</p>`,
       paragraph(ignore),
     ],
   });

@@ -1,3 +1,4 @@
+import { t } from '../../generated/text';
 import { createContext } from 'preact';
 import { useCallback, useContext, useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
@@ -54,7 +55,7 @@ export function APIProvider({ children }: { children: ComponentChildren }) {
   }, [client]);
 
   if (!ready) {
-    return <div class="splash">Loading…</div>;
+    return <div class="splash">{t('web.app.loading')}</div>;
   }
 
   return (

@@ -1,3 +1,4 @@
+import { t } from '../generated/text';
 import type { Device } from './api';
 import { LANDING_URL } from './landing-url';
 
@@ -5,11 +6,11 @@ import { LANDING_URL } from './landing-url';
 export function deviceStatusLabel(status: Device['status']): string {
   switch (status) {
     case 'online':
-      return 'Online';
+      return t('web.devices.status_online');
     case 'logged_out':
-      return 'Deactivated';
+      return t('web.devices.status_deactivated');
     default:
-      return 'Offline';
+      return t('web.devices.status_offline');
   }
 }
 

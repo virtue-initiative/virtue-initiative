@@ -229,10 +229,6 @@ function getLogCaseKey(log: DataLog): LogCaseKey {
   }
 }
 
-function dnsDomainLabel(data: Record<string, unknown>): string {
-  return typeof data.domain === 'string' && data.domain ? ` ${data.domain}` : '';
-}
-
 const LOG_KIND_TABLE: Record<
   Exclude<LogCaseKey, 'unknown'>,
   {
@@ -279,8 +275,12 @@ const LOG_KIND_TABLE: Record<
       const durationMs = typeof data.duration_ms === 'number' ? data.duration_ms : undefined;
       if (durationMs === undefined) return t('web.logs.message_suspend_unknown', { device: d });
       const minutes = Math.round(durationMs / 60_000);
-      const durationLabel = minutes >= 1 ? `${minutes} min` : `${Math.round(durationMs / 1000)}s`;
-      return `${d} was asleep for ${durationLabel}`;
+      return minutes >= 1
+        ? t('web.logs.message_suspend_minutes', { device: d, minutes })
+        : t('web.logs.message_suspend_seconds', {
+            device: d,
+            seconds: Math.round(durationMs / 1000),
+          });
     },
   },
   lifecycle_other: {
@@ -348,19 +348,25 @@ const LOG_KIND_TABLE: Record<
     category: t('web.logs.category_dns_filter_off'),
     icon: ExclamationTriangleIcon,
     message: (d, data) =>
-      `${d} resolved its DNS check domain${dnsDomainLabel(data)} normally, so the DNS filter is off.`,
+      typeof data.domain === 'string' && data.domain
+        ? t('web.logs.message_dns_off_domain', { device: d, domain: data.domain })
+        : t('web.logs.message_dns_off', { device: d }),
   },
   dns_filter_active: {
     category: t('web.logs.category_dns_filter_on'),
     icon: ActivityIcon,
     message: (d, data) =>
-      `${d} blocked its DNS check domain${dnsDomainLabel(data)} again, so the DNS filter is on.`,
+      typeof data.domain === 'string' && data.domain
+        ? t('web.logs.message_dns_on_domain', { device: d, domain: data.domain })
+        : t('web.logs.message_dns_on', { device: d }),
   },
   dns_filter_check_removed: {
     category: t('web.logs.category_dns_check_removed'),
     icon: ExclamationCircleIcon,
     message: (d, data) =>
-      `The DNS check domain${dnsDomainLabel(data)} was removed from ${d}, so its DNS filter is no longer checked.`,
+      typeof data.domain === 'string' && data.domain
+        ? t('web.logs.message_dns_removed_domain', { device: d, domain: data.domain })
+        : t('web.logs.message_dns_removed', { device: d }),
   },
   dev: {
     category: t('web.logs.category_developer'),
@@ -418,7 +424,7 @@ export function getLogHelpUrl(log: DataLog): string {
 
 export function getLogMessage(log: DataLog, deviceName: string): string {
   const key = getLogCaseKey(log);
-  if (key === 'unknown') return `Event on ${deviceName}`;
+  if (key === 'unknown') return t('web.logs.message_unknown', { device: deviceName });
   return LOG_KIND_TABLE[key].message(deviceName, log.data);
 }
 
@@ -540,7 +546,7 @@ export function LogDetailDialog({
   const imgUrlRef = useRef<string | null>(null);
   const metadata = getLogMetadata(item);
   const scoredImages = getScoredImages(item);
-  const riskLabel = describeRiskLevel(item.risk) ?? 'Concern unavailable';
+  const riskLabel = describeRiskLevel(item.risk) ?? t('web.logs.concern_unavailable');
   const riskLevel = getRiskLevel(item.risk);
   const riskBadge =
     riskLevel === 'low' ? (
@@ -583,7 +589,7 @@ export function LogDetailDialog({
       <button
         class="logs-detail-step-button"
         type="button"
-        aria-label="Previous log"
+        aria-label={t('web.logs.previous_log')}
         disabled={!onPrev}
         onClick={() => onPrev?.()}
       >
@@ -592,7 +598,7 @@ export function LogDetailDialog({
       <button
         class="logs-detail-step-button"
         type="button"
-        aria-label="Next log"
+        aria-label={t('web.logs.next_log')}
         disabled={!onNext}
         onClick={() => onNext?.()}
       >
@@ -656,8 +662,8 @@ export function LogDetailDialog({
               href={CONCERN_HELP_URL}
               target="_blank"
               rel="noreferrer"
-              aria-label="Learn more about the concern score"
-              title="Learn more about the concern score"
+              aria-label={t('web.logs.concern_help')}
+              title={t('web.logs.concern_help')}
             >
               <InformationCircleIcon />
             </a>
@@ -676,12 +682,15 @@ export function LogDetailDialog({
         <div class="logs-detail-summary">
           <p class="logs-detail-message">{getLogMessage(item, deviceName(item.device_id))}</p>
           <p class="logs-detail-time">
-            {formatDate(item.ts)} at {formatTime(item.ts)}
+            {t('web.logs.date_at_time', {
+              date: formatDate(item.ts),
+              time: formatTime(item.ts),
+            })}
           </p>
         </div>
         <div class="logs-detail-media">
           {imgSrc ? (
-            <img class="logs-detail-image" src={imgSrc} alt="screenshot" />
+            <img class="logs-detail-image" src={imgSrc} alt={t('web.logs.dialog_screenshot_alt')} />
           ) : (
             /* A log with no picture gets an enlarged echo of its gallery tile,
                so the media area holds the same object you clicked. */
@@ -698,16 +707,16 @@ export function LogDetailDialog({
       <div class="logs-detail-footer">
         {metadata.length > 0 && (
           <Button variant="ghost" type="button" onClick={() => advancedRef.current?.showModal()}>
-            Advanced
+            {t('web.logs.advanced')}
           </Button>
         )}
         <Button variant="ghost" href={getLogHelpUrl(item)} target="_blank" rel="noreferrer">
-          Learn more
+          {t('web.logs.learn_more')}
         </Button>
       </div>
 
       <Dialog dialogRef={advancedRef} size="md" class="logs-advanced-dialog">
-        <DialogHeader>Advanced</DialogHeader>
+        <DialogHeader>{t('web.logs.advanced_title')}</DialogHeader>
         <dl class="logs-meta logs-detail-meta">
           {metadata.map(([key, value], i) => (
             <>

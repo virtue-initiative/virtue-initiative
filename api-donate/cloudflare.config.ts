@@ -1,4 +1,12 @@
+import { execFileSync } from 'child_process';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
 import { bindings, defineConfig } from 'cf/config';
+
+// Checkout and newsletter text is generated from text/ and not committed (docs/text.md).
+execFileSync('bun', [resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/text.ts')], {
+  stdio: 'inherit',
+});
 
 // Select a deployment with `--mode prod` or `--mode staging`. Local dev and tests use
 // staging's bindings. `--mode launch` is staging too, under its own name so

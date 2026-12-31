@@ -585,25 +585,20 @@ fn format_timestamp(now_ms: i64, ms: i64) -> String {
 /// down, without a second unit of zero.
 fn format_age(delta_ms: i64) -> String {
     if delta_ms < 0 {
-        return "in the future".to_string();
+        return text::LINUX_AGE_FUTURE.to_string();
     }
     let secs = delta_ms / 1000;
-    let (major, minor) = match secs {
-        0..=59 => return format!("{secs}s ago"),
-        60..=3599 => return format!("{}m ago", secs / 60),
-        3600..=86_399 => (
-            format!("{}h", secs / 3600),
-            format!("{}m", secs % 3600 / 60),
-        ),
-        _ => (
-            format!("{}d", secs / 86_400),
-            format!("{}h", secs % 86_400 / 3600),
-        ),
-    };
-    if minor.starts_with('0') {
-        format!("{major} ago")
-    } else {
-        format!("{major} {minor} ago")
+    match secs {
+        0..=59 => text::linux_age_seconds(secs),
+        60..=3599 => text::linux_age_minutes(secs / 60),
+        3600..=86_399 => match secs % 3600 / 60 {
+            0 => text::linux_age_hours(secs / 3600),
+            minutes => text::linux_age_hours_minutes(secs / 3600, minutes),
+        },
+        _ => match secs % 86_400 / 3600 {
+            0 => text::linux_age_days(secs / 86_400),
+            hours => text::linux_age_days_hours(secs / 86_400, hours),
+        },
     }
 }
 

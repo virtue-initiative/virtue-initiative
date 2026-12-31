@@ -15,6 +15,7 @@ const ROOT =
   rootArg >= 0 ? resolve(argv[rootArg + 1]) : join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_OUT = 'web/src/generated/text.ts';
 const API_OUT = 'api/src/generated/text.ts';
+const DONATE_OUT = 'api-donate/src/generated/text.ts';
 const RES = 'client/android/app/src/main/res';
 const ANDROID_FILE = 'strings_generated.xml';
 // Inside the VirtueKit package, so both Apple apps get it with no project change.
@@ -140,14 +141,14 @@ function load() {
   for (const [lang, flat] of strings) {
     const file = `text/strings/${lang}.json`;
     for (const [key, value] of Object.entries(flat)) {
-      if (!/^((web|api|apple|windows|rust)\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
+      if (!/^((web|api|donate|apple|windows|rust)\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
         problems.push(
-          `${file}: bad key ${key}. Use web.<page>.<name>, api.<area>.<name>, apple.<area>.<name>, rust.<area>.<name>, windows.<area>.<name> or android.<name>.`,
+          `${file}: bad key ${key}. Use web.<page>.<name>, api.<area>.<name>, donate.<area>.<name>, apple.<area>.<name>, rust.<area>.<name>, windows.<area>.<name> or android.<name>.`,
         );
       if (typeof value !== 'string') continue;
       if (/[{}]/.test(value.replace(PLACEHOLDER, '')))
         problems.push(`${file}: ${key} has a brace that is not a {named_placeholder}.`);
-      if (key.startsWith('web.') && /<\/?[a-z][a-z0-9_]*>/.test(value.replace(TAG, '')))
+      if (/^(web|api|donate)\./.test(key) && /<\/?[a-z][a-z0-9_]*>/.test(value.replace(TAG, '')))
         problems.push(`${file}: ${key} has a <tag> that is not closed, or is inside another.`);
     }
     const table = lang === 'en' ? en : grouped(flat, file);
@@ -443,6 +444,7 @@ if (problems.length) fail();
 const outputs = new Map<string, string>([
   [WEB_OUT, tsModule(en, 'web.')],
   [API_OUT, tsModule(en, 'api.')],
+  [DONATE_OUT, tsModule(en, 'donate.')],
   [APPLE_OUT, swiftModule(en)],
   [WINDOWS_OUT, csharpModule(en)],
   [RUST_OUT, rustModule(en)],

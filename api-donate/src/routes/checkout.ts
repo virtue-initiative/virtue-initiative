@@ -1,6 +1,7 @@
 import { zValidator } from '@hono/zod-validator';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { t } from '../generated/text';
 import { createStripeClient } from '../lib/stripe';
 import { Env, Variables } from '../types/bindings';
 
@@ -28,8 +29,8 @@ checkout.post('/checkout', zValidator('json', checkoutSchema), async (c) => {
           unit_amount: unitAmount,
           product_data: {
             name: recurring
-              ? 'a monthly donation to The Virtue Initiative'
-              : 'Donation to The Virtue Initiative',
+              ? t('donate.checkout.product_monthly')
+              : t('donate.checkout.product_once'),
           },
           ...(recurring ? { recurring: { interval: 'month' } } : {}),
         },

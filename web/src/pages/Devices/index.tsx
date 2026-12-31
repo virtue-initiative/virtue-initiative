@@ -23,7 +23,7 @@ import {
 } from '@virtueinitiative/shared-web';
 import { formatRelativeTimestamp } from '../../utils/time';
 import { LANDING_URL } from '../../utils/landing-url';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import './style.css';
 
 type DevicePatch = { name?: string; dns_filter_disabled?: boolean };
@@ -312,7 +312,9 @@ function DeviceCard({
               <p class="hint-text">{t('web.devices.dns_hint', { domain: accountDomain })}</p>
             ) : (
               <p class="hint-text">
-                Set a DNS check domain in <a href="/settings">Settings</a> to use this check.
+                {tx('web.devices.dns_set_domain', {
+                  settings: (words) => <a href="/settings">{words}</a>,
+                })}
               </p>
             )}
           </div>

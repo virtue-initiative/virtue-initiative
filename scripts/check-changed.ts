@@ -64,7 +64,7 @@ const AREAS: Area[] = [
   },
   {
     name: 'api-donate',
-    matches: under('api-donate/'),
+    matches: (f) => under('api-donate/', 'text/')(f) || f === 'scripts/text.ts',
     steps: bunChecks('api-donate', ['typecheck', 'test', 'format:check']),
   },
   {

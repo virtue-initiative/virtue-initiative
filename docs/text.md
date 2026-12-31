@@ -9,13 +9,14 @@ its wording.
 | `scripts/text.ts`                                              | Writes the files below. Run it with `just text`       |
 | `web/src/generated/text.ts`                                    | Generated. Never edit it                              |
 | `api/src/generated/text.ts`                                    | Generated, for the emails. Never edit it              |
+| `api-donate/src/generated/text.ts`                             | Generated, for donations and the newsletter           |
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
 | `client/shared-swift/Sources/VirtueKit/Generated/VText.swift`  | Generated, for iOS and Mac. Never edit it             |
 | `client/windows/Virtue.WindowsApp.Core/Generated/VText.cs`     | Generated, for Windows. Never edit it                 |
 | `client/core/src/generated/text.rs`                            | Generated, for the Rust clients. Never edit it        |
 
-The generated files are not committed. The web app's Vite config, the API's
-`cloudflare.config.ts` (dev, tests and deploy), `bun run typecheck` in both, and Android's Gradle
+The generated files are not committed. The web app's Vite config, the `cloudflare.config.ts` of
+the API and api-donate (dev, tests and deploy), their `bun run typecheck`, and Android's Gradle
 build (`generateText`) run the script themselves, so `bun` must be installed. Run `just text` to write them by hand, for example after editing text while the dev server or
 Android Studio is open.
 
@@ -49,6 +50,7 @@ The generator removes that one `~`, so users never see it.
 
 - Web: `web.<page>.<name>`, for example `web.login.submit`.
 - API (email text): `api.email.<name>`.
+- api-donate: `donate.<area>.<name>`.
 - Android: `android.<resource name>`, keeping the name from `strings.xml` exactly.
 - iOS and Mac: `apple.ios.<name>`, `apple.mac.<name>`, and `apple.kit.<name>` for VirtueKit.
 - Windows: `windows.<name>`.
@@ -93,7 +95,7 @@ Swift reads `VText.t("apple.mac.name", ["count": 2])` and C# reads
 `VText.T("windows.name", ("count", 2))`. Both take the plural key without its ending, and
 `just text-check` fails on a key that English does not have.
 
-**Links and bold (web only).** Mark the words with a tag of your choosing and draw each tag with
+**Links and bold (web, emails and newsletter).** Mark the words with a tag of your choosing and draw each tag with
 `tx`. A translator may move the tags anywhere in the sentence. Tags cannot be nested.
 
 ```json
@@ -159,10 +161,18 @@ check and rely on `just text-check`.
 
 ## Not moved yet
 
-- Android's `<none>` and `<unknown>`, the relative times in `StatusTimestamp` ("5m
-  ago"), `Info.plist` usage strings, the Windows package manifest and the Safari extension's
-  diagnostic errors.
-- The clock correction alert in `client/core/src/clock.rs`, which builds a length of time out of
-  two counts.
-- `virtue status`'s relative times, which are written the same way as Android's.
-- The developer-only `virtue dev` output and option help.
+- The report summary sentences in the web app, which have two counts ("2 high risk alerts and
+  1 high risk screenshot") or a phrase chosen at run time ("today", "this week").
+- The web app's long relative times ("3 hours ago"), which `dayjs` writes.
+- The web Admin pages, which only staff see.
+- `shared-web/`, whose components and input errors the landing site and the API also use.
+- `Info.plist` usage strings, the Windows package manifest, the Safari extension's manifest and
+  its diagnostic errors. The operating system reads these from its own files.
+- The units after a number of seconds on the status screens ("60s").
+- The developer-only `virtue dev` output, option help and command-line usage text.
+
+## A length of time
+
+A length of time with two units, such as "2 hours 5 minutes", is a plural for each unit, a
+string that joins the two, and a whole sentence with a `{duration}` placeholder.
+`rust.core.clock_behind` is the example.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import { User, useUser, useAPIContext, describeError } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { SettingsIcon } from '../../components/icons';
@@ -107,7 +107,7 @@ export function Settings() {
         .updateSettings(patch)
         .then(() => setSettingsShowSaved(true))
         .catch((err: unknown) => {
-          setSettingsStatus(describeError(err, 'Failed to save'));
+          setSettingsStatus(describeError(err, t('web.settings.save_failed')));
         }),
     );
   }
@@ -145,7 +145,7 @@ export function Settings() {
         .catch((err: unknown) => {
           setDnsOn(true);
           setDnsDomain(saved);
-          setDnsOffError(describeError(err, 'Failed to turn off the DNS filter check.'));
+          setDnsOffError(describeError(err, t('web.settings.dns_off_failed')));
         }),
     );
   }
@@ -157,7 +157,7 @@ export function Settings() {
     if (!api || !hasDnsDomainChange) return;
     const parsed = dnsFilterDomainSchema.safeParse(dnsDomain);
     if (!parsed.success) {
-      setDnsError(parsed.error.issues[0]?.message ?? 'Enter a domain such as example.net.');
+      setDnsError(parsed.error.issues[0]?.message ?? t('web.settings.dns_domain_invalid'));
       return;
     }
     setDnsError(undefined);
@@ -176,7 +176,7 @@ export function Settings() {
         .updateSettings({ dns_filter_domain: pendingDnsDomain.current })
         .then(() => setDnsShowSaved(true))
         .catch((err: unknown) => {
-          setDnsError(describeError(err, 'Failed to save') ?? undefined);
+          setDnsError(describeError(err, t('web.settings.save_failed')) ?? undefined);
         }),
     );
   }
@@ -380,9 +380,11 @@ export function Settings() {
         <Dialog dialogRef={emailChangeDialogRef} class="settings-dialog">
           <DialogHeader>{t('web.settings.email_confirm_title')}</DialogHeader>
           <p class="invite-desc">
-            We sent a verification link to{' '}
-            <strong>{emailChangeVerificationTarget || 'your new email'}</strong>. Your account email
-            will change after you confirm that link.
+            {tx(
+              'web.settings.email_confirm_body',
+              { email: (words) => <strong>{words}</strong> },
+              { email: emailChangeVerificationTarget || t('web.settings.email_confirm_fallback') },
+            )}
           </p>
           <DialogActions>
             <Button
@@ -569,8 +571,11 @@ export function Settings() {
       <Dialog dialogRef={deleteDialogRef} class="settings-dialog" busy={deleteAccountPending}>
         <DialogHeader>{t('web.settings.delete_title')}</DialogHeader>
         <p class="invite-desc">
-          This permanently removes your account and all associated data. Your partners will be told
-          that you deleted it. Type <strong>{user.email}</strong> to confirm.
+          {tx(
+            'web.settings.delete_body',
+            { email: (words) => <strong>{words}</strong> },
+            { email: user.email },
+          )}
         </p>
         <Field label={t('web.settings.delete_confirm_field')}>
           <Input

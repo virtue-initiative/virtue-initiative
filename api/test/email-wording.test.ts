@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { renderDeviceLoggedOutTemplate } from '../src/lib/email/templates';
+import {
+  renderAccountExistsTemplate,
+  renderDeviceLoggedOutTemplate,
+} from '../src/lib/email/templates';
 
 const input = {
   appName: 'Virtue Initiative',
@@ -55,5 +58,21 @@ describe('device logged out email wording (API-037)', () => {
     const unnamed = renderDeviceLoggedOutTemplate({ ...input, forPartner: true });
     expect(unnamed.text).toContain(line('One of your monitored accounts'));
     expect(unnamed.text).toContain('Reach out to the owner of the device if this was unexpected.');
+  });
+});
+
+describe('account exists email wording (API-009)', () => {
+  it('links the words that reset a forgotten password (API-009)', () => {
+    const email = renderAccountExistsTemplate({
+      appName: 'Virtue Initiative',
+      appUrl: 'https://app.example',
+      loginUrl: 'https://app.example/login',
+      forgotPasswordUrl: 'https://app.example/forgot',
+    });
+    expect(email.html).toMatch(
+      />Forgot your password\? <a href="https:\/\/app\.example\/forgot" style="[^"]*">Reset it here<\/a>\.<\/p>/,
+    );
+    expect(email.html).toContain('>Thanks,<br />The Virtue Initiative team<br /><a ');
+    expect(email.html).toContain('>Manage email preferences</a></p>');
   });
 });

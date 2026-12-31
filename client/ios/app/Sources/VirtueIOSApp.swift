@@ -792,7 +792,7 @@ private struct StatusDetailsView: View {
                     value: coordinator.lastCoreScreenshotAttempt)
                 DetailRow(
                     label: VText.t("apple.ios.last_skip_reason"),
-                    value: status?.lastSkipMessage ?? "<none>")
+                    value: status?.lastSkipMessage ?? VText.t("apple.kit.value_none"))
                 DetailRow(
                     label: VText.t("apple.ios.capture_health"),
                     value: coordinator.safariCaptureHealth)
@@ -822,7 +822,7 @@ private struct StatusDetailsView: View {
                         )
                     }
                 } else {
-                    DetailRow(label: VText.t("apple.ios.recent_errors"), value: "<none>")
+                    DetailRow(label: VText.t("apple.ios.recent_errors"), value: VText.t("apple.kit.value_none"))
                 }
 
                 Button(

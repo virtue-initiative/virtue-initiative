@@ -1348,9 +1348,9 @@ public sealed partial class MainWindow : Window
         {
             (VText.T("windows.device_name"), DisplayOrPlaceholder(status?.DeviceName)),
             (VText.T("windows.device_id"), DisplayOrPlaceholder(ViewModel.DeviceId)),
-            (VText.T("windows.api_url"), string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? "<unknown>" : status!.ApiBaseUrl!),
-            (VText.T("windows.capture_interval"), status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : "<unknown>"),
-            (VText.T("windows.batch_window"), status?.BatchWindowSeconds is long batch ? $"{batch}s" : "<unknown>"),
+            (VText.T("windows.api_url"), string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? VText.T("windows.value_unknown") : status!.ApiBaseUrl!),
+            (VText.T("windows.capture_interval"), status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : VText.T("windows.value_unknown")),
+            (VText.T("windows.batch_window"), status?.BatchWindowSeconds is long batch ? $"{batch}s" : VText.T("windows.value_unknown")),
             (VText.T("windows.last_upload"), FormatTimestamp(status?.LastBatchAtMs)),
             (VText.T("windows.waiting_in_batch"), (status?.PendingBatchCount ?? 0).ToString()),
             (VText.T("windows.pending_requests"), ViewModel.PendingRequestCount.ToString()),
@@ -1358,13 +1358,13 @@ public sealed partial class MainWindow : Window
             (VText.T("windows.last_loop"), FormatTimestamp(status?.LastLoopAtMs)),
             (VText.T("windows.last_attempt"), FormatTimestamp(status?.LastScreenshotAttemptAtMs)),
             (VText.T("windows.last_screenshot"), FormatTimestamp(ViewModel.LastScreenshotAtMs)),
-            (VText.T("windows.last_skip_reason"), string.IsNullOrEmpty(status?.LastSkipReason) ? "<none>" : status.LastSkipReason),
+            (VText.T("windows.last_skip_reason"), string.IsNullOrEmpty(status?.LastSkipReason) ? VText.T("windows.value_none") : status.LastSkipReason),
         };
 
         var errors = status?.RecentErrors;
         if (errors is null || errors.Count == 0)
         {
-            rows.Add((VText.T("windows.recent_errors"), "<none>"));
+            rows.Add((VText.T("windows.recent_errors"), VText.T("windows.value_none")));
         }
         else
         {
@@ -2205,7 +2205,7 @@ public sealed partial class MainWindow : Window
     }
 
     private static string DisplayOrPlaceholder(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "<none>" : value;
+        string.IsNullOrWhiteSpace(value) ? VText.T("windows.value_none") : value;
 
     /// <summary>Local time with a relative age (CLIENT-007).</summary>
     private static string FormatTimestamp(long? value) => StatusTimestamp.Full(value);

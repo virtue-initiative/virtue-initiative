@@ -97,26 +97,26 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String? = nil
     @Published private(set) var loggedIn: Bool = false
-    @Published private(set) var deviceId: String = "<none>"
+    @Published private(set) var deviceId: String = VText.t("apple.kit.value_none")
     @Published private(set) var monitoringEnabled: Bool = VirtueShared.defaultMonitoringEnabled
     @Published private(set) var monitoringState: MonitoringState = .signedOut
     @Published private(set) var safariSetup = SafariSetupState()
     @Published private(set) var extensionCheck: ExtensionCheck?
     @Published private(set) var pendingRequestCount: Int = 0
     @Published private(set) var currentApiBaseUrl: String = VirtueShared.defaultBaseApiUrl
-    @Published private(set) var lastCoreLoop: String = "<none>"
-    @Published private(set) var lastCoreScreenshotAttempt: String = "<none>"
+    @Published private(set) var lastCoreLoop: String = VText.t("apple.kit.value_none")
+    @Published private(set) var lastCoreScreenshotAttempt: String = VText.t("apple.kit.value_none")
     /// The full shared status payload (CORE-010) the Status Details sheet
     /// renders; the scalars above stay for the main screen's own bindings.
     @Published private(set) var coreStatus: CoreServiceStatus?
 
     @Published private(set) var safariCaptureHealth: String = VText.t("apple.ios.no_heartbeat")
     @Published private(set) var safariPermissionSummary: String = VText.t("apple.ios.unknown")
-    @Published private(set) var safariLastHeartbeat: String = "<none>"
-    @Published private(set) var safariLastFrame: String = "<none>"
-    @Published private(set) var safariLastPage: String = "<none>"
+    @Published private(set) var safariLastHeartbeat: String = VText.t("apple.kit.value_none")
+    @Published private(set) var safariLastFrame: String = VText.t("apple.kit.value_none")
+    @Published private(set) var safariLastPage: String = VText.t("apple.kit.value_none")
     @Published private(set) var safariLastPageHost: String?
-    @Published private(set) var safariLastError: String = "<none>"
+    @Published private(set) var safariLastError: String = VText.t("apple.kit.value_none")
     @Published private(set) var safariDaemonStatus: String = VText.t("apple.ios.not_started")
     /// True while a "Capture Next Safari Page" request waits for the extension.
     @Published private(set) var forceCaptureRequested: Bool = false
@@ -384,7 +384,7 @@ final class MonitoringCoordinator: ObservableObject {
     private func refreshSessionState() {
         let status = NativeBridge.status()
         loggedIn = status?.isAuthenticated ?? false
-        deviceId = status?.deviceId ?? "<none>"
+        deviceId = status?.deviceId ?? VText.t("apple.kit.value_none")
         monitoringEnabled = readMonitoringEnabledPreference()
     }
 
@@ -436,10 +436,10 @@ final class MonitoringCoordinator: ObservableObject {
         guard let defaults = sharedDefaults else {
             safariCaptureHealth = VText.t("apple.ios.app_group_unavailable")
             safariPermissionSummary = VText.t("apple.ios.unavailable")
-            safariLastHeartbeat = "<none>"
-            safariLastFrame = "<none>"
-            safariLastPage = "<none>"
-            safariLastError = "<none>"
+            safariLastHeartbeat = VText.t("apple.kit.value_none")
+            safariLastFrame = VText.t("apple.kit.value_none")
+            safariLastPage = VText.t("apple.kit.value_none")
+            safariLastError = VText.t("apple.kit.value_none")
             safariDaemonStatus = VText.t("apple.ios.unavailable")
             return
         }
@@ -470,11 +470,11 @@ final class MonitoringCoordinator: ObservableObject {
         if !monitoringEnabled {
             safariCaptureHealth = VText.t("apple.ios.paused_in_virtue")
             safariPermissionSummary = VText.t("apple.ios.paused_by_user")
-            safariLastHeartbeat = "<none>"
-            safariLastFrame = "<none>"
-            safariLastPage = "<none>"
+            safariLastHeartbeat = VText.t("apple.kit.value_none")
+            safariLastFrame = VText.t("apple.kit.value_none")
+            safariLastPage = VText.t("apple.kit.value_none")
             safariLastPageHost = nil
-            safariLastError = "<none>"
+            safariLastError = VText.t("apple.kit.value_none")
             safariDaemonStatus = VText.t("apple.ios.paused")
             return
         }
@@ -499,14 +499,14 @@ final class MonitoringCoordinator: ObservableObject {
             }
         } else {
             safariCaptureHealth = VText.t("apple.ios.no_heartbeat")
-            safariLastHeartbeat = "<none>"
+            safariLastHeartbeat = VText.t("apple.kit.value_none")
         }
 
         if let lastFrameAt {
             safariLastFrame =
                 formatStatusTimestamp(Int64(lastFrameAt * 1000))
         } else {
-            safariLastFrame = "<none>"
+            safariLastFrame = VText.t("apple.kit.value_none")
         }
 
         let pageTitle = defaults.string(forKey: VirtueShared.safariLastTitleKey)?
@@ -522,14 +522,14 @@ final class MonitoringCoordinator: ObservableObject {
         } else if let pageURL, !pageURL.isEmpty {
             safariLastPage = pageURL
         } else {
-            safariLastPage = "<none>"
+            safariLastPage = VText.t("apple.kit.value_none")
         }
 
         let lastError = defaults.string(forKey: VirtueShared.safariLastErrorKey)?
             .trimmingCharacters(
                 in: .whitespacesAndNewlines
             )
-        safariLastError = (lastError?.isEmpty == false) ? lastError! : "<none>"
+        safariLastError = (lastError?.isEmpty == false) ? lastError! : VText.t("apple.kit.value_none")
         safariPermissionSummary = deriveSafariPermissionSummary(
             captureStateCode: captureStateCode,
             lastError: lastError,

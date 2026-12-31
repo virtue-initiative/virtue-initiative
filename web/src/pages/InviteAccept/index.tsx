@@ -3,7 +3,7 @@ import { api as rawApi, PartnerInviteValidation } from '../../utils/api/api';
 import { describeError, useAPIContext } from '../../utils/api';
 import { Alert, Button, Card, SegmentedControl } from '@virtueinitiative/shared-web';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import '../../styles/email-link.css';
 
 function navigate(path: string) {
@@ -91,8 +91,11 @@ export function InviteAccept() {
           <>
             <h2>{t('web.invite.success_heading')}</h2>
             <p>
-              Invite from <strong>{state.ownerName ?? state.ownerEmail}</strong> accepted. You can
-              now view their monitoring data.
+              {tx(
+                'web.invite.accepted',
+                { owner: (words) => <strong>{words}</strong> },
+                { owner: state.ownerName ?? state.ownerEmail },
+              )}
             </p>
             {state.askFrequency ? (
               <>
@@ -109,17 +112,19 @@ export function InviteAccept() {
                   {t('web.invite.frequency_done')}
                 </Button>
                 <p>
-                  You can change this any time, or turn off emails, in your{' '}
-                  <a
-                    href="/settings"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigate('/settings');
-                    }}
-                  >
-                    email settings
-                  </a>
-                  .
+                  {tx('web.invite.frequency_change', {
+                    settings: (words) => (
+                      <a
+                        href="/settings"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('/settings');
+                        }}
+                      >
+                        {words}
+                      </a>
+                    ),
+                  })}
                 </p>
               </>
             ) : (

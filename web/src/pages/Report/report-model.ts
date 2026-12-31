@@ -119,15 +119,11 @@ export function buildReport(logs: FeedLog[], window: ReportWindow): Report {
   return report;
 }
 
-function dnsDomainLabel(data: Record<string, unknown>): string {
-  return typeof data.domain === 'string' && data.domain ? ` ${data.domain}` : '';
-}
-
 function minutesLabel(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  if (minutes < 60) return t('web.report.duration_minutes', { count: minutes });
   const hours = Math.round(minutes / 6) / 10;
-  return `${hours} hour${hours === 1 ? '' : 's'}`;
+  return t('web.report.duration_hours', { count: hours });
 }
 
 /**
@@ -149,16 +145,24 @@ export function explainAlert(
         .filter((l) => l.type === 'user_start' && l.device_id === log.device_id && l.ts > log.ts)
         .sort((a, b) => a.ts - b.ts)[0];
       if (resumed) {
-        return `Monitoring was turned off, then turned back on ${minutesLabel(resumed.ts - log.ts)} later. Nothing was recorded in between.`;
+        return t('web.report.explain_off_resumed', {
+          duration: minutesLabel(resumed.ts - log.ts),
+        });
       }
       return periodEnded ? t('web.report.explain_off_ended') : t('web.report.explain_off_ongoing');
     }
     case 'repeated_restarts': {
       const count = typeof data.count === 'number' ? data.count : null;
       const window = typeof data.window_ms === 'number' ? data.window_ms : null;
-      const what = count ? `restarted ${count} times` : 'restarted several times';
-      const within = window ? ` within ${minutesLabel(window)}` : '';
-      return `The monitoring app ${what}${within}. A crash loop can cause this, but so can someone trying to stop it.`;
+      if (!window) {
+        return count
+          ? t('web.report.explain_restarts_count', { times: count })
+          : t('web.report.explain_restarts');
+      }
+      const duration = minutesLabel(window);
+      return count
+        ? t('web.report.explain_restarts_count_within', { times: count, duration })
+        : t('web.report.explain_restarts_within', { duration });
     }
     case 'screenshot_missed':
       return t('web.report.explain_screenshot_missed');
@@ -167,9 +171,13 @@ export function explainAlert(
     case 'protected_screen':
       return t('web.report.explain_protected_screen');
     case 'dns_filter_inactive':
-      return `The device resolved its DNS check domain${dnsDomainLabel(data)} normally, so its DNS filter is not blocking it. The filter may be turned off or bypassed.`;
+      return typeof data.domain === 'string' && data.domain
+        ? t('web.report.explain_dns_off_domain', { domain: data.domain })
+        : t('web.report.explain_dns_off');
     case 'dns_filter_check_removed':
-      return `The DNS check domain${dnsDomainLabel(data)} was removed from this device, so its DNS filter is no longer checked.`;
+      return typeof data.domain === 'string' && data.domain
+        ? t('web.report.explain_dns_removed_domain', { domain: data.domain })
+        : t('web.report.explain_dns_removed');
     case 'alert':
       return typeof data.message === 'string' && data.message
         ? data.message

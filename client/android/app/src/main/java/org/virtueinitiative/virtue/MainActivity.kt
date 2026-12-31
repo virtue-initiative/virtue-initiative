@@ -1029,8 +1029,8 @@ class MainActivity : AppCompatActivity() {
         fun optText(key: String, absent: String): String =
             if (json.isNull(key)) absent else json.optString(key, "").ifBlank { absent }
         fun optSeconds(key: String): String =
-            if (json.isNull(key)) "<unknown>" else "${json.optLong(key, 0)}s"
-        fun optTime(key: String): String = StatusTimestamp.full(json.optLong(key, 0))
+            if (json.isNull(key)) getString(R.string.value_unknown) else "${json.optLong(key, 0)}s"
+        fun optTime(key: String): String = StatusTimestamp.full(resources, json.optLong(key, 0))
 
         // Summary: dot, headline and one sentence.
         content.addView(LinearLayout(this).apply {
@@ -1109,7 +1109,7 @@ class MainActivity : AppCompatActivity() {
             DetailRow(
                 if (lastShot > 0) Tone.GOOD else if (loggedIn) Tone.WARN else Tone.NEUTRAL,
                 getString(R.string.details_last_screenshot),
-                if (lastShot > 0) StatusTimestamp.short(lastShot) else getString(R.string.details_none),
+                if (lastShot > 0) StatusTimestamp.short(resources, lastShot) else getString(R.string.details_none),
             ),
             DetailRow(null, getString(R.string.details_waiting_upload), pendingBatch.toString()),
         )))
@@ -1120,7 +1120,7 @@ class MainActivity : AppCompatActivity() {
         val errorRows = (0 until (recentErrors?.length() ?: 0)).mapNotNull { recentErrors?.optJSONObject(it) }.map { error ->
             error.optLong("at_ms", 0) to DetailRow(
                 null, getString(R.string.details_recent_error), error.optString("message"),
-                "${StatusTimestamp.full(error.optLong("at_ms", 0))} · ${error.optString("context")}",
+                "${StatusTimestamp.full(resources, error.optLong("at_ms", 0))} · ${error.optString("context")}",
             )
         }
         content.addView(sectionLabel(getString(R.string.details_group_problems)))
@@ -1136,9 +1136,9 @@ class MainActivity : AppCompatActivity() {
 
         // Advanced
         val skipReason = if (json.isNull("last_skip_message")) {
-            StatusTimestamp.NONE
+            getString(R.string.value_none)
         } else {
-            json.optString("last_skip_message", StatusTimestamp.NONE)
+            json.optString("last_skip_message", getString(R.string.value_none))
         }
         // The capture loop is Android's daemon (CLIENT-007).
         val loopRunning = VirtueAccessibilityService.isLoopRunning()
@@ -1157,8 +1157,8 @@ class MainActivity : AppCompatActivity() {
 
         val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
-            DetailRow(null, getString(R.string.advanced_device_id), optText("device_id", StatusTimestamp.NONE)),
-            DetailRow(null, getString(R.string.advanced_api_url), optText("api_base_url", "<unknown>")),
+            DetailRow(null, getString(R.string.advanced_device_id), optText("device_id", getString(R.string.value_none))),
+            DetailRow(null, getString(R.string.advanced_api_url), optText("api_base_url", getString(R.string.value_unknown))),
             DetailRow(null, getString(R.string.advanced_capture_interval), optSeconds("capture_interval_seconds")),
             DetailRow(null, getString(R.string.advanced_batch_window), optSeconds("batch_window_seconds")),
             DetailRow(null, getString(R.string.advanced_build), BuildConfig.VIRTUE_BUILD_LABEL),
@@ -1171,9 +1171,9 @@ class MainActivity : AppCompatActivity() {
             DetailRow(null, getString(R.string.advanced_last_attempt), optTime("last_screenshot_attempt_at_ms")),
             DetailRow(null, getString(R.string.advanced_last_screenshot), optTime("last_screenshot_at_ms")),
             DetailRow(null, getString(R.string.advanced_last_skip_reason), skipReason),
-            DetailRow(null, getString(R.string.advanced_log_file), logFile?.absolutePath ?: StatusTimestamp.NONE),
+            DetailRow(null, getString(R.string.advanced_log_file), logFile?.absolutePath ?: getString(R.string.value_none)),
         ) + errorRows.ifEmpty {
-            listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), StatusTimestamp.NONE))
+            listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), getString(R.string.value_none)))
         }.map { it.second }))
         advancedBody.addView(tonalButton(getString(R.string.btn_open_log)) { openLogFile(logFile) }.topMargin(12))
         val test = tonalButton(getString(R.string.btn_take_test_screenshot)) { forceCapture() }

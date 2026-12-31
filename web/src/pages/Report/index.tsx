@@ -367,12 +367,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
               No screen activity was recorded {when}. Devices don't send anything while they're off,
               asleep, locked or not being used, so this is often expected.
             </p>
-            {!isOwn && (
-              <p>
-                If you know {firstName} was using a device during this time, reach out and ask them
-                about it.
-              </p>
-            )}
+            {!isOwn && <p>{t('web.report.tip_asked', { name: firstName })}</p>}
           </div>
         )}
 
@@ -385,7 +380,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
               {report.protectedCount > 0 &&
                 t('web.report.blocked', { count: report.protectedCount })}
             </p>
-            {!isOwn && <p>Consider sending {firstName} a note of encouragement.</p>}
+            {!isOwn && <p>{t('web.report.tip_encourage', { name: firstName })}</p>}
           </div>
         )}
 
@@ -393,7 +388,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <p class="report-closing">
             {isOwn
               ? t('web.report.partners_see')
-              : `If any of this activity looks questionable, reach out to ${firstName} and talk with them about it. Remember, the goal isn't to cause shame. It's to build them up and encourage them to avoid the things they've said they don't want to do.`}
+              : t('web.report.closing_theirs', { name: firstName })}
           </p>
         )}
 

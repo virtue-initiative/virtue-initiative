@@ -32,7 +32,7 @@ import {
   formatDate,
   formatRelativeTimestamp,
 } from '../../utils/time';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import './style.css';
 
 const MAX_LISTED_DEVICES = 4;
@@ -250,8 +250,10 @@ function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
       <Dialog dialogRef={dialogRef} busy={loading}>
         <DialogHeader>{t('web.partners.invite_title')}</DialogHeader>
         <p class="invite-desc">
-          Your partner can <b>view any screenshots and activity logs </b>
-          uploaded <b>after</b> you add them as a partner and they set up their account.
+          {tx('web.partners.invite_body', {
+            view: (words) => <b>{words}</b>,
+            after: (words) => <b>{words}</b>,
+          })}
         </p>
         <form onSubmit={handleSubmit}>
           <Field label={t('web.partners.invite_email_label')} error={error}>
@@ -375,8 +377,11 @@ function PendingPartnerCard({
         <Dialog dialogRef={resendRef} busy={action === 'resend'}>
           <DialogHeader>{t('web.partners.resend_heading')}</DialogHeader>
           <p class="invite-desc">
-            The invite email to <b>{partner.user.email}</b> could not be delivered. Check the
-            address and send the invite again.
+            {tx(
+              'web.partners.resend_body',
+              { email: (words) => <b>{words}</b> },
+              { email: partner.user.email },
+            )}
           </p>
           <form onSubmit={resend}>
             <Field label={t('web.partners.resend_email_label')} error={resendError}>
@@ -563,7 +568,7 @@ function PartnerCard({
               type="button"
               onClick={() => allDevicesRef.current?.showModal()}
             >
-              +{devices.length - MAX_LISTED_DEVICES} more devices
+              {t('web.partners.more_devices', { extra: devices.length - MAX_LISTED_DEVICES })}
             </button>
           )}
         </div>

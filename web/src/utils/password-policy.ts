@@ -1,3 +1,5 @@
+import { t } from '../generated/text';
+
 export const MIN_PASSWORD_LENGTH = 12;
 
 const HIBP_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
@@ -6,7 +8,7 @@ const HIBP_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
 export function passwordLengthError(password: string): string | null {
   return password.length >= MIN_PASSWORD_LENGTH
     ? null
-    : `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+    : t('web.password.too_short', { length: MIN_PASSWORD_LENGTH });
 }
 
 async function sha1Hex(value: string): Promise<string> {
