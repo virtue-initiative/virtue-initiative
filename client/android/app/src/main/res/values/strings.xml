@@ -124,7 +124,7 @@
     <string name="monitors_protected">Your partners are alerted when a web browser blocks screenshots, as private browsing does.</string>
     <string name="monitors_protected_other">When another app that fills most of the screen blocks screenshots, your partners see an entry with no alert. Virtue never tells them which app it was.</string>
     <string name="monitors_blurred">Screenshots are blurred and text is blacked out on your phone before they are uploaded.</string>
-    <string name="monitors_locked">Nothing is captured while the screen is locked.</string>
+    <string name="monitors_locked">Nothing is captured while the screen is off.</string>
     <string name="monitors_no_input">Taps, typing and other interactions are not recorded.</string>
     <string name="monitors_who_sees">Only you and your partners can see the screenshots.</string>
 

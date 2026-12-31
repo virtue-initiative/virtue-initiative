@@ -5,11 +5,11 @@
 // shared account makes each story slower by every other story and earlier run.
 
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
-import { d1DatabaseId, d1Raw } from '../../../scripts/cf-config';
+import { d1DatabaseId } from '../../../scripts/cf-config';
 import { deriveAccount } from '../../../scripts/seed/accounts';
 import { DEV } from '../../../scripts/seed/scenario';
 import { toHex } from '../../../scripts/seed/util';
+import { d1RawRetrying } from '../integration-test-lib';
 
 export interface Pair {
   /** The person on the device, with the password `devpassword`. */
@@ -55,13 +55,7 @@ export async function createPairs(apiDir: string, count: number): Promise<Pair[]
   });
 
   const database = await d1DatabaseId('api', 'staging', 'DB');
-  const result = d1Raw(
-    'api',
-    database,
-    'staging',
-    statements.join(';\n'),
-    join(apiDir, '.cloudflare', 'state'),
-  );
+  const result = d1RawRetrying(apiDir, database, statements.join(';\n'));
   if (!result.ok) throw new Error(`creating the accounts failed: ${JSON.stringify(result)}`);
   return pairs;
 }

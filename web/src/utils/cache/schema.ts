@@ -112,6 +112,16 @@ export const CACHE_TABLES: TableSchema[] = [
   },
 ];
 
+// WEB-013: removing an event removes its screenshot, whoever deletes it. Created after the
+// tables on every open, so a cache from an older release gets it without being rebuilt, and
+// dropped by SQLite along with `events`.
+export const CACHE_TRIGGERS: string[] = [
+  `CREATE TRIGGER IF NOT EXISTS delete_event_image AFTER DELETE ON events
+     BEGIN
+       DELETE FROM event_images WHERE event_id = OLD.id;
+     END`,
+];
+
 /**
  * Report why the cache must be rebuilt, or null when it is up to date.
  *

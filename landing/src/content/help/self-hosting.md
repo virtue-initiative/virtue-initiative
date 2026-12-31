@@ -14,6 +14,19 @@ without building your own.
 
 ## What your server needs
 
+:::release{version="0.1.11"}
+
+- The API, served over HTTPS. The apps refuse plain `http://` except for
+  `localhost`, `127.0.0.1` and `[::1]`, which are only useful for testing on
+  the same machine.
+- `APP_URL` set to the address of your web app. The apps read it from the
+  API, and use it for the Partners link once you are signed in.
+- The web app the API points to.
+
+:::
+
+:::until{version="0.1.11"}
+
 - The API, served over HTTPS. The apps refuse plain `http://` except for
   `localhost`, `127.0.0.1` and `[::1]`, which are only useful for testing on
   the same machine.
@@ -21,6 +34,8 @@ without building your own.
   API, and use it for the Partners link once you are signed in.
 - The hash server and web app the API points to. The apps get the hash
   server's address from the API, so there is nothing else to enter.
+
+:::
 
 See the [API README](https://github.com/virtue-initiative/virtue-initiative/blob/main/api/README.md)
 for how to deploy the API.

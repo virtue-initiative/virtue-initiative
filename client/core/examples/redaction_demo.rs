@@ -26,8 +26,8 @@ fn main() {
     let decoded = image::load_from_memory(&bytes).expect("decode screenshot");
     let ocr = load_ocr().expect("OCR engine unavailable on this platform");
 
-    // Calls `detect` directly rather than `redact_if_ocr`, which would quietly hand back the
-    // unredacted frame if OCR failed.
+    // Calls `detect` directly, so that a failing engine stops the demo instead of showing the
+    // blurred picture a capture would send.
     let detected = ocr.detect(&bytes).expect("OCR failed");
     if detected.regions.is_empty() {
         eprintln!("OCR found no text, so redacted.png will match the input");

@@ -41,6 +41,11 @@ pub fn build(state: &DaemonState, config: &Config, is_running: bool) -> ServiceS
         last_screenshot_attempt_at_ms: state.screenshot.last_attempt_at_ms,
         last_screenshot_at_ms: state.screenshot.last_capture_at_ms,
         last_skip_reason: state.screenshot.last_skip_reason.clone(),
+        last_skip_message: state
+            .screenshot
+            .last_skip_reason
+            .as_ref()
+            .map(|reason| reason.message().to_string()),
         capture_failing: state.capture_availability.failing,
         last_batch_at_ms: state.upload.last_batch_at_ms,
         headline: StatusHeadline::default(),
@@ -192,6 +197,33 @@ mod tests {
             status.last_skip_reason,
             Some(StatusSkipReason::LockedOrScreensaver)
         );
+    }
+
+    // CORE-018, CLIENT-007: each reason has its words, and no reason has none.
+    #[test]
+    fn skip_reason_is_surfaced_in_words() {
+        let mut state = authenticated_state();
+        assert_eq!(build(&state, &config(), true).last_skip_message, None);
+        let cases = [
+            (
+                StatusSkipReason::StaticScreen,
+                "Screen unchanged since the last upload",
+            ),
+            (
+                StatusSkipReason::LockedOrScreensaver,
+                "Screen locked or screensaver active",
+            ),
+            (StatusSkipReason::CaptureFailed, "Capture failed"),
+            (
+                StatusSkipReason::ProtectedScreen,
+                "An app blocked screenshots",
+            ),
+        ];
+        for (reason, words) in cases {
+            state.screenshot.last_skip_reason = Some(reason);
+            let status = build(&state, &config(), true);
+            assert_eq!(status.last_skip_message.as_deref(), Some(words));
+        }
     }
 
     #[test]

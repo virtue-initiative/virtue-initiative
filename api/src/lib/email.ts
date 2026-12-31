@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { EmailKind } from './email-domain';
 import { findPermanentEmailBounce, findUserByEmail, setEmailTokenBounce } from './db';
 import { Env } from '../types/bindings';
+import { oneLine } from '../../../shared-web/text';
 
 export interface EmailContent {
   subject: string;
@@ -112,7 +113,9 @@ function markServerErrorRetryable(error: unknown) {
   }
 }
 
-export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
+export async function sendEmail(request: SendEmailInput): Promise<SendEmailResult> {
+  // API-077: SES rejects a subject with a line break or other control character.
+  const input = { ...request, subject: oneLine(request.subject, 250) };
   const id = uuidv4();
 
   // API-056: never send to an address with a permanent bounce.
