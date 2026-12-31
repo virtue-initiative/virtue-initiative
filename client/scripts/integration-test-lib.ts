@@ -168,25 +168,28 @@ export function run(
 const API_DB_ID = await d1DatabaseId('api', 'staging', 'DB');
 
 /**
- * Rows from `cf d1 raw` against the API's local D1, one array per statement.
- * It opens the same local SQLite file as the running API, so it fails with SQLITE_BUSY
- * if the daemon's upload is writing at that moment; that is retried.
+ * `cf d1 raw` against the API's local D1. It opens the same local SQLite file as a
+ * running API, so it fails with SQLITE_BUSY if that is writing at that moment;
+ * that is retried.
  */
-function d1QueryJson(apiDir: string, sql: string): Array<Record<string, unknown>[]> {
+export function d1RawRetrying(apiDir: string, database: string, sql: string) {
   for (let attempt = 1; ; attempt++) {
-    const result = d1Raw('api', API_DB_ID, 'staging', sql, join(apiDir, '.cloudflare', 'state'));
-    if (result.ok) {
-      process.stderr.write(result.stderr);
-      return result.results;
-    }
-    if (result.output.includes('SQLITE_BUSY') && attempt < 5) {
-      console.log(`integration-test: local D1 busy, retrying (${attempt}/4)`);
-      Bun.sleepSync(1000 * attempt);
-      continue;
-    }
-    process.stderr.write(result.output);
-    fail(`cf d1 raw failed for: ${sql}`);
+    const result = d1Raw('api', database, 'staging', sql, join(apiDir, '.cloudflare', 'state'));
+    if (result.ok || !result.output.includes('SQLITE_BUSY') || attempt >= 5) return result;
+    console.log(`integration-test: local D1 busy, retrying (${attempt}/4)`);
+    Bun.sleepSync(1000 * attempt);
   }
+}
+
+/** Rows from `d1RawRetrying`, one array per statement. */
+function d1QueryJson(apiDir: string, sql: string): Array<Record<string, unknown>[]> {
+  const result = d1RawRetrying(apiDir, API_DB_ID, sql);
+  if (result.ok) {
+    process.stderr.write(result.stderr);
+    return result.results;
+  }
+  process.stderr.write(result.output);
+  fail(`cf d1 raw failed for: ${sql}`);
 }
 
 function d1QueryCount(apiDir: string, sql: string): number {

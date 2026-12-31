@@ -1,7 +1,7 @@
 // End-to-end stories on fake operating systems, `just e2e-fake` (TESTING.md).
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { OSES, readableWithoutKey, World } from './world';
+import { cleanUp, OSES, readableWithoutKey, World } from './world';
 
 let world: World;
 let failed = true;
@@ -10,10 +10,13 @@ const STORIES = 4 * OSES.length;
 
 beforeAll(async () => {
   world = await World.start(STORIES);
-}, 120_000);
+  // Above migrations, the web build and two 60-second waits together.
+}, 600_000);
 
 afterAll(async () => {
-  await world?.stop();
+  // `world` is not set if setup failed or timed out.
+  if (world) await world.stop();
+  else await cleanUp();
   if (!failed) world.removeLogs();
   else if (world) console.log(`Logs of this run: ${world.logs}`);
 });

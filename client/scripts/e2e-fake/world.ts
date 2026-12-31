@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   rmdirSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -40,6 +41,25 @@ const WEB_DIR = join(ROOT, 'web');
 // pages ask for them and reloads those pages, which empties a form being filled
 // in, and it shares that cache with a dev stack.
 const WEB_BUILD = join(WEB_DIR, 'node_modules', '.e2e-fake-build');
+
+/** Every group started here, so they can be ended even if setup never finished. */
+const groups: ChildProcess[] = [];
+
+/** Ends every started group and removes the vars file. */
+export async function cleanUp(): Promise<void> {
+  await Promise.all(groups.map(stopGroup));
+  rmSync(E2E_VARS, { force: true });
+}
+
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const) {
+  process.on(signal, async () => {
+    await cleanUp();
+    process.exit(code);
+  });
+}
 
 export const OSES = ['linux', 'ios'] as const;
 export type Os = (typeof OSES)[number];
@@ -126,7 +146,6 @@ export class World {
   private constructor(
     private dir: string,
     private pairs: Pair[],
-    private processes: ChildProcess[],
     private browser: Browser,
     private apiUrl: string,
     private webUrl: string,
@@ -158,29 +177,27 @@ DEV_R2_ROUTE="true"
 EMAIL_DELIVERY_MODE="log"
 `,
     );
-    const processes = [
-      startGroup(
-        ['bun', 'run', 'cf', 'dev', '--mode', 'e2e', '--port', `${apiPort}`],
-        API_DIR,
-        join(dir, 'api.log'),
-      ),
-      startGroup(
-        [
-          'bun',
-          'run',
-          'preview',
-          '--',
-          '--outDir',
-          WEB_BUILD,
-          '--port',
-          `${webPort}`,
-          '--strictPort',
-        ],
-        WEB_DIR,
-        join(dir, 'web.log'),
-        webEnv,
-      ),
-    ];
+    startGroup(
+      ['bun', 'run', 'cf', 'dev', '--mode', 'e2e', '--port', `${apiPort}`],
+      API_DIR,
+      join(dir, 'api.log'),
+    );
+    startGroup(
+      [
+        'bun',
+        'run',
+        'preview',
+        '--',
+        '--outDir',
+        WEB_BUILD,
+        '--port',
+        `${webPort}`,
+        '--strictPort',
+      ],
+      WEB_DIR,
+      join(dir, 'web.log'),
+      webEnv,
+    );
     try {
       await waitForHttpReady(`${apiUrl}/`, 'api');
       await waitForHttpReady(`${webUrl}/`, 'web');
@@ -188,11 +205,13 @@ EMAIL_DELIVERY_MODE="log"
         executablePath: existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined,
         // Never ask the system keyring for anything.
         args: ['--password-store=basic'],
+        // Playwright's own handlers would exit before `cleanUp` finished.
+        handleSIGINT: false,
+        handleSIGTERM: false,
       });
-      return new World(dir, pairs, processes, browser, apiUrl, webUrl);
+      return new World(dir, pairs, browser, apiUrl, webUrl);
     } catch (error) {
-      await Promise.all(processes.map(stopGroup));
-      unlinkSync(E2E_VARS);
+      await cleanUp();
       console.log(`Logs of this run: ${dir}`);
       throw error;
     }
@@ -212,7 +231,6 @@ EMAIL_DELIVERY_MODE="log"
       {},
       'pipe',
     );
-    this.processes.push(child);
     return new Device(os, name, accounts, child);
   }
 
@@ -289,8 +307,7 @@ EMAIL_DELIVERY_MODE="log"
 
   async stop(): Promise<void> {
     await this.browser.close();
-    await Promise.all(this.processes.map(stopGroup));
-    unlinkSync(E2E_VARS);
+    await cleanUp();
   }
 
   /** Where the logs are kept, for a failed run. */
@@ -324,13 +341,15 @@ function startGroup(
 ): ChildProcess {
   const fd = openSync(log, 'w');
   try {
-    return spawn(command[0], command.slice(1), {
+    const child = spawn(command[0], command.slice(1), {
       cwd,
       env: { ...process.env, ...env },
       // With 'pipe', the caller talks over stdin and stdout.
       stdio: stdio === 'pipe' ? ['pipe', 'pipe', fd] : ['ignore', fd, fd],
       detached: true,
     });
+    groups.push(child);
+    return child;
   } finally {
     closeSync(fd);
   }
