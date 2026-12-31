@@ -7,6 +7,7 @@ import { server } from '../../mocks/server';
 import { TEST_USER } from '../../mocks/fixtures';
 import { makeFakeSession, renderWithClient } from '../../test-utils';
 import { Settings } from './index';
+import { MIN_PASSWORD_LENGTH } from '../../utils/password-policy';
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
 
@@ -632,5 +633,38 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await checkSwitch()).not.toBeChecked();
     expect(screen.queryByRole('heading', { name: offTitle })).not.toBeInTheDocument();
     expect(bodies).toHaveLength(0);
+  });
+});
+
+describe('Settings — exact wording (WEB-059)', () => {
+  it('shows the page headings, labels and hints in their exact words', async () => {
+    renderWithClient(<Settings />);
+    await screen.findByDisplayValue(TEST_USER.name!);
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alerts only' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Password' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'DNS filter check' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Local cache' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your existing logs stay readable after you change your password. Other browsers signed in to your account are logged out. Your devices stay signed in and keep monitoring.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. Virtue alerts your partners if it stops being blocked, and notifies them when you turn the check off.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your logs are decrypted and stored on this device so they load quickly. Clear the cache if logs are missing or fail to load. The app downloads and decrypts them again the next time you open your logs.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This permanently deletes your account, devices, partner relationships, sessions, and stored logs. This cannot be undone.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`Use at least ${MIN_PASSWORD_LENGTH} characters.`)).toBeInTheDocument();
   });
 });
