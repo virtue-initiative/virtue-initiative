@@ -16,6 +16,7 @@ import {
   findUserById,
   listBatchAccessRecipientsForOwner,
   markDeviceDeleted,
+  MAX_EVENT_COUNT,
   setDeviceAppVersion,
 } from '../lib/db';
 import { encodeAccessKeys } from '../lib/access-keys';
@@ -67,11 +68,18 @@ const notifyEntrySchema = z.object({
   details: z.string().optional(),
 });
 
+// API-038: a count over the maximum is lowered, so the batch's logs are still stored.
+const eventCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .transform((count) => Math.min(count, MAX_EVENT_COUNT));
+
 const eventCountsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  high: z.number().int().nonnegative(),
-  medium: z.number().int().nonnegative(),
-  screenshot: z.number().int().nonnegative(),
+  total: eventCount,
+  high: eventCount,
+  medium: eventCount,
+  screenshot: eventCount,
 });
 
 // API-038: clients before 0.1.11 also send start_seq and end_seq. Like any other unknown

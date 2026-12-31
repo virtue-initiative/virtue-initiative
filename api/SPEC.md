@@ -1014,6 +1014,8 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
 }
 ```
 
+The server MUST lower any of the `event_counts` above 1,000,000 to 1,000,000 instead of rejecting the batch, and MUST count a stored value above it as 1,000,000.
+
 ### API-076 `POST /hash`
 
 This endpoint exists only for clients before version 0.1.11, which send a hash of every event to the address in `hash_base_url` (the DeviceSettings in API-002) before they put the event in a batch, and stall if the request fails. The server MUST answer every `POST /hash` with **HTTP 200** and an empty body, whatever the request carries, including a missing or expired bearer token, and MUST NOT read, check or store anything from it. It MUST NOT answer 401, 409 or any error, because a client treats those as a reason to retry and refresh its token, and a 409 as a sequence to catch up. It MUST NOT be rate limited.
@@ -1119,7 +1121,7 @@ A daily digest covers one calendar day in the watcher's `timezone`, from local m
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
-A failure to build or send one watcher's digest MUST NOT stop the server from sending the others. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
+A failure to build or send one watcher's digest MUST NOT stop the server from sending the others, including a failure to load the activity for one period. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
 
 The server MUST limit how fast it sends digests, so that digests and the other email sent during the job stay under the email provider's sending rate.
 
