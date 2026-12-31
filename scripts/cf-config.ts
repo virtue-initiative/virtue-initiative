@@ -1,4 +1,4 @@
-// Reads a Worker's cloudflare.config.ts for one mode (`prod`, `staging` or `launch`), and
+// Reads a Worker's cloudflare.config.ts for one mode (`prod`, `staging`, `launch` or `e2e`), and
 // runs SQL against its D1 databases with cf.
 //
 // cf reads that file itself. Everything else that needs a Worker's bindings (the Vitest

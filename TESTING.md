@@ -35,17 +35,44 @@ Where the ID goes:
 Test through the interface a user or another component uses. Anything behind it is
 free to change.
 
-| Component             | Test through                                                                                            | Test setup                                                   |
-| --------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `api/`, `api-donate/` | HTTP requests via `SELF.fetch`, plus visible effects: later responses, logged emails, R2 objects        | Workers Vitest pool with real D1 and R2 (`api/TESTING.md`)   |
-| `web/`                | What the user sees and does, by role and visible text (Testing Library), with the network mocked by MSW | `web/src/test-utils.tsx`, `web/src/mocks/`                   |
-| `client/core/`        | The `Scenario` DSL, which drives the whole daemon with a fake clock, randomness, platform and API       | `client/core/src/testing/`, `client/core/tests/scenarios.rs` |
-| Platform clients      | Each platform's own test project, plus the device → API integration tests in `client/*/scripts/`        | `docs/ci-checks.md`                                          |
-| Contracts             | The shared vectors in `batch-format/vectors/`, checked by both the Rust and TypeScript implementations  | `batch-format/SPEC.md`                                       |
+| Component             | Test through                                                                                            | Test setup                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `api/`, `api-donate/` | HTTP requests via `SELF.fetch`, plus visible effects: later responses, logged emails, R2 objects        | Workers Vitest pool with real D1 and R2 (`api/TESTING.md`)     |
+| `web/`                | What the user sees and does, by role and visible text (Testing Library), with the network mocked by MSW | `web/src/test-utils.tsx`, `web/src/mocks/`                     |
+| `client/core/`        | The `Scenario` DSL, which drives the whole daemon with a fake clock, randomness, platform and API       | `client/core/src/testing/`, `client/core/tests/scenarios.rs`   |
+| Platform clients      | Each platform's own test project, plus the device → API integration tests in `client/*/scripts/`        | `docs/ci-checks.md`                                            |
+| Device to partner     | Stories on fake operating systems, with the real core, API and web app: `just e2e-fake`                 | `client/core/src/testing/fake_os/`, `client/scripts/e2e-fake/` |
+| Contracts             | The shared vectors in `batch-format/vectors/`, checked by both the Rust and TypeScript implementations  | `batch-format/SPEC.md`                                         |
 
 Test an internal function directly only when it is pure and its whole input space is
 hard to reach from outside (encodings, time math, layout). It still cites the section
 whose behavior it serves.
+
+### Fake operating systems
+
+`just e2e-fake` drives simulated devices through stories and reads the partner's log
+in a headless Chromium. It takes about 30 seconds once built, and CI does not run it
+yet. Each profile (Linux, iOS) sits at the core's `ScreenshotHooks` and
+`LifecycleHooks` and imitates how that OS runs the daemon: its processes, clocks,
+sleep, reboot and login. The devices live through the last 24 hours in fast-forward,
+so a story can wait hours without waiting.
+
+A run has its own settings (`api/.dev.vars.e2e`, read by `--mode e2e`), so a
+`./scripts/launch.sh` stack keeps its own. The two share the local database,
+because `cf dev` cannot be pointed at another one, and each run adds 16 test
+accounts to it.
+
+A passing story says nothing about:
+
+- The native capture code, such as the Linux portal or the Safari extension's JavaScript.
+- The app screens and buttons of the client apps.
+- OS behaviour that nobody has taught the fakes. A profile is only as true as what
+  was read from the real adapter, so update it when the adapter changes.
+- Network failures, and emails sent by the API's scheduled jobs.
+
+To add a profile, implement the two hook traits and `FakeDevice` beside `linux.rs`,
+name it in `client/core/examples/fake_device.rs` and add it to `OSES` in
+`client/scripts/e2e-fake/world.ts`.
 
 ## Known bugs
 
