@@ -13,6 +13,7 @@ import { verifyTurnstile } from '../lib/turnstile';
 import { rateLimitByIp } from '../middleware/rate-limit';
 import { Env, Variables } from '../types/bindings';
 import { apiError } from '../lib/errors';
+import { t } from '../generated/text';
 
 // These are plain HTML form posts from the landing site, so they answer with a redirect back to
 // it instead of JSON.
@@ -99,7 +100,7 @@ newsletter.post('/newsletter/unsubscribe', async (c) => {
       ? c.json({ ok: true })
       : apiError(c, {
           code: 'unknown_token',
-          error: 'That unsubscribe link is not valid. Check the link and try again.',
+          error: t('api.error.unsubscribe_link_invalid'),
           status: 400,
         });
   }
