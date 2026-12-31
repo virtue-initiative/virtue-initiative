@@ -1,5 +1,11 @@
 ---
 import SiteLayout from '../layouts/SiteLayout.astro';
+import { isReleased } from '../lib/release-gate';
+import { gate } from '../lib/site-gate';
+
+// LAND-015: 0.1.11 removes the hash server. Until it is stable, production keeps saying what the
+// released server does. After the release, delete this and the text it hides.
+const hashServerGone = isReleased('0.1.11', gate);
 ---
 
 <SiteLayout pageTitle="Privacy Policy">
@@ -42,7 +48,8 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         so the service can index and summarize it without reading it. Your device sends the time range
         the batch covers and counts of the events and screenshots inside it. We store the device it came
         from, the time range, and how many of its events were scored as medium or high concern, along
-        with the key material and integrity hash for that batch. We do not store the contents of any event.
+        with the key material{hashServerGone ? '' : ' and integrity hash'} for that batch. We do not store
+        the contents of any event.
       </li>
       <li>
         <strong>Alert details</strong> - when a client records a high-concern event (for example, you
@@ -221,8 +228,9 @@ import SiteLayout from '../layouts/SiteLayout.astro';
     <ul>
       <li>
         <strong>Cloudflare</strong> - hosts the API and web apps and stores account data and encrypted
-        batches (Workers, D1, and R2 object storage), and provides the network tunnel to our tamper-evidence
-        server.
+        batches (Workers, D1, and R2 object storage){
+          hashServerGone ? '.' : ', and provides the network tunnel to our tamper-evidence server.'
+        }
       </li>
       <li>
         <strong>Amazon Web Services</strong> - delivers our outgoing email (Simple Email Service) and
@@ -248,11 +256,15 @@ import SiteLayout from '../layouts/SiteLayout.astro';
         a public database of passwords exposed in known breaches. Only the first five characters of a
         hash of the password are sent, never the password itself, and we do not receive or store the result.
       </li>
-      <li>
-        <strong>Our own tamper-evidence server</strong> - a server we operate that stores a running hash
-        chain per device, used to detect whether monitoring data has been altered or removed. It stores
-        hashes and device identifiers only, never your content.
-      </li>
+      {
+        !hashServerGone && (
+          <li>
+            <strong>Our own tamper-evidence server</strong> - a server we operate that stores a
+            running hash chain per device, used to detect whether monitoring data has been altered
+            or removed. It stores hashes and device identifiers only, never your content.
+          </li>
+        )
+      }
     </ul>
     <p>We may also disclose data where required by law.</p>
 

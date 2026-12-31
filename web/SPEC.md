@@ -270,15 +270,13 @@ Logs shows events for one person: the user (`/logs`, "My logs") or a watched per
 
 Filters MUST live in the URL, so a link or reload keeps them and the back button undoes them. A filter at its default MUST be left out of the URL, and a filter with an unknown value MUST be treated as its default.
 
-- **Date range** (`range`): "Past day" (default), "Past week" or "Past month", always ending today.
+- **Date range** (`range`): "Past day" (default), "Past week" or "Past month", from midnight one day, week or month before today through the end of today. Days MUST be those of the browser's time zone.
 - **Device** (`device_id`): "All devices" or one of the person's devices. A `device_id` that is not one of their devices MUST be dropped once the lists load.
 - **Concern** (`risk`): All, Alert, High (High and Alert) or Medium (Medium and above), per WEB-024.
 - **Type** (`type`): All, or one category from WEB-041.
 - **Show skipped screenshots** (`show_skipped`): off by default. While off, "Screenshot Skipped" events MUST be hidden unless the Type filter is "Screenshot Skipped".
 
 On narrow screens the same filters MUST be available from an **Edit search** button. When the filters match nothing, the view MUST say "No logs found."
-
-> OPEN: "today" is taken as the UTC date but the range bounds are local midnight, so east of UTC the morning's logs fall outside "Past day" until the UTC date changes — should the range use the local date, as Report does?
 
 ### WEB-040 Sync status
 
@@ -467,7 +465,7 @@ The user MUST enter their current password and a new one twice (WEB-021). The fo
 
 ### WEB-073 DNS check domain
 
-Settings MUST show the switch "Check my DNS filter" (API-020, CORE-029), on when the user has a DNS check domain. Switching it on MUST reveal the **DNS check domain** field and its own **Save** button (behaving as the Profile one does, WEB-059) and focus the field, and MUST send nothing until the user saves. The field MUST start with the current domain, and **Save** MUST be enabled only after a change. The value MUST be checked against `dnsFilterDomainSchema` before saving, an empty or invalid one MUST show an error and send nothing, and a valid one MUST be sent lowercased. When the server refuses the domain (API-020), the field MUST show the server's message and keep the typed value. Saving a domain that replaces a saved one MUST first ask "Change the DNS check domain?", saying to add the new domain to the block list first and that partners are notified of the change (API-020), and MUST send nothing until the user chooses **Change domain**; **Cancel**, Escape or closing the dialog MUST send nothing and keep the typed value, and saving the first domain MUST NOT ask. Validation errors MUST show before this question. Switching it off with a saved domain MUST first ask "Turn off the DNS filter check?", saying that partners are notified, and MUST leave the switch on and send nothing until the user chooses **Turn off**; **Keep it on**, Escape or closing the dialog MUST keep it on. On **Turn off** it MUST hide the field, send `null` and show "Saved"; if that fails, the switch MUST return to on and show an error. Switching it off with no saved domain MUST send nothing. The help text MUST say to add the domain to the DNS filter's block list, that it applies to all the user's devices, and that partners are alerted if it stops being blocked and notified when the check is turned off, for all devices or for one (WEB-074).
+Settings MUST show the switch "Check my DNS filter" (API-020, CORE-029), on when the user has a DNS check domain. Switching it on MUST reveal the **DNS check domain** field and its own **Save** button (behaving as the Profile one does, WEB-059) and focus the field, and MUST send nothing until the user saves. The field MUST start with the current domain, and **Save** MUST be enabled only after a change. The value MUST be checked against `dnsFilterDomainSchema` before saving, an empty or invalid one MUST show an error and send nothing, and a valid one MUST be sent lowercased. When the server refuses the domain (API-020), the field MUST show the server's message and keep the typed value. Saving a domain that replaces a saved one MUST first ask "Change the DNS check domain?", saying to add the new domain to the block list first, that a domain that is not blocked shows in the logs and reports, and that partners are emailed about the change (API-020), and MUST send nothing until the user chooses **Change domain**; **Cancel**, Escape or closing the dialog MUST send nothing and keep the typed value, and saving the first domain MUST NOT ask. Validation errors MUST show before this question. Switching it off with a saved domain MUST first ask "Turn off the DNS filter check?", saying that partners are notified, and MUST leave the switch on and send nothing until the user chooses **Turn off**; **Keep it on**, Escape or closing the dialog MUST keep it on. On **Turn off** it MUST hide the field, send `null` and show "Saved"; if that fails, the switch MUST return to on and show an error. Switching it off with no saved domain MUST send nothing. The help text MUST say to add the domain to the DNS filter's block list, that it applies to all the user's devices, that partners can see it in the logs and reports, but are not emailed, if it stops being blocked, and that partners are emailed when the check is turned off, for all devices or for one (WEB-074), or the domain is changed.
 
 ### WEB-062 Local cache
 
@@ -475,7 +473,7 @@ Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
 
 ### WEB-063 Delete account
 
-**Delete account** MUST open a dialog that requires typing the account's email (case and spaces ignored) before the confirm button is enabled (API-021). On success the user MUST be logged out and see "Your account has been deleted." (WEB-008). On failure the dialog MUST show the error and stay open.
+**Delete account** MUST open a dialog that requires typing the account's email (case and spaces ignored) before the confirm button is enabled (API-021). The dialog MUST say that partners will be told. On success the user MUST be logged out and see "Your account has been deleted." (WEB-008). On failure the dialog MUST show the error and stay open.
 
 ## WEB-064 Report an issue
 

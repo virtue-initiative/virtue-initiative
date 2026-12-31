@@ -1,4 +1,11 @@
-import { env, SELF } from 'cloudflare:test';
+import {
+  SELF,
+  createExecutionContext,
+  env,
+  fetchMock,
+  waitOnExecutionContext,
+} from 'cloudflare:test';
+import worker from '../src/index';
 import { clearMockEmailDeliveries, listMockEmailDeliveries } from '../src/lib/email';
 import { clearAnnouncementCache } from '../src/lib/announcements';
 import { clearFeatureFlagCache } from '../src/lib/feature-flags';
@@ -394,4 +401,39 @@ export function uploadBatch(deviceRefreshToken: string, form: FormData) {
     headers: { Authorization: `Bearer ${deviceRefreshToken}` },
     body: form,
   });
+}
+
+/**
+ * Calls the worker sending through SES, mocked, with the first send to a `refused` address
+ * failing. Returns the response and the addresses tried. `fetchMock` must be active.
+ */
+export async function fetchWithFailedSend(url: string, init: RequestInit, refused: string[]) {
+  const recipients: string[] = [];
+  let failed = false;
+  fetchMock
+    .get('https://email.us-east-1.amazonaws.com')
+    .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+    .reply((opts) => {
+      const body = JSON.parse(String(opts.body)) as { Destination: { ToAddresses: string[] } };
+      const to = body.Destination.ToAddresses[0];
+      recipients.push(to);
+      if (!failed && refused.includes(to)) {
+        failed = true;
+        return {
+          statusCode: 400,
+          data: JSON.stringify({ message: 'Refused.' }),
+          responseOptions: { headers: { 'x-amzn-errortype': 'MessageRejected' } },
+        };
+      }
+      return { statusCode: 200, data: JSON.stringify({ MessageId: 'sent' }) };
+    })
+    .persist();
+  const ctx = createExecutionContext();
+  const response = await worker.fetch(
+    new Request(url, init),
+    { ...env, EMAIL_DELIVERY_MODE: 'ses' },
+    ctx,
+  );
+  await waitOnExecutionContext(ctx);
+  return { response, recipients };
 }

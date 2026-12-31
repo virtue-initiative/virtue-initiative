@@ -1,11 +1,15 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchMock, SELF } from 'cloudflare:test';
 import {
   BASE,
+  acceptPartnerInvite,
   authHeaders,
   clearDB,
   createDeviceForUser,
+  fetchWithFailedSend,
+  invitePartner,
   listEmailDeliveries,
+  markUserEmailVerified,
   signupAndGetCookie,
 } from './helpers';
 
@@ -98,6 +102,33 @@ describe('POST /d/logout (API-037)', () => {
           delivery.text.includes('logged out of the device "Alert Laptop"'),
       ),
     ).toBe(true);
+  });
+
+  it('emails the other partner when the send to one fails (API-037)', async () => {
+    const { cookie } = await signupAndGetCookie('logout-fail@example.com');
+    const partners = ['logout-fail-a@example.com', 'logout-fail-b@example.com'];
+    for (const email of partners) {
+      const partner = await signupAndGetCookie(email);
+      await markUserEmailVerified(partner.userId);
+      const { token } = await invitePartner(cookie, email);
+      expect((await acceptPartnerInvite(partner.cookie, token)).status).toBe(200);
+    }
+    const device = await createDeviceForUser(
+      'logout-fail@example.com',
+      'password123',
+      'Laptop',
+      'linux',
+    );
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { response, recipients } = await fetchWithFailedSend(
+      `${BASE}/d/logout`,
+      { method: 'POST', headers: { Authorization: `Bearer ${device.refresh_token}` } },
+      partners,
+    );
+    expect(response.status).toBe(204);
+
+    expect(recipients.sort()).toEqual(['logout-fail@example.com', ...partners].sort());
   });
 
   it('rejects logout without a valid device session', async () => {

@@ -35,6 +35,7 @@ import {
 import { notifyWatchersAboutDnsFilterCheck } from '../lib/dns-filter-alerts';
 import { servesHttps } from '../lib/dns-filter-domain';
 import { sendEmail } from '../lib/email';
+import { prepareAccountDeletedEmails } from '../lib/account-emails';
 import { decodeBase64, encodeBase64 } from '../lib/encoding';
 import { EMAIL_VERIFICATION_TTL_MS, PASSWORD_RESET_TTL_MS } from '../lib/email-domain';
 import { issueEmailToken } from '../lib/email-tokens';
@@ -832,9 +833,14 @@ auth.delete('/user', authenticateWebSession(), validateZ('query', deleteUserSche
     });
   }
 
+  // API-021: the partners go with the account, so read them first. Email them only after
+  // the delete, so the email is never wrong and a failed email cannot stop the delete.
+  const tellPartners = await prepareAccountDeletedEmails(c.env, user);
+
   // R2 batch blobs age out via a bucket lifecycle rule independent of D1 row
   // lifetime, so there's nothing to clean up here beyond the cascading D1 delete.
   await deleteUserById(c.env.DB, userId);
+  await tellPartners();
 
   deleteCookie(c, 'refresh_token', { path: '/' });
   return c.body(null, 204);

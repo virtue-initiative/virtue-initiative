@@ -256,6 +256,21 @@ Notes:
 ./scripts/check-notices.sh app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab
 ```
 
+### Android screen story (`.github/workflows/client-android.yml`, `screen-story` job)
+
+Runs the app's screens and Accessibility service on the JVM against the real API and web app (`TESTING.md`). From the repo root, on Linux:
+
+```bash
+just e2e-android-screens
+```
+
+Notes:
+
+- Needs the Android SDK (`ANDROID_HOME`, no NDK), JDK 17, `cargo-about`, Chromium or Chrome, and the OCR libraries the Linux client needs (`libleptonica-dev`, `libtesseract-dev`, `libclang-dev`, `clang`).
+- On a PR into `staging` it runs when the Android app, the shared Rust paths, `api/`, `web/`, `shared-web/`, `scripts/seed/` or the other paths listed in the workflow change. Every other trigger runs it.
+- It uses no repo secrets and no Cloudflare login. A failed run uploads the API and web logs and the test results as `android-screen-story-logs`.
+- `just check` runs it after the Android build. For a change only to `api/`, `web/` or the core, run it yourself.
+
 ### iOS client CI (`.github/workflows/client-ios.yml`)
 
 Run these on macOS with Xcode.

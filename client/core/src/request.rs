@@ -753,5 +753,7 @@ mod tests {
             Reply::Ack
         ));
         assert!(!scenario.daemon.status().is_authenticated);
+        // The same tick told the server (CORE-039).
+        assert_eq!(scenario.api.state().logout_calls.len(), 1);
     }
 }

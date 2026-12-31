@@ -123,6 +123,7 @@ function windowKey(digest: DueDigest) {
 // however many watchers they have.
 async function loadDigestActivity(env: Env, due: DueDigest[]) {
   const byWindow = new Map<string, Map<string, UserActivity>>();
+  const errors = new Map<string, unknown>();
   await Promise.all(
     Array.from(groupBy(due, windowKey), async ([key, digests]) => {
       const userIds = new Set(
@@ -130,20 +131,25 @@ async function loadDigestActivity(env: Env, due: DueDigest[]) {
           digest.partnerships.map((partnership) => partnership.watching_user_id),
         ),
       );
-      const rows = await listDigestActivity(
-        env.DB,
-        Array.from(userIds),
-        digests[0].window,
-        DEFAULT_CAPTURE_INTERVAL_MS,
-      );
-      const byUser = new Map<string, UserActivity>();
-      for (const [userId, userRows] of groupBy(rows, (row) => row.owner)) {
-        byUser.set(userId, summarizeUserActivity(userRows));
+      try {
+        const rows = await listDigestActivity(
+          env.DB,
+          Array.from(userIds),
+          digests[0].window,
+          DEFAULT_CAPTURE_INTERVAL_MS,
+        );
+        const byUser = new Map<string, UserActivity>();
+        for (const [userId, userRows] of groupBy(rows, (row) => row.owner)) {
+          byUser.set(userId, summarizeUserActivity(userRows));
+        }
+        byWindow.set(key, byUser);
+      } catch (error) {
+        // API-057: only the digests for this window fail.
+        errors.set(key, error);
       }
-      byWindow.set(key, byUser);
     }),
   );
-  return byWindow;
+  return { byWindow, errors };
 }
 
 // Builds and sends one due digest from the loaded activity. Returns whether
@@ -259,15 +265,18 @@ export async function runNotificationSchedule(env: Env, now = Date.now()) {
   // digests it owed.
   console.info('digest run started', { due: due.length });
 
-  // If this fails, no digest can be built, so the run fails before sending any.
-  const activityByWindow = await loadDigestActivity(env, due);
+  const { byWindow, errors } = await loadDigestActivity(env, due);
   const pace = createSendPacer(1000 / DIGEST_SENDS_PER_SECOND);
   let sent = 0;
   let skipped = 0;
   for (const digest of due) {
     try {
+      const activity = byWindow.get(windowKey(digest));
+      if (!activity) {
+        throw errors.get(windowKey(digest));
+      }
       await pace();
-      if (await sendDigest(env, digest, activityByWindow.get(windowKey(digest))!)) {
+      if (await sendDigest(env, digest, activity)) {
         skipped++;
       } else {
         sent++;
