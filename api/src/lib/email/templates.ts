@@ -56,21 +56,6 @@ function escapeHtml(value: string) {
 export const HELP_EMAIL = 'help@virtueinitiative.org';
 const HELP_LINE = t('api.email.help_line', { email: HELP_EMAIL });
 
-const ENCOURAGEMENT_NOTE =
-  'Remember, the goal is not to bring shame, but to bring encouragement to live with integrity.';
-
-const DIGEST_NOTE =
-  'If you need to reach out to your partner, remember the goal is not to bring shame, but to bring encouragement to live with integrity.';
-
-// API-038: nothing was found on a protected screen, so its alert must not say so.
-function alertNote(type: string) {
-  const reason =
-    type === 'protected_screen'
-      ? 'an app blocked screenshots'
-      : 'our automated checks found something possibly questionable';
-  return `This email was sent because ${reason}. Please review the activity and talk with your partner. ${ENCOURAGEMENT_NOTE}`;
-}
-
 function paragraph(text: string) {
   return `<p style="${inlineStyle({
     margin: '0 0 16px 0',
@@ -242,32 +227,29 @@ export function renderEmailVerificationTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Verify your email',
-    textLines: [
-      greeting,
-      '',
-      `Please verify your email address for ${appName} by opening this link:`,
-      input.verifyUrl,
-    ],
+    headline: t('api.email.verify_headline'),
+    textLines: [greeting, '', t('api.email.verify_text_intro', { app: appName }), input.verifyUrl],
     htmlSections: [
       paragraph(greeting),
-      paragraph(`Please verify your email address for ${appName}.`),
-      actionButton(input.verifyUrl, 'Verify email'),
+      paragraph(t('api.email.verify_html_intro', { app: appName })),
+      actionButton(input.verifyUrl, t('api.email.verify_button')),
       `<p style="${inlineStyle({
         margin: '0 0 16px 0',
         color: EMAIL_COLORS.textMuted,
         'font-size': '13px',
         'line-height': '1.5',
-      })}">If the button does not work, open this link: ${themedLink(input.verifyUrl, input.verifyUrl)}</p>`,
+      })}">${t('api.email.verify_html_fallback')} ${themedLink(input.verifyUrl, input.verifyUrl)}</p>`,
     ],
   });
 
   return {
-    subject: `Verify your ${appName.replace('The', '').trim()} email`,
+    subject: t('api.email.verify_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -280,29 +262,31 @@ export function renderPasswordResetTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Reset your password',
+    headline: t('api.email.reset_headline'),
     textLines: [
       greeting,
       '',
-      'A password reset was requested for your account. Use this link to set a new password:',
+      t('api.email.reset_text_intro'),
       input.resetUrl,
       '',
-      'If you did not request this, you can safely ignore this email.',
+      t('api.email.reset_ignore'),
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph('A password reset was requested for your account.'),
-      actionButton(input.resetUrl, 'Reset password'),
-      paragraph('If you did not request this, you can safely ignore this email.'),
+      paragraph(t('api.email.reset_html_intro')),
+      actionButton(input.resetUrl, t('api.email.reset_button')),
+      paragraph(t('api.email.reset_ignore')),
     ],
   });
 
   return {
-    subject: `Reset your ${appName.replace('The', '').trim()} password`,
+    subject: t('api.email.reset_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -315,31 +299,32 @@ export function renderPasswordChangedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
-  const summary =
-    'The password for your account was just changed. Any other browsers signed in to your account were logged out. Your devices are still being monitored.';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const summary = t('api.email.changed_summary');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Your password was changed',
+    headline: t('api.email.changed_headline'),
     textLines: [
       greeting,
       '',
       summary,
       '',
-      `If you did not do this, reset your password now: ${input.forgotPasswordUrl}`,
+      t('api.email.changed_text_reset', { url: input.forgotPasswordUrl }),
       HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
-      paragraph(`If you did not do this, reset your password now. ${HELP_LINE}`),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
+      paragraph(`${t('api.email.changed_html_reset')} ${HELP_LINE}`),
+      actionButton(input.forgotPasswordUrl, t('api.email.changed_button')),
     ],
   });
 
   return {
-    subject: `Your ${appName.replace('The', '').trim()} password was changed`,
+    subject: t('api.email.changed_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -353,33 +338,35 @@ export function renderEmailChangeRequestedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
-  const summary = `Someone signed in to your account asked to change its email address to ${input.newEmail}. The change happens once the link sent to that address is opened.`;
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const summary = t('api.email.change_summary', { email: input.newEmail });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Your email address is about to change',
+    headline: t('api.email.change_headline'),
     textLines: [
       greeting,
       '',
       summary,
       '',
-      'If you did this, you do not need to do anything here.',
-      `If you did not do this, reset your password now to stop the change: ${input.forgotPasswordUrl}`,
+      t('api.email.change_did_this'),
+      t('api.email.change_text_did_not', { url: input.forgotPasswordUrl }),
       HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(
-        `If you did this, you do not need to do anything here. If you did not, reset your password now to stop the change. ${HELP_LINE}`,
+        `${t('api.email.change_did_this')} ${t('api.email.change_html_did_not')} ${HELP_LINE}`,
       ),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
+      actionButton(input.forgotPasswordUrl, t('api.email.change_button')),
     ],
   });
 
   return {
-    subject: `A request to change your ${appName.replace('The', '').trim()} email address`,
+    subject: t('api.email.change_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -393,39 +380,41 @@ export function renderAccountExistsTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const intro = t('api.email.exists_intro', { app: appName });
+  const ignore = `${t('api.email.exists_ignore')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Someone tried to sign up with your email',
+    headline: t('api.email.exists_headline'),
     textLines: [
       greeting,
       '',
-      `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
+      intro,
       '',
-      `If this was you, log in instead: ${input.loginUrl}`,
-      `Forgot your password? Reset it here: ${input.forgotPasswordUrl}`,
+      t('api.email.exists_text_login', { url: input.loginUrl }),
+      t('api.email.exists_text_forgot', { url: input.forgotPasswordUrl }),
       '',
-      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
+      ignore,
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph(
-        `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
-      ),
-      actionButton(input.loginUrl, 'Log in'),
+      paragraph(intro),
+      actionButton(input.loginUrl, t('api.email.exists_button')),
       `<p style="${inlineStyle({
         margin: '0 0 16px 0',
         color: EMAIL_COLORS.textMuted,
         'font-size': '13px',
         'line-height': '1.5',
       })}">Forgot your password? ${themedLink(input.forgotPasswordUrl, 'Reset it here')}.</p>`,
-      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
+      paragraph(ignore),
     ],
   });
 
   return {
-    subject: `Someone tried to sign up for ${appName.replace('The', '').trim()} with your email`,
+    subject: t('api.email.exists_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -438,32 +427,34 @@ export function renderEmailInUseTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const intro = t('api.email.in_use_intro', { app: appName });
+  const ignore = `${t('api.email.in_use_ignore')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'This email is already associated with an account',
+    headline: t('api.email.in_use_headline'),
     textLines: [
       greeting,
       '',
-      `Someone tried to change a ${appName} account's email address to this one, but it's already associated with your account.`,
+      intro,
       '',
-      `If you forgot your password, you can reset it here: ${input.forgotPasswordUrl}`,
+      t('api.email.in_use_text_forgot', { url: input.forgotPasswordUrl }),
       '',
-      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
+      ignore,
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph(
-        `Someone tried to change a ${appName} account's email address to this one, but it's already associated with your account.`,
-      ),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
-      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
+      paragraph(intro),
+      actionButton(input.forgotPasswordUrl, t('api.email.in_use_button')),
+      paragraph(ignore),
     ],
   });
 
   return {
-    subject: `This email is already in use on ${appName.replace('The', '').trim()}`,
+    subject: t('api.email.in_use_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -481,22 +472,20 @@ export function renderPartnerInviteTemplate(input: {
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: `${inviter} invited you`,
+    headline: t('api.email.invite_headline', { inviter }),
     textLines: [
-      `You were invited by ${inviter} to be their accountability partner on ${appName}.`,
+      t('api.email.invite_text_intro', { inviter, app: appName }),
       '',
-      `Open this invite link to sign in or create an account and accept: ${input.inviteUrl}`,
+      t('api.email.invite_text_open', { url: input.inviteUrl }),
     ],
     htmlSections: [
-      paragraph(
-        `You were invited by ${inviter} to be their accountability partner on ${appName}. If you accept, you will be able to review their activity on their devices.`,
-      ),
-      actionButton(input.inviteUrl, 'Accept invitation'),
+      paragraph(t('api.email.invite_html_intro', { inviter, app: appName })),
+      actionButton(input.inviteUrl, t('api.email.invite_button')),
     ],
   });
 
   return {
-    subject: `${inSubject(inviter)} invited you on ${appName}`,
+    subject: t('api.email.invite_subject', { inviter: inSubject(inviter), app: appName }),
     text: footer.text,
     html: footer.html,
   };
@@ -510,23 +499,20 @@ export function renderPartnerAcceptedTemplate(input: {
 }) {
   const appName = normalizeAppName(input.appName);
   const partner = input.partnerName?.trim() || input.partnerEmail;
+  const summary = t('api.email.accepted_summary', { partner: inSubject(partner) });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Invitation accepted',
-    textLines: [
-      `${inSubject(partner)} accepted your accountability partner invitation.`,
-      '',
-      `Review your dashboard here: ${input.appUrl}`,
-    ],
-    htmlSections: [
-      paragraph(`${inSubject(partner)} accepted your accountability partner invitation.`),
-      actionButton(input.appUrl, 'Open dashboard'),
-    ],
+    headline: t('api.email.accepted_headline'),
+    textLines: [summary, '', t('api.email.accepted_text_dashboard', { url: input.appUrl })],
+    htmlSections: [paragraph(summary), actionButton(input.appUrl, t('api.email.accepted_button'))],
   });
 
   return {
-    subject: `${inSubject(partner)} accepted your ${appName.replace('The', '').trim()} invitation`,
+    subject: t('api.email.accepted_subject', {
+      partner: inSubject(partner),
+      app: appName.replace('The', '').trim(),
+    }),
     text: footer.text,
     html: footer.html,
   };
@@ -542,29 +528,38 @@ export function renderPartnerRemovedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const other = input.otherName?.trim() || input.otherEmail;
   const summary = input.forOwner
-    ? `${other} is no longer your accountability partner on ${appName}. They will no longer receive your alerts or reports.`
-    : `${other} removed you as their accountability partner on ${appName}. You will no longer receive their alerts or reports.`;
+    ? t('api.email.removed_owner_summary', { other, app: appName })
+    : t('api.email.removed_partner_summary', { other, app: appName });
   const followup = input.forOwner
-    ? `Reach out to ${other} if this was unexpected. ${HELP_LINE}`
-    : `Reach out to ${other} if you have questions.`;
+    ? `${t('api.email.removed_owner_followup', { other })} ${HELP_LINE}`
+    : t('api.email.removed_partner_followup', { other });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Partnership ended',
-    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.removed_headline'),
+    textLines: [
+      greeting,
+      '',
+      summary,
+      followup,
+      '',
+      t('api.email.removed_open_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.removed_button')),
     ],
   });
 
   return {
-    subject: `${inSubject(other)} and you are no longer accountability partners`,
+    subject: t('api.email.removed_subject', { other: inSubject(other) }),
     text: footer.text,
     html: footer.html,
   };
@@ -578,25 +573,34 @@ export function renderAccountDeletedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
-  const summary = `${owner} deleted their account on ${appName}. Monitoring has ended, so you will no longer receive their alerts or reports.`;
-  const followup = `Reach out to ${owner} if you have questions.`;
+  const summary = t('api.email.account_deleted_summary', { owner, app: appName });
+  const followup = t('api.email.account_deleted_followup', { owner });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Account deleted',
-    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.account_deleted_headline'),
+    textLines: [
+      greeting,
+      '',
+      summary,
+      followup,
+      '',
+      t('api.email.open_dashboard_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.open_dashboard_button')),
     ],
   });
 
   return {
-    subject: `${owner} deleted their account`,
+    subject: t('api.email.account_deleted_subject', { owner }),
     text: footer.text,
     html: footer.html,
   };
@@ -613,29 +617,43 @@ export function renderDeviceDeletedTemplate(input: {
   forPartner?: boolean;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const deviceLine = input.forPartner
-    ? `${owner ?? 'One of your monitored accounts'} deleted the device "${input.deviceName}" (${input.devicePlatform}) from ${appName}.`
-    : `Your device "${input.deviceName}" (${input.devicePlatform}) was deleted from ${appName}.`;
+    ? owner != null
+      ? t('api.email.deleted_partner_line', { ...device, owner })
+      : t('api.email.deleted_partner_unnamed_line', device)
+    : t('api.email.deleted_yours_line', device);
   const followup = input.forPartner
-    ? `Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
-    : `If this was unexpected, check your account activity. ${HELP_LINE}`;
+    ? owner != null
+      ? t('api.email.deleted_partner_followup', { owner })
+      : t('api.email.deleted_partner_unnamed_followup')
+    : `${t('api.email.deleted_yours_followup')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Device removed',
-    textLines: [greeting, '', deviceLine, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.deleted_headline'),
+    textLines: [
+      greeting,
+      '',
+      deviceLine,
+      followup,
+      '',
+      t('api.email.deleted_open_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(deviceLine),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.deleted_button')),
     ],
   });
 
   return {
-    subject: `Device deleted from ${appName}`,
+    subject: t('api.email.deleted_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
@@ -725,24 +743,34 @@ export function renderDeviceSignedBackInTemplate(input: {
   forPartner?: boolean;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const signedBackInLine = input.forPartner
-    ? `${owner ?? 'One of your monitored accounts'} signed the device "${input.deviceName}" (${input.devicePlatform}) back in to ${appName}.`
-    : `Your device "${input.deviceName}" (${input.devicePlatform}) signed back in to ${appName}.`;
+    ? owner != null
+      ? t('api.email.signed_back_partner_line', { ...device, owner })
+      : t('api.email.signed_back_partner_unnamed_line', device)
+    : t('api.email.signed_back_yours_line', device);
   const gapLine =
     input.awaySince == null
-      ? 'It was not being monitored while it was away.'
+      ? t('api.email.signed_back_gap_none')
       : input.signedOut
-        ? `It signed out on ${formatEmailTime(input.awaySince)}, and was not being monitored until now.`
-        : `Its last report to ${appName} was on ${formatEmailTime(input.awaySince)}, and it was not being monitored after that.`;
+        ? t('api.email.signed_back_gap_signed_out', { time: formatEmailTime(input.awaySince) })
+        : t('api.email.signed_back_gap_last_report', {
+            app: appName,
+            time: formatEmailTime(input.awaySince),
+          });
   const followup = input.forPartner
-    ? `The time in between shows as a gap in the activity. Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
-    : `The time in between shows as a gap in your activity. If this was not you, check your account activity. ${HELP_LINE}`;
+    ? owner != null
+      ? t('api.email.signed_back_partner_followup', { owner })
+      : t('api.email.signed_back_partner_unnamed_followup')
+    : `${t('api.email.signed_back_yours_followup')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Device signed back in',
+    headline: t('api.email.signed_back_headline'),
     textLines: [
       greeting,
       '',
@@ -750,29 +778,42 @@ export function renderDeviceSignedBackInTemplate(input: {
       gapLine,
       followup,
       '',
-      `Open your dashboard: ${input.appUrl}`,
+      t('api.email.signed_back_open_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(signedBackInLine),
       paragraph(gapLine),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.signed_back_button')),
     ],
   });
 
   return {
-    subject: `Device signed back in to ${appName}`,
+    subject: t('api.email.signed_back_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
 }
 
-const alertSeverityLabels: Record<TamperSeverity, string> = {
-  critical: 'High risk',
-  warning: 'Medium risk',
-  info: 'Low risk',
-};
+// The alert, locked password and DNS filter emails. Each place keeps its own keys.
+const ALERT_KEYS = {
+  critical: {
+    headline: 'api.email.alert_headline_critical',
+    subject: 'api.email.alert_subject_critical',
+    line: 'api.email.alert_line_critical',
+  },
+  warning: {
+    headline: 'api.email.alert_headline_warning',
+    subject: 'api.email.alert_subject_warning',
+    line: 'api.email.alert_line_warning',
+  },
+  info: {
+    headline: 'api.email.alert_headline_info',
+    subject: 'api.email.alert_subject_info',
+    line: 'api.email.alert_line_info',
+  },
+} as const;
 
 export function renderTamperAlertTemplate(input: {
   type: string;
@@ -788,35 +829,41 @@ export function renderTamperAlertTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const detailText = input.details?.trim();
-  const deviceLine = `Device: ${input.deviceName}`;
-  const alertLabel = `${alertSeverityLabels[input.severity]} alert`;
-  const note = alertNote(input.type);
+  const keys = ALERT_KEYS[input.severity];
+  const headline = t(keys.headline);
+  const line = t(keys.line, { owner });
+  const deviceLine = t('api.email.alert_device_line', { device: input.deviceName });
+  // API-038: nothing was found on a protected screen, so its alert must not say so.
+  const note = t(
+    input.type === 'protected_screen'
+      ? 'api.email.alert_note_screen'
+      : 'api.email.alert_note_check',
+  );
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: alertLabel,
+    headline,
     textLines: [
-      `${owner} has a new ${alertLabel.toLowerCase()}.`,
+      line,
       deviceLine,
       input.title,
       ...(detailText ? ['', detailText] : []),
       '',
       note,
       '',
-      `Review recent screenshots and logs: ${input.appUrl}`,
+      t('api.email.alert_text_review', { url: input.appUrl }),
     ],
     htmlSections: [
-      paragraph(`${owner} has a new ${alertLabel.toLowerCase()}.`),
+      paragraph(line),
       paragraph(deviceLine),
       paragraph(input.title),
       ...(detailText ? [paragraph(detailText)] : []),
       paragraph(note),
-      actionButton(input.appUrl, 'Review screenshots and logs'),
+      actionButton(input.appUrl, t('api.email.alert_button')),
     ],
   });
-
   return {
-    subject: `${alertLabel}: ${inSubject(owner)}: ${input.title}`,
+    subject: t(keys.subject, { owner: inSubject(owner), title: input.title }),
     text: footer.text,
     html: footer.html,
   };
@@ -831,21 +878,27 @@ export function renderLockedPasswordAccessedTemplate(input: {
 }) {
   const appName = normalizeAppName(input.appName);
   const owner = input.ownerName?.trim() || input.ownerEmail;
-  const line = `${owner} just accessed a locked password labeled "${input.label}". If this was not expected, you should ask them about it. Locked passwords are designed to stay hidden from the owner unless they really need them.`;
+  const line = t('api.email.locked_line', { owner, label: input.label });
+  const encouragement = t('api.email.locked_encouragement');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Locked password accessed',
-    textLines: [line, '', ENCOURAGEMENT_NOTE, '', `Review the account: ${input.appUrl}`],
+    headline: t('api.email.locked_headline'),
+    textLines: [
+      line,
+      '',
+      encouragement,
+      '',
+      t('api.email.locked_text_review', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(line),
-      paragraph(ENCOURAGEMENT_NOTE),
-      actionButton(input.appUrl, 'Review account'),
+      paragraph(encouragement),
+      actionButton(input.appUrl, t('api.email.locked_button')),
     ],
   });
-
   return {
-    subject: `${inSubject(owner)} accessed a locked password`,
+    subject: t('api.email.locked_subject', { owner: inSubject(owner) }),
     text: footer.text,
     html: footer.html,
   };
@@ -870,29 +923,40 @@ export function renderDnsFilterCheckChangedTemplate(input: {
   const { change } = input;
   const line =
     change.kind === 'cleared'
-      ? `${owner} turned off the DNS filter check for "${change.domain}". ${appName} no longer checks whether their DNS filter is active.`
+      ? t('api.email.dns_line_cleared', { owner, domain: change.domain, app: appName })
       : change.kind === 'changed'
-        ? `${owner} changed the DNS filter check domain from "${change.domain}" to "${change.newDomain}".`
-        : `${owner} turned off the DNS filter check on the device "${change.deviceName}". ${appName} no longer checks whether the DNS filter is active there.`;
-  const followup = 'If this was not expected, you should ask them about it.';
+        ? t('api.email.dns_line_changed', {
+            owner,
+            domain: change.domain,
+            new_domain: change.newDomain,
+          })
+        : t('api.email.dns_line_device_off', { owner, device: change.deviceName, app: appName });
+  const followup = t('api.email.dns_followup');
+  const encouragement = t('api.email.dns_encouragement');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'DNS filter check changed',
-    textLines: [line, followup, '', ENCOURAGEMENT_NOTE, '', `Review the account: ${input.appUrl}`],
+    headline: t('api.email.dns_headline'),
+    textLines: [
+      line,
+      followup,
+      '',
+      encouragement,
+      '',
+      t('api.email.dns_text_review', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(line),
       paragraph(followup),
-      paragraph(ENCOURAGEMENT_NOTE),
-      actionButton(input.appUrl, 'Review account'),
+      paragraph(encouragement),
+      actionButton(input.appUrl, t('api.email.dns_button')),
     ],
   });
-
   return {
     subject:
       change.kind === 'changed'
-        ? `${owner} changed the DNS filter check`
-        : `${owner} turned off the DNS filter check`,
+        ? t('api.email.dns_subject_changed', { owner })
+        : t('api.email.dns_subject_off', { owner }),
     text: footer.text,
     html: footer.html,
   };
@@ -984,6 +1048,23 @@ function missingLogsCallout(heading: string, entries: Array<{ name: string; deta
   </div>`;
 }
 
+const DIGEST_KEYS = {
+  weekly: {
+    summary: 'api.email.digest_weekly_summary',
+    intro: 'api.email.digest_weekly_intro',
+    headline: 'api.email.digest_weekly_headline',
+    subject: 'api.email.digest_weekly_subject',
+    missingHeading: 'api.email.digest_weekly_missing_heading',
+  },
+  daily: {
+    summary: 'api.email.digest_daily_summary',
+    intro: 'api.email.digest_daily_intro',
+    headline: 'api.email.digest_daily_headline',
+    subject: 'api.email.digest_daily_subject',
+    missingHeading: 'api.email.digest_daily_missing_heading',
+  },
+} as const;
+
 export function renderPartnerDigestTemplate(input: {
   cadence: DigestFrequency;
   partnerSummaries: Array<{
@@ -1003,48 +1084,41 @@ export function renderPartnerDigestTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const periodLabel = input.cadence === 'weekly' ? 'Weekly' : 'Daily';
+  const keys = DIGEST_KEYS[input.cadence === 'weekly' ? 'weekly' : 'daily'];
   const accountCount = input.partnerSummaries.length;
   const ownerLabel = (summary: (typeof input.partnerSummaries)[number]) =>
     summary.ownerName?.trim() || summary.ownerEmail;
   const summaryTarget =
     accountCount === 1
       ? ownerLabel(input.partnerSummaries[0]!)
-      : `${accountCount} monitored accounts`;
-  const missingLogHeading =
-    input.cadence === 'weekly'
-      ? 'Devices with at least one day without logs:'
-      : 'Devices without logs yesterday:';
+      : t('api.email.digest_accounts', { count: accountCount });
+  const missingLogHeading = t(keys.missingHeading);
   const missingLogLine = (log: { deviceName: string; days: string[] }) =>
     log.days.length > 0
-      ? `${log.deviceName}: no logs on ${log.days.join(', ')}`
-      : `${log.deviceName}: no logs yesterday`;
-
+      ? t('api.email.digest_missing_days', { device: log.deviceName, days: log.days.join(', ') })
+      : t('api.email.digest_missing_yesterday', { device: log.deviceName });
   const partnerSections = input.partnerSummaries.flatMap((summary) => {
     const owner = ownerLabel(summary);
     return [
       '',
       owner,
-      `Approximate screenshots available: ${summary.approxScreenshotCount}`,
-      `High risk alerts and screenshots: ${summary.tamperCounts.critical}`,
-      `Medium risk alerts and screenshots: ${summary.tamperCounts.warning}`,
+      t('api.email.digest_text_screenshots', { count: summary.approxScreenshotCount }),
+      t('api.email.digest_text_high', { count: summary.tamperCounts.critical }),
+      t('api.email.digest_text_medium', { count: summary.tamperCounts.warning }),
       ...(summary.missingLogs.length > 0
         ? [missingLogHeading, ...summary.missingLogs.map((log) => `- ${missingLogLine(log)}`)]
         : []),
-      `Read ${owner}'s report: ${summary.reportUrl}`,
+      t('api.email.digest_text_read', { owner, url: summary.reportUrl }),
     ];
   });
-
   // One person: a single call to action. Several: each section links its own report.
   const singleSummary = accountCount === 1 ? input.partnerSummaries[0] : undefined;
-
   const lines = [
-    `${periodLabel} accountability summary for ${summaryTarget}`,
+    t(keys.summary, { target: summaryTarget }),
     ...partnerSections,
     '',
-    DIGEST_NOTE,
+    t('api.email.digest_note'),
   ];
-
   const personBlock = (summary: (typeof input.partnerSummaries)[number], index: number) => {
     const owner = ownerLabel(summary);
     return `<div style="${inlineStyle({
@@ -1059,15 +1133,22 @@ export function renderPartnerDigestTemplate(input: {
         'font-weight': '600',
       })}">${escapeHtml(owner)}</p>
       ${personStats(summary)}
-      ${actionButton(summary.reportUrl, `Read ${owner}'s report`, { compact: true })}
+      ${actionButton(summary.reportUrl, t('api.email.digest_button_read', { owner }), { compact: true })}
     </div>`;
   };
-
   const personStats = (summary: (typeof input.partnerSummaries)[number]) =>
     statRow([
-      { value: summary.approxScreenshotCount, label: 'Screenshots' },
-      { value: summary.tamperCounts.critical, label: 'High risk', tone: 'danger' },
-      { value: summary.tamperCounts.warning, label: 'Medium risk', tone: 'warning' },
+      { value: summary.approxScreenshotCount, label: t('api.email.digest_stat_screenshots') },
+      {
+        value: summary.tamperCounts.critical,
+        label: t('api.email.digest_stat_high'),
+        tone: 'danger',
+      },
+      {
+        value: summary.tamperCounts.warning,
+        label: t('api.email.digest_stat_medium'),
+        tone: 'warning',
+      },
     ]) +
     (summary.missingLogs.length > 0
       ? missingLogsCallout(
@@ -1078,30 +1159,32 @@ export function renderPartnerDigestTemplate(input: {
           })),
         )
       : '');
-
   // One person's numbers sit directly under the intro. Several people each get a section.
   // Counts are never summed across people.
   const bodySections = singleSummary
     ? [personStats(singleSummary)]
     : [input.partnerSummaries.map(personBlock).join('')];
-
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: `${periodLabel} summary`,
+    headline: t(keys.headline),
     textLines: lines,
     htmlSections: [
-      paragraph(`${periodLabel} accountability summary for ${summaryTarget}.`),
+      paragraph(t(keys.intro, { target: summaryTarget })),
       ...bodySections,
-      paragraph(DIGEST_NOTE),
+      paragraph(t('api.email.digest_note')),
       ...(singleSummary
-        ? [actionButton(singleSummary.reportUrl, `Read ${ownerLabel(singleSummary)}'s report`)]
+        ? [
+            actionButton(
+              singleSummary.reportUrl,
+              t('api.email.digest_button_read', { owner: ownerLabel(singleSummary) }),
+            ),
+          ]
         : []),
     ],
   });
-
   return {
-    subject: `${periodLabel} summary for ${inSubject(summaryTarget)}`,
+    subject: t(keys.subject, { target: inSubject(summaryTarget) }),
     text: footer.text,
     html: footer.html,
   };
@@ -1121,24 +1204,26 @@ export function renderBugReportTemplate(input: {
   hasLogAttachment?: boolean;
 }) {
   const details: string[] = [];
-  if (input.reporter) details.push(`Reporter: ${input.reporter}`);
-  if (input.contactEmail) details.push(`Contact email: ${input.contactEmail}`);
-  if (input.platform) details.push(`Platform: ${input.platform}`);
-  if (input.appVersion) details.push(`App version: ${input.appVersion}`);
-  if (input.platformDetails) details.push(`Platform details: ${input.platformDetails}`);
-  if (input.page) details.push(`Page: ${input.page}`);
-  if (input.hasLogAttachment) details.push('Attached: recent-logs.txt');
-
+  if (input.reporter)
+    details.push(t('api.email.bug_report_reporter', { reporter: input.reporter }));
+  if (input.contactEmail)
+    details.push(t('api.email.bug_report_contact', { email: input.contactEmail }));
+  if (input.platform)
+    details.push(t('api.email.bug_report_platform', { platform: input.platform }));
+  if (input.appVersion)
+    details.push(t('api.email.bug_report_app_version', { version: input.appVersion }));
+  if (input.platformDetails)
+    details.push(t('api.email.bug_report_platform_details', { details: input.platformDetails }));
+  if (input.page) details.push(t('api.email.bug_report_page', { page: input.page }));
+  if (input.hasLogAttachment) details.push(t('api.email.bug_report_attached'));
   const text = [...details, '', input.message].join('\n');
-
   // SES rejects subjects with line breaks or other control characters, so the
   // summary collapses each run of them to one space and counts whole code points.
   const summary = Array.from(input.message.replace(/[\s\p{Cc}]+/gu, ' ').trim())
     .slice(0, 80)
     .join('');
-
   return {
-    subject: `Issue report: ${summary}`,
+    subject: t('api.email.bug_report_subject', { summary }),
     text,
     html: `<pre>${escapeHtml(text)}</pre>`,
   };
@@ -1149,18 +1234,18 @@ export function renderBugReportTemplate(input: {
 // text (API-042); otherwise the endpoint would relay arbitrary content.
 export function renderBugReportConfirmationTemplate(input: { appName: string; appUrl: string }) {
   const appName = normalizeAppName(input.appName);
-  const received = 'We received your issue report.';
-  const addMore = 'Reply to this email to add details or screenshots.';
+  const greeting = t('api.email.bug_confirm_greeting');
+  const received = t('api.email.bug_confirm_received');
+  const addMore = t('api.email.bug_confirm_add_more');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'We received your issue report',
-    textLines: ['Hi,', '', received, '', addMore],
-    htmlSections: [paragraph('Hi,'), paragraph(received), paragraph(addMore)],
+    headline: t('api.email.bug_confirm_headline'),
+    textLines: [greeting, '', received, '', addMore],
+    htmlSections: [paragraph(greeting), paragraph(received), paragraph(addMore)],
   });
-
   return {
-    subject: 'We received your issue report',
+    subject: t('api.email.bug_confirm_subject'),
     text: footer.text,
     html: footer.html,
   };
@@ -1173,22 +1258,23 @@ export function renderNewsletterConfirmationTemplate(input: {
   confirmUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const asked = `Someone, hopefully you, asked to get ${appName} project updates at this address.`;
-  const ignore = "If this wasn't you, ignore this email and you won't hear from us again.";
+  const asked = t('api.email.newsletter_asked', { app: appName });
+  const confirmLine = t('api.email.newsletter_confirm_line', { url: input.confirmUrl });
+  const ignore = t('api.email.newsletter_ignore');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Confirm your subscription',
-    textLines: [asked, '', `Confirm your subscription: ${input.confirmUrl}`, '', ignore],
+    headline: t('api.email.newsletter_headline'),
+    textLines: [asked, '', confirmLine, '', ignore],
     htmlSections: [
       paragraph(asked),
-      actionButton(input.confirmUrl, 'Confirm subscription'),
+      actionButton(input.confirmUrl, t('api.email.newsletter_confirm_button')),
       paragraph(ignore),
     ],
   });
 
   return {
-    subject: `Confirm your ${appName} newsletter subscription`,
+    subject: t('api.email.newsletter_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
