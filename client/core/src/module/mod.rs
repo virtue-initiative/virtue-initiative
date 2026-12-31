@@ -5,5 +5,6 @@ pub mod errors;
 pub mod heartbeat;
 pub mod lifecycle;
 pub mod screenshot;
+pub mod sign_out;
 pub mod status;
 pub mod upload;

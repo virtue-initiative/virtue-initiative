@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use crate::api::{
     ApiTransport, BugReportRequest, DeviceState, RegisteredDevice, UploadedBatchResponse,
 };
-use crate::error::CoreResult;
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, DeviceSettings, NotifyPayload};
 use crate::testing::clock::MockClock;
 
@@ -44,6 +44,11 @@ pub struct MockApiState {
     pub api_base_urls: Vec<(&'static str, Option<String>)>,
     pub bug_reports: Vec<BugReportCall>,
 
+    /// While true, no call reaches the server: each fails with
+    /// `cannot_reach_server` and is counted here instead of recorded above.
+    offline: bool,
+    pub unreachable_calls: usize,
+
     // --- canned responses (FIFO per method) ---
     pub resolve_server_responses: VecDeque<CoreResult<ChosenServer>>,
     pub logout_responses: VecDeque<CoreResult<()>>,
@@ -64,6 +69,14 @@ pub struct MockApiState {
 }
 
 impl MockApiState {
+    fn reach(&mut self) -> CoreResult<()> {
+        if self.offline {
+            self.unreachable_calls += 1;
+            return Err(CoreError::coded(ErrorCode::CannotReachServer, "offline"));
+        }
+        Ok(())
+    }
+
     fn note_response(&mut self) {
         if let Some((clock, offset_ms)) = &self.server_clock {
             self.pending_server_time_ms = Some(clock.now_ms() + offset_ms);
@@ -117,6 +130,8 @@ impl Default for MockApiState {
             resolve_server_calls: Vec::new(),
             api_base_urls: Vec::new(),
             bug_reports: Vec::new(),
+            offline: false,
+            unreachable_calls: 0,
 
             resolve_server_responses: VecDeque::new(),
             logout_responses: VecDeque::new(),
@@ -187,6 +202,11 @@ impl MockApiClient {
         self.state().server_clock = Some((clock, offset_ms));
     }
 
+    /// Takes the server out of reach, or brings it back.
+    pub fn set_offline(&self, offline: bool) {
+        self.state().offline = offline;
+    }
+
     /// From now on, calls report no server time, as when the server can't
     /// be reached.
     pub fn serve_no_time(&self) {
@@ -210,6 +230,7 @@ impl ApiTransport for MockApiClient {
         log_file: Option<&[u8]>,
     ) -> CoreResult<()> {
         let mut state = self.state();
+        state.reach()?;
         state.api_base_urls.push((
             "report_issue",
             credentials
@@ -230,6 +251,7 @@ impl ApiTransport for MockApiClient {
     /// Accepts any address as-is, with no web app, unless programmed.
     fn resolve_server(&self, address: &str) -> CoreResult<ChosenServer> {
         let mut state = self.state();
+        state.reach()?;
         state.resolve_server_calls.push(address.to_string());
         state
             .resolve_server_responses
@@ -244,6 +266,7 @@ impl ApiTransport for MockApiClient {
 
     fn logout(&self, api_base_url: Option<&str>, device_refresh_token: &str) -> CoreResult<()> {
         let mut state = self.state();
+        state.reach()?;
         state
             .api_base_urls
             .push(("logout", api_base_url.map(String::from)));
@@ -266,6 +289,7 @@ impl ApiTransport for MockApiClient {
         device_id: Option<&str>,
     ) -> CoreResult<RegisteredDevice> {
         let mut state = self.state();
+        state.reach()?;
         state
             .api_base_urls
             .push(("register_device", api_base_url.map(String::from)));
@@ -304,6 +328,7 @@ impl ApiTransport for MockApiClient {
         device_refresh_token: &str,
     ) -> CoreResult<DeviceState> {
         let mut state = self.state();
+        state.reach()?;
         state
             .api_base_urls
             .push(("get_device_settings", api_base_url.map(String::from)));
@@ -330,6 +355,7 @@ impl ApiTransport for MockApiClient {
         batch: &BatchUpload,
     ) -> CoreResult<UploadedBatchResponse> {
         let mut state = self.state();
+        state.reach()?;
         state
             .api_base_urls
             .push(("upload_batch", api_base_url.map(String::from)));
