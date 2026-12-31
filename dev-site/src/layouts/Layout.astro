@@ -1,0 +1,36 @@
+---
+import { REPO } from '../arch/links';
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>{title} - Virtue for developers</title>
+    <meta name="description" content={description} />
+  </head>
+  <body>
+    <header class="site-header">
+      <a href="/" class="wordmark">The Virtue Initiative <span class="eyebrow">Developers</span></a>
+      <nav aria-label="Site">
+        <a href="/arch">Architecture</a>
+        <a href={REPO}>GitHub</a>
+      </nav>
+    </header>
+    <slot />
+  </body>
+</html>

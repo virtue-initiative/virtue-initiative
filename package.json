@@ -6,7 +6,8 @@
     "api-donate",
     "shared-web",
     "web",
-    "landing"
+    "landing",
+    "dev-site"
   ],
   "overrides": {
     "esbuild": "0.27.3"

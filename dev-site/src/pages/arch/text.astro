@@ -1,0 +1,77 @@
+---
+import { findNode } from '../../arch/nav';
+import { IDEA_EDGES, MAP, PART_EDGES } from '../../arch/map';
+import { resolveLinks } from '../../arch/resolve';
+import { LEVELS } from '../../arch/types';
+import { WALKTHROUGHS } from '../../arch/walkthroughs';
+import TextNode from '../../components/TextNode.astro';
+import Layout from '../../layouts/Layout.astro';
+
+const resolved = resolveLinks();
+const name = (path: string) => findNode(path)!.name;
+const overview = [
+  { title: 'Between the big pieces', edges: IDEA_EDGES },
+  { title: 'Between the parts', edges: PART_EDGES },
+];
+---
+
+<Layout title="Architecture as text" description="The architecture map as headings and lists.">
+  <main class="prose">
+    <h1>How Virtue works, as text</h1>
+    <p><a href="/arch">See it as a picture.</a></p>
+    {
+      overview.map((group) => (
+        <section>
+          <h2>{group.title}</h2>
+          <ul>
+            {group.edges.map((edge) => (
+              <li>
+                {name(edge.from)} to {name(edge.to)}: {edge.label}.
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+    {MAP.map((node) => <TextNode node={node} depth={1} resolved={resolved} />)}
+    {
+      WALKTHROUGHS.map((walk) => (
+        <section>
+          <h2>Walkthrough: {walk.name}</h2>
+          <p>{walk.summary}</p>
+          <table class="steps">
+            <thead>
+              <tr>
+                <th scope="col">Step</th>
+                {LEVELS.map((l) => (
+                  <th scope="col">
+                    {l.level} {l.name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {walk.steps.map((step) => (
+                <tr>
+                  <th scope="row">{step.title}</th>
+                  {LEVELS.map((l) => {
+                    const view = step.views[l.level];
+                    return (
+                      <td data-level={`${l.level} ${l.name}`} class={view ? '' : 'none'}>
+                        {view && (
+                          <>
+                            <strong>{name(view.at)}.</strong> {view.text}
+                          </>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))
+    }
+  </main>
+</Layout>

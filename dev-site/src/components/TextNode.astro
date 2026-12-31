@@ -1,0 +1,91 @@
+---
+import { blob, symbolOf, type Resolved } from '../arch/links';
+import type { Node } from '../arch/types';
+
+interface Props {
+  node: Node;
+  depth: number;
+  resolved: Resolved;
+}
+
+const { node, depth, resolved } = Astro.props;
+const Heading = `h${depth + 1}` as 'h2';
+const { sha } = resolved;
+const names = new Map((node.children ?? []).map((c) => [c.id, c.name]));
+const end = (path: string) => names.get(path.split('/').pop()!);
+---
+
+<section class="text-node">
+  <Heading>{node.name}</Heading>
+  {node.body.map((p) => <p>{p}</p>)}
+  {
+    node.why && (
+      <p>
+        <strong>Why it is built this way.</strong> {node.why.text}{' '}
+        <a href={blob(sha, `docs/decisions/${node.why.decision}.md`)}>Decision record</a>.
+      </p>
+    )
+  }
+  {node.partial && <p>Only the pieces on the walkthrough are drawn so far.</p>}
+  <ul>
+    {
+      node.code?.map((ref) => (
+        <li>
+          Code:{' '}
+          <a href={blob(sha, ref.file, resolved.code[`${ref.file}|${ref.find}`])}>
+            <code>{ref.find ? `${symbolOf(ref.find)} in ${ref.file}` : ref.file}</code>
+          </a>
+        </li>
+      ))
+    }
+    {
+      node.specs?.map((id) => {
+        const spec = resolved.specs[id];
+        return (
+          <li>
+            Spec:{' '}
+            {spec ? (
+              <a href={blob(sha, spec.file, spec.line)}>
+                {id} {spec.title}
+              </a>
+            ) : (
+              id
+            )}
+          </li>
+        );
+      })
+    }
+    {
+      node.tests?.map((file) => (
+        <li>
+          Test:{' '}
+          <a href={blob(sha, file)}>
+            <code>{file}</code>
+          </a>
+        </li>
+      ))
+    }
+    {
+      node.docs?.map((doc) => (
+        <li>
+          Read more: <a href={blob(sha, doc.file)}>{doc.label}</a>
+        </li>
+      ))
+    }
+  </ul>
+  {
+    node.edges && (
+      <>
+        <p>How these connect:</p>
+        <ul>
+          {node.edges.map((edge) => (
+            <li>
+              {end(edge.from)} to {end(edge.to)}: {edge.label}.
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+  {node.children?.map((child) => <Astro.self node={child} depth={depth + 1} resolved={resolved} />)}
+</section>

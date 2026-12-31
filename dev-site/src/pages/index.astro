@@ -1,0 +1,153 @@
+---
+import { REPO } from '../arch/links';
+import { findNode } from '../arch/nav';
+import { IDEA_EDGES } from '../arch/map';
+import Layout from '../layouts/Layout.astro';
+import '../styles/home.css';
+
+const doc = (path: string) => `${REPO}/blob/staging/${path}`;
+const tree = (path: string) => `${REPO}/tree/staging/${path}`;
+const [install, send, deliver] = IDEA_EDGES;
+const node = (path: string) => findNode(path)!;
+
+const folders: [folder: string, what: string, language: string, specs: string[]][] = [
+  [
+    'web',
+    'The web app, where people manage partners and read logs.',
+    'TypeScript (Preact)',
+    ['web/SPEC.md'],
+  ],
+  ['landing', 'The website, downloads and help pages.', 'TypeScript (Astro)', ['landing/SPEC.md']],
+  ['api', 'The API, a Cloudflare Worker.', 'TypeScript', ['api/SPEC.md']],
+  ['api-donate', 'The donations Worker.', 'TypeScript', ['api-donate/SPEC.md']],
+  [
+    'client',
+    'The monitoring apps and their shared core.',
+    'Rust, Swift, C#, Kotlin',
+    ['client/SPEC.md', 'client/core/SPEC.md'],
+  ],
+  ['shared-web', 'UI components and API types for the web app and website.', 'TypeScript', []],
+  [
+    'batch-format',
+    'The encrypted batch format and its test vectors.',
+    'Spec and test data',
+    ['batch-format/SPEC.md'],
+  ],
+  ['docs', 'Docs that span components.', 'Markdown', []],
+];
+---
+
+<Layout title="Start here" description="Where to start if you want to work on Virtue.">
+  <main class="prose">
+    <p class="eyebrow">Draft</p>
+    <h1>Work on Virtue</h1>
+    <p>
+      Virtue is a free accountability tool. A person installs it on their own devices, and it takes
+      screenshots at random times. The people they choose can read them.
+    </p>
+
+    <h2>What we are careful about</h2>
+    <ul>
+      <li>Virtue reports and never blocks. You and your partners decide what to do.</li>
+      <li>It is for willing adults. It is not parental control software.</li>
+      <li>Screenshots are blurred and their text is blacked out on the device.</li>
+      <li>The servers never read content.</li>
+      <li>Ordinary tampering shows up to partners. Stopping an expert is not a goal.</li>
+      <li>It stays free to use and cheap to run.</li>
+    </ul>
+    <p>Read <a href={doc('docs/overview.md')}>the overview</a> for the goals and non-goals.</p>
+
+    <h2>See how it works</h2>
+    <a class="map-link" href="/arch">
+      <span class="map-title">Explore the architecture map</span>
+      <span class="mini">
+        <span class="mini-box outside person">{node('person').name}</span>
+        <span class="mini-arrow down">↓ {install.label}</span>
+        <span class="mini-box device">{node('device').name}</span>
+        <span class="mini-arrow first">{send.label} <b aria-hidden="true"></b></span>
+        <span class="mini-box server">{node('server').name}</span>
+        <span class="mini-arrow second">{deliver.label} <b aria-hidden="true"></b></span>
+        <span class="mini-box partner">{node('partner').name}</span>
+      </span>
+    </a>
+
+    <h2>Find your way around the repo</h2>
+    <table>
+      <thead>
+        <tr><th>Folder</th><th>What</th><th>Language</th><th>Spec</th></tr>
+      </thead>
+      <tbody>
+        {
+          folders.map(([folder, what, language, specs]) => (
+            <tr>
+              <th scope="row">
+                <a href={tree(folder)}>
+                  <code>{folder}/</code>
+                </a>
+              </th>
+              <td>{what}</td>
+              <td>{language}</td>
+              <td class={specs.length ? '' : 'none'}>
+                {specs.map((spec) => (
+                  <a class="spec" href={doc(spec)}>
+                    <code>{spec}</code>
+                  </a>
+                ))}
+              </td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+
+    <h2>Run it</h2>
+    <p>
+      You need <a href="https://bun.sh">Bun</a> and <a href="https://just.systems">just</a>. Run
+      these in your clone of the repo.
+    </p>
+    <pre><code>{`# The NSFW model the clients need.
+git lfs install && git lfs pull
+# Dependencies, config, local database and Caddy.
+./scripts/setup.sh
+git config --local core.hookspath scripts/hooks
+# API, web and landing, on the ports it prints.
+./scripts/launch.sh`}</code></pre>
+    <p>
+      Run <code>just seed</code>. Then log in to the web app as <code>dev@dev.com</code> with the password{
+        ' '
+      }
+      <code>devpassword</code>. The <a href={doc('docs/development.md')}>development guide</a>{' '}
+      has the details, and the <a href={doc('client/README.md')}>client README</a> covers the apps.
+    </p>
+
+    <h2>Make your first change</h2>
+    <ol>
+      <li>Pick an <a href={`${REPO}/issues`}>issue</a>.</li>
+      <li>Make a branch from <code>staging</code>.</li>
+      <li>Update the spec first.</li>
+      <li>Write a test that cites the spec ID.</li>
+      <li>Write the code.</li>
+      <li>Run <code>just check</code>.</li>
+      <li>Open a pull request into <code>staging</code>.</li>
+    </ol>
+    <p>
+      Read <a href={doc('TESTING.md')}>TESTING.md</a>,{' '}
+      <a href={doc('docs/checking-changes.md')}>how to check changes</a> and the{' '}
+      <a href={doc('.github/PULL_REQUEST_TEMPLATE.md')}>pull request template</a>.
+    </p>
+    <p>The <a href={doc('README.md')}>README</a> has a rule about AI.</p>
+    <blockquote>
+      AI is permitted for writing code, but in general not permitted for writing text. All issues or
+      pull requests should be human-written and site copy should also be human written, but the code
+      itself can be generated with AI (but it still will be human reviewed).
+    </blockquote>
+
+    <h2>Ask for help</h2>
+    <p>
+      Email <a href="mailto:develop@virtueinitiative.org">develop@virtueinitiative.org</a> or join the{
+        ' '
+      }
+      <a href="https://discord.gg/4kNsbRuzQD">Discord</a>.
+    </p>
+  </main>
+</Layout>

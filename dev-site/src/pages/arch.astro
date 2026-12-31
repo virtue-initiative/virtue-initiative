@@ -1,0 +1,17 @@
+---
+import { resolveLinks } from '../arch/resolve';
+import ArchMap from '../components/ArchMap';
+import Layout from '../layouts/Layout.astro';
+import '../styles/arch.css';
+
+const resolved = resolveLinks();
+---
+
+<Layout title="Architecture" description="A map of how Virtue works, from the idea to the code.">
+  <noscript>
+    <p class="noscript">
+      The map needs JavaScript. <a href="/arch/text">Read this as text</a> instead.
+    </p>
+  </noscript>
+  <ArchMap client:load resolved={resolved} />
+</Layout>
