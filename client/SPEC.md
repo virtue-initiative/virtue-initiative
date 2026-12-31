@@ -239,11 +239,11 @@ Each platform MUST supply the following to the core. A signal that cannot be rea
 
 ## CLIENT-019 Text recognition for redaction
 
-Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text. Recognition MUST free the memory it uses, so that a long-running daemon does not grow with each screenshot.
+Each platform MUST supply an OCR engine for CORE-004 that returns every detected word with its pixel bounding box (origin top-left) plus the recognized text. A picture that can't be read, including one that can't be decoded, MUST be reported as a failure, never as no text (CORE-004). Recognition MUST free the memory it uses, so that a long-running daemon does not grow with each screenshot.
 
 - Linux: Tesseract with English by default, using the language data bundled in the package and the system data otherwise, with automatic page layout. Words below confidence 50 MUST be dropped from the text but kept as boxes; a word with no confidence counts as 100. Lines with fewer than 3 characters MUST be dropped from the text. Paragraphs MUST be joined by a blank line and lines by a newline. HTML entities MUST be decoded.
 - macOS and iOS: Apple Vision. Windows: Windows OCR.
-- Android: ML Kit, called back from the core. Each record MUST be `text|left|top|right|bottom`; empty records, records without five fields and empty text MUST be skipped. Recognition MUST fail with an initialization error if no engine was registered.
+- Android: ML Kit, called back from the core. Each record MUST be `text|left|top|right|bottom`; the word may contain `|`. Only empty records MUST be skipped, and a record that does not end in four whole numbers MUST fail the read. Recognition MUST fail with an initialization error if no engine was registered.
 
 ## CLIENT-038 Third party notices
 
