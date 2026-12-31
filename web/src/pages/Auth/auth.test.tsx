@@ -339,6 +339,39 @@ describe('Auth — forgot password (WEB-032)', () => {
     ).toBeInTheDocument();
   });
 
+  it('says exactly this on the forgot and reset screens (WEB-032)', async () => {
+    const user = userEvent.setup();
+    const forgot = renderAuth('forgot-password');
+    expect(document.title).toBe('Reset Your Virtue Password - The Virtue Initiative');
+    expect(forgot.container.querySelector('.auth-flow-hint')?.textContent).toBe(
+      'Enter your email to receive a password reset link. A reset makes the logs uploaded before it unreadable to you. If you still know your password, log in and change it in Settings instead.',
+    );
+    await user.type(screen.getByPlaceholderText('you@example.com'), 'test@example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(
+      await screen.findByText('If that email exists, a reset link has been sent.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to log in' })).toBeInTheDocument();
+    forgot.unmount();
+
+    window.history.pushState({}, '', '/forgot-password?token=test-token');
+    const reset = renderAuth('forgot-password');
+    await screen.findByDisplayValue('test@example.com');
+    expect(reset.container.querySelector('.auth-flow-hint')?.textContent).toBe(
+      'Choose a new password to complete the reset for the account below.',
+    );
+    expect(
+      screen.getByText(
+        'Resetting your password will generate a new encryption keypair for this account. Previously uploaded batches will remain inaccessible, and you should sign back in on your Virtue clients so future uploads use the new keys. If you still know your password, log in and change it in Settings instead to keep your existing logs.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('New password')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Choose a new password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to log in' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
+  });
+
   it('shows a status message after submitting', async () => {
     const user = userEvent.setup();
     renderAuth('forgot-password');

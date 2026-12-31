@@ -69,7 +69,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       mode === 'signup'
         ? 'Sign Up for Virtue'
         : mode === 'forgot-password'
-          ? 'Reset Your Virtue Password'
+          ? t('web.reset.page_title')
           : 'Log In to Virtue';
     document.title = `${label} - The Virtue Initiative`;
   }, [mode]);
@@ -123,7 +123,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       })
       .catch((err: unknown) => {
         setResetTokenValid(false);
-        setError(describeError(err, 'Reset token is invalid'));
+        setError(describeError(err, t('web.reset.token_invalid')));
       })
       .finally(() => setLoading(false));
   }, [authMode, resetToken]);
@@ -194,13 +194,13 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate(toParam || '/', true);
       } else if (authMode === 'forgot') {
         await api.requestPasswordReset(email);
-        setStatus('If that email exists, a reset link has been sent.');
+        setStatus(t('web.forgot.status_sent'));
       } else {
         if (!resetToken) {
-          throw new Error('Reset token is missing');
+          throw new Error(t('web.reset.token_missing'));
         }
         if (!resetTokenValid) {
-          throw new Error('Reset token is invalid or expired');
+          throw new Error(t('web.reset.token_invalid_or_expired'));
         }
         if (password !== confirm) {
           throw new Error('Passwords do not match');
@@ -216,7 +216,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           window.sessionStorage.setItem(
             'virtue_global_link_message',
             JSON.stringify({
-              message: 'Password reset successfully.',
+              message: t('web.reset.success'),
               isError: false,
             }),
           );
@@ -267,23 +267,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           />
         )}
 
-        {authMode === 'forgot' && (
-          <p class="hint-text auth-flow-hint">
-            Enter your email to receive a password reset link. A reset makes the logs uploaded
-            before it unreadable to you. If you still know your password, log in and change it in
-            Settings instead.
-          </p>
-        )}
+        {authMode === 'forgot' && <p class="hint-text auth-flow-hint">{t('web.forgot.hint')}</p>}
         {authMode === 'reset' && (
           <>
-            <p class="hint-text auth-flow-hint">
-              Choose a new password to complete the reset for the account below.
-            </p>
+            <p class="hint-text auth-flow-hint">{t('web.reset.hint')}</p>
             <Alert variant="warning" class="auth-flow-hint">
-              Resetting your password will generate a new encryption keypair for this account.
-              Previously uploaded batches will remain inaccessible, and you should sign back in on
-              your Virtue clients so future uploads use the new keys. If you still know your
-              password, log in and change it in Settings instead to keep your existing logs.
+              {t('web.reset.warning')}
             </Alert>
           </>
         )}
@@ -327,7 +316,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             <PasswordField
               label={
                 authMode === 'reset'
-                  ? 'New password'
+                  ? t('web.reset.password_label')
                   : authMode === 'finish-signup'
                     ? 'Choose a password'
                     : t('web.login.password_label')
@@ -340,7 +329,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                 authMode === 'login'
                   ? t('web.login.password_placeholder')
                   : authMode === 'reset'
-                    ? 'Choose a new password'
+                    ? t('web.reset.password_placeholder')
                     : 'Choose a password'
               }
               autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
@@ -455,8 +444,8 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                   : authMode === 'finish-signup'
                     ? 'Create account'
                     : authMode === 'forgot'
-                      ? 'Send reset link'
-                      : 'Reset password'}
+                      ? t('web.forgot.submit')
+                      : t('web.reset.submit')}
           </Button>
         </form>
 
@@ -468,7 +457,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           )}
           {(authMode === 'forgot' || authMode === 'reset') && (
             <a class="auth-link" href={loginUrl}>
-              Back to log in
+              {t('web.auth.back_to_login')}
             </a>
           )}
         </div>
