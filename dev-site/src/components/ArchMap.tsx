@@ -288,6 +288,11 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
                       type="button"
                       onClick={() => {
                         setMenu(null);
+                        // These comments are on the pages about data.
+                        if (t.at.startsWith('data/')) {
+                          location.href = `/arch/${t.at.replace(/\/all$/, '')}`;
+                          return;
+                        }
                         show(
                           leaveWalk(
                             t.at.startsWith('via/')

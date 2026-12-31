@@ -1,0 +1,155 @@
+---
+import { DATA, PLACES, type Datum, type Place } from '../../../arch/all-data';
+import { BOUNDARIES } from '../../../arch/boundaries';
+import { FLOWS } from '../../../arch/flows';
+import FlowComments from '../../../components/FlowComments';
+import Layout from '../../../layouts/Layout.astro';
+import '../../../styles/arch.css';
+import '../../../styles/flow.css';
+
+const places = [0, 1, 2, 3] as Place[];
+const count = DATA.reduce((n, group) => n + group.rows.length, 0);
+
+/** One arrow for each pair of places, with a head at each end it moves towards. */
+function arrows(row: Datum) {
+  const pairs = new Map<string, { low: Place; high: Place; right: boolean; left: boolean }>();
+  for (const [from, to] of row.moves) {
+    const [low, high] = from < to ? [from, to] : [to, from];
+    const pair = pairs.get(`${low}${high}`) ?? { low, high, right: false, left: false };
+    pair[from < to ? 'right' : 'left'] = true;
+    pairs.set(`${low}${high}`, pair);
+  }
+  return [...pairs.values()].map((pair) => ({
+    ...pair,
+    // Something sits in between, so go underneath it.
+    under: places.some((p) => p > pair.low && p < pair.high && row.cells[p]),
+  }));
+}
+
+const callOf = ([boundary, id]: [string, string]) => {
+  const found = BOUNDARIES.find((b) => b.id === boundary)!;
+  const call = found.groups.flatMap((g) => g.calls).find((c) => c.id === id)!;
+  return { name: call.name, href: `/arch?at=${found.from}&via=${boundary}&call=${id}` };
+};
+---
+
+<Layout title="All the data" description="Every kind of data Virtue handles, and where it goes.">
+  <main class="flow all">
+    <p class="switch">
+      <strong>All the data</strong>
+      <a href="/arch">See the map of the code</a>
+    </p>
+    <h1>Where all the data goes</h1>
+    <p class="intro">
+      Virtue handles {count} kinds of data. Each row is one of them, and each column is a place it can
+      be. The arrows show which way it moves. Choose a row to see more.
+    </p>
+
+    <fieldset class="detail">
+      <legend>Point out</legend>
+      <label><input type="radio" name="point" value="all" checked /> Everything</label>
+      <label>
+        <input type="radio" name="point" value="open" />
+        <span class="key open"></span> What Virtue can read
+      </label>
+      <label>
+        <input type="radio" name="point" value="locked" />
+        <span class="key locked"></span> What Virtue holds but cannot read
+      </label>
+    </fieldset>
+
+    <div class="table">
+      <div class="head" aria-hidden="true">
+        <span></span>
+        {PLACES.map((name, i) => <span style={`--col:${i * 2 + 2}`}>{name}</span>)}
+      </div>
+      {
+        DATA.map((group) => (
+          <section>
+            <h2>{group.name}</h2>
+            {group.rows.map((row) => (
+              <details id={row.id} class={`row virtue-${row.cells[1]?.state ?? 'none'}`}>
+                <summary>
+                  <span class="name">{row.name}</span>
+                  {places.map((p) => {
+                    const cell = row.cells[p];
+                    return (
+                      cell && (
+                        <span
+                          class:list={['cell', p === 1 && 'virtue', cell.state]}
+                          style={`--col:${p * 2 + 2}`}
+                        >
+                          <span class="where">{PLACES[p]}: </span>
+                          {cell.state === 'locked' && <strong>Locked. </strong>}
+                          {cell.text}
+                        </span>
+                      )
+                    );
+                  })}
+                  {arrows(row).map((a) => (
+                    <span
+                      class:list={[
+                        'arrow',
+                        a.under && 'under',
+                        a.right && 'right',
+                        a.left && 'left',
+                      ]}
+                      style={
+                        a.under
+                          ? `--from:${a.low * 2 + 2};--to:${a.high * 2 + 3}`
+                          : `--from:${a.low * 2 + 3};--to:${a.high * 2 + 2}`
+                      }
+                    >
+                      <span class="route">
+                        Moves
+                        {a.right && ` from ${PLACES[a.low]} to ${PLACES[a.high]}`}
+                        {a.right && a.left && ' and'}
+                        {a.left && ` from ${PLACES[a.high]} to ${PLACES[a.low]}`}.
+                      </span>
+                    </span>
+                  ))}
+                </summary>
+                <div class="more">
+                  <p>{row.what}</p>
+                  <p>
+                    <strong>How long:</strong> {row.until}
+                  </p>
+                  {row.tables && (
+                    <p>
+                      <strong>Database tables:</strong>{' '}
+                      {row.tables.map((t, i) => (
+                        <>
+                          {i > 0 && ', '}
+                          <code>{t.split('.')[1]}</code>
+                        </>
+                      ))}
+                    </p>
+                  )}
+                  {row.calls && (
+                    <p>
+                      <strong>Carried by:</strong>{' '}
+                      {row.calls.map(callOf).map((call, i) => (
+                        <>
+                          {i > 0 && ', '}
+                          <a href={call.href}>{call.name}</a>
+                        </>
+                      ))}
+                    </p>
+                  )}
+                  {row.flow && (
+                    <p>
+                      <a href={`/arch/data/${row.flow}`}>
+                        Step by step: {FLOWS.find((f) => f.id === row.flow)!.question}
+                      </a>
+                    </p>
+                  )}
+                </div>
+              </details>
+            ))}
+          </section>
+        ))
+      }
+    </div>
+    <FlowComments client:visible id="all" name="All the data" />
+  </main>
+</Layout>

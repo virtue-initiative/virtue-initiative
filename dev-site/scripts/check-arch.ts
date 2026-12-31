@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDEA_EDGES, MAP, PART_EDGES } from '../src/arch/map.ts';
 import { allCalls, BOUNDARIES, boundaryFor, LEFT_OUT } from '../src/arch/boundaries.ts';
+import { DATA } from '../src/arch/all-data.ts';
+import { FLOWS } from '../src/arch/flows.ts';
 import { WALKTHROUGHS } from '../src/arch/walkthroughs.ts';
 import { extract } from '../src/arch/extract.ts';
 import type { Edge, Node } from '../src/arch/types.ts';
@@ -127,6 +129,65 @@ for (const { from, to } of PART_EDGES) {
   if (!boundaryFor(from, to)) problems.push(`no boundary for the arrow from ${from} to ${to}`);
 }
 
+for (const flow of FLOWS) {
+  for (const stop of flow.stops) {
+    const where = `flow ${flow.id}, "${stop.now}"`;
+    if (depths.get(stop.code) !== 4) problems.push(`${where}: ${stop.code} is not a function`);
+    if (!stop.over) continue;
+    const boundary = BOUNDARIES.find((b) => b.id === stop.over!.boundary);
+    if (!boundary || !allCalls(boundary).some((c) => c.id === stop.over!.call)) {
+      problems.push(`${where}: no call ${stop.over.boundary}/${stop.over.call}`);
+    }
+    const image = stop.look && 'image' in stop.look && stop.look.image;
+    if (image) checkFile(where, `dev-site/public${image}`);
+  }
+}
+
+/** The tables that a Worker's migrations leave behind, as `api.users`. */
+function tablesOf(worker: string): string[] {
+  const dir = join(ROOT, worker, 'src/schema/migrations');
+  const tables = new Set<string>();
+  for (const file of readdirSync(dir).sort()) {
+    const sql = readFileSync(join(dir, file), 'utf8').replace(/--.*$/gm, '');
+    for (const m of sql.matchAll(
+      /\b(?:CREATE TABLE (?:IF NOT EXISTS )?(\w+)|DROP TABLE (?:IF EXISTS )?(\w+)|ALTER TABLE (\w+)\s+RENAME TO (\w+))/g,
+    )) {
+      if (m[1]) tables.add(m[1]);
+      if (m[2]) tables.delete(m[2]);
+      if (m[4]) {
+        tables.delete(m[3]);
+        tables.add(m[4]);
+      }
+    }
+  }
+  return [...tables].map((t) => `${worker}.${t}`);
+}
+const tables = new Set([...tablesOf('api'), ...tablesOf('api-donate')]);
+const shown = new Set<string>();
+const rows = DATA.flatMap((group) => group.rows);
+for (const row of rows) {
+  const where = `data ${row.id}`;
+  for (const table of row.tables ?? []) {
+    shown.add(table);
+    if (!tables.has(table)) problems.push(`${where}: no table ${table}`);
+  }
+  for (const [boundary, id] of row.calls ?? []) {
+    const found = BOUNDARIES.find((b) => b.id === boundary);
+    if (!found || !allCalls(found).some((c) => c.id === id)) {
+      problems.push(`${where}: no call ${boundary}/${id}`);
+    }
+  }
+  if (row.flow && !FLOWS.some((f) => f.id === row.flow)) {
+    problems.push(`${where}: no story ${row.flow}`);
+  }
+  for (const place of row.moves.flat()) {
+    if (!row.cells[place]) problems.push(`${where}: an arrow leads to an empty place`);
+  }
+}
+for (const table of tables) {
+  if (!shown.has(table)) problems.push(`${table} is in no row of src/arch/all-data.ts`);
+}
+
 /** The routes a Worker declares, as `METHOD /path`. */
 function routesOf(worker: string): string[] {
   const index = readFileSync(join(ROOT, worker, 'src/index.ts'), 'utf8');
@@ -177,5 +238,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `The architecture map is up to date: ${depths.size} nodes, ${edges.length} arrows, ${routes.length} routes.`,
+  `The architecture map is up to date: ${depths.size} nodes, ${edges.length} arrows, ${routes.length} routes, ${rows.length} kinds of data in ${tables.size} tables.`,
 );

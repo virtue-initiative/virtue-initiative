@@ -1,5 +1,6 @@
 // Pure logic for the architecture map: paths, levels, URLs, walkthroughs and moving between boxes.
 import { allCalls, boundaryBetween, crossingsAt, findBoundary, type Crossing } from './boundaries';
+import { FLOWS } from './flows';
 import { IDEA_EDGES, MAP, PART_EDGES } from './map';
 import type { Depth, Edge, Level, Node, Step, View, Walkthrough } from './types';
 import { WALKTHROUGHS } from './walkthroughs';
@@ -41,8 +42,11 @@ export function findNode(path: string): Node | undefined {
 }
 
 /** The name of a place that a comment is about: a box, or a boundary as `via/ID`. */
-export const placeName = (at: string): string | undefined =>
-  at.startsWith('via/') ? findBoundary(at.slice(4))?.name : findNode(at)?.name;
+export function placeName(at: string): string | undefined {
+  if (at === 'data/all') return 'All the data';
+  if (at.startsWith('data/')) return FLOWS.find((f) => f.id === at.slice(5))?.name;
+  return at.startsWith('via/') ? findBoundary(at.slice(4))?.name : findNode(at)?.name;
+}
 
 export function childPaths(path: string): string[] {
   const nodes = path ? (findNode(path)?.children ?? []) : MAP;

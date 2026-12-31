@@ -1,0 +1,627 @@
+/* Follow the data: each lane is a place, each card is what the data is now, and each arrow is
+   what happens to it. On a phone the lanes fold into one column. */
+.flow {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-4) var(--space-8);
+
+  h1 {
+    max-width: 44rem;
+    margin: var(--space-5) 0 var(--space-3);
+    font-size: var(--text-3xl);
+  }
+
+  > h2 {
+    margin: var(--space-7) 0 var(--space-3);
+  }
+
+  .intro {
+    max-width: 44rem;
+    font-family: var(--font-serif);
+    font-size: var(--text-lg);
+  }
+}
+
+.switch,
+.flows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+}
+
+.flows {
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+
+  a {
+    display: flex;
+    align-items: center;
+    min-height: var(--button-height);
+    padding: 0 var(--button-padding-x);
+    background: var(--surface);
+    border: 1px solid var(--forest);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: var(--text-sm);
+    text-decoration: none;
+  }
+
+  a[aria-current] {
+    background: var(--forest);
+    color: var(--paper-3);
+  }
+}
+
+.detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) 0;
+  border: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+
+  legend {
+    float: left;
+    margin-right: var(--space-3);
+    font-weight: 500;
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--button-height);
+    cursor: pointer;
+  }
+}
+
+.flow:has([value='story']:checked) .look,
+.flow:not(:has([value='code']:checked)) :is(.code, .over) {
+  display: none;
+}
+
+.lanes ol {
+  list-style: none;
+  padding: 0;
+}
+
+.lane-names {
+  display: none;
+}
+
+.stop {
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--moss);
+  border-top: 5px solid var(--lane);
+  border-radius: var(--radius-md);
+
+  &.lane-0 {
+    --lane: var(--forest);
+  }
+
+  &.lane-1 {
+    --lane: var(--text-muted);
+  }
+
+  &.lane-2 {
+    --lane: var(--ochre);
+  }
+
+  h2 {
+    margin: var(--space-1) 0 var(--space-3);
+    font-size: var(--text-xl);
+  }
+
+  .place {
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  p + p,
+  .look + p {
+    margin-top: var(--space-2);
+  }
+
+  .look {
+    display: block;
+    width: 100%;
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  img.look {
+    height: auto;
+  }
+
+  img.look[width='240'] {
+    width: min(240px, 100%);
+  }
+
+  pre.look {
+    padding: var(--space-3);
+    overflow-x: auto;
+    background: var(--bg);
+    font-size: 0.75rem;
+    line-height: 1.6;
+
+    code {
+      font-size: 1em;
+      overflow-wrap: normal;
+    }
+  }
+
+  .reads {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-sm);
+  }
+
+  .code {
+    font-size: var(--text-sm);
+  }
+}
+
+.flow:has([value='story']:checked) .stop h2 {
+  margin-bottom: var(--space-2);
+}
+
+.move {
+  position: relative;
+  padding: var(--space-3) 0 var(--space-5) var(--space-5);
+  margin-left: var(--space-5);
+  border-left: 2px solid var(--forest);
+  font-size: var(--text-sm);
+
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: -7px;
+    border: 6px solid transparent;
+    border-top: 9px solid var(--forest);
+    border-bottom: 0;
+  }
+
+  .action {
+    display: block;
+    font-weight: 600;
+  }
+
+  .travel {
+    display: block;
+    color: var(--text-muted);
+  }
+
+  .over {
+    font-family: var(--font-mono);
+  }
+}
+
+.left {
+  display: grid;
+  gap: var(--space-4);
+
+  div {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--moss);
+  }
+
+  dt {
+    margin-bottom: var(--space-1);
+    font-family: var(--font-serif);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+
+  .until {
+    margin-top: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+}
+
+.next {
+  margin-top: var(--space-6);
+  font-size: var(--text-lg);
+}
+
+.note {
+  margin: var(--space-3) 0 var(--space-6);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.flow .comments {
+  max-width: 44rem;
+}
+
+@media (min-width: 900px) {
+  .lanes {
+    position: relative;
+    background: linear-gradient(
+      to right,
+      var(--bg-subtle) 33.333%,
+      transparent 33.333% 66.667%,
+      var(--bg-subtle) 66.667%
+    );
+    padding-bottom: var(--space-4);
+  }
+
+  .lane-names {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg);
+    border-bottom: 2px solid var(--forest);
+
+    span {
+      padding: var(--space-2);
+      font-family: var(--font-serif);
+      font-size: var(--text-lg);
+      font-weight: 600;
+      text-align: center;
+    }
+  }
+
+  .lanes li {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .stop {
+    grid-column: var(--col);
+    margin: 0 var(--space-3);
+  }
+
+  .stop .lane-name {
+    display: none;
+  }
+
+  /* The arrow starts and ends in the middle of a lane. */
+  .move {
+    grid-column: var(--col) / span var(--span);
+    min-height: 4.5rem;
+    margin: 0;
+    padding: var(--space-3) 0 var(--space-5);
+    border: 0;
+    text-align: center;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 calc(50% - 1px);
+      border-left: 2px solid var(--forest);
+    }
+
+    &::after {
+      left: calc(50% - 6px);
+    }
+
+    p {
+      position: relative;
+      display: inline-block;
+      max-width: 85%;
+      padding: var(--space-1) var(--space-3);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .travel {
+      display: none;
+    }
+
+    .over {
+      display: block;
+    }
+  }
+
+  .flow:not(:has([value='code']:checked)) .move .over {
+    display: none;
+  }
+
+  .move.across {
+    --half: calc(50% / var(--span));
+
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    min-height: 7rem;
+    padding: 0;
+
+    &::before {
+      inset: 0 var(--half) calc(50% - 1px) var(--half);
+      border: 0;
+      border-left: 2px solid var(--forest);
+      border-bottom: 2px solid var(--forest);
+    }
+
+    &::after {
+      right: calc(var(--half) - 6px);
+      left: auto;
+    }
+
+    /* The second leg, down into the next card. */
+    .leg {
+      position: absolute;
+      top: 50%;
+      right: calc(var(--half) - 1px);
+      bottom: 4px;
+      border-left: 2px solid var(--forest);
+    }
+  }
+
+  .move.across.back {
+    &::before {
+      border-left: 0;
+      border-right: 2px solid var(--forest);
+    }
+
+    &::after {
+      right: auto;
+      left: calc(var(--half) - 6px);
+    }
+
+    .leg {
+      right: auto;
+      left: calc(var(--half) - 1px);
+    }
+  }
+
+  .left {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* Without this, a line of code would widen the whole page on a phone. */
+.lanes li,
+.stop {
+  min-width: 0;
+}
+
+.stop pre.look {
+  font-family: var(--font-mono);
+}
+
+/* All the data: a row for each kind, a column for each place. */
+.key {
+  width: 1.4rem;
+  height: 0.9rem;
+}
+
+.key,
+.cell {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.key.open,
+.cell.virtue.open {
+  background: color-mix(in srgb, var(--ochre) 24%, var(--surface));
+  border-color: var(--ochre);
+}
+
+.key.locked,
+.cell.locked {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--paper-3);
+}
+
+.all {
+  max-width: 84rem;
+
+  .head {
+    display: none;
+  }
+
+  section h2 {
+    margin: var(--space-6) 0 var(--space-2);
+    font-size: var(--text-xl);
+  }
+
+  .row {
+    border-top: 1px solid var(--border);
+  }
+
+  summary {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &:hover {
+      background: var(--bg-subtle);
+    }
+  }
+
+  .name {
+    font-family: var(--font-serif);
+    font-weight: 600;
+
+    &::after {
+      content: ' +';
+      color: var(--link);
+      font-family: var(--font-mono);
+    }
+  }
+
+  .row[open] .name::after {
+    content: ' −';
+  }
+
+  .cell {
+    padding: var(--space-2);
+    font-size: var(--text-sm);
+    line-height: 1.35;
+  }
+
+  .where {
+    font-weight: 500;
+  }
+
+  .more {
+    max-width: 48rem;
+    padding: 0 var(--space-2) var(--space-4);
+
+    p {
+      margin-bottom: var(--space-2);
+    }
+  }
+}
+
+.all:has([value='open']:checked) .row:not(.virtue-open) summary,
+.all:has([value='locked']:checked) .row:not(.virtue-locked) summary {
+  opacity: 0.25;
+}
+
+@media (min-width: 900px) {
+  .all {
+    .head,
+    summary {
+      display: grid;
+      grid-template-columns: 11rem 1fr 2.75rem 1fr 2.75rem 1fr 2.75rem 1fr;
+      gap: 0;
+    }
+
+    .head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: var(--space-2);
+      background: var(--bg);
+      border-bottom: 2px solid var(--forest);
+
+      span + span {
+        grid-column: var(--col);
+        font-family: var(--font-serif);
+        font-size: var(--text-lg);
+        font-weight: 600;
+        text-align: center;
+      }
+    }
+
+    summary {
+      align-items: center;
+      padding-block: var(--space-2);
+    }
+
+    .name {
+      grid-column: 1;
+      padding-right: var(--space-3);
+    }
+
+    .cell {
+      grid-column: var(--col);
+      grid-row: 1;
+      align-self: stretch;
+      display: block;
+      text-align: center;
+    }
+
+    .where {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .arrow {
+      position: relative;
+      grid-column: var(--from) / var(--to);
+      grid-row: 1;
+      height: 2px;
+      margin: 0 5px;
+      background: var(--forest);
+
+      &.right::after,
+      &.left::before {
+        content: '';
+        position: absolute;
+        top: -5px;
+        border: 6px solid transparent;
+      }
+
+      &.right::after {
+        right: -2px;
+        border-left: 9px solid var(--forest);
+        border-right: 0;
+      }
+
+      &.left::before {
+        left: -2px;
+        border-right: 9px solid var(--forest);
+        border-left: 0;
+      }
+    }
+
+    /* From the bottom of one cell to the bottom of another, below the one between them. */
+    .arrow.under {
+      grid-row: 2;
+      height: 1rem;
+      margin: 0 calc((100% - 5.5rem) / 6);
+      background: none;
+      border: 2px solid var(--forest);
+      border-top: 0;
+
+      &.right::after,
+      &.left::before {
+        top: 0;
+        border: 6px solid transparent;
+        border-top: 0;
+        border-bottom: 9px solid var(--forest);
+      }
+
+      &.right::after {
+        right: -7px;
+      }
+
+      &.left::before {
+        left: -7px;
+      }
+    }
+
+    .more {
+      margin-left: 11rem;
+    }
+  }
+}
+
+.all .cell {
+  align-content: center;
+}
+
+.all .comments {
+  margin-top: var(--space-7);
+}
+
+/* The arrows are drawn on a wide screen and written out on a narrow one. */
+.route {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 900px) {
+  .route {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

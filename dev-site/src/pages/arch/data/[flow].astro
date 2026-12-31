@@ -1,0 +1,137 @@
+---
+import { FLOWS, LANES, type Flow } from '../../../arch/flows';
+import FlowComments from '../../../components/FlowComments';
+import Layout from '../../../layouts/Layout.astro';
+import '../../../styles/arch.css';
+import '../../../styles/flow.css';
+
+const hrefOf = (flow: Flow) => `/arch/data/${flow.id}`;
+
+export const getStaticPaths = () =>
+  FLOWS.map((flow) => ({ params: { flow: flow.id }, props: { flow } }));
+
+const { flow } = Astro.props as { flow: Flow };
+const next = FLOWS[FLOWS.indexOf(flow) + 1];
+---
+
+<Layout title={`${flow.name}, step by step`} description={flow.question}>
+  <main class="flow">
+    <p class="switch">
+      <a href="/arch/data">All the data</a>
+      <a href="/arch">See the map of the code</a>
+    </p>
+    <nav aria-label="What to follow" class="flows">
+      {
+        FLOWS.map((f) => (
+          <a href={hrefOf(f)} aria-current={f === flow ? 'page' : undefined}>
+            {f.name}
+          </a>
+        ))
+      }
+    </nav>
+    <h1>{flow.question}</h1>
+    <p class="intro">{flow.intro}</p>
+
+    <fieldset class="detail">
+      <legend>Show</legend>
+      <label><input type="radio" name="detail" value="story" /> The story</label>
+      <label><input type="radio" name="detail" value="data" checked /> The data</label>
+      <label><input type="radio" name="detail" value="code" /> The code</label>
+    </fieldset>
+
+    <div class="lanes">
+      <div class="lane-names" aria-hidden="true">
+        {LANES.map((name) => <span>{name}</span>)}
+      </div>
+      <ol>
+        {
+          flow.stops.map((stop, i) => {
+            const from = i ? flow.stops[i - 1].lane : stop.lane;
+            const moved = from !== stop.lane;
+            const low = Math.min(from, stop.lane);
+            const span = Math.abs(from - stop.lane) + 1;
+            return (
+              <li>
+                <div
+                  class:list={['move', moved && 'across', stop.lane < from && 'back']}
+                  style={`--col:${low + 1};--span:${span}`}
+                >
+                  {moved && <span class="leg" />}
+                  <p>
+                    <span class="action">{stop.action}</span>
+                    {moved && (
+                      <span class="travel">
+                        {LANES[from]} → {LANES[stop.lane]}
+                      </span>
+                    )}
+                    {stop.over && (
+                      <a
+                        class="over"
+                        href={`/arch?at=${stop.code}&via=${stop.over.boundary}&call=${stop.over.call}`}
+                      >
+                        {stop.over.name}
+                      </a>
+                    )}
+                  </p>
+                </div>
+                <article class={`stop lane-${stop.lane}`} style={`--col:${stop.lane + 1}`}>
+                  <p class="place">
+                    <span class="lane-name">{LANES[stop.lane]} · </span>
+                    {stop.place}
+                  </p>
+                  <h2>{stop.now}</h2>
+                  {stop.look && 'image' in stop.look && (
+                    <img
+                      class="look"
+                      src={stop.look.image}
+                      alt={stop.look.alt}
+                      width={stop.look.width}
+                      height={stop.look.height}
+                    />
+                  )}
+                  {stop.look && 'text' in stop.look && (
+                    <pre
+                      class="look"
+                      tabindex="0"
+                      aria-label={stop.now}
+                      set:text={stop.look.text.join('\n')}
+                    />
+                  )}
+                  <p>{stop.text}</p>
+                  <p class:list={['reads', stop.locked && 'locked']}>
+                    <strong>{stop.locked ? 'Locked. ' : ''}Who can read it:</strong> {stop.reads}.
+                  </p>
+                  <p class="code">
+                    <a href={`/arch?at=${stop.code}&level=5`}>See the code that does this</a>
+                  </p>
+                </article>
+              </li>
+            );
+          })
+        }
+      </ol>
+    </div>
+
+    <h2>What is left where</h2>
+    <dl class="left">
+      {
+        flow.left.map((rest) => (
+          <div>
+            <dt>{rest.place}</dt>
+            <dd>{rest.keeps}</dd>
+            <dd class="until">{rest.until}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    {
+      next && (
+        <p class="next">
+          Next: <a href={hrefOf(next)}>{next.question}</a>
+        </p>
+      )
+    }
+    <p class="note">The examples are made up. Their shapes are the real ones.</p>
+    <FlowComments client:visible id={flow.id} name={flow.name} />
+  </main>
+</Layout>
