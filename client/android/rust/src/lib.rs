@@ -15,6 +15,7 @@ use virtue_core::{
     Config, CoreError, CoreResult, Daemon, ErrorCode, LifecycleHooks, Reply, ReportHooks,
     Screenshot, ScreenshotHooks,
 };
+#[cfg(target_os = "android")]
 use virtue_text_detection::OcrError;
 
 static CORE: OnceCell<AndroidCore> = OnceCell::new();
@@ -364,34 +365,38 @@ pub extern "system" fn Java_org_virtueinitiative_virtue_NativeBridge_nativeInit<
                     .context("failed to create a global ref for ScreenshotService")?,
             );
 
-            // Register the OCR callback (once; OnceLock ignores repeat calls).
-            // The class is cached here on the main thread; background threads use the
-            // global ref so the app class loader is not needed at call time.
-            let virtue_ocr_class = env
-                .find_class(jni_str!("org/virtueinitiative/virtue/VirtueOcr"))
-                .context("failed to find VirtueOcr class")?;
-            let virtue_ocr_global = Arc::new(
-                env.new_global_ref(virtue_ocr_class)
-                    .context("failed to create a global ref for VirtueOcr")?,
-            );
-            let vm_for_ocr = java_vm.clone();
-            virtue_text_detection::android::register_recognize_fn(move |image, language| {
-                vm_for_ocr
-                    .attach_current_thread(|ocr_env| -> Result<String, CallError> {
-                        let j_bytes = ocr_env.byte_array_from_slice(image)?;
-                        let j_lang = JString::new(ocr_env, language.unwrap_or(""))?;
-                        let j_str_obj = ocr_env
-                            .call_static_method(
-                                &*virtue_ocr_global,
-                                jni_str!("recognizeText"),
-                                jni_sig!("([BLjava/lang/String;)Ljava/lang/String;"),
-                                &[JValue::Object(&j_bytes), JValue::Object(&j_lang)],
-                            )?
-                            .l()?;
-                        Ok(ocr_env.cast_local::<JString>(j_str_obj)?.to_string())
-                    })
-                    .map_err(|err| OcrError::Recognition(err.to_string()))
-            });
+            // A host build, for the screen story, has the core's own OCR.
+            #[cfg(target_os = "android")]
+            {
+                // Register the OCR callback (once; OnceLock ignores repeat calls).
+                // The class is cached here on the main thread; background threads use the
+                // global ref so the app class loader is not needed at call time.
+                let virtue_ocr_class = env
+                    .find_class(jni_str!("org/virtueinitiative/virtue/VirtueOcr"))
+                    .context("failed to find VirtueOcr class")?;
+                let virtue_ocr_global = Arc::new(
+                    env.new_global_ref(virtue_ocr_class)
+                        .context("failed to create a global ref for VirtueOcr")?,
+                );
+                let vm_for_ocr = java_vm.clone();
+                virtue_text_detection::android::register_recognize_fn(move |image, language| {
+                    vm_for_ocr
+                        .attach_current_thread(|ocr_env| -> Result<String, CallError> {
+                            let j_bytes = ocr_env.byte_array_from_slice(image)?;
+                            let j_lang = JString::new(ocr_env, language.unwrap_or(""))?;
+                            let j_str_obj = ocr_env
+                                .call_static_method(
+                                    &*virtue_ocr_global,
+                                    jni_str!("recognizeText"),
+                                    jni_sig!("([BLjava/lang/String;)Ljava/lang/String;"),
+                                    &[JValue::Object(&j_bytes), JValue::Object(&j_lang)],
+                                )?
+                                .l()?;
+                            Ok(ocr_env.cast_local::<JString>(j_str_obj)?.to_string())
+                        })
+                        .map_err(|err| OcrError::Recognition(err.to_string()))
+                });
+            }
 
             let state_dir = PathBuf::from(&data_dir);
             let config = build_core_config(&state_dir);

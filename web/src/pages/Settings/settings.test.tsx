@@ -168,6 +168,15 @@ describe('Settings — delete account (WEB-063)', () => {
     expect(screen.getByText(/type.*to confirm/i)).toBeInTheDocument();
   });
 
+  it('says that partners will be told (WEB-063)', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Settings />);
+
+    await user.click(await screen.findByRole('button', { name: /^delete account$/i }));
+
+    expect(screen.getByText(/your partners will be told/i)).toBeInTheDocument();
+  });
+
   it('disables confirm button when email does not match', async () => {
     const user = userEvent.setup();
     renderWithClient(<Settings />);
@@ -340,6 +349,10 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await checkSwitch()).toBeChecked();
     expect(screen.getByText(/add a domain to your dns filter's block list/i)).toBeInTheDocument();
     expect(screen.getByText(/all your devices check that it stays blocked/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/in your logs and reports, but they are not emailed/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/alerts your partners/i)).not.toBeInTheDocument();
     expect(saveDomain()).toBeDisabled();
   });
 
@@ -554,7 +567,8 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(
       screen.getByText(/add the new domain to your dns filter\'s block list first/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/your partners are notified of the change/i)).toBeInTheDocument();
+    expect(screen.getByText(/can see that in your logs and reports\./i)).toBeInTheDocument();
+    expect(screen.getByText(/your partners are emailed about the change/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel', hidden: false })).toHaveAttribute(
       'autofocus',
     );
@@ -652,7 +666,7 @@ describe('Settings — exact wording (WEB-059)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. Virtue alerts your partners if it stops being blocked, and notifies them when you turn the check off.",
+        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. If it stops being blocked, your partners can see that in your logs and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off, for all devices or for one.",
       ),
     ).toBeInTheDocument();
     expect(

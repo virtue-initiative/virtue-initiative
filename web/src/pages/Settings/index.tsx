@@ -569,8 +569,8 @@ export function Settings() {
       <Dialog dialogRef={deleteDialogRef} class="settings-dialog" busy={deleteAccountPending}>
         <DialogHeader>{t('web.settings.delete_title')}</DialogHeader>
         <p class="invite-desc">
-          This permanently removes your account and all associated data. Type{' '}
-          <strong>{user.email}</strong> to confirm.
+          This permanently removes your account and all associated data. Your partners will be told
+          that you deleted it. Type <strong>{user.email}</strong> to confirm.
         </p>
         <Field label={t('web.settings.delete_confirm_field')}>
           <Input

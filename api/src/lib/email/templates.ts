@@ -1,4 +1,5 @@
 import { DigestFrequency, TamperSeverity } from '../email-domain';
+import { oneLine } from '../../../../shared-web/text';
 
 // Mirrors the app's warm institutional palette (shared-web/tokens.css) so
 // transactional emails match the product's actual branding.
@@ -23,6 +24,11 @@ const EMAIL_FONTS = {
   sans: "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
   serif: "'Source Serif 4', Georgia, serif",
 } as const;
+
+// API-077: a long name must not push what happened out of a subject.
+function inSubject(value: string) {
+  return oneLine(value, 60);
+}
 
 function inlineStyle(rules: Record<string, string>) {
   return Object.entries(rules)
@@ -489,7 +495,7 @@ export function renderPartnerInviteTemplate(input: {
   });
 
   return {
-    subject: `${inviter} invited you on ${appName}`,
+    subject: `${inSubject(inviter)} invited you on ${appName}`,
     text: footer.text,
     html: footer.html,
   };
@@ -508,18 +514,18 @@ export function renderPartnerAcceptedTemplate(input: {
     appUrl: input.appUrl,
     headline: 'Invitation accepted',
     textLines: [
-      `${partner} accepted your accountability partner invitation.`,
+      `${inSubject(partner)} accepted your accountability partner invitation.`,
       '',
       `Review your dashboard here: ${input.appUrl}`,
     ],
     htmlSections: [
-      paragraph(`${partner} accepted your accountability partner invitation.`),
+      paragraph(`${inSubject(partner)} accepted your accountability partner invitation.`),
       actionButton(input.appUrl, 'Open dashboard'),
     ],
   });
 
   return {
-    subject: `${partner} accepted your ${appName.replace('The', '').trim()} invitation`,
+    subject: `${inSubject(partner)} accepted your ${appName.replace('The', '').trim()} invitation`,
     text: footer.text,
     html: footer.html,
   };
@@ -557,7 +563,39 @@ export function renderPartnerRemovedTemplate(input: {
   });
 
   return {
-    subject: `${other} and you are no longer accountability partners`,
+    subject: `${inSubject(other)} and you are no longer accountability partners`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
+export function renderAccountDeletedTemplate(input: {
+  recipientName?: string | null;
+  ownerName?: string | null;
+  ownerEmail: string;
+  appName: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const owner = input.ownerName?.trim() || input.ownerEmail;
+  const summary = `${owner} deleted their account on ${appName}. Monitoring has ended, so you will no longer receive their alerts or reports.`;
+  const followup = `Reach out to ${owner} if you have questions.`;
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Account deleted',
+    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(summary),
+      paragraph(followup),
+      actionButton(input.appUrl, 'Open dashboard'),
+    ],
+  });
+
+  return {
+    subject: `${owner} deleted their account`,
     text: footer.text,
     html: footer.html,
   };
@@ -763,7 +801,7 @@ export function renderTamperAlertTemplate(input: {
   });
 
   return {
-    subject: `${alertLabel}: ${owner}: ${input.title}`,
+    subject: `${alertLabel}: ${inSubject(owner)}: ${input.title}`,
     text: footer.text,
     html: footer.html,
   };
@@ -792,7 +830,7 @@ export function renderLockedPasswordAccessedTemplate(input: {
   });
 
   return {
-    subject: `${owner} accessed a locked password`,
+    subject: `${inSubject(owner)} accessed a locked password`,
     text: footer.text,
     html: footer.html,
   };
@@ -1048,7 +1086,7 @@ export function renderPartnerDigestTemplate(input: {
   });
 
   return {
-    subject: `${periodLabel} summary for ${summaryTarget}`,
+    subject: `${periodLabel} summary for ${inSubject(summaryTarget)}`,
     text: footer.text,
     html: footer.html,
   };

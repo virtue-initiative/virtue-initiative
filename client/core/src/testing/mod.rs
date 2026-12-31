@@ -1,6 +1,7 @@
 pub mod api;
 pub mod clock;
 pub mod dns;
+pub mod fake_os;
 pub mod fixtures;
 pub mod platform;
 pub mod rng;

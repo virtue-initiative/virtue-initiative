@@ -307,6 +307,38 @@ describe('Logs — URL-driven filters (#659) (WEB-039)', () => {
   });
 });
 
+describe('Logs — date range in the browser time zone (WEB-039)', () => {
+  const realTimeZone = process.env.TZ;
+  afterEach(() => {
+    vi.useRealTimers();
+    if (realTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = realTimeZone;
+  });
+
+  // Each `now` falls on another date in UTC, or is far enough from UTC for its midnight to.
+  it.each([
+    ['Australia/Sydney', '2026-12-30T09:00', '2026-12-30T08:00', true],
+    ['Europe/Berlin', '2026-12-31T00:30', '2026-12-31T00:10', true],
+    ['America/New_York', '2026-12-30T19:30', '2026-12-29T20:00', true],
+    ['America/New_York', '2026-12-30T19:30', '2026-12-28T23:00', false],
+    ['Europe/Berlin', '2026-12-30T13:00', '2026-12-28T23:00', false],
+  ])('in %s at %s, "Past day" with a log from %s: shown is %s', async (zone, now, at, shown) => {
+    process.env.TZ = zone;
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    const ts = new Date(at).getTime();
+    SAMPLE_LOGS = [{ ...DEFAULT_SAMPLE_LOGS[0], ts, created_at: ts }];
+    renderWithClient(<Logs />);
+
+    // The empty state stands in for the rows, which do not paint here (see above).
+    await waitFor(() => expect(cacheQueryCalls).toHaveBeenCalled());
+    await waitFor(() => {
+      const empty = screen.queryByText('No logs found.');
+      if (shown) expect(empty).not.toBeInTheDocument();
+      else expect(empty).toBeInTheDocument();
+    });
+  });
+});
+
 describe('Logs — gallery is the default view (#661) (WEB-042, WEB-039)', () => {
   it('shows non-image logs and the type filter in the default (gallery) view', async () => {
     window.history.replaceState({}, '', '/logs');
@@ -608,7 +640,7 @@ describe('Logs — unwatched person (WEB-038)', () => {
   });
 });
 
-describe('Logs — exact wording', () => {
+describe('Logs — exact wording (WEB-039, WEB-043)', () => {
   it('shows the filter labels, view switcher and edit button text exactly', async () => {
     renderWithClient(<Logs />);
 

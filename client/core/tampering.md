@@ -83,6 +83,10 @@ These are accepted under the current threat model (see the non-goals in `docs/ov
 - **A long stop** is reported once, by the `user_stop` email. After that a stopped device sends
   nothing, not even a heartbeat, so partners see it the same way: offline, with its missing days
   named in the digest.
+- **Signing out offline** is reported only once the core runs with a connection again (CORE-039).
+  Until then partners see the device as offline. On Android and iOS that can take until the app is
+  next opened after its process ended, because nothing runs while signed out. The server records
+  the time it heard of the sign-out, not the time it happened.
 - **Uninstalling** sends nothing, for the same reason.
 - **Client-stored state is only lightly protected.** The core encrypts `event_state.json` with a
   key built into the binary (CORE-034), so a quick edit with a text editor fails. Someone who

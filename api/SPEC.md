@@ -603,6 +603,13 @@ The client MUST send the user's email in the query. The server SHOULD respond wi
 
 If the email matches, the server SHOULD permanently delete the account. The server SHOULD delete all devices, batches, sessions, and tokens. The server SHOULD NOT delete the batch data in R2, instead it should be deleted by the normal 30 day cycle.
 
+Once the account is deleted, the server MUST email:
+
+- each accepted watcher of the account that it was deleted and that monitoring has ended, under the same delivery rules as API-037 (skipping watchers whose `email_frequency` is `none`, including unverified ones, never a permanent bounce);
+- each user the account was an accepted watcher of, the same email as when it removes itself as their partner (API-027).
+
+A pending invite MUST NOT cause an email. A failure to send MUST NOT fail the request, and a failure for one recipient MUST NOT keep the others from being emailed.
+
 ### API-050 `POST /user/password`
 
 The client MUST authenticate with a **Web Token** and send
@@ -799,7 +806,7 @@ The server MUST respond **HTTP 200**:
 }
 ```
 
-If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`).
+If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). A failure for one watcher MUST NOT keep the others from being emailed.
 
 ### API-047 `DELETE /locked-password/:id`
 
@@ -912,7 +919,7 @@ The server MUST validate the login (see `POST /login`) and create a long lived r
 
 If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device still has (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the credential check and the ownership check both pass first, the id is not a secret.
 
-When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed.
 
 It should also return the device settings (see `GET /d/device`)
 
@@ -947,7 +954,7 @@ The client MUST be authenticated with a **Device Token**.
 
 The server MUST revoke the device token and soft-delete the device.
 
-Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed.
 
 On success, the server MUST respond with **HTTP 204**
 
@@ -992,7 +999,7 @@ The batch row's `end_hash` column no longer holds anything. The server MUST writ
 
 The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.1.11 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
 
-For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The alert says it was sent because automated checks found something, except for an entry of type `protected_screen` (CORE-038): that alert MUST instead say that it was sent because an app blocked screenshots. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
+For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The alert says it was sent because automated checks found something, except for an entry of type `protected_screen` (CORE-038): that alert MUST instead say that it was sent because an app blocked screenshots. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload. A failure for one watcher MUST NOT keep the others from being emailed.
 
 The server MUST clamp an `end_time` later than the time it received the batch to that time, and a `start_time` later than the resulting `end_time` to it, and SHOULD log a warning when it does. Both come from the device clock, and a batch is uploaded after the period it covers.
 
@@ -1013,6 +1020,8 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
   "settings": DeviceSettings
 }
 ```
+
+The server MUST lower any of the `event_counts` above 1,000,000 to 1,000,000 instead of rejecting the batch, and MUST count a stored value above it as 1,000,000.
 
 ### API-076 `POST /hash`
 
@@ -1119,9 +1128,15 @@ A daily digest covers one calendar day in the watcher's `timezone`, from local m
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
-A failure to build or send one watcher's digest MUST NOT stop the server from sending the others. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
+A failure to build or send one watcher's digest MUST NOT stop the server from sending the others, including a failure to load the activity for one period. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
 
 The server MUST limit how fast it sends digests, so that digests and the other email sent during the job stay under the email provider's sending rate.
+
+### API-077 Email subjects and names
+
+Before sending any email, the server MUST replace each run of whitespace and control characters in its subject with one space, and MUST limit the subject to 250 code points. Text a user supplied MUST be shortened in a subject so that it cannot push out what happened.
+
+The server MUST clean user and device names the same way wherever it accepts them, limited to 100 code points, and MUST NOT reject a name for this. A device name that cleans to nothing MUST become `Device`.
 
 ### API-067 Email delivery retries
 

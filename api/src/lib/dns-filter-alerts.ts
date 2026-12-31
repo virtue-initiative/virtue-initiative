@@ -1,5 +1,5 @@
-import { findUserById, listAcceptedNotificationTargetsForUser } from './db';
-import { sendEmail } from './email';
+import { findUserById } from './db';
+import { emailPartners } from './partner-emails';
 import { DnsFilterCheckChange, renderDnsFilterCheckChangedTemplate } from './email/templates';
 import { Env } from '../types/bindings';
 
@@ -21,34 +21,18 @@ export async function notifyWatchersAboutDnsFilterCheck(
       return;
     }
 
-    const targets = await listAcceptedNotificationTargetsForUser(db, ownerId);
-    for (const target of targets) {
-      try {
-        const email = renderDnsFilterCheckChangedTemplate({
-          appName: env.APP_NAME,
-          appUrl: env.APP_URL,
-          ownerName: owner.name,
-          ownerEmail: owner.email,
-          change,
-        });
-
-        await sendEmail({
-          env,
-          db,
-          kind: 'dns_filter_check_changed',
-          recipient: target.watcher_email,
-          recipientEmailVerified: target.watcher_email_verified,
-          subject: email.subject,
-          text: email.text,
-          html: email.html,
-          related_user_id: ownerId,
-          related_partnership_id: target.partnership_id,
-          metadata: { ...change },
-        });
-      } catch (err) {
-        console.error('DNS filter check alert failed', err);
-      }
-    }
+    await emailPartners(env, ownerId, () => ({
+      ...renderDnsFilterCheckChangedTemplate({
+        appName: env.APP_NAME,
+        appUrl: env.APP_URL,
+        ownerName: owner.name,
+        ownerEmail: owner.email,
+        change,
+      }),
+      kind: 'dns_filter_check_changed',
+      related_user_id: ownerId,
+      metadata: { ...change },
+    }));
   } catch (err) {
     console.error('DNS filter check alert failed', err);
   }

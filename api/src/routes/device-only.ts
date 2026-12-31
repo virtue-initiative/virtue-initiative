@@ -16,6 +16,7 @@ import {
   findUserById,
   listBatchAccessRecipientsForOwner,
   markDeviceDeleted,
+  MAX_EVENT_COUNT,
   setDeviceAppVersion,
 } from '../lib/db';
 import { encodeAccessKeys } from '../lib/access-keys';
@@ -38,6 +39,7 @@ import { verifyUserCredentials } from '../lib/credentials';
 import { fillNewsletterLocation, requestLocation } from '../lib/newsletter';
 import { unverifiedLoginResponse } from '../lib/email-verification';
 import { apiError, deviceNotFound } from '../lib/errors';
+import { cleanDeviceName } from '../../../shared-web/text';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -48,7 +50,7 @@ const DEVICE_REFRESH_TOKEN_TTL_SECONDS = 1000 * 365 * 24 * 60 * 60;
 const registerDeviceSchema = z.object({
   email: z.email(),
   password_auth: z.base64(),
-  name: z.string().min(1),
+  name: z.string().min(1).transform(cleanDeviceName),
   platform: z.string().min(1),
   // API-035: only an App Store client sends this.
   app_transaction_id: z.string().min(1).max(64).optional(),
@@ -66,11 +68,18 @@ const notifyEntrySchema = z.object({
   details: z.string().optional(),
 });
 
+// API-038: a count over the maximum is lowered, so the batch's logs are still stored.
+const eventCount = z
+  .number()
+  .int()
+  .nonnegative()
+  .transform((count) => Math.min(count, MAX_EVENT_COUNT));
+
 const eventCountsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  high: z.number().int().nonnegative(),
-  medium: z.number().int().nonnegative(),
-  screenshot: z.number().int().nonnegative(),
+  total: eventCount,
+  high: eventCount,
+  medium: eventCount,
+  screenshot: eventCount,
 });
 
 // API-038: clients before 0.1.11 also send start_seq and end_seq. Like any other unknown
@@ -433,8 +442,13 @@ deviceOnly.post(
           details: providedDetails && providedDetails.length > 0 ? providedDetails : null,
           happenedAt: notification.ts,
         });
-      } catch {
-        // Best-effort — the batch itself already committed successfully.
+      } catch (error) {
+        // Best-effort: the batch already committed. Only the error's name is logged,
+        // since a provider's message can quote an address or a name.
+        console.error('risk alert notification failed', {
+          device_id: device.id,
+          error: error instanceof Error ? error.name : typeof error,
+        });
       }
     }
 

@@ -817,3 +817,58 @@ describe('createSendPacer (API-057)', () => {
     expect(released).toBe(true);
   });
 });
+
+describe('Digest failures and huge counts', () => {
+  const monday = Date.UTC(2026, 0, 5, 6, 5, 0);
+
+  async function watched(name: string, settings: Record<string, string>) {
+    const owner = await signupAndGetCookie(`${name}-owner@example.com`, 'pw');
+    await addVerifiedWatcher(owner.cookie, `${name}-watcher@example.com`, settings);
+    return owner;
+  }
+
+  it('sends digests when stored counts are huge (API-038)', async () => {
+    const { userId } = await watched('huge', { email_frequency: 'daily', timezone: 'UTC' });
+    const device = await createDeviceForUser('huge-owner@example.com', 'pw', 'Desk', 'linux');
+    const start = Date.UTC(2026, 0, 4, 12);
+    for (const id of [DAILY_BATCH_ID, WEEKLY_BATCH_ID]) {
+      await insertBatch({ id, userId, deviceId: device.id, start, end: start + 1000 });
+    }
+    await env.DB.prepare('UPDATE batches SET high_risk_count = 9223372036854775807').run();
+
+    await runNotificationSchedule(env, monday);
+
+    const [digest] = await listDailyDigests();
+    expect(digest?.text).toContain('High risk alerts and screenshots: 2000000');
+  });
+
+  it('still sends other windows when one window fails to load (API-057)', async () => {
+    await watched('day', { email_frequency: 'daily', timezone: 'UTC' });
+    await watched('week', { email_frequency: 'weekly', timezone: 'UTC' });
+    const weekStart = Date.UTC(2025, 11, 29);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const db = new Proxy(env.DB, {
+      get(target, property) {
+        if (property !== 'prepare') {
+          const value = Reflect.get(target, property);
+          return typeof value === 'function' ? value.bind(target) : value;
+        }
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.includes('first_day')) return statement;
+          return {
+            bind: (...args: unknown[]) => {
+              if (args[1] === weekStart) throw new Error('load failed');
+              return statement.bind(...args);
+            },
+          };
+        };
+      },
+    });
+
+    await expect(runNotificationSchedule({ ...env, DB: db }, monday)).rejects.toThrow(
+      '1 digest email(s) failed',
+    );
+    expect(await listDailyDigests()).toHaveLength(1);
+  });
+});

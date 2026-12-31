@@ -1,11 +1,14 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, fetchMock, SELF } from 'cloudflare:test';
+import { notifyPartnersAboutRiskLog } from '../src/lib/tamper';
 import {
+  acceptPartnerInvite,
   authHeaders,
   BASE,
   batchMetadataForm,
   clearDB,
   createDeviceForUser,
+  invitePartner,
   listEmailDeliveries,
   markUserEmailVerified,
   signupAndGetCookie,
@@ -464,5 +467,131 @@ describe('Notification routes and tamper alerts', () => {
 
     expect(logRes.status).toBe(200);
     expect(await listEmailDeliveries()).toHaveLength(baselineCount);
+  });
+
+  it('delivers an alert with a one-line subject for a name with a line break (API-077)', async () => {
+    const { cookie: ownerCookie, userId: ownerUserId } = await signupAndGetCookie(
+      'break-owner@example.com',
+      'pw',
+    );
+    const { cookie: partnerCookie, userId: partnerUserId } = await signupAndGetCookie(
+      'break-partner@example.com',
+      'pw',
+    );
+    await markUserEmailVerified(partnerUserId);
+    await SELF.fetch(`${BASE}/partner`, {
+      method: 'POST',
+      headers: authHeaders(ownerCookie),
+      body: JSON.stringify({ email: 'break-partner@example.com' }),
+    });
+    const invite = (await listEmailDeliveries()).find(({ kind }) => kind === 'partner_invite');
+    const { inviteToken } = JSON.parse(invite!.metadata) as { inviteToken: string };
+    await SELF.fetch(`${BASE}/partner/accept`, {
+      method: 'POST',
+      headers: authHeaders(partnerCookie),
+      body: JSON.stringify({ token: inviteToken }),
+    });
+    // A name stored before new names were cleaned.
+    await env.DB.prepare('UPDATE users SET name = ? WHERE id = ?')
+      .bind(`Sam\r\n\t${'x'.repeat(400)}`, uuidToBytes(ownerUserId))
+      .run();
+    const device = await createDeviceForUser('break-owner@example.com', 'pw', 'Desk', 'linux');
+
+    await uploadBatchWithNotification(device.refresh_token, ownerUserId, {
+      ts: Date.now(),
+      type: 'service_stop',
+      risk: 0.7,
+      title: 'Monitoring\nstopped',
+    });
+
+    const alert = (await listEmailDeliveries()).find(({ kind }) => kind === 'tamper_alert');
+    expect(alert?.subject).toMatch(/^High risk alert: Sam x+\u2026: Monitoring stopped$/);
+  });
+
+  it('cleans new names instead of rejecting them (API-077)', async () => {
+    const { cookie, userId } = await signupAndGetCookie(
+      'clean-name@example.com',
+      'pw',
+      'Sam\nSmith',
+    );
+    const nameOf = () =>
+      env.DB.prepare('SELECT name FROM users WHERE id = ?')
+        .bind(uuidToBytes(userId))
+        .first<string>('name');
+    expect(await nameOf()).toBe('Sam Smith');
+
+    await SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ name: 'Sam\ud800' }),
+    });
+    expect(await nameOf()).toBe('Sam\ufffd');
+
+    const res = await SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ name: 'y'.repeat(300) }),
+    });
+    expect(res.ok).toBe(true);
+    expect(Array.from((await nameOf())!)).toHaveLength(100);
+
+    const device = await createDeviceForUser('clean-name@example.com', 'pw', 'host\n', 'linux');
+    const stored = await env.DB.prepare('SELECT name FROM devices WHERE id = ?')
+      .bind(uuidToBytes(device.id))
+      .first<string>('name');
+    expect(stored).toBe('host');
+  });
+});
+
+describe('Tamper alert delivery failures (API-038)', () => {
+  it('still emails the second partner when the first send fails (API-038)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('tamper-fail@example.com', 'pw');
+    const partners = ['tamper-fail-a@example.com', 'tamper-fail-b@example.com'];
+    for (const email of partners) {
+      const partner = await signupAndGetCookie(email, 'pw');
+      await markUserEmailVerified(partner.userId);
+      const { token } = await invitePartner(cookie, email);
+      expect((await acceptPartnerInvite(partner.cookie, token)).status).toBe(200);
+    }
+
+    const recipients: string[] = [];
+    fetchMock
+      .get('https://email.us-east-1.amazonaws.com')
+      .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+      .reply((opts) => {
+        const body = JSON.parse(String(opts.body)) as {
+          Destination: { ToAddresses: string[] };
+        };
+        recipients.push(body.Destination.ToAddresses[0]);
+        if (recipients.length === 1) {
+          return {
+            statusCode: 400,
+            data: JSON.stringify({ message: 'Email address is not verified.' }),
+            responseOptions: { headers: { 'x-amzn-errortype': 'MessageRejected' } },
+          };
+        }
+        return { statusCode: 200, data: JSON.stringify({ MessageId: 'sent' }) };
+      })
+      .times(partners.length);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(
+      notifyPartnersAboutRiskLog(
+        env.DB,
+        { ...env, EMAIL_DELIVERY_MODE: 'ses' },
+        {
+          logId: 'log-1',
+          userId,
+          deviceName: 'Desk PC',
+          type: 'service_stopped',
+          severity: 'critical',
+          risk: 1,
+          title: 'Device reported service stopped.',
+          happenedAt: 1710000000000,
+        },
+      ),
+    ).rejects.toThrow('Email address is not verified.');
+
+    expect(recipients.sort()).toEqual(partners);
   });
 });
