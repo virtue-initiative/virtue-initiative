@@ -50,6 +50,7 @@ repeat them.
 
 ## Other
 
+- [`text.md`](text.md): the user-facing text in `text/`, and how to move more of it there.
 - [`unused-code.md`](unused-code.md): finding unused TypeScript and CSS.
 - [`runbooks/`](runbooks/): one-off operational procedures.
 - [`../scripts/nsfw-eval/README.md`](../scripts/nsfw-eval/README.md): evaluating the NSFW classifier.

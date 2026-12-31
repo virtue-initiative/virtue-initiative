@@ -69,7 +69,7 @@ const AREAS: Area[] = [
   },
   {
     name: 'web',
-    matches: (f) => under('web/', 'shared-web/', 'batch-format/')(f) || f === 'theme.json',
+    matches: (f) => under('web/', 'shared-web/', 'batch-format/', 'text/')(f) || f === 'theme.json',
     steps: bunChecks('web', webTs),
   },
   {
@@ -159,7 +159,7 @@ const AREAS: Area[] = [
     name: 'client-android',
     // The build writes the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/android/')(f) ||
+      under('client/android/', 'text/')(f) ||
       ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
     steps: [
       {
@@ -189,6 +189,8 @@ const AREAS: Area[] = [
     steps: [
       { cwd: '.', cmd: 'bun scripts/spec-check.ts' },
       { cwd: '.', cmd: 'bun scripts/doc-check.ts' },
+      { cwd: '.', cmd: 'bun scripts/text.ts --check' },
+      { cwd: '.', cmd: 'bun test ./scripts/text.test.ts' },
     ],
   },
 ];

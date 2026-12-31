@@ -33,6 +33,9 @@ jobs:
       - name: Check file references in docs
         run: bun scripts/doc-check.ts
 
+      - name: Check the generated text is current and marked
+        run: bun scripts/text.ts --check && bun test ./scripts/text.test.ts
+
       - name: Check the deploy secrets list against what Workers use
         run: bun scripts/check-deploy-secrets.ts --check-usage
 

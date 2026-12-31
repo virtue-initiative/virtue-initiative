@@ -8,6 +8,7 @@ import {
   useSetAPIClient,
 } from '../../utils/api';
 import { newAccountMaterial } from '../../utils/api/session';
+import { t } from '../../generated/text';
 import './style.css';
 import {
   Alert,
@@ -225,7 +226,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate('/', true);
       }
     } catch (err: unknown) {
-      setError(describeError(err, 'Something went wrong'));
+      setError(describeError(err, t('web.auth.error_fallback')));
     } finally {
       setLoading(false);
       if (authMode === 'signup') {
@@ -245,9 +246,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
     <div class="auth-page">
       <Card class="auth-card">
         <div class="auth-header">
-          <h1 class="auth-title">The Virtue Initiative</h1>
+          <h1 class="auth-title">{t('web.auth.title')}</h1>
         </div>
-        <p class="auth-subtitle">Accountability starts here.</p>
+        <p class="auth-subtitle">{t('web.auth.subtitle')}</p>
 
         <Alert variant="info" class="auth-dev-warning">
           <strong>Note:</strong> Virtue is still being tested and may have some rough edges. Please{' '}
@@ -257,8 +258,8 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         {(authMode === 'login' || authMode === 'signup') && (
           <SegmentedControl
             segments={[
-              { label: 'Log in', value: 'login' },
-              { label: 'Sign up', value: 'signup' },
+              { label: t('web.auth.tab_log_in'), value: 'login' },
+              { label: t('web.auth.tab_sign_up'), value: 'signup' },
             ]}
             value={authMode}
             onChange={(value) => navigate(value === 'login' ? loginUrl : signupUrl)}
@@ -293,14 +294,14 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         )}
 
         <form class="auth-form" method="post" onSubmit={handleSubmit}>
-          <Field label="Email" id="email">
+          <Field label={t('web.auth.email_label')} id="email">
             <Input
               id="email"
               name="email"
               type="email"
               value={email}
               onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-              placeholder="you@example.com"
+              placeholder={t('web.auth.email_placeholder')}
               autoComplete={authMode === 'login' ? 'email' : 'username'}
               required
               readOnly={authMode === 'reset' || authMode === 'finish-signup'}
@@ -329,7 +330,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                   ? 'New password'
                   : authMode === 'finish-signup'
                     ? 'Choose a password'
-                    : 'Password'
+                    : t('web.login.password_label')
               }
               id="password"
               name="password"
@@ -337,7 +338,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
               placeholder={
                 authMode === 'login'
-                  ? 'Enter your password'
+                  ? t('web.login.password_placeholder')
                   : authMode === 'reset'
                     ? 'Choose a new password'
                     : 'Choose a password'
@@ -446,9 +447,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             }
           >
             {loading
-              ? 'Please wait…'
+              ? t('web.auth.please_wait')
               : authMode === 'login'
-                ? 'Log in'
+                ? t('web.login.submit')
                 : authMode === 'signup'
                   ? 'Send verification email'
                   : authMode === 'finish-signup'
@@ -462,7 +463,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         <div class="auth-links">
           {authMode === 'login' && (
             <a class="auth-link" href={forgotUrl}>
-              Forgot your password?
+              {t('web.login.forgot_password')}
             </a>
           )}
           {(authMode === 'forgot' || authMode === 'reset') && (

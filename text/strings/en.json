@@ -1,0 +1,22 @@
+{
+  "web.auth.title": "The Virtue Initiative",
+  "web.auth.subtitle": "Accountability starts here.",
+  "web.auth.tab_log_in": "Log in",
+  "web.auth.tab_sign_up": "Sign up",
+  "web.auth.email_label": "Email",
+  "web.auth.email_placeholder": "you@example.com",
+  "web.auth.please_wait": "Please wait…",
+  "web.auth.error_fallback": "Something went wrong",
+  "web.login.password_label": "Password",
+  "web.login.password_placeholder": "Enter your password",
+  "web.login.submit": "Log in",
+  "web.login.forgot_password": "Forgot your password?",
+  "android.email_hint": "Email",
+  "android.password_hint": "Password",
+  "android.device_name_hint": "Device name",
+  "android.btn_sign_in": "Sign in",
+  "android.btn_signing_in": "Signing in…",
+  "android.btn_sign_up": "Don't have an account? Sign up",
+  "android.msg_sign_in_required_fields": "Enter your email and password.",
+  "android.details_device_hint": "Device: {device_name}"
+}

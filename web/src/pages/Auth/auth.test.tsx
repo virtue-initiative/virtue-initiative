@@ -38,6 +38,19 @@ describe('Auth — login (WEB-029)', () => {
     expect(screen.getByPlaceholderText('Enter your password')).toBeInTheDocument();
   });
 
+  it('says exactly this on the login screen', () => {
+    const { container } = renderAuth('login');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The Virtue Initiative');
+    expect(container.querySelector('.auth-subtitle')?.textContent).toBe(
+      'Accountability starts here.',
+    );
+    expect(screen.getAllByRole('button', { name: 'Log in' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Sign up' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'you@example.com');
+    expect(screen.getByPlaceholderText('Enter your password')).toHaveAccessibleName('Password');
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toBeInTheDocument();
+  });
+
   it('renders Log in and Sign up tabs in the segmented control', () => {
     renderAuth('login');
     // The tab area has "Log in" and "Sign up" buttons in a SegmentedControl

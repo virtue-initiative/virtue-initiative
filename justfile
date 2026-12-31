@@ -37,6 +37,19 @@ dev-donate domain="":
 check *args:
     bun scripts/check-changed.ts {{args}}
 
+# --- text ------------------------------------------------------------------
+
+# Write the web and Android files generated from text/ (docs/text.md).
+[group('text')]
+text:
+    bun scripts/text.ts
+
+# Check the generated files are current and every string has an ai/human mark.
+[group('text')]
+text-check:
+    bun scripts/text.ts --check
+    bun test ./scripts/text.test.ts
+
 # --- specs ---------------------------------------------------------------
 
 # Check every test cites a SPEC.md section ID and uncovered sections match the allow-list.
