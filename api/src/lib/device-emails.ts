@@ -18,37 +18,26 @@ type Recipient = {
  */
 export async function sendDeviceEmails(
   env: Env,
-  device: { id: string; owner: string; name: string },
+  device: { owner: string },
   owner: Awaited<ReturnType<typeof findUserById>>,
   kind: 'device_signed_back_in' | 'device_logout' | 'device_deleted',
   render: (recipient: Recipient) => { subject: string; text: string; html: string },
 ) {
   if (owner) {
-    const email = render({ recipientName: owner.name });
-    await sendEmail({
-      env,
-      db: env.DB,
+    await sendEmail(env, {
       kind,
-      recipient: owner.email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: owner.id,
-      metadata: { deviceId: device.id, deviceName: device.name },
+      to: owner.email,
+      email: render({ recipientName: owner.name }),
     });
   }
 
   await emailPartners(env, device.owner, (target) => ({
-    ...render({
+    kind,
+    email: render({
       recipientName: target.watcher_name,
       ownerName: owner?.name,
       ownerEmail: owner?.email,
       forPartner: true,
     }),
-    kind,
-    allowUnverified: true,
-    related_user_id: device.owner,
-    metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
   }));
 }

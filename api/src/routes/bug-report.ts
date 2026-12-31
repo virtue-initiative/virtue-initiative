@@ -9,7 +9,7 @@ import {
   renderBugReportConfirmationTemplate,
   renderBugReportTemplate,
 } from '../lib/email/templates';
-import { sendEmail } from '../lib/email';
+import { sendEmail, throwIfFailed } from '../lib/email';
 import { jsonField } from '../lib/form-validation';
 import { bugReportSchema } from '../../../shared-web/types';
 import { Env, Variables } from '../types/bindings';
@@ -117,41 +117,29 @@ bugReport.post(
         ]
       : undefined;
 
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'bug_report',
-      recipient: c.env.BUG_REPORT_EMAIL,
-      subject: template.subject,
-      text: template.text,
-      html: template.html,
-      allowUnverified: true,
-      replyTo: contactEmail,
-      attachments,
-      metadata: { platform: body.platform, app_version: body.app_version, platformDetails },
-    });
+    throwIfFailed(
+      await sendEmail(c.env, {
+        kind: 'bug_report',
+        to: c.env.BUG_REPORT_EMAIL,
+        email: template,
+        replyTo: contactEmail,
+        attachments,
+      }),
+    );
 
     if (contactEmail) {
       // API-042: the report itself is already delivered, so a failed
-      // confirmation is logged rather than surfaced to the reporter.
-      try {
-        const confirmation = renderBugReportConfirmationTemplate({
-          appName: c.env.APP_NAME,
-          appUrl: c.env.APP_URL,
-        });
-        await sendEmail({
-          env: c.env,
-          db: c.env.DB,
-          kind: 'bug_report_confirmation',
-          recipient: contactEmail,
-          subject: confirmation.subject,
-          text: confirmation.text,
-          html: confirmation.html,
-          replyTo: c.env.BUG_REPORT_EMAIL,
-        });
-      } catch (error) {
-        console.error('bug report confirmation email failed', error);
-      }
+      // confirmation is not surfaced to the reporter.
+      const confirmation = renderBugReportConfirmationTemplate({
+        appName: c.env.APP_NAME,
+        appUrl: c.env.APP_URL,
+      });
+      await sendEmail(c.env, {
+        kind: 'bug_report_confirmation',
+        to: contactEmail,
+        email: confirmation,
+        replyTo: c.env.BUG_REPORT_EMAIL,
+      });
     }
 
     return c.body(null, 204);

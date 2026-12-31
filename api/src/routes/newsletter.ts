@@ -53,16 +53,12 @@ newsletter.post('/newsletter', rateLimitByIp(), async (c) => {
     });
     // sendEmail skips an address with a permanent bounce (API-056). The newsletter configuration
     // set keeps a complaint about this email from unverifying an account (API-041).
-    await sendEmail({
-      env: c.env,
-      db: c.env.DB,
+    await sendEmail(c.env, {
       kind: 'newsletter_confirmation',
-      recipient: address,
-      allowUnverified: true,
+      to: address,
+      email: content,
       configurationSet: NEWSLETTER_SES_CONFIG_SET,
-      metadata: { purpose: 'newsletter_confirmation', confirmUrl },
-      ...content,
-    }).catch((err: unknown) => console.error('[newsletter] confirmation email failed', err));
+    });
   }
   return c.redirect(`${landing}/newsletter/check-email`, 303);
 });

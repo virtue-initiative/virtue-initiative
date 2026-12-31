@@ -95,8 +95,8 @@ describe('the limit on screenshot alert emails (API-038)', () => {
 
     for (const device of [laptop, phone, laptop, phone]) await upload(device, 'screenshot');
 
-    const sent = (await alerts()).map(({ recipient_email, metadata }) => {
-      const { deviceName } = JSON.parse(metadata) as { deviceName: string };
+    const sent = (await alerts()).map(({ recipient_email, text }) => {
+      const deviceName = /^Device: (.*)$/m.exec(text)?.[1];
       return `${deviceName} ${recipient_email}`;
     });
     expect(sent.sort()).toEqual([

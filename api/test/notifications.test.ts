@@ -575,22 +575,20 @@ describe('Tamper alert delivery failures (API-038)', () => {
       .times(partners.length);
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(
-      notifyPartnersAboutRiskLog(
-        env.DB,
-        { ...env, EMAIL_DELIVERY_MODE: 'ses' },
-        {
-          logId: 'log-1',
-          userId,
-          deviceName: 'Desk PC',
-          type: 'service_stopped',
-          severity: 'critical',
-          risk: 1,
-          title: 'Device reported service stopped.',
-          happenedAt: 1710000000000,
-        },
-      ),
-    ).rejects.toThrow('Email address is not verified.');
+    await notifyPartnersAboutRiskLog(
+      env.DB,
+      { ...env, EMAIL_DELIVERY_MODE: 'ses' },
+      {
+        logId: 'log-1',
+        userId,
+        deviceName: 'Desk PC',
+        type: 'service_stopped',
+        severity: 'critical',
+        risk: 1,
+        title: 'Device reported service stopped.',
+        happenedAt: 1710000000000,
+      },
+    );
 
     expect(recipients.sort()).toEqual(partners);
   });

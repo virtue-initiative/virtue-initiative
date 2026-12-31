@@ -712,6 +712,8 @@ The client MUST be authenticated with a **Web Token** and send
 
 The server MUST respond **HTTP 409** if the caller is the one who sent the invite.
 
+The server SHOULD email the user who sent the invite that it was accepted. A failure to send MUST NOT fail the request.
+
 The server MUST finalize the partnership and return **HTTP 200**:
 
 ```js
@@ -806,7 +808,7 @@ The server MUST respond **HTTP 200**:
 }
 ```
 
-If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). A failure for one watcher MUST NOT keep the others from being emailed.
+If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). A failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed.
 
 ### API-047 `DELETE /locked-password/:id`
 
@@ -867,7 +869,7 @@ The client MUST be authenticated with a **Web Token**.
 
 The server SHOULD return **HTTP 404** if the device does not exist or is not owned by the user.
 
-The server SHOULD delete the device with the stored batches and email the owner and watchers.
+The server SHOULD delete the device with the stored batches and email the owner and watchers. A failure to send MUST NOT fail the request, and a failure for one recipient MUST NOT keep the others from being emailed.
 
 On success, the server SHOULD return `204 No Content`.
 

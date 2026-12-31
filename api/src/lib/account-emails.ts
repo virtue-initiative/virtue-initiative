@@ -7,7 +7,7 @@ import { Env } from '../types/bindings';
 /**
  * API-021: reads who to tell about an account deletion while its partnerships still exist,
  * and returns the function that emails them. Call that only once the account is deleted.
- * It never throws, and one failed email does not stop the others.
+ * One failed email does not stop the others.
  */
 export async function prepareAccountDeletedEmails(
   env: Env,
@@ -26,14 +26,13 @@ export async function prepareAccountDeletedEmails(
         env,
         user.id,
         (watcher) => ({
-          ...renderAccountDeletedTemplate({
+          kind: 'account_deleted',
+          email: renderAccountDeletedTemplate({
             ...base,
             recipientName: watcher.watcher_name,
             ownerName: user.name,
             ownerEmail: user.email,
           }),
-          kind: 'account_deleted',
-          allowUnverified: true,
         }),
         { targets: watchers },
       ),
@@ -48,25 +47,17 @@ export async function prepareAccountDeletedEmails(
           otherEmail: user.email,
           forOwner: true,
         });
-        return sendEmail({
-          env,
-          db: env.DB,
+        return sendEmail(env, {
           kind: 'partner_removed',
-          recipient: partnership.watching_user_email,
-          ...email,
-          related_user_id: partnership.watching_user_id,
-          metadata: { removedBy: user.email },
+          to: partnership.watching_user_email,
+          email,
         });
       }),
   ];
 
   return async () => {
     for (const send of sends) {
-      try {
-        await send();
-      } catch (error) {
-        console.error('failed to send account deletion email', error);
-      }
+      await send();
     }
   };
 }

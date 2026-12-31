@@ -43,8 +43,9 @@ export async function notifyPartnersAboutRiskLog(
     return;
   }
 
-  const compose = (target: PartnerTarget): PartnerEmail => ({
-    ...renderTamperAlertTemplate({
+  const compose = (): PartnerEmail => ({
+    kind: 'tamper_alert',
+    email: renderTamperAlertTemplate({
       type: input.type,
       appName: env.APP_NAME,
       severity: input.severity,
@@ -55,16 +56,6 @@ export async function notifyPartnersAboutRiskLog(
       details: input.details ?? null,
       appUrl: input.appUrl ?? env.APP_URL,
     }),
-    kind: 'tamper_alert',
-    related_user_id: input.userId,
-    metadata: {
-      email_frequency: target.settings.email_frequency,
-      logId: input.logId,
-      deviceName: input.deviceName,
-      risk: input.risk,
-      severity: input.severity,
-      happenedAt: input.happenedAt,
-    },
   });
 
   // API-038: claimed before sending, so that two uploads at once can't both send.
