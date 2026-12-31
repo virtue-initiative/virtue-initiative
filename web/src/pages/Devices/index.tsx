@@ -23,6 +23,7 @@ import {
 } from '@virtueinitiative/shared-web';
 import { formatRelativeTimestamp } from '../../utils/time';
 import { LANDING_URL } from '../../utils/landing-url';
+import { t } from '../../generated/text';
 import './style.css';
 
 type DevicePatch = { name?: string; dns_filter_disabled?: boolean };
@@ -54,10 +55,10 @@ export function Devices() {
   return (
     <div class="dashboard">
       <PageHeading icon={<DevicesIcon />} actions={<AddDeviceButton />}>
-        Devices
+        {t('web.devices.title')}
       </PageHeading>
       {!loaded ? (
-        <p class="loading">Loading…</p>
+        <p class="loading">{t('web.devices.loading')}</p>
       ) : ownDevices.length === 0 ? (
         <EmptyDevices />
       ) : (
@@ -82,22 +83,19 @@ function DeviceSetupSteps() {
     <>
       <ol class="device-setup-steps">
         <li>
-          <span class="device-setup-step-label">Download the app.</span>
-          Choose the installer for the device you want to monitor.
+          <span class="device-setup-step-label">{t('web.devices.setup_download_step')}</span>
+          {t('web.devices.setup_download_desc')}
         </li>
         <li>
-          <span class="device-setup-step-label">Follow the installation instructions.</span>
-          Use the platform-specific setup guide if you need it.
+          <span class="device-setup-step-label">{t('web.devices.setup_install_step')}</span>
+          {t('web.devices.setup_install_desc')}
         </li>
         <li>
-          <span class="device-setup-step-label">Log in on that device.</span>
-          Once the app signs in and uploads, it will show up here. On iPhone and iPad, also turn on
-          the Safari extension.
+          <span class="device-setup-step-label">{t('web.devices.setup_login_step')}</span>
+          {t('web.devices.setup_login_desc')}
         </li>
       </ol>
-      <p class="device-setup-note">
-        The iPhone and iPad app is in TestFlight, not the App Store. Get it from the download page.
-      </p>
+      <p class="device-setup-note">{t('web.devices.setup_testflight_note')}</p>
     </>
   );
 }
@@ -109,19 +107,16 @@ function EmptyDevices() {
         <DevicesIcon />
       </span>
       <h2 id="devices-empty-title" class="devices-empty-title">
-        Add your first device
+        {t('web.devices.empty_title')}
       </h2>
-      <p class="devices-empty-desc">
-        Nothing is being monitored yet. Install Virtue on a phone or computer and sign in with this
-        account to get started.
-      </p>
+      <p class="devices-empty-desc">{t('web.devices.empty_desc')}</p>
       <DeviceSetupSteps />
       <div class="devices-empty-actions">
         <Button variant="ghost" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-          View guide
+          {t('web.devices.empty_view_guide')}
         </Button>
         <Button variant="primary" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-          Download the app
+          {t('web.devices.empty_download')}
         </Button>
       </div>
     </section>
@@ -142,27 +137,24 @@ function AddDeviceButton() {
   return (
     <>
       <Button variant="primary" type="button" onClick={open}>
-        Add device
+        {t('web.devices.add_button')}
       </Button>
       <Dialog dialogRef={dialogRef} class="device-setup-dialog">
-        <DialogHeader>Add device</DialogHeader>
-        <p class="invite-desc">
-          Set up Virtue on a phone or computer, then sign in with this account so it starts
-          appearing in your dashboard.
-        </p>
+        <DialogHeader>{t('web.devices.add_title')}</DialogHeader>
+        <p class="invite-desc">{t('web.devices.add_desc')}</p>
         <DeviceSetupSteps />
         <DialogActions
           left={
             <Button variant="ghost" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-              View guide
+              {t('web.devices.add_view_guide')}
             </Button>
           }
         >
           <Button variant="ghost" type="button" onClick={close}>
-            Close
+            {t('web.devices.add_close')}
           </Button>
           <Button variant="primary" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-            Download
+            {t('web.devices.add_download')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -245,7 +237,7 @@ function DeviceCard({
         await onUpdateDevice(device.id, patch);
         dialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, 'Failed to save');
+        const message = describeError(err, t('web.devices.save_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setSaving(false);
@@ -260,7 +252,7 @@ function DeviceCard({
         await onRemoveDevice(device.id);
         closeDeleteDialog();
       } catch (err) {
-        const message = describeError(err, 'Failed to delete device');
+        const message = describeError(err, t('web.devices.delete_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
@@ -275,26 +267,32 @@ function DeviceCard({
         <DeviceStatusBadge status={device.status} />
       </CardHeader>
       <dl class="vi-card__meta">
-        <dt>Platform</dt>
+        <dt>{t('web.devices.card_platform')}</dt>
         <dd>{device.platform}</dd>
-        <dt>Last upload</dt>
+        <dt>{t('web.devices.card_last_upload')}</dt>
         <dd>{formatRelativeTimestamp(device.last_batch_at)}</dd>
-        <dt>DNS check</dt>
-        <dd>{device.dns_filter_disabled ? 'Off' : accountDomain ? 'On' : 'Not set up'}</dd>
+        <dt>{t('web.devices.card_dns_check')}</dt>
+        <dd>
+          {device.dns_filter_disabled
+            ? t('web.devices.dns_off')
+            : accountDomain
+              ? t('web.devices.dns_on')
+              : t('web.devices.dns_not_set_up')}
+        </dd>
       </dl>
       <CardActions>
         <Button variant="ghost" type="button" onClick={() => route(`/logs?device_id=${device.id}`)}>
-          View logs
+          {t('web.devices.view_logs')}
         </Button>
         <Button variant="ghost" type="button" onClick={openEdit}>
-          Edit
+          {t('web.devices.edit_button')}
         </Button>
       </CardActions>
 
       <Dialog dialogRef={dialogRef} busy={saving}>
-        <DialogHeader>Edit device</DialogHeader>
+        <DialogHeader>{t('web.devices.edit_title')}</DialogHeader>
         <form onSubmit={handleSave}>
-          <Field label="Name" id={`device-name-${device.id}`}>
+          <Field label={t('web.devices.name_label')} id={`device-name-${device.id}`}>
             <Input
               id={`device-name-${device.id}`}
               type="text"
@@ -306,16 +304,12 @@ function DeviceCard({
           <div class="device-dns-check">
             <Switch
               id={`device-dns-${device.id}`}
-              label="Check the DNS filter on this device"
+              label={t('web.devices.dns_switch_label')}
               checked={dnsCheck}
               onChange={setDnsCheck}
             />
             {accountDomain ? (
-              <p class="hint-text">
-                This device checks that your DNS check domain, {accountDomain}, stays blocked. Turn
-                it off for a device that uses its own DNS, such as a work laptop. Your partners are
-                notified when you turn it off.
-              </p>
+              <p class="hint-text">{t('web.devices.dns_hint', { domain: accountDomain })}</p>
             ) : (
               <p class="hint-text">
                 Set a DNS check domain in <a href="/settings">Settings</a> to use this check.
@@ -329,26 +323,23 @@ function DeviceCard({
               onClick={openDeleteDialog}
               disabled={saving || deleting}
             >
-              Delete device permanently
+              {t('web.devices.delete_permanently')}
             </Button>
           </DialogSecondaryActions>
           <DialogActions>
             <Button variant="ghost" type="button" onClick={closeEdit} disabled={saving || deleting}>
-              Cancel
+              {t('web.devices.edit_cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={saving || deleting}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? t('web.devices.edit_saving') : t('web.devices.edit_save')}
             </Button>
           </DialogActions>
         </form>
       </Dialog>
 
       <Dialog dialogRef={dnsOffDialogRef} onClose={handleDnsOffClosed}>
-        <DialogHeader>Turn off the DNS check on this device?</DialogHeader>
-        <p class="invite-desc">
-          This check is here to protect you. If you turn it off for this device, your partners are
-          notified.
-        </p>
+        <DialogHeader>{t('web.devices.dns_off_title')}</DialogHeader>
+        <p class="invite-desc">{t('web.devices.dns_off_desc')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -356,20 +347,17 @@ function DeviceCard({
             autoFocus
             onClick={() => dnsOffDialogRef.current?.close()}
           >
-            Keep it on
+            {t('web.devices.dns_off_keep')}
           </Button>
           <Button variant="danger" type="button" onClick={() => void confirmDnsOff()}>
-            Turn off
+            {t('web.devices.dns_off_confirm')}
           </Button>
         </DialogActions>
       </Dialog>
 
       <Dialog dialogRef={deleteDialogRef} busy={deleting}>
-        <DialogHeader>Delete device</DialogHeader>
-        <p class="invite-desc">
-          Delete "{device.name}"? This permanently removes its logs and uploads, and your partners
-          will be notified.
-        </p>
+        <DialogHeader>{t('web.devices.delete_title')}</DialogHeader>
+        <p class="invite-desc">{t('web.devices.delete_desc', { device_name: device.name })}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -377,7 +365,7 @@ function DeviceCard({
             onClick={closeDeleteDialog}
             disabled={saving || deleting}
           >
-            Cancel
+            {t('web.devices.delete_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -385,7 +373,7 @@ function DeviceCard({
             onClick={() => handleDeleteConfirmed().catch(() => {})}
             disabled={saving || deleting}
           >
-            {deleting ? 'Deleting…' : 'Delete device'}
+            {deleting ? t('web.devices.delete_deleting') : t('web.devices.delete_confirm')}
           </Button>
         </DialogActions>
       </Dialog>

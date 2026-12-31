@@ -69,6 +69,35 @@ describe('Devices — device list (WEB-034)', () => {
     );
   });
 
+  it('says exactly this on the empty state and the Add device dialog (WEB-034)', async () => {
+    const user = userEvent.setup();
+    server.use(http.get(`${BASE}/device`, () => HttpResponse.json([])));
+
+    const { container } = renderWithClient(<Devices />);
+
+    await screen.findByRole('heading', { name: 'Add your first device', level: 2 });
+    expect(container.querySelector('.devices-empty-desc')?.textContent).toBe(
+      'Nothing is being monitored yet. Install Virtue on a phone or computer and sign in with this account to get started.',
+    );
+    expect(container.querySelector('.device-setup-steps')?.textContent).toBe(
+      'Download the app.Choose the installer for the device you want to monitor.' +
+        'Follow the installation instructions.Use the platform-specific setup guide if you need it.' +
+        'Log in on that device.Once the app signs in and uploads, it will show up here. On iPhone and iPad, also turn on the Safari extension.',
+    );
+    expect(container.querySelector('.device-setup-note')?.textContent).toBe(
+      'The iPhone and iPad app is in TestFlight, not the App Store. Get it from the download page.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add device' }));
+    const dialog = container.querySelector('.device-setup-dialog') as HTMLElement;
+    expect(within(dialog).getByRole('heading', { name: 'Add device' })).toBeInTheDocument();
+    expect(dialog.querySelector('.invite-desc')?.textContent).toBe(
+      'Set up Virtue on a phone or computer, then sign in with this account so it starts appearing in your dashboard.',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Download' })).toBeInTheDocument();
+  });
+
   it('does not show setup instructions when devices exist', async () => {
     renderWithClient(<Devices />);
     await screen.findByText('My Laptop');
