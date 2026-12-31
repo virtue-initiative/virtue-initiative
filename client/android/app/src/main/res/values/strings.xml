@@ -22,10 +22,7 @@
     <!-- Home -->
 
     <!-- Setup guide -->
-    <string name="a11y_guide_title">Turn on Accessibility</string>
     <string name="a11y_guide_step_of">Step %1$d of %2$d</string>
-    <string name="a11y_step_permissions_title">Allow permissions</string>
-    <string name="a11y_step_permissions_body">Virtue asks for two permissions. Notifications let Virtue show the \"Monitoring active\" notification while it is on, and you need to allow them before you sign in. Unrestricted battery use stops Android from closing Virtue in the background. When Android asks to let Virtue always run in the background, choose Allow. If the battery list opens instead, show all apps and tap Virtue. Choose Don\'t optimize, or tap Allow background usage and choose Unrestricted.</string>
     <string name="a11y_step_expand">Show step %1$d, %2$s</string>
 
     <!-- What Virtue monitors (full screen). Keep in step with
@@ -61,33 +58,14 @@
     <string name="a11y_declined_body">Virtue can\'t monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_body_on">Virtue still takes screenshots while Accessibility is on, but it does not check whether an app blocks them. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_review">Review again</string>
-    <string name="a11y_guide_intro">Virtue needs Accessibility permission to capture screenshots for accountability. It does not record what you type or tap.</string>
-    <string name="a11y_guide_restricted_note">Android blocks this permission for apps installed from a downloaded file, so it takes a few extra steps.</string>
-    <string name="a11y_section_downloaded_apps">Downloaded apps</string>
-    <string name="a11y_section_installed_apps_aside">" (\"Installed apps\" on some phones)"</string>
-    <string name="a11y_section_downloaded_services">Downloaded services</string>
-    <string name="a11y_toggle_use_service_named">Use %1$s</string>
-    <string name="a11y_toggle_use_service">Use service</string>
-    <string name="a11y_warning_restricted">Restricted setting</string>
-    <string name="a11y_warning_denied">App was denied access</string>
-    <string name="a11y_warning_button_ok">OK</string>
-    <string name="a11y_warning_button_close">Close</string>
-    <string name="a11y_screenshot_description">Screenshot for the step: %1$s.</string>
-    <string name="a11y_step_open_title">Open Accessibility settings</string>
     <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>.</string>
     <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
-    <string name="a11y_step_warning_title">Close the warning</string>
     <string name="a11y_step_warning_body">Android shows &lt;b>%1$s&lt;/b>. Tap &lt;b>%2$s&lt;/b>, then come back to this app.</string>
-    <string name="a11y_step_unlock_title">Allow restricted settings</string>
     <string name="a11y_step_unlock_body">Tap the button below. On the App info screen, tap &lt;b>⋮&lt;/b> in the top corner, then tap &lt;b>Allow restricted settings&lt;/b>. Enter your PIN if Android asks for it.</string>
     <string name="a11y_step_unlock_body_from_list">Tap the button below, then tap &lt;b>Virtue&lt;/b> in the list. On the App info screen, tap &lt;b>⋮&lt;/b> in the top corner, then tap &lt;b>Allow restricted settings&lt;/b>. Enter your PIN if Android asks for it.</string>
-    <string name="a11y_step_toggle_title">Turn on Virtue</string>
     <string name="a11y_step_toggle_body">Turn on &lt;b>%1$s&lt;/b>.</string>
     <string name="a11y_step_toggle_body_restricted">Open Accessibility settings again and tap &lt;b>%1$s&lt;/b>. Turn on &lt;b>%2$s&lt;/b>.</string>
-    <string name="a11y_step_allow_title">Allow access</string>
     <string name="a11y_step_allow_body">Tap &lt;b>Allow&lt;/b> to let Virtue capture screenshots.</string>
-    <string name="a11y_step_return_title">Come back to Virtue</string>
-    <string name="a11y_step_return_body">Return to this app.</string>
 
     <!-- Accessibility service -->
     <string name="accessibility_service_label">Virtue Screen Monitor</string>
