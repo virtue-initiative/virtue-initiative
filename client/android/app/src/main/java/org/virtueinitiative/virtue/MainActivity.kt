@@ -956,7 +956,7 @@ class MainActivity : AppCompatActivity() {
             R.string.monitors_every_app,
             // Android before 14 can't tell (CLIENT-041).
             R.string.monitors_protected.takeIf { checksWindows },
-            R.string.monitors_protected_other.takeIf { checksWindows },
+            R.string.monitors_protected_apps.takeIf { checksWindows },
             R.string.monitors_blurred,
             R.string.monitors_locked,
             R.string.monitors_no_input,
