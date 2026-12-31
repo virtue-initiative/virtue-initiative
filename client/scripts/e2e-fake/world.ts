@@ -21,15 +21,28 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { PASSWORD } from '../../../scripts/seed/accounts';
-import { pickFreePort, setupApiDevEnvironment, waitForHttpReady } from '../integration-test-lib';
+import {
+  pickFreePort,
+  run,
+  setupApiDevEnvironment,
+  waitForHttpReady,
+} from '../integration-test-lib';
 import { createPairs, type Pair } from './accounts';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const API_DIR = join(ROOT, 'api');
-const LAUNCH_VARS = join(API_DIR, '.dev.vars.launch');
+// Read by `--mode e2e` in place of .dev.vars, so the file of a dev stack open in
+// this checkout is not touched. The database is the one that stack uses.
+const E2E_VARS = join(API_DIR, '.dev.vars.e2e');
 const DRIVER = join(ROOT, 'client', 'target', 'debug', 'examples', 'fake_device');
+const WEB_DIR = join(ROOT, 'web');
+// The web app is built and then served. A dev server optimizes dependencies as
+// pages ask for them and reloads those pages, which empties a form being filled
+// in, and it shares that cache with a dev stack.
+const WEB_BUILD = join(WEB_DIR, 'node_modules', '.e2e-fake-build');
 
-export type Os = 'linux' | 'ios';
+export const OSES = ['linux', 'ios'] as const;
+export type Os = (typeof OSES)[number];
 
 /** The pictures a device can show, each two colored halves. */
 const COLORS = {
@@ -122,19 +135,23 @@ export class World {
   /** `stories` is how many devices will be asked for. */
   static async start(stories: number): Promise<World> {
     if (!existsSync(DRIVER)) throw new Error(`build the driver first: just e2e-fake`);
-    await setupApiDevEnvironment(API_DIR);
-    // Before the servers start, so nothing else is writing to the database.
-    const pairs = await createPairs(API_DIR, stories);
-
     const dir = mkdtempSync(join(tmpdir(), 'virtue-e2e-fake-'));
     const [apiPort, webPort] = [await pickFreePort(), await pickFreePort()];
     const apiUrl = `http://localhost:${apiPort}`;
     const webUrl = `http://localhost:${webPort}`;
 
-    // `--mode launch` reads this in place of .dev.vars, as in scripts/launch.sh.
+    await setupApiDevEnvironment(API_DIR);
+    const pairs = await createPairs(API_DIR, stories);
+    const webEnv = { VITE_API_URL: apiUrl, VITE_API_PROXY_TARGET: apiUrl };
+    run(['bun', 'run', 'build', '--', '--outDir', WEB_BUILD, '--emptyOutDir'], {
+      cwd: WEB_DIR,
+      env: { ...process.env, ...webEnv },
+    });
+
+    const devVars = ['.dev.vars', '.dev.vars.example'].map((name) => join(API_DIR, name));
     writeFileSync(
-      LAUNCH_VARS,
-      `${readFileSync(join(API_DIR, '.dev.vars'), 'utf8')}
+      E2E_VARS,
+      `${readFileSync(devVars.find(existsSync)!, 'utf8')}
 APP_URL="${webUrl}"
 R2_URL="${apiUrl}/r2"
 DEV_R2_ROUTE="true"
@@ -143,15 +160,25 @@ EMAIL_DELIVERY_MODE="log"
     );
     const processes = [
       startGroup(
-        ['bun', 'run', 'cf', 'dev', '--mode', 'launch', '--port', String(apiPort)],
+        ['bun', 'run', 'cf', 'dev', '--mode', 'e2e', '--port', `${apiPort}`],
         API_DIR,
         join(dir, 'api.log'),
       ),
       startGroup(
-        ['bun', 'run', 'dev', '--', '--port', String(webPort), '--strictPort'],
-        join(ROOT, 'web'),
+        [
+          'bun',
+          'run',
+          'preview',
+          '--',
+          '--outDir',
+          WEB_BUILD,
+          '--port',
+          `${webPort}`,
+          '--strictPort',
+        ],
+        WEB_DIR,
         join(dir, 'web.log'),
-        { VITE_API_URL: apiUrl, VITE_API_PROXY_TARGET: apiUrl },
+        webEnv,
       ),
     ];
     try {
@@ -165,6 +192,8 @@ EMAIL_DELIVERY_MODE="log"
       return new World(dir, pairs, processes, browser, apiUrl, webUrl);
     } catch (error) {
       await Promise.all(processes.map(stopGroup));
+      unlinkSync(E2E_VARS);
+      console.log(`Logs of this run: ${dir}`);
       throw error;
     }
   }
@@ -261,7 +290,7 @@ EMAIL_DELIVERY_MODE="log"
   async stop(): Promise<void> {
     await this.browser.close();
     await Promise.all(this.processes.map(stopGroup));
-    unlinkSync(LAUNCH_VARS);
+    unlinkSync(E2E_VARS);
   }
 
   /** Where the logs are kept, for a failed run. */
@@ -269,7 +298,7 @@ EMAIL_DELIVERY_MODE="log"
     return this.dir;
   }
 
-  /** Deletes this run's directory: its logs, and one folder per device. */
+  /** Deletes this run's logs and state files. */
   removeLogs(): void {
     for (const entry of readdirSync(this.dir, { withFileTypes: true })) {
       const path = join(this.dir, entry.name);
@@ -277,7 +306,7 @@ EMAIL_DELIVERY_MODE="log"
         unlinkSync(path);
         continue;
       }
-      // A device's folder holds files only.
+      // A device's directory holds only files.
       for (const file of readdirSync(path)) unlinkSync(join(path, file));
       rmdirSync(path);
     }

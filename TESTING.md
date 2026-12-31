@@ -57,6 +57,11 @@ yet. Each profile (Linux, iOS) sits at the core's `ScreenshotHooks` and
 sleep, reboot and login. The devices live through the last 24 hours in fast-forward,
 so a story can wait hours without waiting.
 
+A run has its own settings (`api/.dev.vars.e2e`, read by `--mode e2e`), so a
+`./scripts/launch.sh` stack keeps its own. The two share the local database,
+because `cf dev` cannot be pointed at another one, and each run adds 16 test
+accounts to it.
+
 A passing story says nothing about:
 
 - The native capture code, such as the Linux portal or the Safari extension's JavaScript.
@@ -67,7 +72,7 @@ A passing story says nothing about:
 
 To add a profile, implement the two hook traits and `FakeDevice` beside `linux.rs`,
 name it in `client/core/examples/fake_device.rs` and add it to `OSES` in
-`stories.test.ts`.
+`client/scripts/e2e-fake/world.ts`.
 
 ## Known bugs
 

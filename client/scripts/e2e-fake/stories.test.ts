@@ -1,12 +1,11 @@
 // End-to-end stories on fake operating systems, `just e2e-fake` (TESTING.md).
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { readableWithoutKey, World, type Os } from './world';
+import { OSES, readableWithoutKey, World } from './world';
 
 let world: World;
 let failed = true;
 
-const OSES: Os[] = ['linux', 'ios'];
 const STORIES = 4 * OSES.length;
 
 beforeAll(async () => {
@@ -15,8 +14,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await world?.stop();
-  if (failed) console.log(`Logs of this run: ${world?.logs}`);
-  else world.removeLogs();
+  if (!failed) world.removeLogs();
+  else if (world) console.log(`Logs of this run: ${world.logs}`);
 });
 
 let passed = 0;
