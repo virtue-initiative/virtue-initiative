@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { blob, symbolOf, type Resolved } from '../arch/links';
-import { findWalk, shownSteps, type State } from '../arch/nav';
+import { findWalk, shownSteps, viewAt, type State } from '../arch/nav';
 import type { Level, Node } from '../arch/types';
 
 type Props = {
@@ -20,7 +20,7 @@ export default function Panel({ state, node, resolved, onStep, onLeave, onDeeper
   const steps = walk ? shownSteps(walk, state.level) : [];
   const index = steps.findIndex((s) => s.id === state.step);
   const step = steps[index];
-  const deeper = state.level < 4 && shownStepsAt(state.level + 1) > 0;
+  const deeper = state.level < 5 && shownStepsAt(state.level + 1) > 0;
 
   function shownStepsAt(level: number) {
     return walk ? shownSteps(walk, level as Level).length : 0;
@@ -102,7 +102,7 @@ export default function Panel({ state, node, resolved, onStep, onLeave, onDeeper
               Step {index + 1} of {steps.length}
             </p>
             <h2>{step.title}</h2>
-            <p>{step.views[state.level]!.text}</p>
+            <p>{viewAt(step, state.level)!.text}</p>
             {index === 0 && (
               <p class="hint">Change the level at any time. You stay on the same step.</p>
             )}

@@ -77,6 +77,26 @@ describe('levels', () => {
   });
 });
 
+describe('the source', () => {
+  it('shows the same function as level 4, and keeps the place NO-SPEC', () => {
+    const plan = start('device/core/screenshot/plan');
+    const source = open(plan, plan.at);
+    expect(source).toMatchObject({ at: plan.at, level: 5 });
+    expect(fromUrl(toUrl(source))).toMatchObject({ at: plan.at, level: 5 });
+    expect(setLevel(source, 4)).toMatchObject({ at: plan.at, level: 4 });
+    expect(setLevel(setLevel(source, 1), 5)).toMatchObject({ at: plan.at, level: 5 });
+    expect(canOpen(source, plan.at)).toBe(false);
+    expect(levelAvailable(start('server/d1'), 5)).toBe(false);
+  });
+
+  it('follows a walk with the steps of level 4 NO-SPEC', () => {
+    const walk = findWalk('screenshot')!;
+    expect(shownSteps(walk, 5)).toEqual(shownSteps(walk, 4));
+    const first = goToStep(start('device'), 'screenshot', 'wake', 5);
+    expect(moveStep(first, 1)).toMatchObject({ level: 5, step: 'plan' });
+  });
+});
+
 describe('URL', () => {
   it('defaults to the device at level 1 NO-SPEC', () => {
     expect(fromUrl('')).toEqual({ at: 'device', level: 1, last: {} });

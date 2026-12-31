@@ -29,7 +29,12 @@ function commit(root: string): string {
   }
 }
 
-export function resolveLinks(): Resolved {
+type Repo = { root: string; sha: string; lines: (file: string) => string[] };
+let opened: Repo | undefined;
+
+/** The repo at the commit the links point to. */
+export function repo(): Repo {
+  if (opened) return opened;
   const root = git(['rev-parse', '--show-toplevel']);
   const sha = commit(root);
   const files = new Map<string, string[]>();
@@ -46,7 +51,11 @@ export function resolveLinks(): Resolved {
     }
     return text;
   };
+  return (opened = { root, sha, lines });
+}
 
+export function resolveLinks(): Resolved {
+  const { root, sha, lines } = repo();
   // The prefix table in the root AGENTS.md says which file holds each spec ID.
   const specFiles = new Map(
     [

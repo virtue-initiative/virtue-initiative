@@ -25,6 +25,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/daemon/run-phases',
             text: 'run_forever wakes up and calls the tick, which reaches run_phases. The tamper check goes first, so a gap is noticed even if the capture then fails.',
+            mark: ['lifecycle::tick(', 'self.run_capture_phases('],
           },
         },
       },
@@ -39,6 +40,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/screenshot/plan',
             text: 'plan returns a CapturePlan holding the fingerprint of the last uploaded screenshot. If the screen is locked, it queues a skipped event and returns nothing.',
+            mark: ['is_locked_or_screensaver()', 'Some(draw_next_screenshot_at_ms('],
           },
         },
       },
@@ -57,6 +59,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/apps/hooks/take-screenshot',
             text: 'capture_and_process calls take_screenshot on the ScreenshotHooks trait. An error here has a meaning of its own: nothing to capture, a screen that blocks screenshots, or a real failure.',
+            mark: ['fn take_screenshot('],
           },
         },
       },
@@ -81,6 +84,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/screenshot/classify',
             text: 'classify_image looks for skin tones and runs the image model only if it finds enough. The result is a risk from 0 to 1, stored next to the picture.',
+            mark: ['contribution <= SKIN_GATE', 'Self::run_inference('],
           },
         },
       },
@@ -103,6 +107,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/screenshot/redact',
             text: 'redact_text_regions draws a black box over each piece of text that was found.',
+            mark: ['img.put_pixel('],
           },
         },
       },
@@ -113,6 +118,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/screenshot/shrink',
             text: 'process_image makes each side eight times smaller, blurs it and saves a small WebP. From here on, this is the only copy.',
+            mark: ['decoded.resize_exact(', 'resized.blur(', 'webp::Encoder'],
           },
         },
       },
@@ -127,6 +133,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/upload/enqueue',
             text: 'commit calls enqueue, which encodes the event and pushes it on the queue. A risk of 90% or more marks the batch as urgent, so it does not wait for the hour.',
+            mark: ['pending_batch_events.push(', 'state.force_flush = true'],
           },
         },
       },
@@ -149,6 +156,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/upload/build-upload',
             text: 'build_upload packs with msgpack, compresses with gzip, and calls encrypt_batch_blob. Then it calls wrap_batch_key_for_recipient once for each reader.',
+            mark: ['crypto.encrypt_batch_blob(', 'crypto.wrap_batch_key_for_recipient('],
           },
         },
       },
@@ -163,6 +171,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'device/core/upload/execute-batch',
             text: 'execute_batch calls upload_batch on ApiTransport. If it fails, the events stay in the queue and the core tries again later.',
+            mark: ['api.upload_batch('],
           },
         },
       },
@@ -185,6 +194,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'server/api/device-routes/post-batch',
             text: 'The handler writes the file to R2 first and the row to D1 second, so a row never points at a missing file. If the device was deleted in the meantime, it removes the file again.',
+            mark: ['await putObject(', 'await createBatch(', 'await deleteObject('],
           },
         },
       },
@@ -203,6 +213,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'server/api/data-route/get-data',
             text: 'GET /data finds the people who share with this partner, lists their batches since the last sync, and picks out the partner’s own wrapped key for each.',
+            mark: ['listVisibleOwnerIds(c', 'wrappedKeyForUser(batch'],
           },
         },
       },
@@ -217,6 +228,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'partner/web/cache/fetch-decrypt',
             text: 'fetchAndDecrypt runs 24 batches at a time in a worker, and sends results to the page while it works.',
+            mark: ['await decryptAndFlattenBatch('],
           },
         },
       },
@@ -239,6 +251,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'partner/web/decrypt/flatten',
             text: 'decryptAndFlattenBatch downloads the file, opens the key with unwrapBatchKey, decrypts, unzips, and unpacks the events.',
+            mark: ['await openBatchKey(', 'await decryptBatch(', 'await decompressGzip('],
           },
         },
       },
@@ -253,6 +266,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
           4: {
             at: 'partner/web/logs/gallery',
             text: 'LogsGallery lays out the screenshots, and EventImage reads each picture from the local database.',
+            mark: ['loadEventImage('],
           },
         },
       },

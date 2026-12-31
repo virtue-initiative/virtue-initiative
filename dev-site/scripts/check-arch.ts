@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDEA_EDGES, MAP, PART_EDGES } from '../src/arch/map.ts';
 import { WALKTHROUGHS } from '../src/arch/walkthroughs.ts';
+import { extract } from '../src/arch/extract.ts';
 import type { Edge, Node } from '../src/arch/types.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -28,6 +29,8 @@ const decisions = new Set(
   readdirSync(join(ROOT, 'docs/decisions')).map((f) => f.replace(/\.md$/, '')),
 );
 
+/** The code each node shows at level 5. */
+const source = new Map<string, string>();
 const depths = new Map<string, number>();
 const edges: { edge: Edge; where: string }[] = [
   ...IDEA_EDGES.map((edge) => ({ edge, where: 'IDEA_EDGES' })),
@@ -37,9 +40,11 @@ const edges: { edge: Edge; where: string }[] = [
 function checkFile(where: string, file: string, find?: string) {
   const path = join(ROOT, file);
   if (!existsSync(path)) return problems.push(`${where}: ${file} does not exist`);
-  if (find && !readFileSync(path, 'utf8').includes(find)) {
-    problems.push(`${where}: "${find}" is not in ${file}`);
-  }
+  if (!find) return;
+  const lines = readFileSync(path, 'utf8').split('\n');
+  const span = extract(lines, find);
+  if (!span) return problems.push(`${where}: "${find}" is not in ${file}, or has no end`);
+  source.set(where, (source.get(where) ?? '') + lines.slice(span.start - 1, span.end).join('\n'));
 }
 
 function visit(nodes: Node[], parent: string, depth: number) {
@@ -75,6 +80,11 @@ for (const walk of WALKTHROUGHS) {
   for (const step of walk.steps) {
     for (const [level, view] of Object.entries(step.views)) {
       const depth = depths.get(view.at);
+      for (const mark of view.mark ?? []) {
+        if (!source.get(view.at)?.includes(mark)) {
+          problems.push(`${walk.id}/${step.id}: "${mark}" is not in the source of ${view.at}`);
+        }
+      }
       if (depth !== Number(level)) {
         problems.push(
           `${walk.id}/${step.id}: level ${level} points at ${view.at} (level ${depth ?? 'none'})`,

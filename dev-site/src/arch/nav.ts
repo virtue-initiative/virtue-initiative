@@ -1,13 +1,16 @@
 // Pure logic for the architecture map: paths, levels, URLs, walkthroughs and moving between boxes.
 import { IDEA_EDGES, MAP, PART_EDGES } from './map';
-import type { Edge, Level, Node, Step, Walkthrough } from './types';
+import type { Depth, Edge, Level, Node, Step, View, Walkthrough } from './types';
 import { WALKTHROUGHS } from './walkthroughs';
 
 export const DEFAULT_AT = 'device';
 
 export type State = {
   at: string;
-  /** The depth of `at`, except for a box with no parts (the person) shown among the parts. */
+  /**
+   * The depth of `at`, except for a box with no parts (the person) shown among the parts, and
+   * for level 5, which shows the source of a level 4 node.
+   */
   level: Level;
   walk?: string;
   step?: string;
@@ -16,6 +19,8 @@ export type State = {
 };
 
 export const depthOf = (path: string) => path.split('/').length;
+/** How deep the node for a level sits. */
+export const nodeDepth = (level: Level) => Math.min(level, 4) as Depth;
 export const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 export const ancestorAt = (path: string, depth: number) =>
   path.split('/').slice(0, depth).join('/');
@@ -64,9 +69,10 @@ export function atLevel(
   level: Level,
   last: Record<string, string>,
 ): string | undefined {
-  if (level <= depthOf(path)) return ancestorAt(path, level);
+  const depth = nodeDepth(level);
+  if (depth <= depthOf(path)) return ancestorAt(path, depth);
   let current: string | undefined = path;
-  while (current && depthOf(current) < level) current = descend(current, last);
+  while (current && depthOf(current) < depth) current = descend(current, last);
   return current;
 }
 
@@ -88,26 +94,29 @@ export function setLevel(state: State, level: Level): State {
 
 /** Opens a box: one level deeper, into it. */
 export function open(state: State, path: string): State {
-  if (state.level >= 4) return state;
+  if (state.level >= 5) return state;
   const level = (state.level + 1) as Level;
   const here = select(state, path, state.level);
   const at = atLevel(path, level, here.last);
-  return at ? select(here, at) : state;
+  return at ? select(here, at, level) : state;
 }
 
 export const canOpen = (state: State, path: string) =>
-  state.level < 4 && atLevel(path, (state.level + 1) as Level, state.last) !== undefined;
+  state.level < 5 && atLevel(path, (state.level + 1) as Level, state.last) !== undefined;
 
 export const findWalk = (id?: string): Walkthrough | undefined =>
   WALKTHROUGHS.find((w) => w.id === id);
 
+/** What a step says at a level. Level 5 shows the source of what level 4 is about. */
+export const viewAt = (step: Step, level: Level): View | undefined => step.views[nodeDepth(level)];
+
 export const shownSteps = (walk: Walkthrough, level: Level): Step[] =>
-  walk.steps.filter((s) => s.views[level]);
+  walk.steps.filter((s) => viewAt(s, level));
 
 /** The same step if it has a view at the level, else the nearest earlier one, else the first. */
 export function nearestStep(walk: Walkthrough, stepId: string | undefined, level: Level) {
   const index = walk.steps.findIndex((s) => s.id === stepId);
-  for (let i = index; i >= 0; i--) if (walk.steps[i].views[level]) return walk.steps[i];
+  for (let i = index; i >= 0; i--) if (viewAt(walk.steps[i], level)) return walk.steps[i];
   return shownSteps(walk, level)[0];
 }
 
@@ -120,7 +129,7 @@ export function goToStep(
   const walk = findWalk(walkId);
   const step = walk && nearestStep(walk, stepId, level);
   if (!step) return state;
-  return { ...select(state, step.views[level]!.at), walk: walkId, step: step.id };
+  return { ...select(state, viewAt(step, level)!.at, level), walk: walkId, step: step.id };
 }
 
 export const leaveWalk = (state: State): State => ({ ...state, walk: undefined, step: undefined });
@@ -154,14 +163,15 @@ export function fromUrl(search: string, last: Record<string, string> = {}): Stat
   const known = parts.join('/');
   const at = known || DEFAULT_AT;
   const flat = Number(query.get('level')) === 2 && depthOf(at) === 1 && !findNode(at)?.children;
-  let state = select({ at, level: 1, last }, at, flat ? 2 : undefined);
+  const source = Number(query.get('level')) === 5 && depthOf(at) === 4;
+  let state = select({ at, level: 1, last }, at, flat ? 2 : source ? 5 : undefined);
 
   const walk = findWalk(query.get('walk') ?? undefined);
   if (walk) {
     const step = nearestStep(walk, query.get('step') ?? undefined, state.level);
     if (step) {
       // Without a place in the URL, show the step's own node.
-      if (!known) state = select(state, step.views[state.level]!.at);
+      if (!known) state = select(state, viewAt(step, state.level)!.at, state.level);
       state = { ...state, walk: walk.id, step: step.id };
     }
   }

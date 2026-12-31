@@ -151,7 +151,10 @@ const coreNode: Node = {
           body: [
             'Takes the screenshot through the platform hook, decodes it once, and passes that one copy through each step below. It returns an outcome and changes no state. A panic inside it is caught and becomes a failed capture, so one bad image cannot stop the daemon.',
           ],
-          code: [{ file: `${core}/module/screenshot.rs`, find: 'pub fn capture_and_process(' }],
+          code: [
+            { file: `${core}/module/screenshot.rs`, find: 'pub fn capture_and_process(' },
+            { file: `${core}/module/screenshot.rs`, find: 'fn capture_and_process_inner(' },
+          ],
           specs: ['CORE-003', 'CORE-004'],
         },
         {
@@ -504,7 +507,10 @@ const coreNode: Node = {
           body: [
             'Implements the trait. Its upload_batch sends a form with two parts: the encrypted file, and the details the server may see.',
           ],
-          code: [{ file: `${core}/api.rs`, find: 'pub struct HttpApiClient' }],
+          code: [
+            { file: `${core}/api.rs`, find: 'pub struct HttpApiClient' },
+            { file: `${core}/api.rs`, find: 'impl ApiTransport for HttpApiClient' },
+          ],
           specs: ['API-038'],
         },
         {

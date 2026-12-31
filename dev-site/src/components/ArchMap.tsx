@@ -26,6 +26,7 @@ import { LEVELS, type Level } from '../arch/types';
 import { WALKTHROUGHS } from '../arch/walkthroughs';
 import Panel from './Panel';
 import Picture, { boxRect } from './Picture';
+import Source from './Source';
 
 const ARROWS: Record<string, Direction> = {
   ArrowLeft: 'left',
@@ -35,7 +36,7 @@ const ARROWS: Record<string, Direction> = {
 };
 
 const KEYS = [
-  ['1 to 4', 'Choose a level'],
+  ['1 to 5', 'Choose a level'],
   ['+ and -', 'Go deeper or shallower'],
   ['Arrow keys', 'Move between boxes'],
   ['Enter', 'Open the selected box'],
@@ -60,7 +61,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
     if (next === from) return;
     if (next.level !== from.level) {
       const deep = next.level > from.level ? next : from;
-      const path = ancestorAt(deep.at, Math.min(next.level, from.level));
+      const path = ancestorAt(deep.at, Math.min(next.level, from.level, 4));
       const element = root.current?.querySelector(`[data-zoom="${path}"]`);
       zoom.current = element ? { path, rect: element.getBoundingClientRect() } : null;
     }
@@ -125,9 +126,9 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
       const now = current.current;
       const onBox = target.matches('button[data-path]') || target === document.body;
       let next: State | undefined;
-      if (/^[1-4]$/.test(event.key)) next = changeLevel(now, Number(event.key) as Level);
+      if (/^[1-5]$/.test(event.key)) next = changeLevel(now, Number(event.key) as Level);
       else if (event.key === '+' || event.key === '=') {
-        next = now.level < 4 ? changeLevel(now, (now.level + 1) as Level) : now;
+        next = now.level < 5 ? changeLevel(now, (now.level + 1) as Level) : now;
       } else if (event.key === '-' || event.key === 'Escape') {
         if (event.key === 'Escape' && root.current?.querySelector('.menu')) return setMenu(null);
         next = now.level > 1 ? changeLevel(now, (now.level - 1) as Level) : now;
@@ -135,7 +136,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
       else if (event.key === 'p') next = moveStep(now, -1);
       else if (event.key === 'Enter' && onBox) {
         next = open(now, now.at);
-      } else if (ARROWS[event.key] && onBox) {
+      } else if (ARROWS[event.key] && onBox && now.level < 5) {
         const boxes = [...root.current!.querySelectorAll<HTMLElement>('button[data-path]')];
         const rects = Object.fromEntries(boxes.map((b) => [b.dataset.path!, boxRect(b)]));
         const to = nearest(rects, now.at, ARROWS[event.key]);
@@ -254,14 +255,18 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
             )}
           </div>
         </div>
-        <Picture
-          state={state}
-          onPick={pick}
-          onGo={(path) => move(select(state, path))}
-          parent={sceneParent(state.at, state.level)}
-        />
+        {state.level === 5 ? (
+          <Source state={state} sha={resolved.sha} onGo={(path) => show(select(state, path, 5))} />
+        ) : (
+          <Picture
+            state={state}
+            onPick={pick}
+            onGo={(path) => move(select(state, path))}
+            parent={sceneParent(state.at, state.level)}
+          />
+        )}
         <div class="foot">
-          <ul class="legend" aria-label="Legend">
+          <ul class="legend" aria-label="Legend" hidden={state.level === 5}>
             <li>
               <span class="swatch store" /> Stores data
             </li>

@@ -1,13 +1,16 @@
 // The shape of the architecture map. All the content lives in map.ts and walkthroughs.ts, and
 // scripts/check-arch.ts checks that every file, symbol, spec ID and decision named there exists.
 
-export type Level = 1 | 2 | 3 | 4;
+/** Level 5 shows the source of a level 4 node, so nodes themselves are 1 to 4 deep. */
+export type Level = 1 | 2 | 3 | 4 | 5;
+export type Depth = Exclude<Level, 5>;
 
 export const LEVELS: { level: Level; name: string; hint: string }[] = [
   { level: 1, name: 'The idea', hint: 'Who is involved, and what passes between them.' },
   { level: 2, name: 'The parts', hint: 'The programs and stores that make it work.' },
   { level: 3, name: 'Inside a part', hint: 'The modules of one part, and what each is for.' },
   { level: 4, name: 'The code', hint: 'The functions, files, spec sections and tests.' },
+  { level: 5, name: 'The source', hint: 'The function itself, as it is written.' },
 ];
 
 export type CodeRef = {
@@ -48,12 +51,19 @@ export type Node = {
 /** `from` and `to` are paths. At level 2 they may reach into another level 1 box. */
 export type Edge = { from: string; to: string; label: string };
 
+export type View = {
+  at: string;
+  text: string;
+  /** Level 4 only: text on the lines that level 5 points out. */
+  mark?: string[];
+};
+
 /** A step says what happens at each level it is worth telling at, and where to look. */
 export type Step = {
   id: string;
   title: string;
   /** For each level: the node to highlight and what to say about it. A level left out skips the step. */
-  views: Partial<Record<Level, { at: string; text: string }>>;
+  views: Partial<Record<Depth, View>>;
 };
 
 export type Walkthrough = {

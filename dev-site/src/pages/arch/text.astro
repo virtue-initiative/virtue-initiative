@@ -2,11 +2,13 @@
 import { findNode } from '../../arch/nav';
 import { IDEA_EDGES, MAP, PART_EDGES } from '../../arch/map';
 import { resolveLinks } from '../../arch/resolve';
-import { LEVELS } from '../../arch/types';
+import { LEVELS as ALL, type Depth } from '../../arch/types';
 import { WALKTHROUGHS } from '../../arch/walkthroughs';
 import TextNode from '../../components/TextNode.astro';
 import Layout from '../../layouts/Layout.astro';
 
+// Level 5 is the source itself, which the links lead to.
+const LEVELS = ALL.filter((l): l is (typeof ALL)[number] & { level: Depth } => l.level < 5);
 const resolved = resolveLinks();
 const name = (path: string) => findNode(path)!.name;
 const overview = [

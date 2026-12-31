@@ -9,6 +9,7 @@ import {
   findWalk,
   parentOf,
   shownSteps,
+  viewAt,
   type Rect,
   type State,
 } from '../arch/nav';
@@ -61,7 +62,7 @@ function marks(state: State): Record<string, number[]> {
   const steps = shownSteps(walk, state.level);
   const current = steps.findIndex((s) => s.id === state.step);
   steps.slice(0, current + 1).forEach((step, i) => {
-    (result[step.views[state.level]!.at] ??= []).push(i + 1);
+    (result[viewAt(step, state.level)!.at] ??= []).push(i + 1);
   });
   return result;
 }
