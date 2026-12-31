@@ -91,13 +91,16 @@ class ScreenStory {
         see(screen, R.string.status_monitoring)
 
         // Two captures in a row: Android refuses the second, and the service
-        // waits and takes it again.
-        val captures = CompletableFuture.supplyAsync {
-            List(2) { VirtueAccessibilityService.capturePngForDaemon() }
+        // waits and takes it again. A busy machine can take longer than the
+        // limit between the two, so take the pair again until one is refused.
+        waitFor("a refused screenshot") {
+            val captures = CompletableFuture.supplyAsync {
+                List(2) { VirtueAccessibilityService.capturePngForDaemon() }
+            }
+            waitFor("two captures") { captures.isDone }
+            captures.get().forEach { assertNotNull(it) }
+            RateLimitedScreenshots.refused > 0
         }
-        waitFor("two captures") { captures.isDone }
-        captures.get().forEach { assertNotNull(it) }
-        waitFor("a refused screenshot") { RateLimitedScreenshots.refused > 0 }
 
         click(screen, R.string.btn_pause_monitoring)
         val dialog = { ShadowDialog.getLatestDialog()!!.window!!.decorView }
