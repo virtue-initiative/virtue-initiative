@@ -6,6 +6,10 @@ export type Span = {
   end: number;
 };
 
+// Comments (`//`, `/*`, `--`), and attributes: `#[..]` in Rust, `@..` in Swift and Kotlin and
+// `[..]` in C#.
+const ABOVE = /^\s*(\/\/|\/\*|\*|--|#[ \[]|@\w|\[[A-Z]\w*[\](])/;
+
 const indent = (line: string) => line.length - line.trimStart().length;
 
 /**
@@ -27,6 +31,6 @@ export function extract(lines: string[], find: string): Span | undefined {
     );
     if (last < 0) return undefined;
   }
-  while (first > 0 && /^\s*(\/\/|\/\*|\*|#\[)/.test(lines[first - 1])) first--;
+  while (first > 0 && ABOVE.test(lines[first - 1])) first--;
   return { start: first + 1, end: last + 1 };
 }

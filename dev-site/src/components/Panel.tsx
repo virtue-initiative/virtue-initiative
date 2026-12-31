@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { blob, symbolOf, type Resolved } from '../arch/links';
 import { findWalk, shownSteps, viewAt, type State } from '../arch/nav';
 import type { Level, Node } from '../arch/types';
+import Prose from './Prose';
 
 type Props = {
   state: State;
@@ -112,7 +113,9 @@ export default function Panel({
               Step {index + 1} of {steps.length}
             </p>
             <h2>{step.title}</h2>
-            <p>{viewAt(step, state.level)!.text}</p>
+            <p>
+              <Prose text={viewAt(step, state.level)!.text} />
+            </p>
             {index === 0 && (
               <p class="hint">Change the level at any time. You stay on the same step.</p>
             )}
@@ -146,7 +149,9 @@ export default function Panel({
           {kind} · {state.at}
         </p>
         {node.body.map((p) => (
-          <p key={p}>{p}</p>
+          <p key={p}>
+            <Prose text={p} />
+          </p>
         ))}
         {node.partial && (
           <p class="partial">Only the pieces on the walkthrough are drawn so far.</p>

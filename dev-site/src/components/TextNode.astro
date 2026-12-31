@@ -1,4 +1,5 @@
 ---
+import Prose from './Prose';
 import { blob, symbolOf, type Resolved } from '../arch/links';
 import type { Node } from '../arch/types';
 
@@ -17,7 +18,13 @@ const end = (path: string) => names.get(path.split('/').pop()!);
 
 <section class="text-node">
   <Heading>{node.name}</Heading>
-  {node.body.map((p) => <p>{p}</p>)}
+  {
+    node.body.map((p) => (
+      <p>
+        <Prose text={p} />
+      </p>
+    ))
+  }
   {
     node.why && (
       <p>

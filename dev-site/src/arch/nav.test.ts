@@ -61,14 +61,6 @@ describe('levels', () => {
     expect(setLevel(start('person'), 3).at).toBe('device/apps/hooks');
   });
 
-  it('stops where nothing is drawn NO-SPEC', () => {
-    const d1 = start('server/d1');
-    expect(canOpen(d1, 'server/d1')).toBe(false);
-    expect(levelAvailable(d1, 3)).toBe(false);
-    expect(levelAvailable(d1, 1)).toBe(true);
-    expect(setLevel(d1, 4)).toBe(d1);
-  });
-
   it('keeps level 2 when the person is selected among the parts NO-SPEC', () => {
     const state = select(start('device/apps'), 'person', 2);
     expect(toUrl(state)).toBe('?at=person&level=2');
@@ -86,7 +78,7 @@ describe('the source', () => {
     expect(setLevel(source, 4)).toMatchObject({ at: plan.at, level: 4 });
     expect(setLevel(setLevel(source, 1), 5)).toMatchObject({ at: plan.at, level: 5 });
     expect(canOpen(source, plan.at)).toBe(false);
-    expect(levelAvailable(start('server/d1'), 5)).toBe(false);
+    expect(levelAvailable(source, 5)).toBe(true);
   });
 
   it('follows a walk with the steps of level 4 NO-SPEC', () => {

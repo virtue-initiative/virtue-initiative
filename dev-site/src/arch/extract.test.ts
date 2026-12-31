@@ -37,3 +37,31 @@ describe('extract', () => {
     expect(extract(lines, 'nope')).toBeUndefined();
   });
 });
+
+const others = `-- One row each.
+CREATE TABLE users (
+  id BLOB
+) WITHOUT ROWID;
+
+@MainActor
+func poll() {
+}
+
+[DllImport("x")]
+public void Start()
+{
+    go();
+}
+`.split('\n');
+
+describe('extract in other languages', () => {
+  it('takes a SQL table and its comment NO-SPEC', () => {
+    expect(extract(others, 'CREATE TABLE users (')).toEqual({ start: 1, end: 4 });
+  });
+  it('takes a Swift or Kotlin attribute NO-SPEC', () => {
+    expect(extract(others, 'func poll(')).toEqual({ start: 6, end: 8 });
+  });
+  it('takes a C# method with its brace on the next line NO-SPEC', () => {
+    expect(extract(others, 'public void Start(')).toEqual({ start: 10, end: 14 });
+  });
+});

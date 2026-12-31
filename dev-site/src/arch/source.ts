@@ -1,6 +1,6 @@
 // Build time only: the source behind each level 4 node, colored, with links to the other nodes
 // it calls. The browser fetches one node at a time from /arch/source/.
-import { basename } from 'node:path';
+import { basename, extname } from 'node:path';
 import { codeToTokensBase, createCssVariablesTheme } from 'shiki';
 import { extract } from './extract';
 import { symbolOf } from './links';
@@ -13,6 +13,13 @@ export type Token = [text: string, kind?: string, to?: string];
 export type Block = { file: string; name: string; start: number; end: number; lines: Token[][] };
 
 const theme = createCssVariablesTheme({ name: 'virtue', variablePrefix: '--code-' });
+const LANGS: Record<string, 'rust' | 'swift' | 'kotlin' | 'csharp' | 'sql'> = {
+  '.rs': 'rust',
+  '.swift': 'swift',
+  '.kt': 'kotlin',
+  '.cs': 'csharp',
+  '.sql': 'sql',
+};
 const stem = (file: string) => basename(file).replace(/\.\w+$/, '');
 
 type Target = { path: string; file: string };
@@ -78,18 +85,19 @@ function link(tokens: Token[], from: Target): Token[] {
 export async function blocksOf(path: string, node: Node): Promise<Block[]> {
   const blocks: Block[] = [];
   for (const { file, find } of node.code ?? []) {
-    if (!find) continue;
     const all = repo().lines(file);
-    const span = extract(all, find);
+    // A node about a whole file shows all of it.
+    const last = all.at(-1) ? all.length : all.length - 1;
+    const span = find ? extract(all, find) : { start: 1, end: last };
     if (!span) throw new Error(`${path}: cannot find the end of "${find}" in ${file}`);
     const raw = all.slice(span.start - 1, span.end);
     const margin = Math.min(...raw.filter((l) => l.trim()).map((l) => l.search(/\S/)));
     const code = raw.map((l) => l.slice(margin)).join('\n');
-    const lang = file.endsWith('.rs') ? 'rust' : 'tsx';
+    const lang = LANGS[extname(file)] ?? 'tsx';
     const colored = await codeToTokensBase(code, { lang, theme });
     blocks.push({
       file,
-      name: symbolOf(find),
+      name: find ? symbolOf(find) : basename(file),
       ...span,
       lines: colored.map((line) =>
         link(
