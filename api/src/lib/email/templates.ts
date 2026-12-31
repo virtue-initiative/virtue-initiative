@@ -563,6 +563,38 @@ export function renderPartnerRemovedTemplate(input: {
   };
 }
 
+export function renderAccountDeletedTemplate(input: {
+  recipientName?: string | null;
+  ownerName?: string | null;
+  ownerEmail: string;
+  appName: string;
+  appUrl: string;
+}) {
+  const appName = normalizeAppName(input.appName);
+  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const owner = input.ownerName?.trim() || input.ownerEmail;
+  const summary = `${owner} deleted their account on ${appName}. Monitoring has ended, so you will no longer receive their alerts or reports.`;
+  const followup = `Reach out to ${owner} if you have questions.`;
+  const footer = withFooter({
+    appName,
+    appUrl: input.appUrl,
+    headline: 'Account deleted',
+    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    htmlSections: [
+      paragraph(greeting),
+      paragraph(summary),
+      paragraph(followup),
+      actionButton(input.appUrl, 'Open dashboard'),
+    ],
+  });
+
+  return {
+    subject: `${owner} deleted their account`,
+    text: footer.text,
+    html: footer.html,
+  };
+}
+
 export function renderDeviceDeletedTemplate(input: {
   appName: string;
   appUrl: string;

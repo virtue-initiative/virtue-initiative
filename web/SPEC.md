@@ -475,7 +475,7 @@ Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
 
 ### WEB-063 Delete account
 
-**Delete account** MUST open a dialog that requires typing the account's email (case and spaces ignored) before the confirm button is enabled (API-021). On success the user MUST be logged out and see "Your account has been deleted." (WEB-008). On failure the dialog MUST show the error and stay open.
+**Delete account** MUST open a dialog that requires typing the account's email (case and spaces ignored) before the confirm button is enabled (API-021). The dialog MUST say that partners will be told. On success the user MUST be logged out and see "Your account has been deleted." (WEB-008). On failure the dialog MUST show the error and stay open.
 
 ## WEB-064 Report an issue
 

@@ -603,6 +603,13 @@ The client MUST send the user's email in the query. The server SHOULD respond wi
 
 If the email matches, the server SHOULD permanently delete the account. The server SHOULD delete all devices, batches, sessions, and tokens. The server SHOULD NOT delete the batch data in R2, instead it should be deleted by the normal 30 day cycle.
 
+Once the account is deleted, the server MUST email:
+
+- each accepted watcher of the account that it was deleted and that monitoring has ended, under the same delivery rules as API-037 (skipping watchers whose `email_frequency` is `none`, including unverified ones, never a permanent bounce);
+- each user the account was an accepted watcher of, the same email as when it removes itself as their partner (API-027).
+
+A pending invite MUST NOT cause an email. A failure to send MUST NOT fail the request, and a failure for one recipient MUST NOT keep the others from being emailed.
+
 ### API-050 `POST /user/password`
 
 The client MUST authenticate with a **Web Token** and send

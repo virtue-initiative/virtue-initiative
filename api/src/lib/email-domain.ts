@@ -18,6 +18,7 @@ export const emailKinds = [
   'partner_invite',
   'partner_accepted',
   'partner_removed',
+  'account_deleted',
   'device_deleted',
   'device_logout',
   'device_signed_back_in',
