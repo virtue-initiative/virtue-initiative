@@ -20,8 +20,9 @@ object VirtueOcr {
             val result = Tasks.await(recognizer.process(image))
             result.textBlocks.flatMap { block ->
                 block.lines.flatMap { line ->
-                    line.elements.mapNotNull { element ->
-                        val box = element.boundingBox ?: return@mapNotNull null
+                    line.elements.map { element ->
+                        // A word with no box can't be blacked out, so leaving it out would send it.
+                        val box = checkNotNull(element.boundingBox) { "a recognized word has no box" }
                         "${element.text}|${box.left}|${box.top}|${box.right}|${box.bottom}"
                     }
                 }
