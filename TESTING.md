@@ -74,6 +74,31 @@ To add a profile, implement the two hook traits and `FakeDevice` beside `linux.r
 name it in `client/core/examples/fake_device.rs` and add it to `OSES` in
 `client/scripts/e2e-fake/world.ts`.
 
+### Android screens without a phone
+
+`just e2e-android-screens` runs `MainActivity` and the Accessibility service on the
+JVM with Robolectric, joined to the core built for this machine, the real API and
+the web app. One story signs in, pauses and reads the partner's log. It needs the
+Android SDK (`ANDROID_HOME`) and takes about 25 seconds once built. CI runs it in
+the `screen-story` job of `client-android.yml` (`docs/ci-checks.md`). The first run
+downloads about 350 MB: Robolectric's libraries go to the Gradle cache and its
+Android jar to `~/.m2/repository/org/robolectric`.
+
+The Kotlin half is the `screen` package of the app's unit tests (`ScreenStory.kt`) and runs
+only with `-PscreenStory`. `client/scripts/e2e-fake/android-screens.test.ts` starts
+it. It shares `api/.dev.vars.e2e` with `just e2e-fake`, so run one at a time.
+
+A passing story says nothing about:
+
+- How anything looks, or whether it can be reached by touch. A button is pressed by
+  calling its click handler.
+- Android starting, stopping or killing the app and its service, permissions,
+  restricted settings, battery limits, boot and notifications.
+- Real screenshots. A shadow returns a fixed picture and copies only Android's
+  limit on how often they can be taken.
+- The Android build of the native library: ML Kit text detection, the release
+  profile and the phone's CPU.
+
 ## Known bugs
 
 When the code doesn't meet the spec and the fix belongs in a later change:

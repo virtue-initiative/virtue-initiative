@@ -147,7 +147,7 @@ export class World {
     private dir: string,
     private pairs: Pair[],
     private browser: Browser,
-    private apiUrl: string,
+    readonly apiUrl: string,
     private webUrl: string,
   ) {}
 
@@ -202,7 +202,8 @@ EMAIL_DELIVERY_MODE="log"
       await waitForHttpReady(`${apiUrl}/`, 'api');
       await waitForHttpReady(`${webUrl}/`, 'web');
       const browser = await chromium.launch({
-        executablePath: existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined,
+        // An installed browser if there is one, else Playwright's own.
+        executablePath: ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync),
         // Never ask the system keyring for anything.
         args: ['--password-store=basic'],
         // Playwright's own handlers would exit before `cleanUp` finished.
@@ -234,8 +235,15 @@ EMAIL_DELIVERY_MODE="log"
     return new Device(os, name, accounts, child);
   }
 
+  /** Accounts for a device that is not a fake one (android-screens.test.ts). */
+  accountsFor(name: string): Pick<Device, 'name' | 'accounts'> {
+    const accounts = this.pairs.pop();
+    if (!accounts) throw new Error('more devices than stories, see World.start');
+    return { name, accounts };
+  }
+
   /** The alert emails sent to the partner about `device`. */
-  alertEmails(device: Device): string[] {
+  alertEmails(device: Pick<Device, 'name' | 'accounts'>): string[] {
     return readFileSync(join(this.dir, 'api.log'), 'utf8')
       .split('email delivery logged')
       .filter(
@@ -247,7 +255,7 @@ EMAIL_DELIVERY_MODE="log"
   }
 
   /** The partner signs in to the web app and reads the device's log. */
-  async partnerView(device: Device): Promise<PartnerView> {
+  async partnerView(device: Pick<Device, 'name' | 'accounts'>): Promise<PartnerView> {
     const context = await this.browser.newContext({ viewport: { width: 1400, height: 4000 } });
     try {
       const page = await context.newPage();

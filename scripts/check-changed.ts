@@ -170,6 +170,8 @@ const AREAS: Area[] = [
         cwd: 'client/android',
         cmd: './scripts/check-notices.sh app/build/outputs/apk/debug/app-debug.apk',
       },
+      // Here, not an area of its own, so two Gradle builds never run at once.
+      ...(process.platform === 'linux' ? [{ cwd: '.', cmd: 'just e2e-android-screens' }] : []),
     ],
     unavailable: () =>
       process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT
