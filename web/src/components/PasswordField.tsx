@@ -3,6 +3,7 @@ import { JSX } from 'preact';
 import { Alert, Field, Input } from '@virtueinitiative/shared-web';
 import { EyeIcon, EyeSlashIcon } from './icons';
 import './password-field.css';
+import { t } from '../generated/text';
 
 type PasswordFieldProps = Omit<JSX.IntrinsicElements['input'], 'type' | 'id' | 'size'> & {
   label: string;
@@ -22,7 +23,7 @@ export function PasswordField({ label, id, error, helpText, ...inputProps }: Pas
           type="button"
           class="password-field-toggle"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? t('web.password_field.hide') : t('web.password_field.show')}
           aria-pressed={visible}
         >
           {visible ? <EyeSlashIcon /> : <EyeIcon />}

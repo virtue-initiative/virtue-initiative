@@ -1,6 +1,7 @@
 import { Button } from '@virtueinitiative/shared-web';
 import { usePromise } from '../hooks/usePromise';
 import { cacheClient } from '../utils/cache/client';
+import { t } from '../generated/text';
 
 type ClearCacheButtonProps = {
   variant?: 'outline' | 'danger';
@@ -24,7 +25,7 @@ export function ClearCacheButton({ variant = 'outline' }: ClearCacheButtonProps)
 
   return (
     <Button variant={variant} type="button" onClick={clear} disabled={!cacheClient || clearing}>
-      {clearing ? 'Clearing…' : 'Clear cache'}
+      {clearing ? t('web.clear_cache.clearing') : t('web.clear_cache.button')}
     </Button>
   );
 }

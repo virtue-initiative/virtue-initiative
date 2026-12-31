@@ -1,5 +1,6 @@
 import { Alert } from '@virtueinitiative/shared-web';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { t } from '../generated/text';
 
 // Unset in tests, so the widget renders nothing there. Dev uses Cloudflare's always-passing test
 // key from .env.development.
@@ -80,11 +81,7 @@ export function Turnstile({ onToken }: { onToken: (token: string) => void }) {
   return (
     <>
       <div ref={ref} class="turnstile" />
-      {failed && (
-        <Alert variant="error">
-          The verification check could not load. Reload the page and try again.
-        </Alert>
-      )}
+      {failed && <Alert variant="error">{t('web.turnstile.load_failed')}</Alert>}
     </>
   );
 }

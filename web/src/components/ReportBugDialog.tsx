@@ -12,6 +12,7 @@ import {
   useToast,
 } from '@virtueinitiative/shared-web';
 import { api, describeError, useUser } from '../utils/api';
+import { t } from '../generated/text';
 
 type ReportBugDialogProps = {
   dialogRef: { current: HTMLDialogElement | null };
@@ -45,10 +46,10 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           platform: 'web',
           page: window.location.origin + window.location.pathname,
         });
-        pushToast('Thanks for the report — we’ll take a look.', 'success');
+        pushToast(t('web.report_bug.thanks'), 'success');
         close();
       } catch (err) {
-        const message = describeError(err, 'Failed to send report');
+        const message = describeError(err, t('web.report_bug.failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setLoading(false);
@@ -58,28 +59,25 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
 
   return (
     <Dialog dialogRef={dialogRef} onClose={handleClose} busy={loading}>
-      <DialogHeader>Report an issue</DialogHeader>
+      <DialogHeader>{t('web.report_bug.title')}</DialogHeader>
       <form onSubmit={handleSubmit}>
-        <Alert variant="info">
-          If this is about your monitoring logs or screenshots, report it from the Virtue client app
-          on that device instead — it can attach the relevant logs automatically.
-        </Alert>
-        <Field label="What went wrong?">
+        <Alert variant="info">{t('web.report_bug.info')}</Alert>
+        <Field label={t('web.report_bug.message_label')}>
           <Textarea
             value={message}
             onInput={(e) => setMessage((e.target as HTMLTextAreaElement).value)}
-            placeholder="Describe what happened and what you expected instead."
+            placeholder={t('web.report_bug.message_placeholder')}
             rows={5}
             required
             autoFocus
           />
         </Field>
         <Field
-          label="Contact email (optional)"
+          label={t('web.report_bug.email_label')}
           helpText={
             user?.email
-              ? `Leave blank to use your account email (${user.email}).`
-              : 'In case we need more details.'
+              ? t('web.report_bug.email_help_with_account', { email: user.email })
+              : t('web.report_bug.email_help')
           }
         >
           <Input
@@ -91,10 +89,10 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
         </Field>
         <DialogActions>
           <Button variant="ghost" type="button" onClick={close}>
-            Cancel
+            {t('web.report_bug.cancel')}
           </Button>
           <Button variant="primary" type="submit" disabled={loading || !message.trim()}>
-            {loading ? 'Sending…' : 'Send report'}
+            {loading ? t('web.report_bug.sending') : t('web.report_bug.send')}
           </Button>
         </DialogActions>
       </form>
