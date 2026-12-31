@@ -249,12 +249,7 @@ export function renderEmailVerificationTemplate(input: {
     appName,
     appUrl: input.appUrl,
     headline: t('api.email.verify_headline'),
-    textLines: [
-      greeting,
-      '',
-      t('api.email.verify_text_intro', { app: appName }),
-      input.verifyUrl,
-    ],
+    textLines: [greeting, '', t('api.email.verify_text_intro', { app: appName }), input.verifyUrl],
     htmlSections: [
       paragraph(greeting),
       paragraph(t('api.email.verify_html_intro', { app: appName })),
@@ -524,15 +519,8 @@ export function renderPartnerAcceptedTemplate(input: {
     appName,
     appUrl: input.appUrl,
     headline: t('api.email.accepted_headline'),
-    textLines: [
-      summary,
-      '',
-      t('api.email.accepted_text_dashboard', { url: input.appUrl }),
-    ],
-    htmlSections: [
-      paragraph(summary),
-      actionButton(input.appUrl, t('api.email.accepted_button')),
-    ],
+    textLines: [summary, '', t('api.email.accepted_text_dashboard', { url: input.appUrl })],
+    htmlSections: [paragraph(summary), actionButton(input.appUrl, t('api.email.accepted_button'))],
   });
 
   return {
@@ -644,29 +632,43 @@ export function renderDeviceDeletedTemplate(input: {
   forPartner?: boolean;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const deviceLine = input.forPartner
-    ? `${owner ?? 'One of your monitored accounts'} deleted the device "${input.deviceName}" (${input.devicePlatform}) from ${appName}.`
-    : `Your device "${input.deviceName}" (${input.devicePlatform}) was deleted from ${appName}.`;
+    ? owner != null
+      ? t('api.email.deleted_partner_line', { ...device, owner })
+      : t('api.email.deleted_partner_unnamed_line', device)
+    : t('api.email.deleted_yours_line', device);
   const followup = input.forPartner
-    ? `Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
-    : `If this was unexpected, check your account activity. ${HELP_LINE}`;
+    ? owner != null
+      ? t('api.email.deleted_partner_followup', { owner })
+      : t('api.email.deleted_partner_unnamed_followup')
+    : `${t('api.email.deleted_yours_followup')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Device removed',
-    textLines: [greeting, '', deviceLine, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.deleted_headline'),
+    textLines: [
+      greeting,
+      '',
+      deviceLine,
+      followup,
+      '',
+      t('api.email.deleted_open_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(deviceLine),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.deleted_button')),
     ],
   });
 
   return {
-    subject: `Device deleted from ${appName}`,
+    subject: t('api.email.deleted_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
@@ -756,24 +758,34 @@ export function renderDeviceSignedBackInTemplate(input: {
   forPartner?: boolean;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const signedBackInLine = input.forPartner
-    ? `${owner ?? 'One of your monitored accounts'} signed the device "${input.deviceName}" (${input.devicePlatform}) back in to ${appName}.`
-    : `Your device "${input.deviceName}" (${input.devicePlatform}) signed back in to ${appName}.`;
+    ? owner != null
+      ? t('api.email.signed_back_partner_line', { ...device, owner })
+      : t('api.email.signed_back_partner_unnamed_line', device)
+    : t('api.email.signed_back_yours_line', device);
   const gapLine =
     input.awaySince == null
-      ? 'It was not being monitored while it was away.'
+      ? t('api.email.signed_back_gap_none')
       : input.signedOut
-        ? `It signed out on ${formatEmailTime(input.awaySince)}, and was not being monitored until now.`
-        : `Its last report to ${appName} was on ${formatEmailTime(input.awaySince)}, and it was not being monitored after that.`;
+        ? t('api.email.signed_back_gap_signed_out', { time: formatEmailTime(input.awaySince) })
+        : t('api.email.signed_back_gap_last_report', {
+            app: appName,
+            time: formatEmailTime(input.awaySince),
+          });
   const followup = input.forPartner
-    ? `The time in between shows as a gap in the activity. Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
-    : `The time in between shows as a gap in your activity. If this was not you, check your account activity. ${HELP_LINE}`;
+    ? owner != null
+      ? t('api.email.signed_back_partner_followup', { owner })
+      : t('api.email.signed_back_partner_unnamed_followup')
+    : `${t('api.email.signed_back_yours_followup')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Device signed back in',
+    headline: t('api.email.signed_back_headline'),
     textLines: [
       greeting,
       '',
@@ -781,19 +793,19 @@ export function renderDeviceSignedBackInTemplate(input: {
       gapLine,
       followup,
       '',
-      `Open your dashboard: ${input.appUrl}`,
+      t('api.email.signed_back_open_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(signedBackInLine),
       paragraph(gapLine),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.signed_back_button')),
     ],
   });
 
   return {
-    subject: `Device signed back in to ${appName}`,
+    subject: t('api.email.signed_back_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
