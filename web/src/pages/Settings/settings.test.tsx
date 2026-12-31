@@ -167,6 +167,15 @@ describe('Settings — delete account (WEB-063)', () => {
     expect(screen.getByText(/type.*to confirm/i)).toBeInTheDocument();
   });
 
+  it('says that partners will be told (WEB-063)', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Settings />);
+
+    await user.click(await screen.findByRole('button', { name: /^delete account$/i }));
+
+    expect(screen.getByText(/your partners will be told/i)).toBeInTheDocument();
+  });
+
   it('disables confirm button when email does not match', async () => {
     const user = userEvent.setup();
     renderWithClient(<Settings />);

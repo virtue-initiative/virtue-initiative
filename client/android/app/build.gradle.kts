@@ -170,6 +170,24 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // The android.jar stubs throw on org.json; unit tests need the real thing.
     testImplementation("org.json:json:20240303")
+    // Runs the screens on the JVM, for the screen story (TESTING.md).
+    testImplementation("org.robolectric:robolectric:4.16.1")
+}
+
+// The screen story (`just e2e-android-screens`) needs the core built for this
+// machine and a running API, so it runs only with -PscreenStory.
+val screenStory = providers.gradleProperty("screenStory").isPresent
+tasks.withType<Test>().configureEach {
+    if (screenStory) {
+        filter.includeTestsMatching("org.virtueinitiative.virtue.screen.*")
+        systemProperty("java.library.path", rootDir.parentFile.resolve("target/debug"))
+        // What it tests is not a Gradle input, so it is never up to date.
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        testLogging.showStandardStreams = true
+    } else {
+        exclude("**/screen/**")
+    }
 }
 
 val rustProfile = (project.findProperty("rustProfile") as String?) ?: "release"

@@ -1,12 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { TamperSeverity } from './email-domain';
-import {
-  claimScreenshotAlert,
-  deleteEmailTokenById,
-  findUserById,
-  listAcceptedNotificationTargetsForUser,
-} from './db';
-import { sendEmail } from './email';
+import { claimScreenshotAlert, deleteEmailTokenById, findUserById } from './db';
+import { emailPartners, type PartnerEmail, type PartnerTarget } from './partner-emails';
 import { renderTamperAlertTemplate } from './email/templates';
 import { Env } from '../types/bindings';
 import { getRiskRating, type RiskRating } from '../../../shared-web/risk';
@@ -48,11 +43,8 @@ export async function notifyPartnersAboutRiskLog(
     return;
   }
 
-  const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
-  // API-038: one failed send must not keep the other partners from being told.
-  let failure: { error: unknown } | undefined;
-  for (const target of targets) {
-    const email = renderTamperAlertTemplate({
+  const compose = (target: PartnerTarget): PartnerEmail => ({
+    ...renderTamperAlertTemplate({
       type: input.type,
       appName: env.APP_NAME,
       severity: input.severity,
@@ -62,53 +54,34 @@ export async function notifyPartnersAboutRiskLog(
       title: input.title,
       details: input.details ?? null,
       appUrl: input.appUrl ?? env.APP_URL,
+    }),
+    kind: 'tamper_alert',
+    related_user_id: input.userId,
+    metadata: {
+      email_frequency: target.settings.email_frequency,
+      logId: input.logId,
+      deviceName: input.deviceName,
+      risk: input.risk,
+      severity: input.severity,
+      happenedAt: input.happenedAt,
+    },
+  });
+
+  // API-038: claimed before sending, so that two uploads at once can't both send.
+  const claimScreenshot = async (target: PartnerTarget) => {
+    const id = uuidv4();
+    const claimed = await claimScreenshotAlert(db, {
+      id,
+      device_id: input.deviceId,
+      target,
+      now: Date.now(),
+      interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
     });
+    return claimed ? () => deleteEmailTokenById(db, id) : null;
+  };
 
-    // Claimed before sending, so that two uploads at once can't both send.
-    const claimId = input.type === 'screenshot' ? uuidv4() : null;
-    try {
-      if (claimId) {
-        const claimed = await claimScreenshotAlert(db, {
-          id: claimId,
-          device_id: input.deviceId,
-          target,
-          now: Date.now(),
-          interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
-        });
-        if (!claimed) continue;
-      }
-
-      const result = await sendEmail({
-        env,
-        db,
-        kind: 'tamper_alert',
-        recipient: target.watcher_email,
-        recipientEmailVerified: target.watcher_email_verified,
-        subject: email.subject,
-        text: email.text,
-        html: email.html,
-        related_user_id: input.userId,
-        related_partnership_id: target.partnership_id,
-        metadata: {
-          email_frequency: target.settings.email_frequency,
-          logId: input.logId,
-          deviceName: input.deviceName,
-          risk: input.risk,
-          severity: input.severity,
-          happenedAt: input.happenedAt,
-        },
-      });
-      if (result.skipped && claimId) {
-        await deleteEmailTokenById(db, claimId);
-      }
-    } catch (error) {
-      failure ??= { error };
-      if (claimId) {
-        await deleteEmailTokenById(db, claimId);
-      }
-    }
-  }
-  if (failure) {
-    throw failure.error;
-  }
+  // API-038: one failed send must not keep the other partners from being told.
+  await emailPartners(env, input.userId, compose, {
+    claim: input.type === 'screenshot' ? claimScreenshot : undefined,
+  });
 }

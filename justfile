@@ -37,6 +37,19 @@ dev-donate domain="":
 check *args:
     bun scripts/check-changed.ts {{args}}
 
+# End-to-end stories on fake operating systems, with the real api and web app (TESTING.md).
+[group('dev')]
+e2e-fake:
+    cd client && cargo build -q -p virtue-core --features testing --example fake_device
+    bun test --timeout 90000 ./client/scripts/e2e-fake/stories.test.ts
+
+# The Android app's screens on the JVM, against a real API and web app. Needs
+# the Android SDK (ANDROID_HOME) and Java.
+e2e-android-screens:
+    cd client && cargo build -q -p virtue-android
+    cd client && cargo build -q -p virtue-core --features testing --example fake_device
+    bun test --timeout 600000 ./client/scripts/e2e-fake/android-screens.test.ts
+
 # --- specs ---------------------------------------------------------------
 
 # Check every test cites a SPEC.md section ID and uncovered sections match the allow-list.

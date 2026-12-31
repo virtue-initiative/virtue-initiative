@@ -34,6 +34,10 @@ On Android 14 and later, partners also see a **Protected Screen** entry when a w
 screenshots. It is emailed to them straight away.
 :::
 
+:::release{version="0.1.11"}
+If you delete your account, partners are emailed that you deleted it and that monitoring has ended.
+:::
+
 Each entry is explained in [log types](/help/web/log-types), and each device status in
 [device status](/help/web/device-status).
 

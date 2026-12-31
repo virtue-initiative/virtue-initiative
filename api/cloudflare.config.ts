@@ -3,7 +3,8 @@ import { CRONS } from './src/crons.ts';
 
 // Select a deployment with `--mode prod` or `--mode staging`. Local dev, tests and
 // seeding use staging's bindings. `--mode launch` is staging too, under its own name so
-// scripts/launch.sh can hand the dev server a `.dev.vars.launch` of its own. Modes don't
+// scripts/launch.sh can hand the dev server a `.dev.vars.launch` of its own, and `--mode e2e`
+// does the same for `just e2e-fake` (`.dev.vars.e2e`). Modes don't
 // inherit from each other, so anything they share is built here once.
 const MODES = {
   prod: {
@@ -53,10 +54,10 @@ const SHARED_VARS = {
 };
 
 export default defineConfig(({ mode }) => {
-  if (mode !== 'prod' && mode !== 'staging' && mode !== 'launch') {
+  if (mode !== 'prod' && mode !== 'staging' && mode !== 'launch' && mode !== 'e2e') {
     throw new Error(`Pass --mode prod or --mode staging (got ${mode}).`);
   }
-  const m = MODES[mode === 'launch' ? 'staging' : mode];
+  const m = MODES[mode === 'launch' || mode === 'e2e' ? 'staging' : mode];
   const vars: Record<string, string> = { ...SHARED_VARS, ...m.vars };
   // Set by the deploy workflow; `GET /` reports it.
   if (process.env.COMMIT_SHA) vars.COMMIT_SHA = process.env.COMMIT_SHA;

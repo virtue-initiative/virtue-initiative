@@ -603,6 +603,13 @@ The client MUST send the user's email in the query. The server SHOULD respond wi
 
 If the email matches, the server SHOULD permanently delete the account. The server SHOULD delete all devices, batches, sessions, and tokens. The server SHOULD NOT delete the batch data in R2, instead it should be deleted by the normal 30 day cycle.
 
+Once the account is deleted, the server MUST email:
+
+- each accepted watcher of the account that it was deleted and that monitoring has ended, under the same delivery rules as API-037 (skipping watchers whose `email_frequency` is `none`, including unverified ones, never a permanent bounce);
+- each user the account was an accepted watcher of, the same email as when it removes itself as their partner (API-027).
+
+A pending invite MUST NOT cause an email. A failure to send MUST NOT fail the request, and a failure for one recipient MUST NOT keep the others from being emailed.
+
 ### API-050 `POST /user/password`
 
 The client MUST authenticate with a **Web Token** and send
@@ -799,7 +806,7 @@ The server MUST respond **HTTP 200**:
 }
 ```
 
-If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`).
+If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). A failure for one watcher MUST NOT keep the others from being emailed.
 
 ### API-047 `DELETE /locked-password/:id`
 
@@ -912,7 +919,7 @@ The server MUST validate the login (see `POST /login`) and create a long lived r
 
 If `device_id` names a device owned by the account signing in, whether or not API-037 soft-deleted it, the server MUST restore that device instead of creating one: it clears `deleted_at`, revokes every session the device still has (so only the new install can use it), issues a new refresh token, and updates the name, platform, version and `app_transaction_id` as a new registration would (so the `app_transaction_id` sent replaces the stored one, and none sent clears it). The reply is the same, and the device keeps its id, its batches and its settings, such as the DNS filter check. Any other `device_id` (unknown, malformed, or another account's) MUST be ignored and a new device created, never an error. A client that sends none behaves as before. Because the credential check and the ownership check both pass first, the id is not a secret.
 
-When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+When it restores a device, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device signed back in. The email says how long it was away: when it signed out (`deleted_at`) if it was signed out, otherwise when it last uploaded a batch, which is the case of a client that lost its state file. Delivery MUST be best-effort: a failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed.
 
 It should also return the device settings (see `GET /d/device`)
 
@@ -947,7 +954,7 @@ The client MUST be authenticated with a **Device Token**.
 
 The server MUST revoke the device token and soft-delete the device.
 
-Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request.
+Because a logout removes a device from monitoring, the server SHOULD email the owner and the owner's accepted watchers (skipping watchers whose `email_frequency` is `none`) that the device logged out. Email delivery MUST be best-effort: a failure to send MUST NOT fail the request, and a failure for one watcher MUST NOT keep the others from being emailed.
 
 On success, the server MUST respond with **HTTP 204**
 

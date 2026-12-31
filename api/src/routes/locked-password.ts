@@ -5,14 +5,13 @@ import {
   createLockedPassword,
   findOwnedLockedPassword,
   findUserById,
-  listAcceptedNotificationTargetsForUser,
   listLockedPasswordsForOwner,
   markLockedPasswordAccessed,
   markLockedPasswordDeleted,
   restoreLockedPassword,
   deleteLockedPasswordById,
 } from '../lib/db';
-import { sendEmail } from '../lib/email';
+import { emailPartners } from '../lib/partner-emails';
 import { renderLockedPasswordAccessedTemplate } from '../lib/email/templates';
 import { Env, Variables } from '../types/bindings';
 import { notFound } from '../lib/errors';
@@ -34,30 +33,18 @@ async function notifyWatchersAboutLockedPasswordAccess(
     return;
   }
 
-  const targets = await listAcceptedNotificationTargetsForUser(db, ownerId);
-  for (const target of targets) {
-    const email = renderLockedPasswordAccessedTemplate({
+  await emailPartners(env, ownerId, () => ({
+    ...renderLockedPasswordAccessedTemplate({
       appName: env.APP_NAME,
       appUrl: env.APP_URL,
       ownerName: owner.name,
       ownerEmail: owner.email,
       label,
-    });
-
-    await sendEmail({
-      env,
-      db,
-      kind: 'locked_password_accessed',
-      recipient: target.watcher_email,
-      recipientEmailVerified: target.watcher_email_verified,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: ownerId,
-      related_partnership_id: target.partnership_id,
-      metadata: { label },
-    });
-  }
+    }),
+    kind: 'locked_password_accessed',
+    related_user_id: ownerId,
+    metadata: { label },
+  }));
 }
 
 lockedPasswords.post(

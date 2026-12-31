@@ -1,17 +1,23 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { env, SELF } from 'cloudflare:test';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env, fetchMock, SELF } from 'cloudflare:test';
 import {
   acceptPartnerInvite,
   authHeaders,
   invitePartner,
   BASE,
   clearDB,
+  fetchWithFailedSend,
   listEmailDeliveries,
   markUserEmailVerified,
   signupAndGetCookie,
   uuidToBytes,
 } from './helpers';
 import { pruneExpiredLockedPasswords } from '../src/lib/retention';
+
+beforeAll(() => {
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
 
 beforeEach(clearDB);
 
@@ -106,6 +112,27 @@ describe('Locked passwords', () => {
       deleted_at: null,
     });
     expect(body[0]).not.toHaveProperty('wrapped_value');
+  });
+
+  it('emails the other partner when the send to one fails (API-046)', async () => {
+    const { cookie } = await signupAndGetCookie('reveal-fail@example.com');
+    const partners = ['reveal-fail-a@example.com', 'reveal-fail-b@example.com'];
+    for (const email of partners) await acceptPartnership(cookie, 'reveal-fail@example.com', email);
+    const created = await SELF.fetch(`${BASE}/locked-password`, {
+      method: 'POST',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ label: 'Passcode', wrapped_value: 'aGVsbG8=' }),
+    });
+    const { id } = (await created.json()) as { id: string };
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { recipients } = await fetchWithFailedSend(
+      `${BASE}/locked-password/${id}/reveal`,
+      { method: 'POST', headers: authHeaders(cookie) },
+      partners,
+    );
+
+    expect(recipients.sort()).toEqual(partners);
   });
 
   it('404s reveal/delete/restore/permanent-delete for an entry the caller does not own (API-046, API-047, API-048, API-049)', async () => {
