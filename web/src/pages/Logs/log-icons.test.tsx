@@ -2,6 +2,7 @@ import { render } from '@testing-library/preact';
 import { describe, expect, it } from 'vitest';
 import { DataLog } from '../../utils/api/api';
 import {
+  ConcernBadge,
   getLogCategory,
   getLogHelpAnchor,
   getLogHelpUrl,
@@ -154,5 +155,93 @@ describe('LogIcon (WEB-041)', () => {
       expect(container.querySelector('svg')).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe('log wording (WEB-041, text/)', () => {
+  it('keeps the exact category titles', () => {
+    expect(getLogCategory(log('screenshot'))).toBe('Screenshot');
+    expect(getLogCategory(log('screenshot_skipped'))).toBe('Screenshot Skipped');
+    expect(getLogCategory(log('screenshot_missed'))).toBe('Screenshot Missed');
+    expect(getLogCategory(log('system_login'))).toBe('System Login');
+    expect(getLogCategory(log('system_logout'))).toBe('System Logout');
+    expect(getLogCategory(log('user_stop'))).toBe('Monitoring Stopped by User');
+    expect(getLogCategory(log('user_start'))).toBe('Monitoring Resumed by User');
+    expect(getLogCategory(log('repeated_restarts'))).toBe('Repeated Restarts');
+    expect(getLogCategory(log('alert'))).toBe('Alert');
+    expect(getLogCategory(log('capture_failed'))).toBe('Capture Failed');
+    expect(getLogCategory(log('protected_screen'))).toBe('Protected Screen');
+    expect(getLogCategory(log('dns_filter_inactive'))).toBe('DNS Filter Off');
+    expect(getLogCategory(log('dns_filter_active'))).toBe('DNS Filter On');
+    expect(getLogCategory(log('dns_filter_check_removed'))).toBe('DNS Check Removed');
+    expect(getLogCategory(log('dev'))).toBe('Developer');
+    expect(getLogCategory(log('heartbeat'))).toBe('Daily Check-in');
+    expect(getLogCategory(log('lifecycle', { kind: 'suspend_detected' }))).toBe('Suspend Detected');
+    expect(getLogCategory(log('lifecycle_alert', { reason: 'unexpected_gap' }))).toBe(
+      'Unexpected Gap',
+    );
+    expect(getLogCategory(log('lifecycle_alert', { reason: 'unexpected_stop' }))).toBe(
+      'Process Stopped Unexpectedly',
+    );
+    expect(getLogCategory(log('lifecycle_alert', { reason: 'unexpected_start' }))).toBe(
+      'Unexpected Restart',
+    );
+  });
+
+  it('keeps the exact messages', () => {
+    expect(getLogMessage(log('screenshot'), 'Laptop')).toBe('Screenshot captured on Laptop');
+    expect(getLogMessage(log('screenshot_missed'), 'Laptop')).toBe(
+      'Laptop missed a scheduled screenshot',
+    );
+    expect(getLogMessage(log('screenshot_skipped', { reason: 'static_screen' }), 'Laptop')).toBe(
+      'Duplicate screenshot skipped on Laptop',
+    );
+    expect(
+      getLogMessage(log('screenshot_skipped', { reason: 'locked_or_screensaver' }), 'Laptop'),
+    ).toBe('Screen locked, screenshot skipped on Laptop');
+    expect(getLogMessage(log('screenshot_skipped'), 'Laptop')).toBe('Screenshot skipped on Laptop');
+    expect(getLogMessage(log('system_login'), 'Laptop')).toBe(
+      'Laptop was logged into or started up',
+    );
+    expect(getLogMessage(log('system_logout'), 'Laptop')).toBe(
+      'Laptop was logged out of or shut down',
+    );
+    expect(getLogMessage(log('user_stop'), 'Laptop')).toBe('Monitoring stopped by user on Laptop');
+    expect(getLogMessage(log('user_start'), 'Laptop')).toBe('Monitoring resumed by user on Laptop');
+    expect(getLogMessage(log('repeated_restarts', { count: 3 }), 'Laptop')).toBe(
+      'Laptop restarted 3 times in a short window',
+    );
+    expect(getLogMessage(log('repeated_restarts'), 'Laptop')).toBe(
+      'Laptop restarted repeatedly in a short window',
+    );
+    expect(getLogMessage(log('alert'), 'Laptop')).toBe('Alert on Laptop');
+    expect(getLogMessage(log('alert', { message: 'Hi' }), 'Laptop')).toBe('Hi');
+    expect(getLogMessage(log('capture_failed'), 'Laptop')).toBe(
+      'Capture failed repeatedly on Laptop',
+    );
+    expect(getLogMessage(log('protected_screen'), 'Laptop')).toBe(
+      'An app on Laptop blocked screenshots, so this screen could not be captured.',
+    );
+    expect(getLogMessage(log('dev'), 'Laptop')).toBe('Developer log on Laptop');
+    expect(getLogMessage(log('dev', { title: 'T', details: 'D' }), 'Laptop')).toBe('T: D');
+    expect(getLogMessage(log('heartbeat'), 'Laptop')).toBe(
+      'Once a day, your device sends a small update to confirm that monitoring is still active.',
+    );
+    expect(getLogMessage(log('lifecycle', { kind: 'suspend_detected' }), 'Laptop')).toBe(
+      'Laptop was asleep for a while',
+    );
+    expect(getLogMessage(log('unknown_type'), 'Laptop')).toBe('Event on Laptop');
+  });
+
+  it('keeps the exact concern badge labels', () => {
+    const { container, unmount } = render(<ConcernBadge level="alert" />);
+    expect(container.textContent).toBe('⚠ Alert');
+    unmount();
+    const high = render(<ConcernBadge level="high" />);
+    expect(high.container.textContent).toBe('⚠ High');
+    high.unmount();
+    const medium = render(<ConcernBadge level="medium" />);
+    expect(medium.container.textContent).toBe('Med');
+    medium.unmount();
   });
 });

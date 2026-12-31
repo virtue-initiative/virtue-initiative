@@ -24,9 +24,14 @@ import {
 
 import { loadEventImage } from '../../utils/api/event-image';
 import type { FeedLog } from './types';
+import { t } from '../../generated/text';
 export type { FeedLog };
 
-const CONCERN_BADGE_TEXT = { alert: 'Alert', high: 'High', medium: 'Med' } as const;
+const CONCERN_BADGE_KEY = {
+  alert: 'web.logs.badge_alert',
+  high: 'web.logs.badge_high',
+  medium: 'web.logs.badge_medium',
+} as const;
 
 /** The pill that marks a medium, high or alert concern level. Pass `children` to replace the
  * short level name; alert and high get a warning sign either way. */
@@ -48,7 +53,7 @@ export function ConcernBadge({
       title={title}
     >
       {level !== 'medium' && '⚠ '}
-      {children ?? CONCERN_BADGE_TEXT[level]}
+      {children ?? t(CONCERN_BADGE_KEY[level])}
     </span>
   );
 }
@@ -96,11 +101,11 @@ function ScoredImages({ images }: { images: ScoredImage[] }) {
   const checked = images.filter((image) => typeof image.nsfw === 'number').length;
   return (
     <section class="logs-images">
-      <h3 class="logs-images-title">Images</h3>
+      <h3 class="logs-images-title">{t('web.logs.images_title')}</h3>
       <p class="logs-images-summary">
         {images.length === 0
-          ? 'No images were found on the screen.'
-          : `${images.length} found on the screen, ${checked} checked by the model.`}
+          ? t('web.logs.images_none')
+          : t('web.logs.images_summary', { found: images.length, checked })}
       </p>
       {images.length > 0 && (
         <div class="logs-images-scroll">
@@ -108,12 +113,12 @@ function ScoredImages({ images }: { images: ScoredImage[] }) {
             <thead>
               <tr>
                 <th>#</th>
-                <th>Size</th>
-                <th>Position</th>
-                <th>Skin</th>
-                <th>Model</th>
-                <th>Mirrored</th>
-                <th>Score</th>
+                <th>{t('web.logs.images_size')}</th>
+                <th>{t('web.logs.images_position')}</th>
+                <th>{t('web.logs.images_skin')}</th>
+                <th>{t('web.logs.images_model')}</th>
+                <th>{t('web.logs.images_mirrored')}</th>
+                <th>{t('web.logs.images_score')}</th>
               </tr>
             </thead>
             <tbody>
@@ -126,8 +131,12 @@ function ScoredImages({ images }: { images: ScoredImage[] }) {
                   <td>
                     {image.x}, {image.y}
                   </td>
-                  <td>{image.gray ? 'Gray' : formatScore(image.skin)}</td>
-                  <td>{typeof image.nsfw === 'number' ? formatScore(image.nsfw) : 'Skipped'}</td>
+                  <td>{image.gray ? t('web.logs.images_gray') : formatScore(image.skin)}</td>
+                  <td>
+                    {typeof image.nsfw === 'number'
+                      ? formatScore(image.nsfw)
+                      : t('web.logs.images_skipped')}
+                  </td>
                   <td>{formatScore(image.mirrored)}</td>
                   <td>{formatScore(image.score)}</td>
                 </tr>
@@ -233,138 +242,143 @@ const LOG_KIND_TABLE: Record<
   }
 > = {
   screenshot: {
-    category: 'Screenshot',
+    category: t('web.logs.category_screenshot'),
     icon: CameraIcon,
-    message: (d) => `Screenshot captured on ${d}`,
+    message: (d) => t('web.logs.message_screenshot', { device: d }),
   },
   screenshot_skipped: {
-    category: 'Screenshot Skipped',
+    category: t('web.logs.category_screenshot_skipped'),
     icon: DocumentDuplicateIcon,
     message: (d, data) => {
       const reason = data.reason as string | undefined;
-      if (reason === 'static_screen') return `Duplicate screenshot skipped on ${d}`;
-      if (reason === 'locked_or_screensaver') return `Screen locked, screenshot skipped on ${d}`;
-      return `Screenshot skipped on ${d}`;
+      if (reason === 'static_screen') return t('web.logs.message_screenshot_static', { device: d });
+      if (reason === 'locked_or_screensaver')
+        return t('web.logs.message_screenshot_locked', { device: d });
+      return t('web.logs.message_screenshot_skipped', { device: d });
     },
   },
   screenshot_missed: {
-    category: 'Screenshot Missed',
+    category: t('web.logs.category_screenshot_missed'),
     icon: ClockIcon,
-    message: (d) => `${d} missed a scheduled screenshot`,
+    message: (d) => t('web.logs.message_screenshot_missed', { device: d }),
   },
   system_login: {
-    category: 'System Login',
+    category: t('web.logs.category_system_login'),
     icon: SignInIcon,
-    message: (d) => `${d} was logged into or started up`,
+    message: (d) => t('web.logs.message_system_login', { device: d }),
   },
   system_logout: {
-    category: 'System Logout',
+    category: t('web.logs.category_system_logout'),
     icon: SignOutIcon,
-    message: (d) => `${d} was logged out of or shut down`,
+    message: (d) => t('web.logs.message_system_logout', { device: d }),
   },
   suspend_detected: {
-    category: 'Suspend Detected',
+    category: t('web.logs.category_suspend_detected'),
     icon: MoonIcon,
     message: (d, data) => {
       const durationMs = typeof data.duration_ms === 'number' ? data.duration_ms : undefined;
-      if (durationMs === undefined) return `${d} was asleep for a while`;
+      if (durationMs === undefined) return t('web.logs.message_suspend_unknown', { device: d });
       const minutes = Math.round(durationMs / 60_000);
       const durationLabel = minutes >= 1 ? `${minutes} min` : `${Math.round(durationMs / 1000)}s`;
       return `${d} was asleep for ${durationLabel}`;
     },
   },
   lifecycle_other: {
-    category: 'Activity',
+    category: t('web.logs.category_activity'),
     icon: ActivityIcon,
-    message: (d) => `Lifecycle event on ${d}`,
+    message: (d) => t('web.logs.message_lifecycle_other', { device: d }),
   },
   unexpected_gap: {
-    category: 'Unexpected Gap',
+    category: t('web.logs.category_unexpected_gap'),
     icon: ClockIcon,
-    message: (d) => `Monitoring gap detected on ${d}`,
+    message: (d) => t('web.logs.message_unexpected_gap', { device: d }),
   },
   unexpected_stop: {
-    category: 'Process Stopped Unexpectedly',
+    category: t('web.logs.category_unexpected_stop'),
     icon: ExclamationTriangleIcon,
-    message: (d) => `Process stopped unexpectedly on ${d}`,
+    message: (d) => t('web.logs.message_unexpected_stop', { device: d }),
   },
   unexpected_start: {
-    category: 'Unexpected Restart',
+    category: t('web.logs.category_unexpected_start'),
     icon: ExclamationTriangleIcon,
-    message: (d) => `Unexpected restart detected on ${d}`,
+    message: (d) => t('web.logs.message_unexpected_start', { device: d }),
   },
   user_stop: {
-    category: 'Monitoring Stopped by User',
+    category: t('web.logs.category_user_stop'),
     icon: ExclamationTriangleIcon,
-    message: (d) => `Monitoring stopped by user on ${d}`,
+    message: (d) => t('web.logs.message_user_stop', { device: d }),
   },
   user_start: {
-    category: 'Monitoring Resumed by User',
+    category: t('web.logs.category_user_start'),
     icon: SignInIcon,
-    message: (d) => `Monitoring resumed by user on ${d}`,
+    message: (d) => t('web.logs.message_user_start', { device: d }),
   },
   repeated_restarts: {
-    category: 'Repeated Restarts',
+    category: t('web.logs.category_repeated_restarts'),
     icon: ExclamationTriangleIcon,
     message: (d, data) => {
       const count = data.count as number | undefined;
       return count
-        ? `${d} restarted ${count} times in a short window`
-        : `${d} restarted repeatedly in a short window`;
+        ? t('web.logs.message_repeated_restarts', { device: d, count })
+        : t('web.logs.message_repeated_restarts_unknown', { device: d });
     },
   },
   lifecycle_alert_other: {
-    category: 'Alert',
+    category: t('web.logs.category_lifecycle_alert'),
     icon: ExclamationTriangleIcon,
-    message: (d) => `Alert on ${d}`,
+    message: (d) => t('web.logs.message_lifecycle_alert', { device: d }),
   },
   alert: {
-    category: 'Alert',
+    category: t('web.logs.category_alert'),
     icon: BellAlertIcon,
-    message: (d, data) => (data.message as string | undefined) ?? `Alert on ${d}`,
+    message: (d, data) =>
+      (data.message as string | undefined) ?? t('web.logs.message_alert', { device: d }),
   },
   capture_failed: {
-    category: 'Capture Failed',
+    category: t('web.logs.category_capture_failed'),
     icon: ExclamationCircleIcon,
-    message: (d) => `Capture failed repeatedly on ${d}`,
+    message: (d) => t('web.logs.message_capture_failed', { device: d }),
   },
   protected_screen: {
-    category: 'Protected Screen',
+    category: t('web.logs.category_protected_screen'),
     icon: ExclamationTriangleIcon,
-    message: (d) => `An app on ${d} blocked screenshots, so this screen could not be captured.`,
+    message: (d) => t('web.logs.message_protected_screen', { device: d }),
   },
   dns_filter_inactive: {
-    category: 'DNS Filter Off',
+    category: t('web.logs.category_dns_filter_off'),
     icon: ExclamationTriangleIcon,
     message: (d, data) =>
       `${d} resolved its DNS check domain${dnsDomainLabel(data)} normally, so the DNS filter is off.`,
   },
   dns_filter_active: {
-    category: 'DNS Filter On',
+    category: t('web.logs.category_dns_filter_on'),
     icon: ActivityIcon,
     message: (d, data) =>
       `${d} blocked its DNS check domain${dnsDomainLabel(data)} again, so the DNS filter is on.`,
   },
   dns_filter_check_removed: {
-    category: 'DNS Check Removed',
+    category: t('web.logs.category_dns_check_removed'),
     icon: ExclamationCircleIcon,
     message: (d, data) =>
       `The DNS check domain${dnsDomainLabel(data)} was removed from ${d}, so its DNS filter is no longer checked.`,
   },
   dev: {
-    category: 'Developer',
+    category: t('web.logs.category_developer'),
     icon: WrenchScrewdriverIcon,
     message: (d, data) => {
       const title = data.title as string | undefined;
       const details = data.details as string | undefined;
-      return title ? (details ? `${title}: ${details}` : title) : `Developer log on ${d}`;
+      return title
+        ? details
+          ? `${title}: ${details}`
+          : title
+        : t('web.logs.message_developer', { device: d });
     },
   },
   heartbeat: {
-    category: 'Daily Check-in',
+    category: t('web.logs.category_daily_check_in'),
     icon: ActivityIcon,
-    message: () =>
-      'Once a day, your device sends a small update to confirm that monitoring is still active.',
+    message: () => t('web.logs.message_heartbeat'),
   },
 };
 
@@ -487,9 +501,14 @@ export function EventImage({
         class="logs-thumb-button"
         type="button"
         onClick={onClick}
-        aria-label="View screenshot"
+        aria-label={t('web.logs.view_screenshot')}
       >
-        <img class="logs-thumb-image" src={imgSrc} alt="screenshot" loading="lazy" />
+        <img
+          class="logs-thumb-image"
+          src={imgSrc}
+          alt={t('web.logs.screenshot_alt')}
+          loading="lazy"
+        />
       </button>
     );
   }
