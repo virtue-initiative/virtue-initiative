@@ -578,25 +578,34 @@ export function renderAccountDeletedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
-  const summary = `${owner} deleted their account on ${appName}. Monitoring has ended, so you will no longer receive their alerts or reports.`;
-  const followup = `Reach out to ${owner} if you have questions.`;
+  const summary = t('api.email.account_deleted_summary', { owner, app: appName });
+  const followup = t('api.email.account_deleted_followup', { owner });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Account deleted',
-    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.account_deleted_headline'),
+    textLines: [
+      greeting,
+      '',
+      summary,
+      followup,
+      '',
+      t('api.email.open_dashboard_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.open_dashboard_button')),
     ],
   });
 
   return {
-    subject: `${owner} deleted their account`,
+    subject: t('api.email.account_deleted_subject', { owner }),
     text: footer.text,
     html: footer.html,
   };
