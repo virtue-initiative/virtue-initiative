@@ -1,3 +1,4 @@
+import { t } from '../../generated/text';
 import { DigestFrequency, TamperSeverity } from '../email-domain';
 import { oneLine } from '../../../../shared-web/text';
 
@@ -53,7 +54,7 @@ function escapeHtml(value: string) {
 }
 
 export const HELP_EMAIL = 'help@virtueinitiative.org';
-const HELP_LINE = `If you need help, reach out to ${HELP_EMAIL}.`;
+const HELP_LINE = t('api.email.help_line', { email: HELP_EMAIL });
 
 const ENCOURAGEMENT_NOTE =
   'Remember, the goal is not to bring shame, but to bring encouragement to live with integrity.';
@@ -651,29 +652,43 @@ export function renderDeviceLoggedOutTemplate(input: {
   forPartner?: boolean;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
-  const deviceLine = input.forPartner
-    ? `${owner ?? 'One of your monitored accounts'} logged out of the device "${input.deviceName}" (${input.devicePlatform}), so ${appName} is no longer monitoring it.`
-    : `Your device "${input.deviceName}" (${input.devicePlatform}) logged out of ${appName} and is no longer being monitored.`;
-  const followup = input.forPartner
-    ? `Reach out to ${owner ?? 'the owner of the device'} if this was unexpected.`
-    : `If this was unexpected, check your account activity. ${HELP_LINE}`;
+  const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
+  const deviceLine = !input.forPartner
+    ? t('api.email.logged_out_yours', device)
+    : owner === undefined
+      ? t('api.email.logged_out_partner_unnamed', device)
+      : t('api.email.logged_out_partner', { ...device, owner });
+  const followup = !input.forPartner
+    ? `${t('api.email.logged_out_yours_followup')} ${HELP_LINE}`
+    : owner === undefined
+      ? t('api.email.logged_out_partner_followup_unnamed')
+      : t('api.email.logged_out_partner_followup', { owner });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Device logged out',
-    textLines: [greeting, '', deviceLine, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.logged_out_headline'),
+    textLines: [
+      greeting,
+      '',
+      deviceLine,
+      followup,
+      '',
+      t('api.email.open_dashboard_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(deviceLine),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.open_dashboard_button')),
     ],
   });
 
   return {
-    subject: `Device logged out of ${appName}`,
+    subject: t('api.email.logged_out_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };

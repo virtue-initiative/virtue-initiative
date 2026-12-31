@@ -14,6 +14,7 @@ const rootArg = argv.indexOf('--root');
 const ROOT =
   rootArg >= 0 ? resolve(argv[rootArg + 1]) : join(dirname(fileURLToPath(import.meta.url)), '..');
 const WEB_OUT = 'web/src/generated/text.ts';
+const API_OUT = 'api/src/generated/text.ts';
 const RES = 'client/android/app/src/main/res';
 const ANDROID_FILE = 'strings_generated.xml';
 
@@ -62,6 +63,54 @@ const placeholders = (text: string) => [
   ...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1])),
 ];
 
+// `name_one` and `name_other` are the two English forms of the plural `name`. Other
+// languages may also need zero, two, few and many.
+const PLURAL_KEY = /^(.+)_(zero|one|two|few|many|other)$/;
+type Forms = Record<string, string>;
+type Entry = string | Forms;
+
+/** Gathers the forms of each plural under its name. */
+function grouped(table: Flat, file: string): Record<string, Entry> {
+  const out: Record<string, Entry> = {};
+  for (const [key, value] of Object.entries(table)) {
+    const [, name, form] = key.match(PLURAL_KEY) ?? [];
+    if (!name) {
+      if (typeof out[key] === 'object')
+        problems.push(`${file}: ${key} is both a plural and a plain string.`);
+      else out[key] = value;
+      continue;
+    }
+    if (typeof out[name] === 'string') {
+      problems.push(`${file}: ${name} is both a plural and a plain string.`);
+      continue;
+    }
+    ((out[name] ??= {}) as Forms)[form] = value;
+  }
+  for (const [name, entry] of Object.entries(out)) {
+    if (typeof entry === 'object' && !('other' in entry))
+      problems.push(`${file}: ${name} has plural forms but no ${name}_other.`);
+  }
+  return out;
+}
+
+const texts = (entry: Entry) => (typeof entry === 'string' ? [entry] : Object.values(entry));
+/** The placeholders of all of an entry's forms, those of `other` first. */
+const paramsOf = (entry: Entry) =>
+  placeholders(
+    (typeof entry === 'string' ? [entry] : [entry.other ?? '', ...Object.values(entry)]).join(' '),
+  );
+
+// A link or bold part of a web or email sentence: `<name>words</name>`, not nested.
+const TAG = /<([a-z][a-z0-9_]*)>(.*?)<\/\1>/gs;
+const tagsOf = (text: string) => [...text.matchAll(TAG)].map((m) => m[1]).sort();
+
+/** What a translation or a plural form must share with the English. */
+function shape(text: string, plural: boolean) {
+  // A form such as "one device" may leave the number out.
+  const names = placeholders(text).filter((p) => !(plural && p === 'count'));
+  return { placeholders: names.sort().join(), tags: tagsOf(text).join() };
+}
+
 function load() {
   const dir = join(ROOT, 'text/strings');
   const langs = readdirSync(dir)
@@ -78,55 +127,124 @@ function load() {
       ];
     }),
   );
-  const en = strings.get('en') ?? {};
+  const flatEn = strings.get('en') ?? {};
+  const en = grouped(flatEn, 'text/strings/en.json');
+  const tables = new Map<string, Record<string, Entry>>();
 
-  for (const [lang, table] of strings) {
+  for (const [lang, flat] of strings) {
     const file = `text/strings/${lang}.json`;
-    for (const [key, value] of Object.entries(table)) {
-      if (!/^(web\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
-        problems.push(`${file}: bad key ${key}. Use web.<page>.<name> or android.<name>.`);
+    for (const [key, value] of Object.entries(flat)) {
+      if (!/^((web|api)\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
+        problems.push(
+          `${file}: bad key ${key}. Use web.<page>.<name>, api.<area>.<name> or android.<name>.`,
+        );
       if (typeof value !== 'string') continue;
       if (/[{}]/.test(value.replace(PLACEHOLDER, '')))
         problems.push(`${file}: ${key} has a brace that is not a {named_placeholder}.`);
-      if (lang === 'en') continue;
-      if (!(key in en)) problems.push(`${file}: ${key} is not in the English file.`);
-      else if (placeholders(value).sort().join() !== placeholders(en[key]).sort().join())
-        problems.push(`${file}: ${key} must have the same placeholders as the English.`);
+      if (key.startsWith('web.') && /<\/?[a-z][a-z0-9_]*>/.test(value.replace(TAG, '')))
+        problems.push(`${file}: ${key} has a <tag> that is not closed, or is inside another.`);
+    }
+    const table = lang === 'en' ? en : grouped(flat, file);
+    tables.set(lang, table);
+    for (const [name, entry] of Object.entries(table)) {
+      const english = en[name];
+      if (english === undefined) {
+        problems.push(`${file}: ${name} is not in the English file.`);
+        continue;
+      }
+      if (typeof english !== typeof entry) {
+        problems.push(`${file}: ${name} must be a plural exactly when the English is.`);
+        continue;
+      }
+      const plural = typeof english !== 'string';
+      const want = shape(typeof english === 'string' ? english : (english.other ?? ''), plural);
+      for (const text of texts(entry)) {
+        if (typeof text !== 'string') continue;
+        const got = shape(text, plural);
+        if (got.placeholders !== want.placeholders)
+          problems.push(`${file}: ${name} must have the same placeholders as the English.`);
+        if (got.tags !== want.tags)
+          problems.push(`${file}: ${name} must have the same <tags> as the English.`);
+      }
     }
   }
-  return { strings, en };
+  return { tables, en };
 }
 
-const under = (table: Flat, prefix: string) =>
+const under = (table: Record<string, Entry>, prefix: string) =>
   Object.entries(table).filter(([key]) => key.startsWith(prefix));
 
-// The web app has no language switch yet, so it gets English only.
-function webModule(en: Flat): string {
-  const entries = under(en, 'web.');
-  const params = entries
-    .filter(([, value]) => placeholders(value).length)
-    .map(
-      ([key, value]) =>
-        `  '${key}': ${placeholders(value)
-          .map((p) => `'${p}'`)
-          .join(' | ')};\n`,
-    );
+const union = (names: string[]) => names.map((name) => `'${name}'`).join(' | ');
+
+/** A `type Name = { key: 'a' | 'b' }` for the keys that have any such names. */
+function namesType(type: string, entries: [string, string[]][]) {
+  const lines = entries
+    .filter(([, names]) => names.length)
+    .map(([key, names]) => `  '${key}': ${union(names)};\n`);
+  return `type ${type} = ${lines.length ? `{\n${lines.join('')}}` : 'Record<never, never>'};`;
+}
+
+// The web app and the emails have no language switch yet, so they get English only.
+function tsModule(en: Record<string, Entry>, prefix: string): string {
+  const entries = under(en, prefix);
+  const params = entries.map(([key, entry]): [string, string[]] => [
+    key,
+    typeof entry === 'string'
+      ? paramsOf(entry)
+      : [...new Set(['count', ...paramsOf(entry)])],
+  ]);
+  const tags = entries.map(([key, entry]): [string, string[]] => [
+    key,
+    [...new Set(texts(entry).flatMap(tagsOf))],
+  ]);
   return `// Generated by scripts/text.ts from text/strings/en.json. Do not edit: run \`just text\`.
 
 const en = {
-${entries.map(([key, value]) => `  '${key}': ${JSON.stringify(value)},\n`).join('')}} as const;
+${entries.map(([key, entry]) => `  '${key}': ${JSON.stringify(entry)},\n`).join('')}} as const;
 
 export type TextKey = keyof typeof en;
 
-/** The named placeholders of each string that has some. */
-type Params = ${params.length ? `{\n${params.join('')}}` : 'Record<never, never>'};
+/** The named placeholders of each string that has some. A plural always takes \`count\`. */
+${namesType('Params', params)}
 
-export function t<K extends TextKey>(
+/** The <tags> of each string that has some. */
+${namesType('Tags', tags)}
+
+type Args<K extends TextKey> = K extends keyof Params
+  ? [Record<Params[K], string | number>]
+  : [];
+type Named = Record<string, string | number> | undefined;
+
+const plurals = new Intl.PluralRules('en');
+
+function template(key: TextKey, named: Named): string {
+  const entry = en[key] as string | Partial<Record<Intl.LDMLPluralRule, string>>;
+  if (typeof entry === 'string') return entry;
+  return entry[plurals.select(Number(named?.count))] ?? entry.other!;
+}
+
+const fill = (text: string, named: Named) =>
+  text.replace(/\\{([a-z][a-z0-9_]*)\\}/g, (all, name) => String(named?.[name] ?? all));
+
+export function t<K extends Exclude<TextKey, keyof Tags>>(key: K, ...args: Args<K>): string {
+  const [named] = args as Named[];
+  return fill(template(key, named), named);
+}
+
+/** A sentence with links or bold in it: each <tag> is drawn by the function of that name. */
+export function tx<K extends keyof Tags & TextKey, T>(
   key: K,
-  ...args: K extends keyof Params ? [Record<Params[K], string | number>] : []
-): string {
-  const [named] = args as Record<string, string | number>[];
-  return en[key].replace(/\\{([a-z][a-z0-9_]*)\\}/g, (all, name) => String(named?.[name] ?? all));
+  tags: Record<Tags[K], (words: string) => T>,
+  ...args: Args<K>
+): (string | T)[] {
+  const [named] = args as Named[];
+  const draw = tags as Record<string, (words: string) => T>;
+  // Split before filling, so a filled-in value is never read as a tag.
+  const parts = template(key, named).split(/<([a-z][a-z0-9_]*)>(.*?)<\\/\\1>/s);
+  return parts.flatMap((part, i): (string | T)[] => {
+    if (i % 3 === 0) return part ? [fill(part, named)] : [];
+    return i % 3 === 1 ? [draw[part](fill(parts[i + 1], named))] : [];
+  });
 }
 `;
 }
@@ -156,11 +274,21 @@ const valuesDir = (lang: string) =>
       ? `values-b+${lang.split(/[-_]/).join('+')}`
       : `values-${lang}`;
 
-function androidXml(lang: string, table: Flat, en: Flat): string {
-  const lines = under(table, 'android.').map(([key, value]) => {
-    const order = placeholders(en[key] ?? value);
+function androidXml(
+  lang: string,
+  table: Record<string, Entry>,
+  en: Record<string, Entry>,
+): string {
+  const lines = under(table, 'android.').map(([key, entry]) => {
+    const order = paramsOf(en[key] ?? entry);
     const name = key.slice('android.'.length);
-    return `    <string name="${name}">${androidValue(value, order)}</string>\n`;
+    if (typeof entry === 'string')
+      return `    <string name="${name}">${androidValue(entry, order)}</string>\n`;
+    const items = Object.entries(entry).map(
+      ([form, text]) =>
+        `        <item quantity="${form}">${androidValue(text, order)}</item>\n`,
+    );
+    return `    <plurals name="${name}">\n${items.join('')}    </plurals>\n`;
   });
   return `<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated by scripts/text.ts from text/strings/${lang}.json. Do not edit: run \`just text\`. -->
@@ -169,7 +297,7 @@ ${lines.join('')}</resources>
 `;
 }
 
-const { strings, en } = load();
+const { tables, en } = load();
 
 // A key still in the hand-written file would be declared twice.
 const handWritten = join(ROOT, RES, 'values/strings.xml');
@@ -187,8 +315,11 @@ function fail(): never {
 }
 if (problems.length) fail();
 
-const outputs = new Map<string, string>([[WEB_OUT, webModule(en)]]);
-for (const [lang, table] of strings) {
+const outputs = new Map<string, string>([
+  [WEB_OUT, tsModule(en, 'web.')],
+  [API_OUT, tsModule(en, 'api.')],
+]);
+for (const [lang, table] of tables) {
   if (under(table, 'android.').length)
     outputs.set(`${RES}/${valuesDir(lang)}/${ANDROID_FILE}`, androidXml(lang, table, en));
 }

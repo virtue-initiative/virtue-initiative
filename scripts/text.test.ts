@@ -73,4 +73,58 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     expect(t.run().errors).toContain('same placeholders');
     t.remove();
   });
+
+  test('plurals pick the form by count on web, API and Android', async () => {
+    const t = tree({
+      en: {
+        'web.a.n_one': 'One {what}',
+        'web.a.n_other': '{count} {what}s',
+        'api.a.n_one': '{count} day',
+        'api.a.n_other': '{count} days',
+        'android.n_one': '{count} day',
+        'android.n_other': '{count} days',
+      },
+    });
+    expect(t.run().errors).toBe('');
+    const web = await import(join(t.root, 'web/src/generated/text.ts'));
+    const api = await import(join(t.root, 'api/src/generated/text.ts'));
+    expect([0, 1, 2].map((count) => web.t('web.a.n', { count, what: 'log' }))).toEqual([
+      '0 logs',
+      'One log',
+      '2 logs',
+    ]);
+    expect(api.t('api.a.n', { count: 1 })).toBe('1 day');
+    expect(t.read(`${RES}/values/strings_generated.xml`)).toContain(
+      '<plurals name="n">\n        <item quantity="one">%1$s day</item>',
+    );
+    t.remove();
+  });
+
+  test('tags can move within a sentence, and filled-in text is never read as one', async () => {
+    const t = tree({ en: { 'web.a.hi': '<b>Hi</b> {who}, <a>read {what}</a>.' } });
+    expect(t.run().errors).toBe('');
+    const web = await import(join(t.root, 'web/src/generated/text.ts'));
+    const tags = { a: (w: string) => ({ a: w }), b: (w: string) => ({ b: w }) };
+    expect(web.tx('web.a.hi', tags, { who: '<a>x</a>', what: 'this' })).toEqual([
+      { b: 'Hi' },
+      ' <a>x</a>, ',
+      { a: 'read this' },
+      '.',
+    ]);
+    t.remove();
+  });
+
+  test('a plural without _other, a lost tag and an unclosed tag fail', () => {
+    const errors = (languages: Record<string, Table>) => {
+      const t = tree(languages);
+      const result = t.run('--check').errors;
+      t.remove();
+      return result;
+    };
+    expect(errors({ en: { 'web.a.n_one': 'x' } })).toContain('no web.a.n_other');
+    expect(errors({ en: { 'web.a.hi': '<a>Hi</a>' }, de: { 'web.a.hi': 'Hallo' } })).toContain(
+      'same <tags>',
+    );
+    expect(errors({ en: { 'web.a.hi': '<a>Hi' } })).toContain('not closed');
+  });
 });

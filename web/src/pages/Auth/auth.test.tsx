@@ -426,3 +426,41 @@ describe('Auth — exact wording of sign-up and finish sign-up (WEB-030, WEB-031
     window.history.pushState({}, '', '/');
   });
 });
+
+describe('Auth — exact wording of sentences with links and bold (WEB-029, WEB-030, WEB-031)', () => {
+  it('says exactly this in the testing warning (WEB-029)', () => {
+    const { container } = renderAuth('login');
+    const warning = container.querySelector('.auth-dev-warning')!;
+    expect(warning.textContent).toBe(
+      'Note: Virtue is still being tested and may have some rough edges. Please report any problems you run into.',
+    );
+    expect(warning.querySelector('strong')?.textContent).toBe('Note:');
+    expect(warning.querySelector('a')?.textContent).toBe('report any problems');
+  });
+
+  it('says exactly this beside the terms box (WEB-031)', async () => {
+    window.history.pushState({}, '', '/signup?signup_token=test-token');
+    const { container } = renderAuth('signup');
+    const label = container.querySelector('label[for="accept-terms"]')!;
+    expect(label.textContent).toBe('I have read and agree to the Terms of Use and Privacy Policy.');
+    expect([...label.querySelectorAll('a')].map((a) => a.textContent)).toEqual([
+      'Terms of Use',
+      'Privacy Policy',
+    ]);
+    window.history.pushState({}, '', '/');
+  });
+
+  it('says exactly this after asking for the verification email (WEB-030)', async () => {
+    const user = userEvent.setup();
+    const { container } = renderAuth('signup');
+    const sentence = () => container.querySelector('.invite-desc')!;
+    expect(sentence().textContent).toBe(
+      'We sent a verification link to your email. Open the link from your email to finish setting up your account.',
+    );
+    await user.type(screen.getByPlaceholderText('you@example.com'), 'new@example.com');
+    await user.click(screen.getByRole('button', { name: /send verification email/i }));
+    await waitFor(() =>
+      expect(sentence().querySelector('strong')?.textContent).toBe('new@example.com'),
+    );
+  });
+});

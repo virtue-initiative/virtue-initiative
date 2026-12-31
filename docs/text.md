@@ -6,13 +6,14 @@ its wording.
 | File                                                           | What it is                                            |
 | -------------------------------------------------------------- | ----------------------------------------------------- |
 | `text/strings/en.json`                                         | The English text, one flat `"key": "text"` per string |
-| `scripts/text.ts`                                              | Writes the two files below. Run it with `just text`   |
+| `scripts/text.ts`                                              | Writes the files below. Run it with `just text`       |
 | `web/src/generated/text.ts`                                    | Generated. Never edit it                              |
+| `api/src/generated/text.ts`                                    | Generated, for the emails. Never edit it              |
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
 
-The generated files are not committed. The web app's Vite config and `bun run typecheck`, and
-Android's Gradle build (`generateText`), run the script themselves, so `bun` must be installed.
-Run `just text` to write them by hand, for example after editing text while the dev server or
+The generated files are not committed. The web app's Vite config, the API's
+`cloudflare.config.ts` (dev, tests and deploy), `bun run typecheck` in both, and Android's Gradle
+build (`generateText`) run the script themselves, so `bun` must be installed. Run `just text` to write them by hand, for example after editing text while the dev server or
 Android Studio is open.
 
 ## Who wrote it
@@ -33,10 +34,61 @@ The generator removes that one `~`, so users never see it.
 ## Keys
 
 - Web: `web.<page>.<name>`, for example `web.login.submit`.
+- API (email text): `api.email.<name>`.
 - Android: `android.<resource name>`, keeping the name from `strings.xml` exactly.
 
 Use lower case letters, digits and `_`. Do not reuse one key for two places just because
 the words match.
+
+## Placeholders, plurals and links
+
+Write whole sentences. Put each value that changes in a `{named_placeholder}`, and never build a
+sentence from smaller pieces of text. When a word inside a sentence changes, write one string for
+each whole sentence:
+
+```json
+"web.report.incomplete_day": "~Note: today's report is incomplete. …",
+"web.report.incomplete_week": "~Note: this week's report is incomplete. …"
+```
+
+Whole sentences may be joined with a space.
+
+**Plurals.** A sentence with a count is one string for each form, ending `_one` and `_other`.
+Code names it without the ending and always passes `count`. Zero uses `_other` in English, so a
+"no devices" sentence is a string of its own.
+
+```json
+"web.report.blocked_one": "~An app blocked {count} screenshot.",
+"web.report.blocked_other": "~An app blocked {count} screenshots."
+```
+
+```ts
+t('web.report.blocked', { count: 2 });
+```
+
+A translation may also have `_zero`, `_two`, `_few` and `_many`, and must have `_other`. Android
+gets a `<plurals>`, read with `getQuantityString(R.plurals.name, count, count)`. A sentence with
+two counts has no good plural form. Say it as two sentences, or stop and report it.
+
+**Links and bold (web only).** Mark the words with a tag of your choosing and draw each tag with
+`tx`. A translator may move the tags anywhere in the sentence. Tags cannot be nested.
+
+```json
+"web.auth.accept_terms_label": "~I have read and agree to the <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>."
+```
+
+```tsx
+tx('web.auth.accept_terms_label', {
+  terms: (words) => <a href="…">{words}</a>,
+  privacy: (words) => <a href="…">{words}</a>,
+});
+```
+
+With placeholders too, they are the third argument: `tx(key, tags, { email })`.
+
+**Emails.** Use `t` from `api/src/generated/text` in `api/src/lib/email/templates.ts`. The same
+string serves the plain-text and HTML parts, and `paragraph` and its neighbors escape it, so never
+put HTML in the text. `renderDeviceLoggedOutTemplate` is the example to copy.
 
 ## Move one screen
 
@@ -46,7 +98,8 @@ Move one screen, or a few strings, per commit.
    For Android, add the strings to a test like `SignInTextTest.kt`.
 2. Copy each string into `text/strings/en.json`, character for character after a `~`. Keep `…`, curly
    quotes and punctuation as they are. In Android XML, `\'` becomes `'`, `\"` becomes `"`,
-   `&amp;` becomes `&` and `%1$s` becomes `{a_name_saying_what_goes_there}`.
+   `&amp;` becomes `&` and `%1$s` becomes `{a_name_saying_what_goes_there}`. A `<plurals>`
+   becomes `android.<name>_one` and `_other`.
 3. Web: replace the literal with `t('web.page.name')`, importing `t` from
    `src/generated/text`. With a placeholder, write `t('web.page.name', { count: 3 })`.
 4. Android: delete the `<string>` line from `strings.xml`. Code and layouts stay as they are,
@@ -57,11 +110,9 @@ Move one screen, or a few strings, per commit.
 
 Leave these where they are, and list them in your report:
 
-- Plurals: `<plurals>` in Android, or code that picks a word by a count.
-- Sentences built from pieces: strings joined with `+` or a template, a word chosen inside a
-  sentence, or one string placed inside another.
-- Sentences with markup or an element inside them: links, `<strong>`, `<b>`, `<br>`, or JSX
-  such as `Please <a>report it</a>.`
+- A sentence with two counts, or a phrase chosen at run time (such as "today" or "this week")
+  that would need many whole sentences.
+- Markup in Android text or email HTML, and `<br>`.
 - A literal with two or more placeholders whose order you are unsure of, or `%s` and `%d`
   whose meaning you cannot tell from the calling code.
 - `<string-array>`, and strings with `translatable="false"`.
@@ -79,4 +130,17 @@ Android gets a `values-<lang>` file from it. The web app has no language switch 
 still shows English.
 
 For Weblate, the file mask is `text/strings/*.json`, the monolingual base file is
-`text/strings/en.json`, and the format is "JSON file".
+`text/strings/en.json`. Use the format "i18next JSON file v4", which reads the `_one` and
+`_other` endings as plurals. It writes placeholders as `{{name}}`, so turn off its placeholder
+check and rely on `just text-check`.
+
+## iOS, Mac and Windows
+
+The script writes nothing for them yet. Each would need:
+
+- iOS and Mac: a String Catalog (`.xcstrings`) or `.strings` plus `.stringsdict` for plurals, with
+  placeholders turned into numbered `%1$@` (`%1$lld` for a count), and an `apple.` key prefix.
+- Windows: a `.resw` or `.resx` file or a generated C# class, a `windows.` key prefix, and our own
+  plural lookup, since neither file format has plurals.
+- The Rust core's user-facing text: a generated module like the TypeScript one.
+- For all of them, a build step that runs the script, and `bun` on the machines that build them.

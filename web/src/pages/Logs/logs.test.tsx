@@ -640,7 +640,7 @@ describe('Logs — unwatched person (WEB-038)', () => {
   });
 });
 
-describe('Logs — exact wording (WEB-039, WEB-043)', () => {
+describe('Logs — exact wording (WEB-038, WEB-039, WEB-043)', () => {
   it('shows the filter labels, view switcher and edit button text exactly', async () => {
     renderWithClient(<Logs />);
 

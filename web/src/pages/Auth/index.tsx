@@ -8,7 +8,7 @@ import {
   useSetAPIClient,
 } from '../../utils/api';
 import { newAccountMaterial } from '../../utils/api/session';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import './style.css';
 import {
   Alert,
@@ -251,8 +251,10 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         <p class="auth-subtitle">{t('web.auth.subtitle')}</p>
 
         <Alert variant="info" class="auth-dev-warning">
-          <strong>Note:</strong> Virtue is still being tested and may have some rough edges. Please{' '}
-          <a href={`${LANDING_URL}/help/reporting-an-issue`}>report any problems</a> you run into.
+          {tx('web.auth.dev_warning', {
+            strong: (words) => <strong>{words}</strong>,
+            link: (words) => <a href={`${LANDING_URL}/help/reporting-an-issue`}>{words}</a>,
+          })}
         </Alert>
 
         {(authMode === 'login' || authMode === 'signup') && (
@@ -378,20 +380,28 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                 disabled={authMode === 'finish-signup' && !signupTokenValid}
               />
               <label class="hint-text auth-terms-label" for="accept-terms">
-                I have read and agree to the{' '}
-                <a class="auth-link" href={`${LANDING_URL}/terms`} target="_blank" rel="noreferrer">
-                  Terms of Use
-                </a>{' '}
-                and{' '}
-                <a
-                  class="auth-link"
-                  href={`${LANDING_URL}/privacy`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Privacy Policy
-                </a>
-                .
+                {tx('web.auth.accept_terms_label', {
+                  terms: (words) => (
+                    <a
+                      class="auth-link"
+                      href={`${LANDING_URL}/terms`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {words}
+                    </a>
+                  ),
+                  privacy: (words) => (
+                    <a
+                      class="auth-link"
+                      href={`${LANDING_URL}/privacy`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {words}
+                    </a>
+                  ),
+                })}
               </label>
             </div>
           )}
@@ -460,9 +470,11 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         <Dialog dialogRef={signupVerificationDialogRef}>
           <DialogHeader>{t('web.auth.signup_dialog_heading')}</DialogHeader>
           <p class="invite-desc">
-            We sent a verification link to{' '}
-            <strong>{signupVerificationEmail || 'your email'}</strong>. Open the link from your
-            email to finish setting up your account.
+            {tx(
+              'web.auth.signup_dialog_sent',
+              { strong: (words) => <strong>{words}</strong> },
+              { email: signupVerificationEmail || t('web.auth.signup_dialog_your_email') },
+            )}
           </p>
           <DialogActions>
             <Button

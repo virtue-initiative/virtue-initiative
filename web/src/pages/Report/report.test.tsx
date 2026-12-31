@@ -170,6 +170,46 @@ describe('Report', () => {
     expect(await screen.findByText(/this report isn't available\./i)).toBeInTheDocument();
   });
 
+  it('says exactly these sentences with counts and names (WEB-046, WEB-047)', async () => {
+    SAMPLE_LOGS = [log('p1', 'protected_screen', 0), log('shot', 'screenshot', 0.1)];
+    const { container } = renderWithClient(<Report />);
+    const text = () => container.textContent ?? '';
+
+    await waitFor(() =>
+      expect(text()).toContain('1 screenshot was captured, and none of them looked risky.'),
+    );
+    expect(text()).toContain('An app blocked 1 screenshot.');
+    await waitFor(() => expect(text()).toContain('You have 2 devices being monitored.'));
+    expect(container.querySelector('.report-syncing')?.textContent).toBe(
+      "Note: today's report is incomplete. If your partner reached out about something, it is likely about yesterday's report.",
+    );
+    expect(screen.getByRole('link', { name: "yesterday's report" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Weekly' }));
+    expect(container.querySelector('.report-syncing')?.textContent).toBe(
+      "Note: this week's report is incomplete. If your partner reached out about something, it is likely about last week's report.",
+    );
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(
+      /^Activity report for the week of [A-Z][a-z]+ \d+(st|nd|rd|th), \d{4}$/,
+    );
+  });
+
+  it('says exactly this about a watched person and their screenshots (WEB-045, WEB-047)', async () => {
+    SAMPLE_LOGS = [log('s1', 'screenshot', 0.1), log('s2', 'screenshot', 0.1)];
+    const { container } = renderWithClient(<Report userId={TEST_WATCHING.user.id} />);
+    const first = TEST_WATCHING.user.name!.split(' ')[0];
+
+    await waitFor(() =>
+      expect(container.textContent).toContain(
+        '2 screenshots were captured, and none of them looked risky.',
+      ),
+    );
+    await waitFor(() =>
+      expect(container.textContent).toContain(`${first} has no devices being monitored.`),
+    );
+    expect(screen.getByRole('button', { name: /^Choose a date \(showing .+\)$/ })).toBeVisible();
+  });
+
   it('widens the query to seven days for the weekly view (WEB-046)', async () => {
     renderWithClient(<Report />);
     await waitFor(() => expect(queries.length).toBeGreaterThan(0));

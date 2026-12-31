@@ -59,7 +59,7 @@ const landingEnv = { GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? 'stub' };
 const AREAS: Area[] = [
   {
     name: 'api',
-    matches: under('api/', 'shared-web/'),
+    matches: (f) => under('api/', 'shared-web/', 'text/')(f) || f === 'scripts/text.ts',
     steps: bunChecks('api', ['typecheck', 'test', 'format:check']),
   },
   {

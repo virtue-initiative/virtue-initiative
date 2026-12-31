@@ -3,7 +3,7 @@ import { SegmentedControl } from '@virtueinitiative/shared-web';
 import { describeRiskLevel, getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
-import { t } from '../../generated/text';
+import { t, tx } from '../../generated/text';
 import { ReportIcon } from '../../components/icons';
 import { useUrlState } from '../../hooks/useUrlState';
 import {
@@ -126,7 +126,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
       ? t('web.report.title_loading')
       : isOwn
         ? t('web.report.title_mine')
-        : `${fullName}'s report`;
+        : t('web.report.title_theirs', { name: fullName });
   const isCurrent = date === today;
   const when =
     period === 'week'
@@ -140,8 +140,8 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           : `on ${shortDate(date)}`;
   const heading =
     period === 'week'
-      ? `Activity report for the week of ${longDate(range.firstDate)}`
-      : `${longDate(date)} activity report`;
+      ? t('web.report.heading_week', { date: longDate(range.firstDate) })
+      : t('web.report.heading_day', { date: longDate(date) });
 
   const highCounts = describeCounts(
     'high',
@@ -157,9 +157,14 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   // A finished window's logs stop at its end, so later events aren't in view.
   const periodEnded = range.end < Date.now();
 
+  const deviceCount = monitoredDevices.length;
   const deviceSentence = isOwn
-    ? `You have ${monitoredDevices.length ? plural(monitoredDevices.length, 'device') : 'no devices'} being monitored.`
-    : `${firstName} has ${monitoredDevices.length ? plural(monitoredDevices.length, 'device') : 'no devices'} being monitored.`;
+    ? deviceCount
+      ? t('web.report.your_devices', { count: deviceCount })
+      : t('web.report.your_devices_none')
+    : deviceCount
+      ? t('web.report.their_devices', { count: deviceCount, name: firstName })
+      : t('web.report.their_devices_none', { name: firstName });
   const highSentence = highCounts
     ? `There ${/^1 /.test(highCounts) ? 'was' : 'were'} ${highCounts} ${when}.`
     : `There were no high risk alerts or screenshots ${when}.`;
@@ -179,7 +184,9 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const open = (list: FeedLog[], index: number) => setSelected({ list, index });
 
   const dateLabel =
-    period === 'week' ? `${shortDate(range.firstDate)} to ${shortDate(date)}` : shortDate(date);
+    period === 'week'
+      ? t('web.report.date_range', { first: shortDate(range.firstDate), last: shortDate(date) })
+      : shortDate(date);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const openDatePicker = () => {
     const input = dateInputRef.current;
@@ -274,7 +281,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
             <button
               type="button"
               class="report-date-button"
-              aria-label={`Choose a date (showing ${dateLabel})`}
+              aria-label={t('web.report.date_button', { date: dateLabel })}
               onClick={openDatePicker}
             >
               {dateLabel}
@@ -315,25 +322,29 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
 
         {isCurrent && (
           <p class="report-syncing">
-            Note: {period === 'week' ? "this week's" : "today's"} report is incomplete. If your
-            partner reached out about something, it is likely about{' '}
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setDate(shiftDateString(date, period === 'week' ? -7 : -1));
-              }}
-            >
-              {period === 'week' ? "last week's" : "yesterday's"} report
-            </a>
-            .
+            {tx(period === 'week' ? 'web.report.incomplete_week' : 'web.report.incomplete_day', {
+              link: (words) => (
+                <a
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setDate(shiftDateString(date, period === 'week' ? -7 : -1));
+                  }}
+                >
+                  {words}
+                </a>
+              ),
+            })}
           </p>
         )}
 
         {loading && (
           <p class="report-syncing" role="status">
             {result.total > 0
-              ? `Syncing logs (${result.processed} of ${result.total} blocks). Counts may still go up.`
+              ? t('web.report.syncing_progress', {
+                  processed: result.processed,
+                  total: result.total,
+                })
               : t('web.report.syncing')}
           </p>
         )}
@@ -370,9 +381,9 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
             <p>
               Nothing concerning was flagged {when}.{' '}
               {report.screenshotCount > 0 &&
-                `${plural(report.screenshotCount, 'screenshot')} ${report.screenshotCount === 1 ? 'was' : 'were'} captured, and none of them looked risky.`}{' '}
+                t('web.report.captured', { count: report.screenshotCount })}{' '}
               {report.protectedCount > 0 &&
-                `An app blocked ${plural(report.protectedCount, 'screenshot')}.`}
+                t('web.report.blocked', { count: report.protectedCount })}
             </p>
             {!isOwn && <p>Consider sending {firstName} a note of encouragement.</p>}
           </div>
