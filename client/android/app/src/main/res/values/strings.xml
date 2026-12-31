@@ -49,25 +49,6 @@
     <string name="msg_force_capture_failed">Test screenshot failed: %s</string>
 
     <!-- Dialogs -->
-    <string name="dialog_sign_out_title">Sign out?</string>
-    <string name="dialog_sign_out_message">Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.</string>
-    <string name="dialog_pause_title">Pause monitoring?</string>
-    <string name="dialog_pause_confirm">Pause</string>
-    <string name="dialog_resume_confirm">Resume</string>
-    <string name="dialog_pause_message">This will stop monitoring on this device. People monitoring you may be alerted.</string>
-    <string name="dialog_resume_title">Resume monitoring?</string>
-    <string name="dialog_resume_message">Resume monitoring on this device?</string>
-    <string name="dialog_pause_failed_title">Could not pause monitoring</string>
-    <string name="dialog_resume_failed_title">Could not resume monitoring</string>
-    <string name="dialog_sign_out_failed_title">Could not sign out</string>
-    <string name="dialog_cancel">Cancel</string>
-    <string name="dialog_report_bug_title">Report an issue</string>
-    <string name="report_bug_description_hint">Describe the issue</string>
-    <string name="report_bug_message_required">Please describe the issue.</string>
-    <string name="dialog_report_no_email_message">We can\'t reply to you without your email address.</string>
-    <string name="report_bug_send_failed">Failed to send the report.</string>
-    <string name="dialog_report_sent_title">Report sent</string>
-    <string name="dialog_report_sent_message">Thanks, your report was sent to the Virtue Initiative team.</string>
 
     <!-- Home -->
     <string name="menu_more_options">More options</string>
