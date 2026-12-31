@@ -62,7 +62,8 @@ struct ReportBugSheet: View {
             }
 
             Section {
-                Button(isSending ? VText.t("apple.ios.sending") : VText.t("apple.ios.send_report")) {
+                Button(isSending ? VText.t("apple.ios.sending") : VText.t("apple.ios.send_report"))
+                {
                     send()
                 }
                 .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true, capsule: true))

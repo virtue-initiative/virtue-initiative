@@ -58,10 +58,16 @@ struct SetupProgress {
                 VText.t("apple.ios.reported_off", ["time": relativeTime($0)])
             }
         case (.turnOnExtension, true):
-            return setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
+            return setup.lastMessageAt.map {
+                VText.t("apple.ios.last_heard", ["time": relativeTime($0)])
+            }
         case (.tryIt, true):
-            if let frame = setup.lastFrameAt { return VText.t("apple.ios.last_page_seen", ["time": relativeTime(frame)]) }
-            return setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
+            if let frame = setup.lastFrameAt {
+                return VText.t("apple.ios.last_page_seen", ["time": relativeTime(frame)])
+            }
+            return setup.lastMessageAt.map {
+                VText.t("apple.ios.last_heard", ["time": relativeTime($0)])
+            }
         case (.allowPrivate, nil):
             return VText.t("apple.ios.cant_check")
         case (.allowAllWebsites, false) where setup.allSitesGranted == false:
@@ -156,8 +162,11 @@ struct SafariSetupGuide: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(expanded ? VText.t("apple.ios.expanded") : VText.t("apple.ios.collapsed"))
-            .accessibilityHint(expanded ? VText.t("apple.ios.collapses_step") : VText.t("apple.ios.expands_step"))
+            .accessibilityValue(
+                expanded ? VText.t("apple.ios.expanded") : VText.t("apple.ios.collapsed")
+            )
+            .accessibilityHint(
+                expanded ? VText.t("apple.ios.collapses_step") : VText.t("apple.ios.expands_step"))
 
             if expanded {
                 SetupStepDetails(step: step, coordinator: coordinator)
@@ -204,13 +213,21 @@ struct SetupWizard: View {
                     label: needsPermission ? "!" : "\(step.rawValue + 1)"
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(needsPermission ? VText.t("apple.ios.safari_permission_needed") : VText.t("apple.ios.setup_not_finished"))
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(VirtueBrand.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(VText.t("apple.ios.step_of", ["number": step.rawValue + 1, "total": SetupStep.allCases.count]))
-                        .font(.subheadline)
-                        .foregroundStyle(VirtueBrand.textMuted)
+                    Text(
+                        needsPermission
+                            ? VText.t("apple.ios.safari_permission_needed")
+                            : VText.t("apple.ios.setup_not_finished")
+                    )
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(VirtueBrand.text)
+                    .accessibilityAddTraits(.isHeader)
+                    Text(
+                        VText.t(
+                            "apple.ios.step_of",
+                            ["number": step.rawValue + 1, "total": SetupStep.allCases.count])
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(VirtueBrand.textMuted)
                 }
             }
 
@@ -282,23 +299,29 @@ struct SetupStepDetails: View {
                     if #available(iOS 18.0, *) {
                         StepImage("ios_setup_apps_safari")
                     }
-                    Instruction(VText.t("apple.ios.step_tap_extensions"), image: "ios_setup_extensions")
-                    Instruction(VText.t("apple.ios.step_tap_capture"), image: "ios_setup_extension_list")
+                    Instruction(
+                        VText.t("apple.ios.step_tap_extensions"), image: "ios_setup_extensions")
+                    Instruction(
+                        VText.t("apple.ios.step_tap_capture"), image: "ios_setup_extension_list")
                 } else {
                     Instruction(VText.t("apple.ios.step_tap_capture_if_list"))
                 }
-                Instruction(VText.t("apple.ios.step_allow_extension"), image: "ios_setup_allow_extension")
+                Instruction(
+                    VText.t("apple.ios.step_allow_extension"), image: "ios_setup_allow_extension")
                 Instruction(VText.t("apple.ios.step_seen_next_time"))
                 ScreenTimeNote()
             case .allowAllWebsites:
                 Instruction(reopenText)
                 openSettingsButton
-                Instruction(VText.t("apple.ios.step_tap_all_websites"), image: "ios_setup_all_websites")
-                Instruction(VText.t("apple.ios.step_tap_allow"), image: "ios_setup_all_websites_allow")
+                Instruction(
+                    VText.t("apple.ios.step_tap_all_websites"), image: "ios_setup_all_websites")
+                Instruction(
+                    VText.t("apple.ios.step_tap_allow"), image: "ios_setup_all_websites_allow")
             case .allowPrivate:
                 Instruction(reopenText)
                 openSettingsButton
-                Instruction(VText.t("apple.ios.step_allow_private"), image: "ios_setup_allow_private")
+                Instruction(
+                    VText.t("apple.ios.step_allow_private"), image: "ios_setup_allow_private")
             case .tryIt:
                 Instruction(
                     VText.t("apple.ios.step_close_safari")
@@ -477,7 +500,10 @@ private struct StepBadge: View {
         }
         .frame(width: 24, height: 24)
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-        .accessibilityLabel(done == true ? VText.t("apple.ios.step_done_label", ["number": number]) : VText.t("apple.ios.step_label", ["number": number]))
+        .accessibilityLabel(
+            done == true
+                ? VText.t("apple.ios.step_done_label", ["number": number])
+                : VText.t("apple.ios.step_label", ["number": number]))
     }
 }
 

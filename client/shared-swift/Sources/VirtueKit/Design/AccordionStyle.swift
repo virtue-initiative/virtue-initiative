@@ -29,9 +29,13 @@ public struct AccordionStyle: DisclosureGroupStyle {
             }
             .buttonStyle(.plain)
             .pointingHandCursor()
-            .accessibilityValue(configuration.isExpanded ? VText.t("apple.kit.expanded") : VText.t("apple.kit.collapsed"))
+            .accessibilityValue(
+                configuration.isExpanded
+                    ? VText.t("apple.kit.expanded") : VText.t("apple.kit.collapsed")
+            )
             .accessibilityHint(
-                configuration.isExpanded ? VText.t("apple.kit.collapses_section") : VText.t("apple.kit.expands_section"))
+                configuration.isExpanded
+                    ? VText.t("apple.kit.collapses_section") : VText.t("apple.kit.expands_section"))
 
             if configuration.isExpanded {
                 configuration.content

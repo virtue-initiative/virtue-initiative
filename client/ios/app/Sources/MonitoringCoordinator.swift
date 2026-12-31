@@ -275,7 +275,9 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             isSigningOut = false
             clearSafariAccountState()
-            statusMessage = error.map { VText.t("apple.ios.logout_warning", ["error": $0]) } ?? VText.t("apple.ios.signed_out")
+            statusMessage =
+                error.map { VText.t("apple.ios.logout_warning", ["error": $0]) }
+                ?? VText.t("apple.ios.signed_out")
             refreshSessionState()
             refreshCoreStatus()
             refreshSafariStatus()
@@ -361,7 +363,8 @@ final class MonitoringCoordinator: ObservableObject {
                 at: configDir, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
         } catch {
-            statusMessage = VText.t("apple.ios.directory_setup_failed", ["error": error.localizedDescription])
+            statusMessage = VText.t(
+                "apple.ios.directory_setup_failed", ["error": error.localizedDescription])
             return
         }
 

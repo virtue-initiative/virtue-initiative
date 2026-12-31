@@ -50,7 +50,8 @@ final class VTextTests: XCTestCase {
             "Email is required")
         XCTAssertEqual(
             VText.t("apple.ios.consent_message"),
-            "After you sign in and turn on the Safari extension, Virtue takes a screenshot of the web page you are viewing in Safari about every 5 minutes. Screenshots are blurred, text is blacked out, and they are encrypted before upload. The accountability partners you invite can view them. Your partners may be alerted if you pause monitoring or sign out.")
+            "After you sign in and turn on the Safari extension, Virtue takes a screenshot of the web page you are viewing in Safari about every 5 minutes. Screenshots are blurred, text is blacked out, and they are encrypted before upload. The accountability partners you invite can view them. Your partners may be alerted if you pause monitoring or sign out."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.agree_and_sign_in"),
             "Agree and Sign In")
@@ -99,7 +100,8 @@ final class VTextTests: XCTestCase {
             "Signing Out…")
         XCTAssertEqual(
             VText.t("apple.mac.sign_out_confirm_message"),
-            "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.")
+            "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.cancel"),
             "Cancel")
@@ -108,7 +110,8 @@ final class VTextTests: XCTestCase {
             "Sign out?")
         XCTAssertEqual(
             VText.t("apple.mac.stop_confirm_message"),
-            "This will stop monitoring on this device and quit Virtue. People monitoring you may be alerted.")
+            "This will stop monitoring on this device and quit Virtue. People monitoring you may be alerted."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.stop_confirm_button"),
             "Stop Monitoring and Quit")
@@ -132,7 +135,8 @@ final class VTextTests: XCTestCase {
             "Signing Out…")
         XCTAssertEqual(
             VText.t("apple.ios.sign_out_confirm_message"),
-            "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.")
+            "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.sign_out_confirm_title"),
             "Sign out?")
@@ -157,7 +161,8 @@ final class VTextTests: XCTestCase {
             "Learn more")
         XCTAssertEqual(
             VText.t("apple.mac.monitoring_explainer"),
-            "Virtue takes a screenshot of every display about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners.")
+            "Virtue takes a screenshot of every display about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.sentence_getting_ready"),
             "Virtue is getting ready. The first screenshot is taken within a few minutes.")
@@ -262,7 +267,8 @@ final class VTextTests: XCTestCase {
             "Menu")
         XCTAssertEqual(
             VText.t("apple.mac.daemon_stopped_unexpectedly"),
-            "Virtue background service stopped unexpectedly.\n\nRelaunch the Virtue app to continue monitoring.")
+            "Virtue background service stopped unexpectedly.\n\nRelaunch the Virtue app to continue monitoring."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.daemon_start_failed"),
             "Failed to start background service: {error}")
@@ -391,7 +397,8 @@ final class VTextTests: XCTestCase {
             "just now")
         XCTAssertEqual(
             VText.t("apple.ios.summary_waiting"),
-            "The Safari extension is on. The first screenshot is taken when you next browse in Safari.")
+            "The Safari extension is on. The first screenshot is taken when you next browse in Safari."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.summary_active"),
             "The Safari extension is on. Virtue takes screenshots as you browse in Safari.")
@@ -400,7 +407,8 @@ final class VTextTests: XCTestCase {
             "Recent screenshot captures failed.")
         XCTAssertEqual(
             VText.t("apple.ios.summary_needs_permission"),
-            "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page.")
+            "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.summary_needs_setup"),
             "Virtue is not monitoring yet. Finish the Safari setup steps.")
@@ -448,7 +456,8 @@ final class VTextTests: XCTestCase {
             "Learn more")
         XCTAssertEqual(
             VText.t("apple.ios.monitoring_explainer"),
-            "Virtue only captures Safari. It takes a screenshot of the web page you are viewing about every 5 minutes, blurred and with text blacked out.")
+            "Virtue only captures Safari. It takes a screenshot of the web page you are viewing about every 5 minutes, blurred and with text blacked out."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.menu"),
             "Menu")
@@ -475,7 +484,8 @@ final class VTextTests: XCTestCase {
             "Virtue is watching Safari.")
         XCTAssertEqual(
             VText.t("apple.ios.sentence_getting_ready"),
-            "Virtue is getting ready. The first screenshot is taken when you next browse in Safari.")
+            "Virtue is getting ready. The first screenshot is taken when you next browse in Safari."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.pause_monitoring"),
             "Pause Monitoring")
@@ -650,7 +660,8 @@ final class VTextTests: XCTestCase {
             "Advanced")
         XCTAssertEqual(
             VText.t("apple.ios.capture_next_explainer"),
-            "Capture Next Safari Page takes a screenshot the next time you view a page in Safari. It uploads that screenshot right away, along with anything else waiting to upload.")
+            "Capture Next Safari Page takes a screenshot the next time you view a page in Safari. It uploads that screenshot right away, along with anything else waiting to upload."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.capture_next_page"),
             "Capture Next Safari Page")
@@ -891,7 +902,8 @@ final class VTextTests: XCTestCase {
             "Sending…")
         XCTAssertEqual(
             VText.t("apple.mac.logs_explainer"),
-            "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included.")
+            "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.attach_logs"),
             "Attach logs from the last two days")
@@ -927,7 +939,8 @@ final class VTextTests: XCTestCase {
             "Sending…")
         XCTAssertEqual(
             VText.t("apple.ios.logs_explainer"),
-            "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included. Known tokens are redacted automatically.")
+            "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included. Known tokens are redacted automatically."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.attach_logs"),
             "Attach logs from the last two days")
@@ -1011,7 +1024,8 @@ final class VTextTests: XCTestCase {
             "Update check failed: {error}")
         XCTAssertEqual(
             VText.t("apple.mac.update_failed_message"),
-            "Virtue couldn't install version {version}. It will try again at the next update check.")
+            "Virtue couldn't install version {version}. It will try again at the next update check."
+        )
         XCTAssertEqual(
             VText.t("apple.mac.update_failed_title"),
             "Update didn't install")
@@ -1039,13 +1053,16 @@ final class VTextTests: XCTestCase {
             "Try Again")
         XCTAssertEqual(
             VText.t("apple.ios.age_detail_update"),
-            "Virtue has changed since you last used it. The law in your region requires you to review the change before you continue.")
+            "Virtue has changed since you last used it. The law in your region requires you to review the change before you continue."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.age_detail_parental"),
-            "Virtue has changed since you last used it. The law in your region requires a parent or guardian to approve the change. Ask them to approve the request on their device.")
+            "Virtue has changed since you last used it. The law in your region requires a parent or guardian to approve the change. Ask them to approve the request on their device."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.age_detail_not_shared"),
-            "The law in your region requires Virtue to check your age range. Tap Try Again and share your age range when asked.")
+            "The law in your region requires Virtue to check your age range. Tap Try Again and share your age range when asked."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.age_detail_under_minimum"),
             "Your Apple Account shows you are under 13, so you can't use Virtue on this device.")
@@ -1069,7 +1086,8 @@ final class VTextTests: XCTestCase {
             "Virtue's App Store age rating changed.")
         XCTAssertEqual(
             VText.t("apple.ios.screen_time_note"),
-            "If Allow Extension is grayed out or won't stay on, Screen Time restrictions are blocking it. Whoever knows your Screen Time passcode can open Settings, tap Screen Time, and turn off Content & Privacy Restrictions. Turn on the extension, then turn the restrictions back on.")
+            "If Allow Extension is grayed out or won't stay on, Screen Time restrictions are blocking it. Whoever knows your Screen Time passcode can open Settings, tap Screen Time, and turn off Content & Privacy Restrictions. Turn on the extension, then turn the restrictions back on."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.step_label"),
             "Step {number}")
@@ -1105,22 +1123,26 @@ final class VTextTests: XCTestCase {
             "Tap Open Settings to go back to the Virtue Safari Capture settings.")
         XCTAssertEqual(
             VText.t("apple.ios.open_settings_scroll"),
-            "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then scroll down and tap Safari.")
+            "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then scroll down and tap Safari."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.open_settings_apps"),
-            "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then tap Safari in the list of apps.")
+            "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then tap Safari in the list of apps."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.open_settings_direct"),
             "Tap Open Settings. It opens Safari's settings for the Virtue extension.")
         XCTAssertEqual(
             VText.t("apple.ios.step_come_back"),
-            "Come back to Virtue. This step turns green once the check page reports that the extension is on.")
+            "Come back to Virtue. This step turns green once the check page reports that the extension is on."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.step_tap_check"),
             "Tap Check Extension. Safari opens a page that shows whether the extension is on.")
         XCTAssertEqual(
             VText.t("apple.ios.step_close_safari"),
-            "Close Safari completely. Swipe up from the bottom of the screen and pause, then swipe Safari up and away.")
+            "Close Safari completely. Swipe up from the bottom of the screen and pause, then swipe Safari up and away."
+        )
         XCTAssertEqual(
             VText.t("apple.ios.step_allow_private"),
             "Turn on Allow in Private Browsing.")
@@ -1229,7 +1251,8 @@ final class VTextTests: XCTestCase {
             "License notices")
         XCTAssertEqual(
             VText.t("apple.kit.notices_missing"),
-            "The license notices are missing from this build. They are at https://github.com/virtue-initiative/virtue-initiative.")
+            "The license notices are missing from this build. They are at https://github.com/virtue-initiative/virtue-initiative."
+        )
     }
 
     // CLIENT-039: the wording this section covers.

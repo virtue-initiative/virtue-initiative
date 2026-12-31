@@ -233,7 +233,10 @@ private struct SignInForm: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isPasswordVisible ? VText.t("apple.ios.hide_password") : VText.t("apple.ios.show_password"))
+                    .accessibilityLabel(
+                        isPasswordVisible
+                            ? VText.t("apple.ios.hide_password")
+                            : VText.t("apple.ios.show_password"))
                 }
                 .fieldStyle(trailingPadding: 0)
 
@@ -251,16 +254,18 @@ private struct SignInForm: View {
                 // it can only change by signing out first. It sits under
                 // Advanced so most users never see it.
                 DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
-                    TextField(VText.t("apple.ios.custom_server_url"), text: $coordinator.serverAddress)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .focused($focus, equals: .server)
-                        .onSubmit { signIn() }
-                        .fieldStyle()
-                        .padding(.top, 8)
+                    TextField(
+                        VText.t("apple.ios.custom_server_url"), text: $coordinator.serverAddress
+                    )
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused($focus, equals: .server)
+                    .onSubmit { signIn() }
+                    .fieldStyle()
+                    .padding(.top, 8)
                 } label: {
                     Text(VText.t("apple.ios.advanced"))
                         .font(.subheadline)
@@ -268,7 +273,10 @@ private struct SignInForm: View {
                 .disclosureGroupStyle(AccordionStyle())
             }
 
-            Button(coordinator.isSigningIn ? VText.t("apple.ios.signing_in") : VText.t("apple.ios.sign_in_button")) {
+            Button(
+                coordinator.isSigningIn
+                    ? VText.t("apple.ios.signing_in") : VText.t("apple.ios.sign_in_button")
+            ) {
                 signIn()
             }
             .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
@@ -345,8 +353,11 @@ private struct StatusFocus: View {
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return VText.t("apple.ios.manage_partners") }
-        return count > 0 ? VText.t("apple.ios.add_more_partners") : VText.t("apple.ios.add_partners")
+        guard let count = coordinator.coreStatus?.partnerCount else {
+            return VText.t("apple.ios.manage_partners")
+        }
+        return count > 0
+            ? VText.t("apple.ios.add_more_partners") : VText.t("apple.ios.add_partners")
     }
 
     var body: some View {
@@ -388,8 +399,10 @@ private struct StatusFocus: View {
                     }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
                     if needsAttention {
-                        NavigationLink(VText.t("apple.ios.report_an_issue"), value: Route.reportIssue)
-                            .buttonStyle(IOSButtonStyle(fullWidth: true))
+                        NavigationLink(
+                            VText.t("apple.ios.report_an_issue"), value: Route.reportIssue
+                        )
+                        .buttonStyle(IOSButtonStyle(fullWidth: true))
                     }
                     Button(VText.t("apple.ios.pause_monitoring"), action: onPause)
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
@@ -447,8 +460,11 @@ private struct LegalLinks: View {
     var body: some View {
         HStack(spacing: 16) {
             Link(
-                VText.t("apple.ios.privacy_policy"), destination: URL(string: "https://virtueinitiative.org/privacy")!)
-            Link(VText.t("apple.ios.terms_of_use"), destination: URL(string: "https://virtueinitiative.org/terms")!)
+                VText.t("apple.ios.privacy_policy"),
+                destination: URL(string: "https://virtueinitiative.org/privacy")!)
+            Link(
+                VText.t("apple.ios.terms_of_use"),
+                destination: URL(string: "https://virtueinitiative.org/terms")!)
         }
         .font(.footnote)
         .foregroundStyle(VirtueBrand.link)
@@ -465,7 +481,8 @@ private struct MenuView: View {
             Section {
                 NavigationLink(VText.t("apple.ios.setup_steps"), value: Route.setupSteps)
                 NavigationLink(VText.t("apple.ios.status_details"), value: Route.statusDetails)
-                NavigationLink(VText.t("apple.ios.what_virtue_monitors"), value: Route.whatVirtueMonitors)
+                NavigationLink(
+                    VText.t("apple.ios.what_virtue_monitors"), value: Route.whatVirtueMonitors)
             }
             .listRowBackground(VirtueBrand.surface)
 
@@ -483,7 +500,9 @@ private struct MenuView: View {
                     )
                     .foregroundStyle(VirtueBrand.bad)
                     Button(
-                        coordinator.isSigningOut ? VText.t("apple.ios.signing_out") : VText.t("apple.ios.sign_out"), role: .destructive,
+                        coordinator.isSigningOut
+                            ? VText.t("apple.ios.signing_out") : VText.t("apple.ios.sign_out"),
+                        role: .destructive,
                         action: onSignOut
                     )
                     .foregroundStyle(VirtueBrand.bad)
@@ -600,10 +619,14 @@ private struct StatusDetailsView: View {
                     kind: .good,
                     label: VText.t("apple.ios.signed_in"),
                     value: status?.accountEmail ?? VText.t("apple.ios.yes"),
-                    hint: VText.t("apple.ios.device_hint", ["name": status?.deviceName ?? UIDevice.current.name])
+                    hint: VText.t(
+                        "apple.ios.device_hint",
+                        ["name": status?.deviceName ?? UIDevice.current.name])
                 )
             } else {
-                DetailRow(kind: .neutral, label: VText.t("apple.ios.signed_in"), value: VText.t("apple.ios.no"))
+                DetailRow(
+                    kind: .neutral, label: VText.t("apple.ios.signed_in"),
+                    value: VText.t("apple.ios.no"))
             }
             if let count = status?.partnerCount {
                 DetailRow(
@@ -613,7 +636,9 @@ private struct StatusDetailsView: View {
                     hint: count == 0 ? VText.t("apple.ios.nobody_receiving") : nil
                 )
             } else {
-                DetailRow(kind: .neutral, label: VText.t("apple.ios.partners"), value: VText.t("apple.ios.unknown"))
+                DetailRow(
+                    kind: .neutral, label: VText.t("apple.ios.partners"),
+                    value: VText.t("apple.ios.unknown"))
             }
         }
     }
@@ -625,7 +650,9 @@ private struct StatusDetailsView: View {
                     kind: .good,
                     label: VText.t("apple.ios.safari_extension"),
                     value: VText.t("apple.ios.on"),
-                    hint: setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
+                    hint: setup.lastMessageAt.map {
+                        VText.t("apple.ios.last_heard", ["time": relativeTime($0)])
+                    }
                 )
             } else {
                 DetailRow(
@@ -650,14 +677,19 @@ private struct StatusDetailsView: View {
             DetailRow(
                 kind: .bad,
                 label: VText.t("apple.ios.access"),
-                value: VText.t("apple.ios.access_missing_list", ["missing": missing.joined(separator: ", ")]),
+                value: VText.t(
+                    "apple.ios.access_missing_list", ["missing": missing.joined(separator: ", ")]),
                 valueColor: VirtueBrand.bad,
                 hint: VText.t("apple.ios.allow_in_settings_hint")
             )
         } else if progress.isDone(.allowAllWebsites) == true && setup.privateAllowed == true {
-            DetailRow(kind: .good, label: VText.t("apple.ios.access"), value: VText.t("apple.ios.all_and_private"))
+            DetailRow(
+                kind: .good, label: VText.t("apple.ios.access"),
+                value: VText.t("apple.ios.all_and_private"))
         } else {
-            DetailRow(kind: .warn, label: VText.t("apple.ios.access"), value: VText.t("apple.ios.not_confirmed"))
+            DetailRow(
+                kind: .warn, label: VText.t("apple.ios.access"),
+                value: VText.t("apple.ios.not_confirmed"))
         }
     }
 
@@ -669,10 +701,14 @@ private struct StatusDetailsView: View {
                     kind: .good,
                     label: VText.t("apple.ios.last_screenshot"),
                     value: coordinator.formatStatusTimestamp(ms),
-                    hint: coordinator.safariLastPageHost.map { VText.t("apple.ios.last_page", ["host": $0]) }
+                    hint: coordinator.safariLastPageHost.map {
+                        VText.t("apple.ios.last_page", ["host": $0])
+                    }
                 )
             } else if status == nil {
-                DetailRow(kind: .neutral, label: VText.t("apple.ios.last_screenshot"), value: VText.t("apple.ios.unknown"))
+                DetailRow(
+                    kind: .neutral, label: VText.t("apple.ios.last_screenshot"),
+                    value: VText.t("apple.ios.unknown"))
             } else {
                 DetailRow(
                     kind: .warn,
@@ -682,15 +718,20 @@ private struct StatusDetailsView: View {
                 )
             }
             if status == nil {
-                DetailRow(kind: .neutral, label: VText.t("apple.ios.waiting_to_upload"), value: VText.t("apple.ios.unknown"))
+                DetailRow(
+                    kind: .neutral, label: VText.t("apple.ios.waiting_to_upload"),
+                    value: VText.t("apple.ios.unknown"))
             } else {
                 DetailRow(
                     kind: pending == 0 ? .good : .warn,
                     label: VText.t("apple.ios.waiting_to_upload"),
                     value: pending == 0
-                        ? VText.t("apple.ios.none") : VText.t("apple.ios.pending_screenshots", ["count": pending]),
+                        ? VText.t("apple.ios.none")
+                        : VText.t("apple.ios.pending_screenshots", ["count": pending]),
                     hint: status?.lastBatchAtMs.map {
-                        VText.t("apple.ios.last_upload", ["time": coordinator.formatStatusTimestamp($0)])
+                        VText.t(
+                            "apple.ios.last_upload", ["time": coordinator.formatStatusTimestamp($0)]
+                        )
                     }
                 )
             }
@@ -700,7 +741,9 @@ private struct StatusDetailsView: View {
     private var problemsSection: some View {
         Section(VText.t("apple.ios.problems")) {
             if status == nil {
-                DetailRow(kind: .neutral, label: VText.t("apple.ios.recent_problems"), value: VText.t("apple.ios.unknown"))
+                DetailRow(
+                    kind: .neutral, label: VText.t("apple.ios.recent_problems"),
+                    value: VText.t("apple.ios.unknown"))
             } else if let error = status?.recentErrors?.first {
                 let fresh = Date().timeIntervalSince1970 * 1000 - Double(error.atMs) < 86_400_000
                 DetailRow(
@@ -712,7 +755,9 @@ private struct StatusDetailsView: View {
                     hint: "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
                 )
             } else {
-                DetailRow(kind: .good, label: VText.t("apple.ios.recent_problems"), value: VText.t("apple.ios.none"))
+                DetailRow(
+                    kind: .good, label: VText.t("apple.ios.recent_problems"),
+                    value: VText.t("apple.ios.none"))
             }
         }
     }
@@ -722,7 +767,8 @@ private struct StatusDetailsView: View {
             DisclosureGroup {
                 DetailRow(label: VText.t("apple.ios.device_id"), value: coordinator.deviceId)
                 DetailRow(
-                    label: VText.t("apple.ios.api_url"), value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
+                    label: VText.t("apple.ios.api_url"),
+                    value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
                 DetailRow(
                     label: VText.t("apple.ios.capture_interval"),
                     value: status?.captureIntervalSeconds.map { "\($0)s" }
@@ -734,19 +780,37 @@ private struct StatusDetailsView: View {
                         ?? "\(VirtueShared.defaultBatchWindowSeconds)s"
                 )
                 DetailRow(label: VText.t("apple.ios.build_row"), value: VirtueShared.buildLabel)
-                DetailRow(label: VText.t("apple.ios.waiting_in_batch"), value: "\(status?.pendingBatchCount ?? 0)")
-                DetailRow(label: VText.t("apple.ios.pending_requests"), value: "\(coordinator.pendingRequestCount)")
-                DetailRow(label: VText.t("apple.ios.last_loop"), value: coordinator.lastCoreLoop)
-                DetailRow(label: VText.t("apple.ios.last_attempt"), value: coordinator.lastCoreScreenshotAttempt)
                 DetailRow(
-                    label: VText.t("apple.ios.last_skip_reason"), value: status?.lastSkipMessage ?? "<none>")
-                DetailRow(label: VText.t("apple.ios.capture_health"), value: coordinator.safariCaptureHealth)
-                DetailRow(label: VText.t("apple.ios.permission_state"), value: coordinator.safariPermissionSummary)
-                DetailRow(label: VText.t("apple.ios.extension_status"), value: coordinator.safariDaemonStatus)
-                DetailRow(label: VText.t("apple.ios.last_heartbeat"), value: coordinator.safariLastHeartbeat)
-                DetailRow(label: VText.t("apple.ios.last_frame"), value: coordinator.safariLastFrame)
-                DetailRow(label: VText.t("apple.ios.last_page_row"), value: coordinator.safariLastPage)
-                DetailRow(label: VText.t("apple.ios.last_error"), value: coordinator.safariLastError)
+                    label: VText.t("apple.ios.waiting_in_batch"),
+                    value: "\(status?.pendingBatchCount ?? 0)")
+                DetailRow(
+                    label: VText.t("apple.ios.pending_requests"),
+                    value: "\(coordinator.pendingRequestCount)")
+                DetailRow(label: VText.t("apple.ios.last_loop"), value: coordinator.lastCoreLoop)
+                DetailRow(
+                    label: VText.t("apple.ios.last_attempt"),
+                    value: coordinator.lastCoreScreenshotAttempt)
+                DetailRow(
+                    label: VText.t("apple.ios.last_skip_reason"),
+                    value: status?.lastSkipMessage ?? "<none>")
+                DetailRow(
+                    label: VText.t("apple.ios.capture_health"),
+                    value: coordinator.safariCaptureHealth)
+                DetailRow(
+                    label: VText.t("apple.ios.permission_state"),
+                    value: coordinator.safariPermissionSummary)
+                DetailRow(
+                    label: VText.t("apple.ios.extension_status"),
+                    value: coordinator.safariDaemonStatus)
+                DetailRow(
+                    label: VText.t("apple.ios.last_heartbeat"),
+                    value: coordinator.safariLastHeartbeat)
+                DetailRow(
+                    label: VText.t("apple.ios.last_frame"), value: coordinator.safariLastFrame)
+                DetailRow(
+                    label: VText.t("apple.ios.last_page_row"), value: coordinator.safariLastPage)
+                DetailRow(
+                    label: VText.t("apple.ios.last_error"), value: coordinator.safariLastError)
                 DetailRow(label: VText.t("apple.ios.status_row"), value: coordinator.statusMessage)
                 if let errors = status?.recentErrors, !errors.isEmpty {
                     ForEach(Array(errors.enumerated()), id: \.offset) { _, error in

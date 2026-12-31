@@ -78,7 +78,8 @@ struct ReportIssueView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button(isSending ? VText.t("apple.mac.sending") : VText.t("apple.mac.send_report")) {
+                Button(isSending ? VText.t("apple.mac.sending") : VText.t("apple.mac.send_report"))
+                {
                     send()
                 }
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
@@ -153,7 +154,8 @@ struct ReportIssueView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(configuration.isOn ? VText.t("apple.mac.on") : VText.t("apple.mac.off"))
+            .accessibilityValue(
+                configuration.isOn ? VText.t("apple.mac.on") : VText.t("apple.mac.off"))
         }
     }
 

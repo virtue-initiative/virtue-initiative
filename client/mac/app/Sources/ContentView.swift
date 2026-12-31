@@ -52,7 +52,9 @@ struct ContentView: View {
                     VText.t("apple.mac.stop_confirm_message")
                 )
             }
-            .alert(VText.t("apple.mac.sign_out_confirm_title"), isPresented: $showLogoutConfirmation) {
+            .alert(
+                VText.t("apple.mac.sign_out_confirm_title"), isPresented: $showLogoutConfirmation
+            ) {
                 Button(VText.t("apple.mac.cancel"), role: .cancel) {}
                 Button(VText.t("apple.mac.sign_out"), role: .destructive) {
                     coordinator.logout()
@@ -198,7 +200,11 @@ struct ContentView: View {
             .disabled(!updateController.canCheckForUpdates)
         }
         if coordinator.loggedIn {
-            Button(coordinator.isSigningOut ? VText.t("apple.mac.signing_out") : VText.t("apple.mac.sign_out"), role: .destructive) {
+            Button(
+                coordinator.isSigningOut
+                    ? VText.t("apple.mac.signing_out") : VText.t("apple.mac.sign_out"),
+                role: .destructive
+            ) {
                 showLogoutConfirmation = true
             }
             .disabled(coordinator.isSigningOut)
@@ -454,11 +460,17 @@ private struct SignInForm: View {
                 .buttonStyle(.plain)
                 .pointingHandCursor()
                 .padding(.trailing, 8)
-                .help(isPasswordVisible ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password"))
-                .accessibilityLabel(isPasswordVisible ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password"))
+                .help(
+                    isPasswordVisible
+                        ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password")
+                )
+                .accessibilityLabel(
+                    isPasswordVisible
+                        ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password"))
             }
             TextField(
-                VText.t("apple.mac.device_name_placeholder", ["name": NativeBridge.defaultDeviceName()]),
+                VText.t(
+                    "apple.mac.device_name_placeholder", ["name": NativeBridge.defaultDeviceName()]),
                 text: $coordinator.deviceName
             )
             .focused($focused, equals: .deviceName)
@@ -478,11 +490,15 @@ private struct SignInForm: View {
             }
             .disclosureGroupStyle(AccordionStyle())
 
-            Button(coordinator.isSigningIn ? VText.t("apple.mac.logging_in") : VText.t("apple.mac.log_in_button"), action: coordinator.login)
-                .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
-                .keyboardShortcut(.defaultAction)
-                .disabled(coordinator.isSigningIn)
-                .padding(.top, 4)
+            Button(
+                coordinator.isSigningIn
+                    ? VText.t("apple.mac.logging_in") : VText.t("apple.mac.log_in_button"),
+                action: coordinator.login
+            )
+            .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
+            .keyboardShortcut(.defaultAction)
+            .disabled(coordinator.isSigningIn)
+            .padding(.top, 4)
 
             // A daemon that failed to start would fail the login too, so say
             // why up front (CLIENT-024).
@@ -554,8 +570,11 @@ private struct StatusFocus: View {
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return VText.t("apple.mac.manage_partners") }
-        return count > 0 ? VText.t("apple.mac.add_more_partners") : VText.t("apple.mac.add_partners")
+        guard let count = coordinator.coreStatus?.partnerCount else {
+            return VText.t("apple.mac.manage_partners")
+        }
+        return count > 0
+            ? VText.t("apple.mac.add_more_partners") : VText.t("apple.mac.add_partners")
     }
 
     var body: some View {

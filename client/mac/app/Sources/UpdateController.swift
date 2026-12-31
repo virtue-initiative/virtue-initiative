@@ -1,8 +1,8 @@
-import VirtueKit
 import AppKit
 import Combine
 import Foundation
 import Sparkle
+import VirtueKit
 
 /// Silent auto-update via Sparkle (issues #233 / #539).
 ///
@@ -144,7 +144,10 @@ final class UpdateController: NSObject, ObservableObject {
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let (title, text) =
             current == notice["version"]
-            ? (VText.t("apple.mac.updated_title"), VText.t("apple.mac.updated_message", ["version": display]))
+            ? (
+                VText.t("apple.mac.updated_title"),
+                VText.t("apple.mac.updated_message", ["version": display])
+            )
             : (
                 VText.t("apple.mac.update_failed_title"),
                 VText.t("apple.mac.update_failed_message", ["version": display])
@@ -212,7 +215,9 @@ extension UpdateController: SPUUpdaterDelegate {
                 // notice must not wait for the next launch.
                 UserDefaults.standard.removeObject(forKey: Self.pendingNoticeKey)
                 finishCheck(
-                    status: VText.t("apple.mac.update_check_failed_status", ["error": error.localizedDescription]),
+                    status: VText.t(
+                        "apple.mac.update_check_failed_status",
+                        ["error": error.localizedDescription]),
                     alertTitle: VText.t("apple.mac.update_check_failed"),
                     alertText: error.localizedDescription
                 )
