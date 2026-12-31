@@ -607,3 +607,19 @@ describe('Logs — unwatched person (WEB-038)', () => {
     expect(screen.queryByText(/aren't available/)).not.toBeInTheDocument();
   });
 });
+
+describe('Logs — exact wording', () => {
+  it('shows the filter labels, view switcher and edit button text exactly', async () => {
+    renderWithClient(<Logs />);
+
+    expect((await screen.findAllByText('Date range', { exact: true })).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Device', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Concern', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Type', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Show skipped screenshots', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Edit search', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('List', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Gallery', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('All devices', { exact: true }).length).toBeGreaterThan(0);
+  });
+});

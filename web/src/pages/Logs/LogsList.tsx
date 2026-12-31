@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { t } from '../../generated/text';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { formatRelativeTimestamp } from '../../utils/time';
 import {
@@ -74,7 +75,7 @@ export function LogsList({
   const selectedIndex = selectedId === null ? -1 : items.findIndex((i) => i.id === selectedId);
 
   if (items.length === 0 && !loading) {
-    return <p class="empty">No logs found.</p>;
+    return <p class="empty">{t('web.logs.list_empty')}</p>;
   }
 
   return (
@@ -139,7 +140,7 @@ export function LogsList({
           })}
         </div>
       </div>
-      {loading && <p class="logs-loading">Loading…</p>}
+      {loading && <p class="logs-loading">{t('web.logs.list_loading')}</p>}
       {selectedIndex !== -1 && (
         <LogDetailDialog
           item={items[selectedIndex]}

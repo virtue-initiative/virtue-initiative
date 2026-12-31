@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'preact-iso';
+import { t } from '../../generated/text';
 import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { DeviceStatusBadge } from '../../components/DeviceStatusBadge';
@@ -41,9 +42,9 @@ const RANGE_KEYS: readonly RangeKey[] = ['day', 'week', 'month'];
 const RISK_KEYS: readonly ('all' | RiskRating)[] = ['all', 'alert', 'high', 'moderate'];
 
 const RANGE_SEGMENTS = [
-  { label: 'Past day', value: 'day' },
-  { label: 'Past week', value: 'week' },
-  { label: 'Past month', value: 'month' },
+  { label: t('web.logs.range_past_day'), value: 'day' },
+  { label: t('web.logs.range_past_week'), value: 'week' },
+  { label: t('web.logs.range_past_month'), value: 'month' },
 ];
 
 /** Matches `LOG_KIND_TABLE.screenshot_skipped.category` in `shared.tsx` — every
@@ -55,11 +56,11 @@ function syncErrorMessage(error: CacheQueryError): string {
   switch (error.kind) {
     case 'network':
     case 'timeout':
-      return "Couldn't reach the server. Showing saved logs.";
+      return t('web.logs.sync_error_network');
     case 'cache-locked':
-      return 'Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry.';
+      return t('web.logs.sync_error_cache_locked');
     default:
-      return "Couldn't sync logs.";
+      return t('web.logs.sync_error_generic');
   }
 }
 
@@ -193,10 +194,10 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
 
   const baseTitle =
     sidebarLoading && routeUserId
-      ? 'Loading…'
+      ? t('web.logs.title_loading')
       : routeUserId
         ? `${groupLabel(routeUserId)}'s logs`
-        : 'My logs';
+        : t('web.logs.title_mine');
   const title = selectedDevice ? `${baseTitle} — ${deviceName(selectedDevice)}` : baseTitle;
   // Gallery is the default view; `/logs/gallery` stays valid so old links work.
   const isGallery = !path.endsWith('/list');
@@ -240,10 +241,10 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
         <div class="logs-layout">
           <section class="logs-main">
             <div class="logs-header">
-              <PageHeading icon={<LogsIcon />}>Logs</PageHeading>
+              <PageHeading icon={<LogsIcon />}>{t('web.logs.heading')}</PageHeading>
             </div>
             <p class="empty">
-              These logs aren't available. You can only see logs for people you monitor.
+              {t('web.logs.not_available')}
             </p>
           </section>
         </div>
@@ -269,7 +270,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
             <div class="logs-header-actions">
               <div class="logs-filter-section">
                 <div class="logs-inline-filters">
-                  <Field label="Date range" class="logs-filter-field">
+                  <Field label={t('web.logs.filter_date_range')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -283,7 +284,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Device" class="logs-filter-field">
+                  <Field label={t('web.logs.filter_device')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -293,7 +294,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                         setSelectedDevice(val || null);
                       }}
                     >
-                      <option value="">All devices</option>
+                      <option value="">{t('web.logs.device_all')}</option>
                       {activeDevices.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
@@ -301,7 +302,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Concern" class="logs-filter-field">
+                  <Field label={t('web.logs.filter_concern')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -310,20 +311,20 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                         setRiskFilter((e.target as HTMLSelectElement).value as RiskFilter)
                       }
                     >
-                      <option value="all">All</option>
-                      <option value="alert">Alert</option>
-                      <option value="high">High</option>
-                      <option value="moderate">Medium</option>
+                      <option value="all">{t('web.logs.concern_all')}</option>
+                      <option value="alert">{t('web.logs.concern_alert')}</option>
+                      <option value="high">{t('web.logs.concern_high')}</option>
+                      <option value="moderate">{t('web.logs.concern_medium')}</option>
                     </Select>
                   </Field>
-                  <Field label="Type" class="logs-filter-field">
+                  <Field label={t('web.logs.filter_type')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
                       value={typeFilter ?? ''}
                       onChange={(e) => setTypeFilter((e.target as HTMLSelectElement).value || null)}
                     >
-                      <option value="">All</option>
+                      <option value="">{t('web.logs.type_all')}</option>
                       {LOG_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
                           {cat}
@@ -334,7 +335,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   <div class="logs-filter-field logs-filter-checkbox-field">
                     <Checkbox
                       id="show-skipped-screenshots"
-                      label="Show skipped screenshots"
+                      label={t('web.logs.show_skipped')}
                       checked={showSkippedScreenshots}
                       onChange={(e) =>
                         setShowSkippedScreenshots((e.target as HTMLInputElement).checked)
@@ -349,7 +350,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   type="button"
                   onClick={() => filterDialogRef.current?.showModal()}
                 >
-                  Edit search
+                  {t('web.logs.edit_search')}
                 </Button>
               </div>
               <div class="logs-header-view-controls">
@@ -358,13 +359,13 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                     class={`vi-segmented-control__item${!isGallery ? ' is-active' : ''}`}
                     href={`${logsBasePath}/list${search}`}
                   >
-                    List
+                    {t('web.logs.view_list')}
                   </a>
                   <a
                     class={`vi-segmented-control__item${isGallery ? ' is-active' : ''}`}
                     href={`${logsBasePath}${search}`}
                   >
-                    Gallery
+                    {t('web.logs.view_gallery')}
                   </a>
                 </div>
               </div>
@@ -378,16 +379,16 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
               </span>
             ) : logsLoading ? (
               logResult.total > 0 ? (
-                `Syncing logs… ${logResult.processed}/${logResult.total} blocks`
+                t('web.logs.syncing_blocks', { processed: logResult.processed, total: logResult.total })
               ) : (
-                'Syncing logs…'
+                t('web.logs.syncing')
               )
             ) : (
-              'Logs synced'
+              t('web.logs.synced')
             )}
             {logResult.error && (
               <Button variant="outline" size="sm" type="button" onClick={retrySync}>
-                Retry
+                {t('web.logs.sync_retry')}
               </Button>
             )}
             <DecryptionStatsButton
@@ -426,9 +427,9 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
           )}
 
           <Dialog dialogRef={filterDialogRef} size="lg" class="logs-filter-dialog">
-            <DialogHeader>Search filters</DialogHeader>
+            <DialogHeader>{t('web.logs.dialog_heading')}</DialogHeader>
             <div class="logs-filter-dialog-fields">
-              <Field label="Date range" class="logs-filter-field">
+              <Field label={t('web.logs.dialog_filter_date_range')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -442,7 +443,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   ))}
                 </Select>
               </Field>
-              <Field label="Device" class="logs-filter-field">
+              <Field label={t('web.logs.dialog_filter_device')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -452,7 +453,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                     setSelectedDevice(val || null);
                   }}
                 >
-                  <option value="">All devices</option>
+                  <option value="">{t('web.logs.dialog_device_all')}</option>
                   {activeDevices.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -460,7 +461,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   ))}
                 </Select>
               </Field>
-              <Field label="Concern" class="logs-filter-field">
+              <Field label={t('web.logs.dialog_filter_concern')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -469,20 +470,20 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                     setRiskFilter((e.target as HTMLSelectElement).value as RiskFilter)
                   }
                 >
-                  <option value="all">All</option>
-                  <option value="alert">Alert</option>
-                  <option value="high">High</option>
-                  <option value="moderate">Medium</option>
+                  <option value="all">{t('web.logs.dialog_concern_all')}</option>
+                  <option value="alert">{t('web.logs.dialog_concern_alert')}</option>
+                  <option value="high">{t('web.logs.dialog_concern_high')}</option>
+                  <option value="moderate">{t('web.logs.dialog_concern_medium')}</option>
                 </Select>
               </Field>
-              <Field label="Type" class="logs-filter-field">
+              <Field label={t('web.logs.dialog_filter_type')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
                   value={typeFilter ?? ''}
                   onChange={(e) => setTypeFilter((e.target as HTMLSelectElement).value || null)}
                 >
-                  <option value="">All</option>
+                  <option value="">{t('web.logs.dialog_type_all')}</option>
                   {LOG_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -493,7 +494,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
               <div class="logs-filter-field logs-filter-checkbox-field">
                 <Checkbox
                   id="show-skipped-screenshots-dialog"
-                  label="Show skipped screenshots"
+                  label={t('web.logs.dialog_show_skipped')}
                   checked={showSkippedScreenshots}
                   onChange={(e) =>
                     setShowSkippedScreenshots((e.target as HTMLInputElement).checked)
