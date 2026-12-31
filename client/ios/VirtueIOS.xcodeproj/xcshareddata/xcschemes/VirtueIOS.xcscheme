@@ -8,7 +8,7 @@
       runPostActionsOnFailure = "NO">
       <PreActions>
          <ExecutionAction
-            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptExecutionAction">
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
             <ActionContent
                title = "Write app text"
                scriptText = "&quot;$PROJECT_DIR/../scripts/generate-text.sh&quot;&#10;">
