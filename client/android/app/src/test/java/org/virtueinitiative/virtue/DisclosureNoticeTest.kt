@@ -1,12 +1,9 @@
 package org.virtueinitiative.virtue
 
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.w3c.dom.Element
 
 class DisclosureNoticeTest {
     // CLIENT-037: one notification for a new disclosure, only on Android 14 and
@@ -43,11 +40,7 @@ class DisclosureNoticeTest {
     // CLIENT-037: the words are safe on a lock screen, and say nothing changes yet.
     @Test
     fun saysNothingPrivateOnALockScreen() {
-        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(File("src/main/res/values/strings.xml")).getElementsByTagName("string")
-        val notice = (0 until nodes.length).map { nodes.item(it) as Element }
-            .filter { it.getAttribute("name").startsWith("disclosure_notice_") }
-            .map { it.textContent }
+        val notice = stringResources().filterKeys { it.startsWith("disclosure_notice_") }.values
         assertEquals(2, notice.size)
         assertTrue(notice.any { "Nothing changes until you agree." in it })
         for (word in listOf("partner", "private", "incognito", "browser", "alert")) {

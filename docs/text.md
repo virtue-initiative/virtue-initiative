@@ -70,7 +70,15 @@ A translation may also have `_zero`, `_two`, `_few` and `_many`, and must have `
 gets a `<plurals>`, read with `getQuantityString(R.plurals.name, count, count)`. A sentence with
 two counts has no good plural form. Say it as two sentences, or stop and report it.
 
-**Links and bold (web only).** Mark the words with a tag of your choosing and draw each tag with
+**Android placeholders.** A `{name}` becomes `%1$s`, numbered by where it first appears in the
+English, skipping the positions set by hand (below). `{name:d}` is a number: `%1$d`, or a plain `%d` when it is the string's only
+placeholder. `{name:3}` or `{name:2d}` sets the position, for code that passes its arguments in
+another order than the sentence reads. Translations may write just `{name}`.
+
+**Android markup.** Write `<b>`, `</b>` and `<br>` as they are. The app draws them with
+`HtmlCompat.fromHtml`.
+
+**Links and bold (web).** Mark the words with a tag of your choosing and draw each tag with
 `tx`. A translator may move the tags anywhere in the sentence. Tags cannot be nested.
 
 ```json
@@ -98,7 +106,8 @@ Move one screen, or a few strings, per commit.
    For Android, add the strings to a test like `SignInTextTest.kt`.
 2. Copy each string into `text/strings/en.json`, character for character after a `~`. Keep `…`, curly
    quotes and punctuation as they are. In Android XML, `\'` becomes `'`, `\"` becomes `"`,
-   `&amp;` becomes `&` and `%1$s` becomes `{a_name_saying_what_goes_there}`. A `<plurals>`
+   `&amp;` becomes `&`, `&lt;` becomes `<` and `%1$s` becomes `{a_name_saying_what_goes_there}`
+   (see "Android placeholders" for `%d`). A `<plurals>`
    becomes `android.<name>_one` and `_other`.
 3. Web: replace the literal with `t('web.page.name')`, importing `t` from
    `src/generated/text`. With a placeholder, write `t('web.page.name', { count: 3 })`.
@@ -112,15 +121,24 @@ Leave these where they are, and list them in your report:
 
 - A sentence with two counts, or a phrase chosen at run time (such as "today" or "this week")
   that would need many whole sentences.
-- Markup in Android text or email HTML, and `<br>`.
+- Markup in email HTML.
 - A literal with two or more placeholders whose order you are unsure of, or `%s` and `%d`
   whose meaning you cannot tell from the calling code.
 - `<string-array>`, and strings with `translatable="false"`.
-- The Android Accessibility disclosure and its service descriptions (`a11y_disclosure_*`,
-  `a11y_declined_*`, `disclosure_notice_*`, `accessibility_service_*`). Google Play reviews
-  that wording (CLIENT-037).
 - A test that reads `strings.xml` directly and would stop seeing your string. Use
   `stringResources()` in the Android tests, which reads both files.
+
+## Wording Google reviews
+
+Google Play reviews the Accessibility disclosure, its consent and declined strings, the notice
+about it and the service descriptions (`android.a11y_disclosure_*`, `a11y_declined_*`,
+`disclosure_notice_*`, `accessibility_service_*`; CLIENT-037). Changing their words is a
+separate decision from moving them, so ask first. `a11y_disclosure_intro` is compared with the
+Play Console declaration (`client/android/README.md`), and the disclosure notice can show on a
+lock screen. The words in bold in the setup guide must match what Android shows on screen.
+`a11y_disclosure_windows`, `a11y_disclosure_alerts_windows` (in place of
+`a11y_disclosure_alerts`) and `accessibility_service_description_windows` are for Android 14
+and later (CLIENT-041).
 
 ## Other languages
 

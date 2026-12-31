@@ -17,4 +17,4 @@ fun stringResources(): Map<String, String> =
                 .getElementsByTagName("string")
             (0 until nodes.length).map { nodes.item(it) as Element }
         }
-        .associate { it.getAttribute("name") to it.textContent.replace("\\'", "'") }
+        .associate { it.getAttribute("name") to it.textContent.replace("\\'", "'").replace("\\\"", "\"") }

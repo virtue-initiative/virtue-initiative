@@ -58,7 +58,8 @@ function readFlat(file: string): Flat {
 const unmarked = (value: string) =>
   value.startsWith('\\~') ? value.slice(1) : value.replace(/^~/, '');
 
-const PLACEHOLDER = /\{([a-z][a-z0-9_]*)\}/g;
+// `{name}`, or for Android `{name:2}`, `{name:d}` or `{name:2d}` (see androidValue).
+const PLACEHOLDER = /\{([a-z][a-z0-9_]*)(?::([1-9]?d|[1-9]))?\}/g;
 const placeholders = (text: string) => [
   ...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1])),
 ];
@@ -139,6 +140,8 @@ function load() {
           `${file}: bad key ${key}. Use web.<page>.<name>, api.<area>.<name> or android.<name>.`,
         );
       if (typeof value !== 'string') continue;
+      if (!key.startsWith('android.') && [...value.matchAll(PLACEHOLDER)].some((m) => m[2]))
+        problems.push(`${file}: ${key} has a {name:...} placeholder, which only Android reads.`);
       if (/[{}]/.test(value.replace(PLACEHOLDER, '')))
         problems.push(`${file}: ${key} has a brace that is not a {named_placeholder}.`);
       if (key.startsWith('web.') && /<\/?[a-z][a-z0-9_]*>/.test(value.replace(TAG, '')))
@@ -249,12 +252,44 @@ export function tx<K extends keyof Tags & TextKey, T>(
 `;
 }
 
+/** The `:2d` part of each placeholder that has one, by name. */
+const specsOf = (entry: Entry) =>
+  Object.fromEntries(
+    texts(entry)
+      .flatMap((text) => [...text.matchAll(PLACEHOLDER)])
+      .filter((m) => m[2])
+      .map((m) => [m[1], m[2]]),
+  );
+
+/**
+ * The format specifier of each placeholder. A spec is a position, then `d` for a number.
+ * Placeholders with no position take the free ones in the order they appear, except that a
+ * lone `{name:d}` is a plain `%d`.
+ */
+function formatSpecifiers(order: string[], specs: Record<string, string>) {
+  const taken = new Set(order.map((name) => parseInt(specs[name] ?? '', 10)));
+  let next = 1;
+  return Object.fromEntries(
+    order.map((name) => {
+      const spec = specs[name] ?? '';
+      if (spec === 'd' && order.length === 1) return [name, '%d'];
+      let position = parseInt(spec, 10);
+      if (!position) {
+        while (taken.has(next)) next++;
+        position = next++;
+      }
+      return [name, `%${position}$${spec.endsWith('d') ? 'd' : 's'}`];
+    }),
+  );
+}
+
 /** Escapes text for an Android string resource. `order` numbers the placeholders. */
-function androidValue(value: string, order: string[]): string {
+function androidValue(value: string, order: string[], specs: Record<string, string>): string {
+  const formats = formatSpecifiers(order, specs);
   let out = value.replace(/\\/g, '\\\\');
   if (order.length) out = out.replace(/%/g, '%%');
   out = out
-    .replace(PLACEHOLDER, (_, name) => `%${order.indexOf(name) + 1}$s`)
+    .replace(PLACEHOLDER, (_, name) => formats[name])
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/'/g, "\\'")
@@ -280,13 +315,15 @@ function androidXml(
   en: Record<string, Entry>,
 ): string {
   const lines = under(table, 'android.').map(([key, entry]) => {
+    // The English decides each placeholder's position and type, for every language.
     const order = paramsOf(en[key] ?? entry);
+    const specs = specsOf(en[key] ?? entry);
     const name = key.slice('android.'.length);
     if (typeof entry === 'string')
-      return `    <string name="${name}">${androidValue(entry, order)}</string>\n`;
+      return `    <string name="${name}">${androidValue(entry, order, specs)}</string>\n`;
     const items = Object.entries(entry).map(
       ([form, text]) =>
-        `        <item quantity="${form}">${androidValue(text, order)}</item>\n`,
+        `        <item quantity="${form}">${androidValue(text, order, specs)}</item>\n`,
     );
     return `    <plurals name="${name}">\n${items.join('')}    </plurals>\n`;
   });
