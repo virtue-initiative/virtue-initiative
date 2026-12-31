@@ -39,8 +39,9 @@ export async function notifyPartnersAboutRiskLog(
   }
 
   // API-038: one failed send must not keep the other partners from being told.
-  await emailPartners(env, input.userId, (target) => ({
-    ...renderTamperAlertTemplate({
+  await emailPartners(env, input.userId, () => ({
+    kind: 'tamper_alert',
+    email: renderTamperAlertTemplate({
       type: input.type,
       appName: env.APP_NAME,
       severity: input.severity,
@@ -51,15 +52,5 @@ export async function notifyPartnersAboutRiskLog(
       details: input.details ?? null,
       appUrl: input.appUrl ?? env.APP_URL,
     }),
-    kind: 'tamper_alert',
-    related_user_id: input.userId,
-    metadata: {
-      email_frequency: target.settings.email_frequency,
-      logId: input.logId,
-      deviceName: input.deviceName,
-      risk: input.risk,
-      severity: input.severity,
-      happenedAt: input.happenedAt,
-    },
   }));
 }

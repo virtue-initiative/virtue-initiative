@@ -1,16 +1,22 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { env, SELF } from 'cloudflare:test';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { env, fetchMock, SELF } from 'cloudflare:test';
 import {
   acceptPartnerInvite,
   authHeaders,
   BASE,
   clearDB,
+  fetchWithFailedSend,
   invitePartner,
   listEmailDeliveries,
   markUserEmailVerified,
   signupAndGetCookie,
 } from './helpers';
 import { generateOpaqueToken } from '../src/lib/tokens';
+
+beforeAll(() => {
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
 
 beforeEach(clearDB);
 
@@ -606,6 +612,25 @@ describe('POST /partner/accept (API-025)', () => {
     ]);
     const mail = (await listEmailDeliveries()).filter((d) => d.kind === 'partner_accepted');
     expect(mail.map((d) => d.recipient_email)).toEqual(['own@partners.test']);
+  });
+
+  it('accepts the invite when the email to the owner fails (API-025)', async () => {
+    const { partner, owner } = await ownerAndPartner();
+    const invite = await invitePartner(owner.cookie, 'par@partners.test');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { response, recipients } = await fetchWithFailedSend(
+      `${BASE}/partner/accept`,
+      {
+        method: 'POST',
+        headers: authHeaders(partner.cookie),
+        body: JSON.stringify({ token: invite.token }),
+      },
+      ['own@partners.test'],
+    );
+
+    expect(response.status).toBe(200);
+    expect(recipients).toEqual(['own@partners.test']);
   });
 
   // The spec does not say which status an unusable token gets here, so these rows record

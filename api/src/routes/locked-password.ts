@@ -34,16 +34,14 @@ async function notifyWatchersAboutLockedPasswordAccess(
   }
 
   await emailPartners(env, ownerId, () => ({
-    ...renderLockedPasswordAccessedTemplate({
+    kind: 'locked_password_accessed',
+    email: renderLockedPasswordAccessedTemplate({
       appName: env.APP_NAME,
       appUrl: env.APP_URL,
       ownerName: owner.name,
       ownerEmail: owner.email,
       label,
     }),
-    kind: 'locked_password_accessed',
-    related_user_id: ownerId,
-    metadata: { label },
   }));
 }
 

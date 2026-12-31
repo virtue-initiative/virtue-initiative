@@ -131,6 +131,60 @@ describe('POST /d/logout (API-037)', () => {
     expect(recipients.sort()).toEqual(['logout-fail@example.com', ...partners].sort());
   });
 
+  it('emails every partner when the send to the owner fails (API-037)', async () => {
+    const { cookie } = await signupAndGetCookie('owner-fail@example.com');
+    const partners = ['owner-fail-a@example.com', 'owner-fail-b@example.com'];
+    for (const email of partners) {
+      const partner = await signupAndGetCookie(email);
+      await markUserEmailVerified(partner.userId);
+      const { token } = await invitePartner(cookie, email);
+      expect((await acceptPartnerInvite(partner.cookie, token)).status).toBe(200);
+    }
+    const device = await createDeviceForUser(
+      'owner-fail@example.com',
+      'password123',
+      'Laptop',
+      'linux',
+    );
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { response, recipients } = await fetchWithFailedSend(
+      `${BASE}/d/logout`,
+      { method: 'POST', headers: { Authorization: `Bearer ${device.refresh_token}` } },
+      ['owner-fail@example.com'],
+    );
+    expect(response.status).toBe(204);
+
+    expect(recipients.sort()).toEqual(['owner-fail@example.com', ...partners].sort());
+  });
+
+  it('emails every partner of a deleted device when the send to the owner fails (API-031)', async () => {
+    const { cookie } = await signupAndGetCookie('delete-fail@example.com');
+    const partners = ['delete-fail-a@example.com', 'delete-fail-b@example.com'];
+    for (const email of partners) {
+      const partner = await signupAndGetCookie(email);
+      await markUserEmailVerified(partner.userId);
+      const { token } = await invitePartner(cookie, email);
+      expect((await acceptPartnerInvite(partner.cookie, token)).status).toBe(200);
+    }
+    const device = await createDeviceForUser(
+      'delete-fail@example.com',
+      'password123',
+      'Laptop',
+      'linux',
+    );
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { response, recipients } = await fetchWithFailedSend(
+      `${BASE}/device/${device.id}`,
+      { method: 'DELETE', headers: authHeaders(cookie) },
+      ['delete-fail@example.com'],
+    );
+    expect(response.status).toBe(204);
+
+    expect(recipients.sort()).toEqual(['delete-fail@example.com', ...partners].sort());
+  });
+
   it('rejects logout without a valid device session', async () => {
     const res = await SELF.fetch(`${BASE}/d/logout`, {
       method: 'POST',

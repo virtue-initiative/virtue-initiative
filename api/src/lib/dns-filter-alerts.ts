@@ -22,16 +22,14 @@ export async function notifyWatchersAboutDnsFilterCheck(
     }
 
     await emailPartners(env, ownerId, () => ({
-      ...renderDnsFilterCheckChangedTemplate({
+      kind: 'dns_filter_check_changed',
+      email: renderDnsFilterCheckChangedTemplate({
         appName: env.APP_NAME,
         appUrl: env.APP_URL,
         ownerName: owner.name,
         ownerEmail: owner.email,
         change,
       }),
-      kind: 'dns_filter_check_changed',
-      related_user_id: ownerId,
-      metadata: { ...change },
     }));
   } catch (err) {
     console.error('DNS filter check alert failed', err);

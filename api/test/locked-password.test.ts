@@ -126,11 +126,12 @@ describe('Locked passwords', () => {
     const { id } = (await created.json()) as { id: string };
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { recipients } = await fetchWithFailedSend(
+    const { response, recipients } = await fetchWithFailedSend(
       `${BASE}/locked-password/${id}/reveal`,
       { method: 'POST', headers: authHeaders(cookie) },
       partners,
     );
+    expect(response.status).toBe(200);
 
     expect(recipients.sort()).toEqual(partners);
   });

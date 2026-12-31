@@ -28,7 +28,7 @@ import {
   inviteTokenSchema,
   type CreatePartnerResponse,
 } from '../../../shared-web/types';
-import { sendEmail } from '../lib/email';
+import { sendEmail, throwIfFailed } from '../lib/email';
 import { serializeWatchers, serializeWatching } from '../lib/serializers';
 import { generateOpaqueToken, hasTokenPurpose, hashOpaqueToken } from '../lib/tokens';
 import { Env, Variables } from '../types/bindings';
@@ -116,19 +116,15 @@ partners.post(
       appUrl: c.env.APP_URL,
       inviteUrl: `${c.env.APP_URL}/invite-accept?partner_token=${encodeURIComponent(inviteToken)}`,
     });
-    const sent = await sendEmail({
-      env: c.env,
-      db: c.env.DB,
-      kind: 'partner_invite',
-      recipient: email,
-      subject: inviteEmail.subject,
-      text: inviteEmail.text,
-      html: inviteEmail.html,
-      related_user_id: userId,
-      related_partnership_id: id,
-      email_token_id: inviteTokenId,
-      metadata: { partnerEmail: email, inviteToken },
-    });
+    const sent = throwIfFailed(
+      await sendEmail(c.env, {
+        kind: 'partner_invite',
+        to: email,
+        email: inviteEmail,
+        email_token_id: inviteTokenId,
+        metadata: { inviteToken },
+      }),
+    );
 
     return c.json<CreatePartnerResponse>(
       { id, status: sent.bounce_id ? 'invite_failed' : 'pending' },
@@ -279,17 +275,10 @@ partners.post(
         appName: c.env.APP_NAME,
         appUrl: c.env.APP_URL,
       });
-      await sendEmail({
-        env: c.env,
-        db: c.env.DB,
+      await sendEmail(c.env, {
         kind: 'partner_accepted',
-        recipient: owner.email,
-        subject: acceptedEmail.subject,
-        text: acceptedEmail.text,
-        html: acceptedEmail.html,
-        related_user_id: owner.id,
-        related_partnership_id: invite.id,
-        metadata: { acceptedBy: currentUser.email },
+        to: owner.email,
+        email: acceptedEmail,
       });
     }
 
@@ -369,23 +358,14 @@ partners.delete('/partner/:id', authenticateWebSession(), async (c) => {
           appName: c.env.APP_NAME,
           appUrl: c.env.APP_URL,
         });
-        await sendEmail({
-          env: c.env,
-          db: c.env.DB,
+        await sendEmail(c.env, {
           kind: 'partner_removed',
-          recipient: recipient.email,
-          subject: removedEmail.subject,
-          text: removedEmail.text,
-          html: removedEmail.html,
-          related_user_id:
-            (removedByOwner ? partnership.watcher_user_id : partnership.watching_user_id) ??
-            undefined,
-          related_partnership_id: partnership.id,
-          metadata: { removedBy: currentUser.email },
+          to: recipient.email,
+          email: removedEmail,
         });
       }
     } catch (error) {
-      console.error('failed to send partner-removed email', error);
+      console.error('failed to prepare partner-removed email', error);
     }
   }
 

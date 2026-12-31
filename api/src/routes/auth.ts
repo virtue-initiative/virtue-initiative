@@ -34,7 +34,7 @@ import {
 } from '../lib/email/templates';
 import { notifyWatchersAboutDnsFilterCheck } from '../lib/dns-filter-alerts';
 import { servesHttps } from '../lib/dns-filter-domain';
-import { sendEmail } from '../lib/email';
+import { sendEmail, throwIfFailed } from '../lib/email';
 import { prepareAccountDeletedEmails } from '../lib/account-emails';
 import { decodeBase64, encodeBase64 } from '../lib/encoding';
 import { EMAIL_VERIFICATION_TTL_MS, PASSWORD_RESET_TTL_MS } from '../lib/email-domain';
@@ -204,17 +204,15 @@ async function sendSignupConfirmationEmail(
     verifyUrl,
   });
 
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'email_verification',
-    recipient: recipient.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    email_token_id: tokenId,
-    metadata: { purpose: 'signup', verifyUrl },
-  });
+  throwIfFailed(
+    await sendEmail(c.env, {
+      kind: 'email_verification',
+      to: recipient.email,
+      email,
+      email_token_id: tokenId,
+      metadata: { verifyUrl },
+    }),
+  );
 }
 
 async function sendAccountExistsEmail(
@@ -231,17 +229,13 @@ async function sendAccountExistsEmail(
     forgotPasswordUrl,
   });
 
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'account_exists_notice',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    metadata: { purpose: 'account_exists', loginUrl, forgotPasswordUrl },
-  });
+  throwIfFailed(
+    await sendEmail(c.env, {
+      kind: 'account_exists_notice',
+      to: user.email,
+      email,
+    }),
+  );
 }
 
 async function sendEmailInUseNotice(
@@ -256,17 +250,13 @@ async function sendEmailInUseNotice(
     forgotPasswordUrl,
   });
 
-  return sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'email_in_use_notice',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    metadata: { purpose: 'email_in_use', forgotPasswordUrl },
-  });
+  return throwIfFailed(
+    await sendEmail(c.env, {
+      kind: 'email_in_use_notice',
+      to: user.email,
+      email,
+    }),
+  );
 }
 
 async function sendPasswordResetEmail(
@@ -285,18 +275,15 @@ async function sendPasswordResetEmail(
     resetUrl,
   });
 
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
-    kind: 'password_reset',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    email_token_id: tokenId,
-    metadata: { purpose: 'password_reset', resetUrl },
-  });
+  throwIfFailed(
+    await sendEmail(c.env, {
+      kind: 'password_reset',
+      to: user.email,
+      email,
+      email_token_id: tokenId,
+      metadata: { resetUrl },
+    }),
+  );
 }
 
 async function sendPasswordChangedEmail(
@@ -311,16 +298,10 @@ async function sendPasswordChangedEmail(
     forgotPasswordUrl,
   });
 
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
+  await sendEmail(c.env, {
     kind: 'password_changed',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    metadata: { purpose: 'password_changed', forgotPasswordUrl },
+    to: user.email,
+    email,
   });
 }
 
@@ -339,16 +320,10 @@ async function sendEmailChangeRequestedEmail(
     forgotPasswordUrl,
   });
 
-  await sendEmail({
-    env: c.env,
-    db: c.env.DB,
+  await sendEmail(c.env, {
     kind: 'email_change_requested',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
-    metadata: { purpose: 'email_change_requested', forgotPasswordUrl },
+    to: user.email,
+    email,
   });
 }
 
@@ -721,17 +696,15 @@ auth.patch(
     if (emailChanged) {
       // First, so that a client that hangs up can't get the link without the warning.
       if (user.email_verified === 1) {
-        try {
-          await sendEmailChangeRequestedEmail(c, user, normalizedEmail!);
-        } catch (err) {
-          console.error('[auth] failed to send the email change notice', err);
-        }
+        await sendEmailChangeRequestedEmail(c, user, normalizedEmail!);
       }
       if (changeToken) {
-        const sent = await sendVerificationEmail(
-          c,
-          { id: userId, email: normalizedEmail!, name: name ?? user.name },
-          changeToken,
+        const sent = throwIfFailed(
+          await sendVerificationEmail(
+            c,
+            { id: userId, email: normalizedEmail!, name: name ?? user.name },
+            changeToken,
+          ),
         );
         emailBounced = Boolean(sent.bounce_id);
       } else if (emailOwner) {
@@ -806,11 +779,7 @@ auth.post(
       });
     }
 
-    try {
-      await sendPasswordChangedEmail(c, user);
-    } catch (error) {
-      console.error('failed to send password-changed email', error);
-    }
+    await sendPasswordChangedEmail(c, user);
 
     return c.body(null, 204);
   },

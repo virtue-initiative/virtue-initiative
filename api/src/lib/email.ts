@@ -1,5 +1,4 @@
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
-import { v4 as uuidv4 } from 'uuid';
 import { EmailKind } from './email-domain';
 import { findPermanentEmailBounce, findUserByEmail, setEmailTokenBounce } from './db';
 import { Env } from '../types/bindings';
@@ -29,18 +28,15 @@ export interface MockEmailDelivery {
   configurationSet?: string;
 }
 
-interface SendEmailInput extends EmailContent {
-  env: Env;
-  db: D1Database;
+interface SendEmailInput {
+  to: string;
   kind: EmailKind;
-  recipient: string;
-  related_user_id?: string;
-  related_partnership_id?: string;
+  email: EmailContent;
   // The email token this message carries, if any. Lets a bounce be recorded
   // against that token (API-056).
   email_token_id?: string;
-  metadata?: Record<string, unknown>;
-  allowUnverified?: boolean;
+  // The link or token the message carries, which log mode records for tests.
+  metadata?: Record<string, string>;
   replyTo?: string;
   attachments?: EmailAttachment[];
   // SES configuration set to send through instead of the identity's default.
@@ -60,11 +56,44 @@ const FROM_DISPLAY_NAME = 'The Virtue Initiative';
 export const EMAIL_TOKEN_TAG = 'email_token_id';
 
 export interface SendEmailResult {
-  id: string;
-  // Set when the email was not sent because the recipient has a permanent bounce.
+  status: 'sent' | 'skipped' | 'failed';
+  // Set when the email was skipped because the recipient has a permanent bounce.
   bounce_id?: string;
-  // Set when the email was not sent, with the reason.
-  skipped?: 'bounced' | 'unverified';
+  // Set when the send failed.
+  error?: unknown;
+}
+
+// Whether each kind of email goes to an address whose account has not verified it.
+const SENT_TO_UNVERIFIED: Record<EmailKind, boolean> = {
+  email_verification: true,
+  password_reset: false,
+  password_changed: false,
+  email_change_requested: false,
+  partner_invite: true,
+  partner_accepted: false,
+  partner_removed: false,
+  account_deleted: true,
+  device_deleted: true,
+  device_logout: true,
+  device_signed_back_in: true,
+  tamper_alert: false,
+  locked_password_accessed: false,
+  dns_filter_check_changed: false,
+  daily_digest: false,
+  weekly_digest: false,
+  account_exists_notice: false,
+  email_in_use_notice: false,
+  bug_report: true,
+  bug_report_confirmation: false,
+  newsletter_confirmation: true,
+};
+
+/** For a caller whose request must fail when its email could not be sent. */
+export function throwIfFailed(result: SendEmailResult) {
+  if (result.status === 'failed') {
+    throw result.error;
+  }
+  return result;
 }
 
 function withDisplayName(fromEmail: string) {
@@ -113,80 +142,87 @@ function markServerErrorRetryable(error: unknown) {
   }
 }
 
-export async function sendEmail(request: SendEmailInput): Promise<SendEmailResult> {
+/** Never throws: a failed send is logged here and returned as `failed`. */
+export async function sendEmail(env: Env, input: SendEmailInput): Promise<SendEmailResult> {
+  try {
+    return await deliver(env, input);
+  } catch (error) {
+    console.error('email delivery failed', { kind: input.kind, recipient: input.to, error });
+    return { status: 'failed', error };
+  }
+}
+
+async function deliver(env: Env, input: SendEmailInput): Promise<SendEmailResult> {
   // API-077: SES rejects a subject with a line break or other control character.
-  const input = { ...request, subject: oneLine(request.subject, 250) };
-  const id = uuidv4();
+  const subject = oneLine(input.email.subject, 250);
+  const { text, html } = input.email;
 
   // API-056: never send to an address with a permanent bounce.
   const bounce =
     input.recipientPermanentBounce !== undefined
       ? input.recipientPermanentBounce
-      : await findPermanentEmailBounce(input.db, input.recipient);
+      : await findPermanentEmailBounce(env.DB, input.to);
   if (bounce) {
     if (input.email_token_id) {
-      await setEmailTokenBounce(input.db, {
+      await setEmailTokenBounce(env.DB, {
         token_id: input.email_token_id,
         bounce_id: bounce.id,
       });
     }
     console.info('email delivery skipped for permanently bounced recipient', {
       kind: input.kind,
-      recipient: input.recipient,
-      subject: input.subject,
+      recipient: input.to,
+      subject,
     });
-    return { id: `bounced-${id}`, bounce_id: bounce.id, skipped: 'bounced' };
+    return { status: 'skipped', bounce_id: bounce.id };
   }
 
   const recipientEmailVerified =
-    input.recipientEmailVerified ??
-    (await findUserByEmail(input.db, input.recipient))?.email_verified;
+    input.recipientEmailVerified ?? (await findUserByEmail(env.DB, input.to))?.email_verified;
   if (
-    !input.allowUnverified &&
-    input.kind !== 'email_verification' &&
-    input.kind !== 'partner_invite' &&
+    !SENT_TO_UNVERIFIED[input.kind] &&
     recipientEmailVerified !== undefined &&
     recipientEmailVerified !== 1
   ) {
     console.info('email delivery skipped for unverified recipient', {
       kind: input.kind,
-      recipient: input.recipient,
-      subject: input.subject,
+      recipient: input.to,
+      subject,
     });
-    return { id: `skipped-${id}`, skipped: 'unverified' };
+    return { status: 'skipped' };
   }
 
   const attachmentFileNames = (input.attachments ?? []).map((a) => a.fileName);
 
-  if (input.env.EMAIL_DELIVERY_MODE === 'log') {
+  if (env.EMAIL_DELIVERY_MODE === 'log') {
     console.info('email delivery logged', {
       kind: input.kind,
-      recipient: input.recipient,
+      recipient: input.to,
       replyTo: input.replyTo,
-      subject: input.subject,
-      text: input.text,
-      html: input.html,
+      subject,
+      text,
+      html,
       metadata: input.metadata ?? {},
       attachmentFileNames,
     });
     mockEmailOutbox.push({
       kind: input.kind,
-      recipient_email: input.recipient,
-      subject: input.subject,
-      text: input.text,
-      html: input.html,
+      recipient_email: input.to,
+      subject,
+      text,
+      html,
       status: 'sent',
       metadata: JSON.stringify(input.metadata ?? {}),
       attachmentFileNames,
       configurationSet: input.configurationSet,
     });
-    return { id: `mock-${id}` };
+    return { status: 'sent' };
   }
 
-  const response = await getSesClient(input.env).send(
+  await getSesClient(env).send(
     new SendEmailCommand({
-      FromEmailAddress: withDisplayName(input.env.AWS_SES_FROM_EMAIL),
-      Destination: { ToAddresses: [input.recipient] },
+      FromEmailAddress: withDisplayName(env.AWS_SES_FROM_EMAIL),
+      Destination: { ToAddresses: [input.to] },
       ReplyToAddresses: input.replyTo ? [input.replyTo] : undefined,
       ConfigurationSetName: input.configurationSet,
       EmailTags: input.email_token_id
@@ -194,10 +230,10 @@ export async function sendEmail(request: SendEmailInput): Promise<SendEmailResul
         : undefined,
       Content: {
         Simple: {
-          Subject: { Data: input.subject },
+          Subject: { Data: subject },
           Body: {
-            Text: { Data: input.text },
-            Html: { Data: input.html },
+            Text: { Data: text },
+            Html: { Data: html },
           },
           Attachments: input.attachments?.map((a) => ({
             FileName: a.fileName,
@@ -209,7 +245,7 @@ export async function sendEmail(request: SendEmailInput): Promise<SendEmailResul
     }),
   );
 
-  return { id: response.MessageId ?? id };
+  return { status: 'sent' };
 }
 
 export function listMockEmailDeliveries() {

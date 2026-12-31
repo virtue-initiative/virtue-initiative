@@ -410,9 +410,11 @@ export function uploadBatch(deviceRefreshToken: string, form: FormData) {
 export async function fetchWithFailedSend(url: string, init: RequestInit, refused: string[]) {
   const recipients: string[] = [];
   let failed = false;
+  // Interceptors outlive the call, so this one stops matching once the call is over.
+  let done = false;
   fetchMock
     .get('https://email.us-east-1.amazonaws.com')
-    .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+    .intercept({ path: '/v2/email/outbound-emails', method: 'POST', body: () => !done })
     .reply((opts) => {
       const body = JSON.parse(String(opts.body)) as { Destination: { ToAddresses: string[] } };
       const to = body.Destination.ToAddresses[0];
@@ -435,5 +437,6 @@ export async function fetchWithFailedSend(url: string, init: RequestInit, refuse
     ctx,
   );
   await waitOnExecutionContext(ctx);
+  done = true;
   return { response, recipients };
 }

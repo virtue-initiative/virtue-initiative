@@ -1,5 +1,5 @@
 import { Context } from 'hono';
-import { sendEmail } from './email';
+import { sendEmail, throwIfFailed } from './email';
 import { issueEmailToken } from './email-tokens';
 import { EMAIL_VERIFICATION_TTL_MS } from './email-domain';
 import { HELP_EMAIL, renderEmailVerificationTemplate } from './email/templates';
@@ -10,7 +10,6 @@ export async function sendVerificationEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   user: { id: string; email: string; name?: string | null },
   { id: tokenId, token }: { id: string; token: string },
-  purpose: 'email_change' | 'email_verification' = 'email_change',
 ) {
   const verifyUrl = `${c.env.APP_URL}/verify-email?token=${encodeURIComponent(token)}`;
   const email = renderEmailVerificationTemplate({
@@ -20,17 +19,12 @@ export async function sendVerificationEmail(
     verifyUrl,
   });
 
-  return sendEmail({
-    env: c.env,
-    db: c.env.DB,
+  return sendEmail(c.env, {
     kind: 'email_verification',
-    recipient: user.email,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: user.id,
+    to: user.email,
+    email,
     email_token_id: tokenId,
-    metadata: { purpose, verifyUrl },
+    metadata: { verifyUrl },
   });
 }
 
@@ -45,7 +39,7 @@ export async function unverifiedLoginResponse(
     'email_verification',
     EMAIL_VERIFICATION_TTL_MS,
   );
-  const sent = await sendVerificationEmail(c, user, verificationToken, 'email_verification');
+  const sent = throwIfFailed(await sendVerificationEmail(c, user, verificationToken));
   if (sent.bounce_id) {
     return apiError(c, {
       code: 'email_bounced',

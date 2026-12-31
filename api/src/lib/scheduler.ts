@@ -1,7 +1,7 @@
 import { DigestFrequency, TamperSeverity } from './email-domain';
 import { getDigestWindowForRun, reportDateForWindow } from './digest-schedule';
 import { listDigestActivity, listDigestEligiblePartnerships } from './db';
-import { sendEmail } from './email';
+import { sendEmail, throwIfFailed } from './email';
 import { renderPartnerDigestTemplate } from './email/templates';
 import { Env } from '../types/bindings';
 
@@ -200,27 +200,14 @@ async function sendDigest(env: Env, digest: DueDigest, activity: Map<string, Use
   });
 
   const bounceId = recipient.watcher_permanent_bounce_id;
-  const result = await sendEmail({
-    env,
-    db: env.DB,
+  const result = await sendEmail(env, {
     kind: emailFrequency === 'weekly' ? 'weekly_digest' : 'daily_digest',
-    recipient: recipient.watcher_email,
+    to: recipient.watcher_email,
+    email,
     recipientEmailVerified: recipient.watcher_email_verified,
     recipientPermanentBounce: bounceId ? { id: bounceId } : null,
-    subject: email.subject,
-    text: email.text,
-    html: email.html,
-    related_user_id: recipient.watcher_user_id,
-    metadata: {
-      email_frequency: emailFrequency,
-      timezone,
-      windowStart: window.start,
-      windowEnd: window.end,
-      partnershipIds: partnerSummaries.map((summary) => summary.partnershipId),
-      watchedUserIds: digest.partnerships.map((partnership) => partnership.watching_user_id),
-    },
   });
-  return Boolean(result.skipped);
+  return throwIfFailed(result).status === 'skipped';
 }
 
 function groupBy<T, K>(items: T[], key: (item: T) => K) {
