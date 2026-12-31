@@ -465,4 +465,70 @@ describe('Notification routes and tamper alerts', () => {
     expect(logRes.status).toBe(200);
     expect(await listEmailDeliveries()).toHaveLength(baselineCount);
   });
+
+  it('delivers an alert with a one-line subject for a name with a line break (API-077)', async () => {
+    const { cookie: ownerCookie, userId: ownerUserId } = await signupAndGetCookie(
+      'break-owner@example.com',
+      'pw',
+    );
+    const { cookie: partnerCookie, userId: partnerUserId } = await signupAndGetCookie(
+      'break-partner@example.com',
+      'pw',
+    );
+    await markUserEmailVerified(partnerUserId);
+    await SELF.fetch(`${BASE}/partner`, {
+      method: 'POST',
+      headers: authHeaders(ownerCookie),
+      body: JSON.stringify({ email: 'break-partner@example.com' }),
+    });
+    const invite = (await listEmailDeliveries()).find(({ kind }) => kind === 'partner_invite');
+    const { inviteToken } = JSON.parse(invite!.metadata) as { inviteToken: string };
+    await SELF.fetch(`${BASE}/partner/accept`, {
+      method: 'POST',
+      headers: authHeaders(partnerCookie),
+      body: JSON.stringify({ token: inviteToken }),
+    });
+    // A name stored before new names were cleaned.
+    await env.DB.prepare('UPDATE users SET name = ? WHERE id = ?')
+      .bind(`Sam\r\n\t${'x'.repeat(400)}`, uuidToBytes(ownerUserId))
+      .run();
+    const device = await createDeviceForUser('break-owner@example.com', 'pw', 'Desk', 'linux');
+
+    await uploadBatchWithNotification(device.refresh_token, ownerUserId, {
+      ts: Date.now(),
+      type: 'service_stop',
+      risk: 0.7,
+      title: 'Monitoring\nstopped',
+    });
+
+    const alert = (await listEmailDeliveries()).find(({ kind }) => kind === 'tamper_alert');
+    expect(alert?.subject).toMatch(/^High risk alert: Sam x+\u2026: Monitoring stopped$/);
+  });
+
+  it('cleans new names instead of rejecting them (API-077)', async () => {
+    const { cookie, userId } = await signupAndGetCookie(
+      'clean-name@example.com',
+      'pw',
+      'Sam\nSmith',
+    );
+    const nameOf = () =>
+      env.DB.prepare('SELECT name FROM users WHERE id = ?')
+        .bind(uuidToBytes(userId))
+        .first<string>('name');
+    expect(await nameOf()).toBe('Sam Smith');
+
+    const res = await SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ name: 'y'.repeat(300) }),
+    });
+    expect(res.ok).toBe(true);
+    expect(Array.from((await nameOf())!)).toHaveLength(100);
+
+    const device = await createDeviceForUser('clean-name@example.com', 'pw', 'host\n', 'linux');
+    const stored = await env.DB.prepare('SELECT name FROM devices WHERE id = ?')
+      .bind(uuidToBytes(device.id))
+      .first<string>('name');
+    expect(stored).toBe('host');
+  });
 });

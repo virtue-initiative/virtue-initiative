@@ -38,6 +38,7 @@ import { verifyUserCredentials } from '../lib/credentials';
 import { fillNewsletterLocation, requestLocation } from '../lib/newsletter';
 import { unverifiedLoginResponse } from '../lib/email-verification';
 import { apiError, deviceNotFound } from '../lib/errors';
+import { cleanDeviceName } from '../../../shared-web/text';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -48,7 +49,7 @@ const DEVICE_REFRESH_TOKEN_TTL_SECONDS = 1000 * 365 * 24 * 60 * 60;
 const registerDeviceSchema = z.object({
   email: z.email(),
   password_auth: z.base64(),
-  name: z.string().min(1),
+  name: z.string().min(1).transform(cleanDeviceName),
   platform: z.string().min(1),
   // API-035: only an App Store client sends this.
   app_transaction_id: z.string().min(1).max(64).optional(),
@@ -433,8 +434,13 @@ deviceOnly.post(
           details: providedDetails && providedDetails.length > 0 ? providedDetails : null,
           happenedAt: notification.ts,
         });
-      } catch {
-        // Best-effort — the batch itself already committed successfully.
+      } catch (error) {
+        // Best-effort: the batch already committed. Only the error's name is logged,
+        // since a provider's message can quote an address or a name.
+        console.error('risk alert notification failed', {
+          device_id: device.id,
+          error: error instanceof Error ? error.name : typeof error,
+        });
       }
     }
 

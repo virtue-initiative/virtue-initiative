@@ -1123,6 +1123,12 @@ A failure to build or send one watcher's digest MUST NOT stop the server from se
 
 The server MUST limit how fast it sends digests, so that digests and the other email sent during the job stay under the email provider's sending rate.
 
+### API-077 Email subjects and names
+
+Before sending any email, the server MUST replace each run of whitespace and control characters in its subject with one space, and MUST limit the subject to 250 code points. Text a user supplied MUST be shortened in a subject so that it cannot push out what happened.
+
+The server MUST clean user and device names the same way wherever it accepts them, limited to 100 code points, and MUST NOT reject a name for this. A device name that cleans to nothing MUST become `Device`.
+
 ### API-067 Email delivery retries
 
 When a send to the email provider fails with any 5xx status, the server SHOULD retry it a few times with backoff before treating the send as failed, whatever the response body is. This includes statuses such as 520 that Cloudflare returns when the connection to the provider fails.
