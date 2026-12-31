@@ -358,33 +358,35 @@ export function renderEmailChangeRequestedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
-  const summary = `Someone signed in to your account asked to change its email address to ${input.newEmail}. The change happens once the link sent to that address is opened.`;
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const summary = t('api.email.change_summary', { email: input.newEmail });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Your email address is about to change',
+    headline: t('api.email.change_headline'),
     textLines: [
       greeting,
       '',
       summary,
       '',
-      'If you did this, you do not need to do anything here.',
-      `If you did not do this, reset your password now to stop the change: ${input.forgotPasswordUrl}`,
+      t('api.email.change_did_this'),
+      t('api.email.change_text_did_not', { url: input.forgotPasswordUrl }),
       HELP_LINE,
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(
-        `If you did this, you do not need to do anything here. If you did not, reset your password now to stop the change. ${HELP_LINE}`,
+        `${t('api.email.change_did_this')} ${t('api.email.change_html_did_not')} ${HELP_LINE}`,
       ),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
+      actionButton(input.forgotPasswordUrl, t('api.email.change_button')),
     ],
   });
 
   return {
-    subject: `A request to change your ${appName.replace('The', '').trim()} email address`,
+    subject: t('api.email.change_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -398,39 +400,41 @@ export function renderAccountExistsTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const intro = t('api.email.exists_intro', { app: appName });
+  const ignore = `${t('api.email.exists_ignore')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Someone tried to sign up with your email',
+    headline: t('api.email.exists_headline'),
     textLines: [
       greeting,
       '',
-      `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
+      intro,
       '',
-      `If this was you, log in instead: ${input.loginUrl}`,
-      `Forgot your password? Reset it here: ${input.forgotPasswordUrl}`,
+      t('api.email.exists_text_login', { url: input.loginUrl }),
+      t('api.email.exists_text_forgot', { url: input.forgotPasswordUrl }),
       '',
-      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
+      ignore,
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph(
-        `Someone just tried to create a new ${appName} account using this email address, but you already have one.`,
-      ),
-      actionButton(input.loginUrl, 'Log in'),
+      paragraph(intro),
+      actionButton(input.loginUrl, t('api.email.exists_button')),
       `<p style="${inlineStyle({
         margin: '0 0 16px 0',
         color: EMAIL_COLORS.textMuted,
         'font-size': '13px',
         'line-height': '1.5',
       })}">Forgot your password? ${themedLink(input.forgotPasswordUrl, 'Reset it here')}.</p>`,
-      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
+      paragraph(ignore),
     ],
   });
 
   return {
-    subject: `Someone tried to sign up for ${appName.replace('The', '').trim()} with your email`,
+    subject: t('api.email.exists_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -443,32 +447,34 @@ export function renderEmailInUseTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
+  const intro = t('api.email.in_use_intro', { app: appName });
+  const ignore = `${t('api.email.in_use_ignore')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'This email is already associated with an account',
+    headline: t('api.email.in_use_headline'),
     textLines: [
       greeting,
       '',
-      `Someone tried to change a ${appName} account's email address to this one, but it's already associated with your account.`,
+      intro,
       '',
-      `If you forgot your password, you can reset it here: ${input.forgotPasswordUrl}`,
+      t('api.email.in_use_text_forgot', { url: input.forgotPasswordUrl }),
       '',
-      `If you did not expect this, you can safely ignore this email. ${HELP_LINE}`,
+      ignore,
     ],
     htmlSections: [
       paragraph(greeting),
-      paragraph(
-        `Someone tried to change a ${appName} account's email address to this one, but it's already associated with your account.`,
-      ),
-      actionButton(input.forgotPasswordUrl, 'Reset password'),
-      paragraph(`If you did not expect this, you can safely ignore this email. ${HELP_LINE}`),
+      paragraph(intro),
+      actionButton(input.forgotPasswordUrl, t('api.email.in_use_button')),
+      paragraph(ignore),
     ],
   });
 
   return {
-    subject: `This email is already in use on ${appName.replace('The', '').trim()}`,
+    subject: t('api.email.in_use_subject', { app: appName.replace('The', '').trim() }),
     text: footer.text,
     html: footer.html,
   };
@@ -486,22 +492,20 @@ export function renderPartnerInviteTemplate(input: {
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: `${inviter} invited you`,
+    headline: t('api.email.invite_headline', { inviter }),
     textLines: [
-      `You were invited by ${inviter} to be their accountability partner on ${appName}.`,
+      t('api.email.invite_text_intro', { inviter, app: appName }),
       '',
-      `Open this invite link to sign in or create an account and accept: ${input.inviteUrl}`,
+      t('api.email.invite_text_open', { url: input.inviteUrl }),
     ],
     htmlSections: [
-      paragraph(
-        `You were invited by ${inviter} to be their accountability partner on ${appName}. If you accept, you will be able to review their activity on their devices.`,
-      ),
-      actionButton(input.inviteUrl, 'Accept invitation'),
+      paragraph(t('api.email.invite_html_intro', { inviter, app: appName })),
+      actionButton(input.inviteUrl, t('api.email.invite_button')),
     ],
   });
 
   return {
-    subject: `${inSubject(inviter)} invited you on ${appName}`,
+    subject: t('api.email.invite_subject', { inviter: inSubject(inviter), app: appName }),
     text: footer.text,
     html: footer.html,
   };
@@ -515,23 +519,27 @@ export function renderPartnerAcceptedTemplate(input: {
 }) {
   const appName = normalizeAppName(input.appName);
   const partner = input.partnerName?.trim() || input.partnerEmail;
+  const summary = t('api.email.accepted_summary', { partner: inSubject(partner) });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Invitation accepted',
+    headline: t('api.email.accepted_headline'),
     textLines: [
-      `${inSubject(partner)} accepted your accountability partner invitation.`,
+      summary,
       '',
-      `Review your dashboard here: ${input.appUrl}`,
+      t('api.email.accepted_text_dashboard', { url: input.appUrl }),
     ],
     htmlSections: [
-      paragraph(`${inSubject(partner)} accepted your accountability partner invitation.`),
-      actionButton(input.appUrl, 'Open dashboard'),
+      paragraph(summary),
+      actionButton(input.appUrl, t('api.email.accepted_button')),
     ],
   });
 
   return {
-    subject: `${inSubject(partner)} accepted your ${appName.replace('The', '').trim()} invitation`,
+    subject: t('api.email.accepted_subject', {
+      partner: inSubject(partner),
+      app: appName.replace('The', '').trim(),
+    }),
     text: footer.text,
     html: footer.html,
   };
@@ -547,29 +555,38 @@ export function renderPartnerRemovedTemplate(input: {
   appUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = input.recipientName ? `Hi ${input.recipientName},` : 'Hi,';
+  const greeting = input.recipientName
+    ? t('api.email.greeting_name', { name: input.recipientName })
+    : t('api.email.greeting');
   const other = input.otherName?.trim() || input.otherEmail;
   const summary = input.forOwner
-    ? `${other} is no longer your accountability partner on ${appName}. They will no longer receive your alerts or reports.`
-    : `${other} removed you as their accountability partner on ${appName}. You will no longer receive their alerts or reports.`;
+    ? t('api.email.removed_owner_summary', { other, app: appName })
+    : t('api.email.removed_partner_summary', { other, app: appName });
   const followup = input.forOwner
-    ? `Reach out to ${other} if this was unexpected. ${HELP_LINE}`
-    : `Reach out to ${other} if you have questions.`;
+    ? `${t('api.email.removed_owner_followup', { other })} ${HELP_LINE}`
+    : t('api.email.removed_partner_followup', { other });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Partnership ended',
-    textLines: [greeting, '', summary, followup, '', `Open your dashboard: ${input.appUrl}`],
+    headline: t('api.email.removed_headline'),
+    textLines: [
+      greeting,
+      '',
+      summary,
+      followup,
+      '',
+      t('api.email.removed_open_line', { url: input.appUrl }),
+    ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, 'Open dashboard'),
+      actionButton(input.appUrl, t('api.email.removed_button')),
     ],
   });
 
   return {
-    subject: `${inSubject(other)} and you are no longer accountability partners`,
+    subject: t('api.email.removed_subject', { other: inSubject(other) }),
     text: footer.text,
     html: footer.html,
   };
