@@ -286,7 +286,7 @@ const LOG_KIND_TABLE: Record<
   lifecycle_other: {
     category: t('web.logs.category_activity'),
     icon: ActivityIcon,
-    message: (d) => t('web.logs.message_lifecycle_other', { device: d }),
+    message: (d) => t('web.logs.message_lifecycle_fallback', { device: d }),
   },
   unexpected_gap: {
     category: t('web.logs.category_unexpected_gap'),

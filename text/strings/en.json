@@ -439,7 +439,7 @@
   "web.logs.message_system_login": "~{device} was logged into or started up",
   "web.logs.message_system_logout": "~{device} was logged out of or shut down",
   "web.logs.message_suspend_unknown": "~{device} was asleep for a while",
-  "web.logs.message_lifecycle_other": "~Lifecycle event on {device}",
+  "web.logs.message_lifecycle_fallback": "~Lifecycle event on {device}",
   "web.logs.message_unexpected_gap": "~Monitoring gap detected on {device}",
   "web.logs.message_unexpected_stop": "~Process stopped unexpectedly on {device}",
   "web.logs.message_unexpected_start": "~Unexpected restart detected on {device}",
