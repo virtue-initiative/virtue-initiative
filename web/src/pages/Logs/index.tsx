@@ -21,23 +21,21 @@ import {
 } from '@virtueinitiative/shared-web';
 import { cacheClient, type CacheQueryError } from '../../utils/cache/client';
 
-function dateToBoundsStart(d: string): number {
-  return new Date(d + 'T00:00:00').getTime();
-}
-
-function dateToBoundsEnd(d: string): number {
-  return new Date(d + 'T23:59:59.999').getTime();
-}
-
-function shiftDate(dateStr: string, days: number): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 type RangeKey = 'day' | 'week' | 'month';
 
 const RANGE_KEYS: readonly RangeKey[] = ['day', 'week', 'month'];
+
+/** The range's first and last moment, in whole days of the browser's time zone (WEB-039). */
+function rangeBounds(range: RangeKey): [start: number, end: number] {
+  const start = new Date();
+  const end = new Date(start);
+  end.setHours(23, 59, 59, 999);
+  if (range === 'month') start.setMonth(start.getMonth() - 1);
+  else start.setDate(start.getDate() - (range === 'week' ? 7 : 1));
+  start.setHours(0, 0, 0, 0);
+  return [start.getTime(), end.getTime()];
+}
+
 const RISK_KEYS: readonly ('all' | RiskRating)[] = ['all', 'alert', 'high', 'moderate'];
 
 const RANGE_SEGMENTS = [
@@ -70,13 +68,6 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
   const { devices, loaded: devicesLoaded } = useDevices();
   const { watchings: watching, loaded: partnersLoaded } = usePartners();
 
-  const today = new Date().toISOString().slice(0, 10);
-  const oneMonthAgo = (() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1);
-    return d.toISOString().slice(0, 10);
-  })();
-
   const [selectedDevice, setSelectedDevice] = useUrlState<string | null>(
     'device_id',
     'string',
@@ -97,16 +88,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
     false,
   );
 
-  const endDate = today;
-  const startDate =
-    range === 'month'
-      ? oneMonthAgo
-      : range === 'week'
-        ? shiftDate(today, -7)
-        : shiftDate(today, -1); // 'day'
-
-  const weekStart = dateToBoundsStart(startDate);
-  const weekEnd = dateToBoundsEnd(endDate);
+  const [weekStart, weekEnd] = rangeBounds(range);
 
   const [logResult, setLogResult] = useState<LogQueryResult>({
     logs: [],

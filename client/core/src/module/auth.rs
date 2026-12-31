@@ -6,7 +6,8 @@ use crate::api::ApiTransport;
 use crate::daemon::DaemonState;
 use crate::error::CoreResult;
 use crate::module::screenshot;
-use crate::module::upload::{self, POST_LOGIN_PROOF_BATCH_COUNT, UploadState};
+use crate::module::sign_out::{self, UnsentSignOut};
+use crate::module::upload::POST_LOGIN_PROOF_BATCH_COUNT;
 
 /// The device id this install last signed in as, and the server it belongs to
 /// (CORE-035). Kept in its own file beside the state file so a logout and an
@@ -45,11 +46,9 @@ pub fn write_remembered_device(state_path: &Path, device: &RememberedDevice) {
 }
 
 /// Logs in. The new device is registered first, so that a failed login
-/// changes nothing (CORE-008). Then tries once to deliver the pending batch
-/// and logs out of any existing session (a login while another session is
-/// still active would otherwise leave the old device row active on the server
-/// forever), and starts the new session from a fresh state. Returns the new
-/// device id.
+/// changes nothing (CORE-008). Then ends any existing session, which leaves it
+/// among the unsent sign-outs (CORE-039), and starts the new one from a fresh
+/// state. Returns the new device id.
 #[allow(clippy::too_many_arguments)]
 pub fn login<A: ApiTransport>(
     state: &mut DaemonState,
@@ -62,7 +61,6 @@ pub fn login<A: ApiTransport>(
     server: Option<&str>,
     app_transaction_id: Option<&str>,
     remembered: Option<&RememberedDevice>,
-    now_ms: i64,
 ) -> CoreResult<String> {
     let resolved_name = device_name_override
         .map(str::trim)
@@ -90,8 +88,10 @@ pub fn login<A: ApiTransport>(
     )?;
     registered.credentials.server = server;
 
-    flush_pending_batch(&mut state.upload, api, now_ms);
-    logout(state, api);
+    logout(state);
+    // CORE-039: signing back in as the same device ended its old session on
+    // the server, so what that session queued goes out with the new one.
+    let events = sign_out::take_events_of(&mut state.unsent_sign_outs, &registered.credentials);
 
     let device_id = registered.credentials.device_id.clone();
     state.auth.device_credentials = Some(registered.credentials.clone());
@@ -102,29 +102,31 @@ pub fn login<A: ApiTransport>(
     state.upload.post_login_proof_batches_remaining = POST_LOGIN_PROOF_BATCH_COUNT;
     state.upload.device_credentials = Some(registered.credentials);
     state.upload.settings = Some(registered.settings);
+    state.upload.pending_batch_events = events;
     screenshot::enable(&mut state.screenshot);
     Ok(device_id)
 }
 
-/// One attempt at the batch queued under a session about to end. Its outcome
-/// is not committed, because the logout that follows resets the upload state.
-fn flush_pending_batch<A: ApiTransport>(upload: &mut UploadState, api: &A, now_ms: i64) {
-    upload::request_immediate_flush(upload, now_ms);
-    // The interval is ignored, because the flush requested above makes the batch urgent.
-    if let Some(plan) = upload::plan_batch(upload, now_ms, 0, true) {
-        upload::execute_batch(plan, api);
+/// Logs out: keeps what the server still has to be sent (CORE-039) and resets
+/// the rest, which also disables screenshot capture (CORE-009).
+pub fn logout(state: &mut DaemonState) {
+    if let Some(credentials) = state.auth.device_credentials.take() {
+        let events = std::mem::take(&mut state.upload.pending_batch_events);
+        state
+            .unsent_sign_outs
+            .push(UnsentSignOut::new(credentials, events));
     }
+    reset(state);
 }
 
-/// Logs out (best-effort server-side revoke) and resets the whole state but the
-/// remembered server, which also disables screenshot capture (CORE-009).
-pub fn logout<A: ApiTransport>(state: &mut DaemonState, api: &A) {
-    if let Some(creds) = &state.auth.device_credentials {
-        let _ = api.logout(creds.api_base_url(), &creds.refresh_token);
-    }
+/// Resets the whole state but the remembered server and the unsent sign-outs
+/// (CORE-009).
+pub fn reset(state: &mut DaemonState) {
     let remembered_server = state.auth.remembered_server.take();
+    let unsent_sign_outs = std::mem::take(&mut state.unsent_sign_outs);
     *state = DaemonState::initial();
     state.auth.remembered_server = remembered_server;
+    state.unsent_sign_outs = unsent_sign_outs;
 }
 
 #[cfg(test)]
@@ -134,7 +136,7 @@ mod tests {
 
     fn login_as(state: &mut DaemonState, api: &MockApiClient, email: &str) -> CoreResult<String> {
         login(
-            state, api, "d", "p", email, "secret", None, None, None, None, 1_000,
+            state, api, "d", "p", email, "secret", None, None, None, None,
         )
     }
 
@@ -162,18 +164,6 @@ mod tests {
 
     // CORE-008: login.
     #[test]
-    fn login_while_authenticated_revokes_previous_session() {
-        let mut state = DaemonState::default();
-        let api = MockApiClient::new();
-
-        let _ = login_as(&mut state, &api, "alice@example.org");
-        let result = login_as(&mut state, &api, "bob@example.org");
-        assert!(result.is_ok());
-        assert_eq!(api.state().logout_calls.len(), 1);
-    }
-
-    // CORE-008: login.
-    #[test]
     fn login_uses_device_name_override_when_present() {
         let mut state = DaemonState::default();
         let api = MockApiClient::new();
@@ -188,7 +178,6 @@ mod tests {
             None,
             None,
             None,
-            1_000,
         );
         assert_eq!(api.state().register_device_calls[0].name, "My Laptop");
     }
@@ -209,7 +198,6 @@ mod tests {
             None,
             Some("2000000123456789"),
             None,
-            1_000,
         );
         assert_eq!(
             api.state().register_device_calls[0]
@@ -229,28 +217,6 @@ mod tests {
         assert!(result.is_err());
         assert!(state.auth.device_credentials.is_none());
         assert!(!state.screenshot.enabled);
-    }
-
-    // CORE-009: logout.
-    #[test]
-    fn logout_without_session_does_not_call_the_server() {
-        let mut state = DaemonState::default();
-        let api = MockApiClient::new();
-        logout(&mut state, &api);
-        assert!(api.state().logout_calls.is_empty());
-    }
-
-    // CORE-009: logout.
-    #[test]
-    fn logout_with_session_revokes_and_disables_screenshots() {
-        let mut state = DaemonState::default();
-        let api = MockApiClient::new();
-        let _ = login_as(&mut state, &api, "alice@example.org");
-        logout(&mut state, &api);
-        assert_eq!(api.state().logout_calls.len(), 1);
-        assert!(!state.screenshot.enabled);
-        assert!(state.upload.device_credentials.is_none());
-        assert!(state.auth.account_email.is_none());
     }
 
     // CORE-008, CORE-028: a chosen server is resolved, used to register and
@@ -275,7 +241,6 @@ mod tests {
             Some("virtue.example.org"),
             None,
             None,
-            1_000,
         )
         .unwrap();
         assert_eq!(api.state().resolve_server_calls, vec!["virtue.example.org"]);
@@ -319,7 +284,6 @@ mod tests {
             Some("nowhere.example.org"),
             None,
             None,
-            2_000,
         );
         assert_eq!(
             result.unwrap_err().to_string(),
@@ -331,34 +295,5 @@ mod tests {
             state.auth.account_email.as_deref(),
             Some("alice@example.org")
         );
-    }
-
-    // CORE-009, CORE-028: logout revokes on the session's own server and
-    // returns the device to the default server.
-    #[test]
-    fn logout_revokes_on_the_chosen_server_and_forgets_it() {
-        let mut state = DaemonState::default();
-        let api = MockApiClient::new();
-        login(
-            &mut state,
-            &api,
-            "d",
-            "p",
-            "alice@example.org",
-            "secret",
-            None,
-            Some("https://virtue.example.org"),
-            None,
-            None,
-            1_000,
-        )
-        .unwrap();
-        logout(&mut state, &api);
-        assert_eq!(
-            api.state().api_base_urls.last(),
-            Some(&("logout", Some("https://virtue.example.org".to_string())))
-        );
-        assert!(state.auth.device_credentials.is_none());
-        assert!(state.upload.device_credentials.is_none());
     }
 }

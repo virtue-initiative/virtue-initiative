@@ -74,7 +74,7 @@ A sign-in registers a new device, unless the install sends the id of a device th
 already owns, which the server then restores (API-035, CORE-035, decision
 [0005](decisions/0005-sign-back-in-as-the-same-device.md)). Signing out with
 `POST /d/logout` (API-037) revokes the token, deactivates the device and emails the owner and
-their partners.
+their partners. A device that is offline signs out at once and tells the server later (CORE-039).
 
 ## Adding and removing partners
 

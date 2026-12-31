@@ -495,7 +495,8 @@ fn batch_flushed_after_interval() {
     );
 }
 
-// CORE-009: logout discards queued events.
+// CORE-009: logout clears the queue and replies without uploading it. The
+// tick after it does that (CORE-039, `tests/sign_out.rs`).
 #[test]
 fn logout_clears_pending_state() {
     let mut scenario = Scenario::authenticated();
@@ -517,12 +518,12 @@ fn logout_clears_pending_state() {
     scenario.logout().expect("logout must succeed");
     assert!(
         scenario.state().upload.pending_batch_events.is_empty(),
-        "pending batch events should be discarded on logout"
+        "pending batch events should leave the queue on logout"
     );
     assert_eq!(
         scenario.api.state().batch_uploads.len(),
         0,
-        "no batch upload should have been triggered by logout"
+        "logout must not wait for an upload"
     );
 }
 
@@ -648,6 +649,10 @@ fn status_reports_a_skip_reason_when_the_screen_is_locked() {
     assert_eq!(
         status.last_skip_reason,
         Some(StatusSkipReason::LockedOrScreensaver)
+    );
+    assert_eq!(
+        status.last_skip_message.as_deref(),
+        Some("Screen locked or screensaver active")
     );
     assert_eq!(status.last_screenshot_attempt_at_ms, Some(1_000));
     assert_eq!(status.last_screenshot_at_ms, None);

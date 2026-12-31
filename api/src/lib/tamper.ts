@@ -39,6 +39,8 @@ export async function notifyPartnersAboutRiskLog(
   }
 
   const targets = await listAcceptedNotificationTargetsForUser(db, input.userId);
+  // API-038: one failed send must not keep the other partners from being told.
+  let failure: { error: unknown } | undefined;
   for (const target of targets) {
     const email = renderTamperAlertTemplate({
       type: input.type,
@@ -52,25 +54,32 @@ export async function notifyPartnersAboutRiskLog(
       appUrl: input.appUrl ?? env.APP_URL,
     });
 
-    await sendEmail({
-      env,
-      db,
-      kind: 'tamper_alert',
-      recipient: target.watcher_email,
-      recipientEmailVerified: target.watcher_email_verified,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: input.userId,
-      related_partnership_id: target.partnership_id,
-      metadata: {
-        email_frequency: target.settings.email_frequency,
-        logId: input.logId,
-        deviceName: input.deviceName,
-        risk: input.risk,
-        severity: input.severity,
-        happenedAt: input.happenedAt,
-      },
-    });
+    try {
+      await sendEmail({
+        env,
+        db,
+        kind: 'tamper_alert',
+        recipient: target.watcher_email,
+        recipientEmailVerified: target.watcher_email_verified,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+        related_user_id: input.userId,
+        related_partnership_id: target.partnership_id,
+        metadata: {
+          email_frequency: target.settings.email_frequency,
+          logId: input.logId,
+          deviceName: input.deviceName,
+          risk: input.risk,
+          severity: input.severity,
+          happenedAt: input.happenedAt,
+        },
+      });
+    } catch (error) {
+      failure ??= { error };
+    }
+  }
+  if (failure) {
+    throw failure.error;
   }
 }

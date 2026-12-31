@@ -992,7 +992,7 @@ The batch row's `end_hash` column no longer holds anything. The server MUST writ
 
 The server MUST NOT check a batch against any other state, and MUST NOT respond with a conflict, so a batch whose response the device never got is stored a second time on the retry and shows as duplicate events. Clients before version 0.1.11 send `start_seq`, `end_seq` and so on from the hash server they used to depend on. The server MUST accept them, and MUST ignore them and any other unknown field of `metadata`. A client MUST NOT need them.
 
-For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The alert says it was sent because automated checks found something, except for an entry of type `protected_screen` (CORE-038): that alert MUST instead say that it was sent because an app blocked screenshots. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload.
+For each entry in `notifications`, the server MUST immediately email a tamper alert to every accepted watcher of the device's owner, whatever the entry's `risk`. The alert names the device and uses the entry's `title` and `details`; `title` defaults to `Device reported <type>.` with underscores in the type replaced by spaces. The alert says it was sent because automated checks found something, except for an entry of type `protected_screen` (CORE-038): that alert MUST instead say that it was sent because an app blocked screenshots. The server MUST NOT send the alert to a watcher whose `email_frequency` is `none` or whose email is unverified. `risk` is required on every entry. A failure to send an alert MUST NOT fail the upload. A failure for one watcher MUST NOT keep the others from being emailed.
 
 The server MUST clamp an `end_time` later than the time it received the batch to that time, and a `start_time` later than the resulting `end_time` to it, and SHOULD log a warning when it does. Both come from the device clock, and a batch is uploaded after the period it covers.
 
@@ -1013,6 +1013,8 @@ The server MUST return **HTTP 200** with the device's refreshed settings alongsi
   "settings": DeviceSettings
 }
 ```
+
+The server MUST lower any of the `event_counts` above 1,000,000 to 1,000,000 instead of rejecting the batch, and MUST count a stored value above it as 1,000,000.
 
 ### API-076 `POST /hash`
 
@@ -1119,9 +1121,15 @@ A daily digest covers one calendar day in the watcher's `timezone`, from local m
 
 For each user watched, a digest MUST give the number of screenshots and of high risk alerts in the period it covers, name each of that user's devices that has no logs in the period, and link to that user's report for the period. A digest SHOULD be easy to scan: it SHOULD show those counts as figures, stand out when a count of alerts is above zero, group a device's missing days into one entry, and SHOULD NOT repeat totals when it covers one user. A digest MUST NOT be sent to a watcher whose email is unverified or has a permanent bounce (see API-056).
 
-A failure to build or send one watcher's digest MUST NOT stop the server from sending the others. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
+A failure to build or send one watcher's digest MUST NOT stop the server from sending the others, including a failure to load the activity for one period. The server SHOULD log each failure, SHOULD log how many digests were due before it sends any, and SHOULD report the job as failed once it ends if any digest failed.
 
 The server MUST limit how fast it sends digests, so that digests and the other email sent during the job stay under the email provider's sending rate.
+
+### API-077 Email subjects and names
+
+Before sending any email, the server MUST replace each run of whitespace and control characters in its subject with one space, and MUST limit the subject to 250 code points. Text a user supplied MUST be shortened in a subject so that it cannot push out what happened.
+
+The server MUST clean user and device names the same way wherever it accepts them, limited to 100 code points, and MUST NOT reject a name for this. A device name that cleans to nothing MUST become `Device`.
 
 ### API-067 Email delivery retries
 

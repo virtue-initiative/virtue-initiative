@@ -740,7 +740,7 @@ private struct StatusDetailsView: View {
                 DetailRow(label: "Last loop", value: coordinator.lastCoreLoop)
                 DetailRow(label: "Last attempt", value: coordinator.lastCoreScreenshotAttempt)
                 DetailRow(
-                    label: "Last skip reason", value: status?.lastSkipReason?.label ?? "<none>")
+                    label: "Last skip reason", value: status?.lastSkipMessage ?? "<none>")
                 DetailRow(label: "Capture health", value: coordinator.safariCaptureHealth)
                 DetailRow(label: "Permission state", value: coordinator.safariPermissionSummary)
                 DetailRow(label: "Extension status", value: coordinator.safariDaemonStatus)

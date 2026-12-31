@@ -36,6 +36,8 @@ impl ScreenshotOCR {
     }
 }
 
+/// Parses one `text|left|top|right|bottom` record per line. A record that can't be parsed fails
+/// the whole read, since skipping it would leave its word in the picture (CLIENT-019).
 fn parse_records(output: &str) -> Result<OcrResult, OcrError> {
     let mut regions = Vec::new();
     let mut text_lines = Vec::new();
@@ -43,21 +45,13 @@ fn parse_records(output: &str) -> Result<OcrResult, OcrError> {
         if record.is_empty() {
             continue;
         }
-        let parts: Vec<&str> = record.splitn(5, '|').collect();
-        if parts.len() != 5 {
-            continue;
-        }
-        let text = parts[0].to_string();
-        if text.is_empty() {
-            continue;
-        }
-        let left: f32 = parts[1].parse().unwrap_or(0.0);
-        let top: f32 = parts[2].parse().unwrap_or(0.0);
-        let right: f32 = parts[3].parse().unwrap_or(0.0);
-        let bottom: f32 = parts[4].parse().unwrap_or(0.0);
-        text_lines.push(text.clone());
+        let (text, [left, top, right, bottom]) = parse_record(record).ok_or_else(|| {
+            // The record holds on-screen text, so it stays out of the message.
+            OcrError::Recognition("a recognized word's record could not be parsed".into())
+        })?;
+        text_lines.push(text.to_string());
         regions.push(TextRegion {
-            text,
+            text: text.to_string(),
             bounding_box: BoundingBox {
                 x: left,
                 y: top,
@@ -70,6 +64,14 @@ fn parse_records(output: &str) -> Result<OcrResult, OcrError> {
         regions,
         text: text_lines.join("\n"),
     })
+}
+
+/// Splits from the right, since the word itself may contain `|`.
+fn parse_record(record: &str) -> Option<(&str, [f32; 4])> {
+    let mut parts = record.rsplitn(5, '|');
+    let mut edge = || parts.next()?.parse::<i32>().ok().map(|v| v as f32);
+    let (bottom, right, top, left) = (edge()?, edge()?, edge()?, edge()?);
+    Some((parts.next()?, [left, top, right, bottom]))
 }
 
 #[cfg(test)]
@@ -99,5 +101,38 @@ mod tests {
         let ocr = ScreenshotOCR::new(OcrOptions::default()).unwrap();
         let r = ocr.detect(&[]).unwrap();
         assert_eq!(r.regions[0].text, "foo");
+    }
+
+    // CLIENT-019: a word containing `|` keeps all of its text and its box.
+    #[test]
+    fn a_word_containing_a_pipe_keeps_its_box() {
+        for word in ["a|b", "|", "|x", "x|"] {
+            let r = parse_records(&format!("{word}|10|20|110|40")).unwrap();
+            assert_eq!(r.regions.len(), 1, "{word}");
+            assert_eq!(r.regions[0].text, word);
+            let expected = BoundingBox {
+                x: 10.0,
+                y: 20.0,
+                width: 100.0,
+                height: 20.0,
+            };
+            assert_eq!(r.regions[0].bounding_box, expected);
+        }
+    }
+
+    // CLIENT-019: a record that can't be parsed fails the whole read, so no box is left out
+    // without anyone knowing. A newline inside a word breaks its record this way.
+    #[test]
+    fn a_broken_record_is_a_failure() {
+        for broken in [
+            "word|1|2|3",
+            "word",
+            "word|1|2|3|",
+            "word|1|two|3|4",
+            "new\nline|1|2|3|4",
+        ] {
+            let output = format!("fine|1|2|3|4\n{broken}");
+            assert!(parse_records(&output).is_err(), "{broken:?}");
+        }
     }
 }

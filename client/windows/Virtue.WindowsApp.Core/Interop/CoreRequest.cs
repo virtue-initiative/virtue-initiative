@@ -185,7 +185,8 @@ public sealed class CoreServiceStatus
     public long? LastLoopAtMs { get; init; }
     public long? LastScreenshotAttemptAtMs { get; init; }
     public long? LastScreenshotAtMs { get; init; }
-    public string? LastSkipReason { get; init; }
+    /// <summary>Why the last attempt took no screenshot, in the core's words (CORE-018).</summary>
+    public string? LastSkipMessage { get; init; }
     public long? LastBatchAtMs { get; init; }
     public IReadOnlyList<StatusErrorPayload>? RecentErrors { get; init; }
     public string? ApiBaseUrl { get; init; }
@@ -201,17 +202,6 @@ public sealed class CoreServiceStatus
     public string Headline { get; init; } = "signed_out";
     /// <summary>0 from a core older than CORE-030.</summary>
     public int ProtocolVersion { get; init; }
-
-    /// <summary>The words the status page shows for <see cref="LastSkipReason"/>.</summary>
-    public static string? SkipReasonLabel(string? reason) => reason switch
-    {
-        null => null,
-        "static_screen" => "Screen unchanged since the last upload",
-        "locked_or_screensaver" => "Screen locked or screensaver active",
-        "capture_failed" => "Capture failed",
-        "protected_screen" => "An app blocked screenshots",
-        _ => "Unknown",
-    };
 }
 
 /// <summary>

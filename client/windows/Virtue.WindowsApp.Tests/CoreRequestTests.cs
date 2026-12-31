@@ -63,7 +63,7 @@ public sealed class CoreRequestTests
         Assert.Equal(1765000000000, status.LastLoopAtMs);
         Assert.Equal(1765000001000, status.LastScreenshotAttemptAtMs);
         Assert.Equal(1765000002000, status.LastScreenshotAtMs);
-        Assert.Equal("locked_or_screensaver", status.LastSkipReason);
+        Assert.Equal("Screen locked or screensaver active", status.LastSkipMessage);
         Assert.Equal(1765000003000, status.LastBatchAtMs);
         Assert.Equal(new StatusErrorPayload(1765000004000, "batch upload", "Server error"), status.RecentErrors![0]);
         Assert.Equal("https://api.example.org", status.ApiBaseUrl);
@@ -74,7 +74,7 @@ public sealed class CoreRequestTests
         Assert.Equal(
             new AnnouncementPayload("Update Virtue this week.", "https://example.org/update", "urgent"),
             status.Announcement);
-        Assert.Equal(4, status.ProtocolVersion);
+        Assert.Equal(5, status.ProtocolVersion);
 
         var captured = Reply("captured");
         Assert.Equal("not_captured", captured.Field("outcome"));
