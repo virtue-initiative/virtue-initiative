@@ -54,7 +54,7 @@ The sign-in form MUST take an email, a password and an optional device name, and
 
 ## CLIENT-005 Signing out and monitoring while signed out
 
-Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted, and alerted again when you sign back in." on its own line, and leaves out the alert sentences from the main text.) Confirming MUST call CORE-009, which also drops the account email.
+Sign out MUST ask for confirmation with: Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again. (Linux prints it as a warning and defaults the prompt to No; `--yes` skips it. Windows shows "Anyone monitoring you may be alerted, and alerted again when you sign back in." on its own line, and leaves out the alert sentences from the main text.) Confirming MUST call CORE-009, which also drops the account email. Signing out offline works the same, and the server is told later (CORE-039).
 
 While signed out, no screenshots are taken (CORE-009):
 
@@ -62,6 +62,12 @@ While signed out, no screenshots are taken (CORE-009):
 - Android: sign-out MUST also stop the daemon loop and remove the persistent notification.
 - iOS: sign-out MUST also turn the monitoring switch off (CLIENT-032).
 - iOS: sign-out MUST also clear the previous account's Safari capture state, so the next sign-in does not inherit it: the last page and its title, the capture status and errors, a pending Capture Next Safari Page request and the saved frame. It MUST keep the facts about the device: whether the extension is on and the Safari permissions it reported.
+
+When the server could not be reached, the unsent sign-out goes out the next time the core runs (CORE-039). An app MUST NOT add background work to make that sooner:
+
+- Linux, macOS and Windows: the running daemon retries.
+- Android: the loop is stopped, so it goes out when the loop next starts (the Accessibility service reconnecting, as after a reboot, or a sign-in) or when the app's process next starts.
+- iOS: nothing ticks while signed out, so it goes out when the app's process next starts or at the next sign-in.
 
 If sign-out fails, Android MUST show the error, and MUST leave monitoring running and the remembered email as they were, because the device may still be signed in.
 

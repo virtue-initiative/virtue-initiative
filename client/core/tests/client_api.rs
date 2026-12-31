@@ -190,7 +190,7 @@ fn login_revokes_the_existing_session_registers_a_device_and_enables_capture() {
     assert!(state.screenshot.enabled);
 }
 
-// CORE-008: a successful login tries to deliver the pending batch with the old session.
+// CORE-008, CORE-039: after a login as another device, the pending batch goes out with the old session.
 #[test]
 fn a_successful_login_uploads_the_pending_batch_with_the_old_session() {
     let mut scenario = held_scenario();
@@ -199,19 +199,19 @@ fn a_successful_login_uploads_the_pending_batch_with_the_old_session() {
     scenario
         .login("me@example.org", "secret", None)
         .expect("login succeeds");
+    assert!(scenario.state().upload.pending_batch_events.is_empty());
+    scenario.tick();
 
     let api = scenario.api.state();
-    assert_eq!(api.batch_uploads.len(), uploaded_before + 1);
-    assert_eq!(
-        api.batch_uploads[uploaded_before].device_refresh_token,
-        "scenario-device-refresh"
-    );
-    assert_eq!(api.logout_calls.len(), 1);
-    drop(api);
-    assert!(scenario.state().upload.pending_batch_events.is_empty());
+    let with_the_old_session = api.batch_uploads[uploaded_before..]
+        .iter()
+        .filter(|call| call.device_refresh_token == "scenario-device-refresh")
+        .count();
+    assert_eq!(with_the_old_session, 1);
+    assert_eq!(api.logout_calls, ["scenario-device-refresh"]);
 }
 
-// CORE-008: every event still queued goes out in the flush before the new session starts.
+// CORE-008, CORE-039: every event still queued goes out with the old session, and the new one has none of them.
 #[test]
 fn a_login_flushes_every_queued_event() {
     let mut scenario = Scenario::authenticated();
@@ -220,15 +220,21 @@ fn a_login_flushes_every_queued_event() {
     scenario
         .login("me@example.org", "secret", None)
         .expect("login succeeds");
+    assert!(queued_events(&scenario).is_empty());
+    scenario.tick();
 
     let api = scenario.api.state();
-    assert_eq!(api.batch_uploads.len(), 1);
-    assert_eq!(api.batch_uploads[0].batch.total_count, 1);
-    drop(api);
-    assert!(queued_events(&scenario).is_empty());
+    let old: Vec<_> = api
+        .batch_uploads
+        .iter()
+        .filter(|call| call.device_refresh_token == "scenario-device-refresh")
+        .collect();
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0].batch.total_count, 1);
 }
 
-// CORE-008: a failed upload of the pending batch does not fail the login.
+// CORE-008, CORE-039: a failed upload of the pending batch does not fail the login, and the old
+// session's logout waits for it.
 #[test]
 fn a_login_succeeds_when_the_pending_batch_cannot_be_uploaded() {
     let mut scenario = held_scenario();
@@ -239,9 +245,17 @@ fn a_login_succeeds_when_the_pending_batch_cannot_be_uploaded() {
         .login("me@example.org", "secret", None)
         .expect("login succeeds");
 
+    assert!(queued_events(&scenario).is_empty());
+    // The new session has nothing to upload yet, so the failure is the old one's.
+    scenario.with_state_mut(|s| s.screenshot.next_screenshot_at_ms = Some(FAR_FUTURE));
+    scenario.with_state_mut(|s| s.heartbeat.last_heartbeat_ms = T0);
+    scenario.tick();
+    assert!(scenario.api.state().logout_calls.is_empty());
+    assert!(scenario.daemon.status().is_authenticated);
+
+    scenario.advance(2_000).tick();
     assert_eq!(scenario.api.state().logout_calls.len(), 1);
     assert!(scenario.daemon.status().is_authenticated);
-    assert!(queued_events(&scenario).is_empty());
 }
 
 // CORE-008: a failed flush leaves no backoff behind, so the new session uploads straight away.
@@ -571,6 +585,7 @@ fn logout_returns_the_device_to_the_default_server() {
         .expect("login succeeds");
 
     scenario.logout().expect("logout succeeds");
+    scenario.tick();
 
     assert_eq!(
         scenario.api.state().api_base_urls.last(),
@@ -711,7 +726,8 @@ fn a_rejected_device_keeps_the_remembered_server() {
     );
 }
 
-// CORE-009: logout revokes the session best-effort, clears the credentials and disables capture.
+// CORE-009, CORE-039: logout clears the credentials and disables capture even when the server
+// cannot be told yet.
 #[test]
 fn logout_clears_credentials_and_capture_even_when_the_revoke_fails() {
     let mut scenario = held_scenario();
@@ -727,11 +743,6 @@ fn logout_clears_credentials_and_capture_even_when_the_revoke_fails() {
         .expect("logout succeeds despite the API error");
 
     let state = scenario.state();
-    assert_eq!(
-        scenario.api.state().logout_calls.len(),
-        1,
-        "revoke attempted"
-    );
     assert!(state.auth.device_credentials.is_none());
     assert!(state.upload.device_credentials.is_none());
     assert!(!state.screenshot.enabled);
@@ -741,6 +752,11 @@ fn logout_clears_credentials_and_capture_even_when_the_revoke_fails() {
     scenario.queue_upload(dev("after logout"));
     let calls_before = scenario.platform.take_call_count();
     scenario.at_t(T0 + 600_000).tick();
+    assert_eq!(
+        scenario.api.state().logout_calls.len(),
+        1,
+        "revoke attempted"
+    );
     assert_eq!(scenario.platform.take_call_count(), calls_before);
     assert!(queued_events(&scenario).is_empty());
 }

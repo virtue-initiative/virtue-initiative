@@ -119,11 +119,11 @@ pub struct RetryBackoff {
 }
 
 impl RetryBackoff {
-    fn ready(&self, now_ms: i64) -> bool {
+    pub(crate) fn ready(&self, now_ms: i64) -> bool {
         now_ms >= self.next_attempt_at_ms
     }
 
-    fn record_failure(&mut self, now_ms: i64) {
+    pub(crate) fn record_failure(&mut self, now_ms: i64) {
         let backoff = if self.current_backoff_ms == 0 {
             INITIAL_BACKOFF_MS
         } else {
@@ -136,7 +136,7 @@ impl RetryBackoff {
         self.current_backoff_ms = (backoff * 2).min(MAX_BACKOFF_MS);
     }
 
-    fn record_success(&mut self) {
+    pub(crate) fn record_success(&mut self) {
         self.next_attempt_at_ms = 0;
         self.current_backoff_ms = 0;
     }
