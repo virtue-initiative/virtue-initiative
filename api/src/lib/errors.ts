@@ -1,6 +1,7 @@
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
+import { t } from '../generated/text';
 
 /** The helper only needs `c.json`, so it works with every middleware context. */
 export type ErrorContext = Pick<Context, 'json'>;
@@ -32,7 +33,7 @@ export function apiError(c: ErrorContext, options: ApiErrorOptions) {
 export function notFound(c: ErrorContext) {
   return apiError(c, {
     code: 'not_found',
-    error: "We couldn't find that. It may have been deleted.",
+    error: t('api.error.not_found'),
     status: 404,
   });
 }
@@ -41,7 +42,7 @@ export function notFound(c: ErrorContext) {
 export function invalidSession(c: ErrorContext) {
   return apiError(c, {
     code: 'invalid_session',
-    error: 'Your session has expired or is no longer valid. Log in again.',
+    error: t('api.error.invalid_session'),
     status: 401,
   });
 }
@@ -50,7 +51,7 @@ export function invalidSession(c: ErrorContext) {
 export function deviceNotFound(c: ErrorContext) {
   return apiError(c, {
     code: 'device_not_found',
-    error: 'This device was removed from the account. Log in again to keep monitoring.',
+    error: t('api.error.device_not_found'),
     status: 404,
   });
 }
@@ -59,7 +60,7 @@ export function deviceNotFound(c: ErrorContext) {
 export function forbidden(c: ErrorContext) {
   return apiError(c, {
     code: 'forbidden',
-    error: 'You do not have permission to do that. Ask an administrator for access.',
+    error: t('api.error.forbidden'),
     status: 403,
   });
 }
@@ -68,13 +69,12 @@ export function forbidden(c: ErrorContext) {
 export function rateLimited(c: ErrorContext) {
   return apiError(c, {
     code: 'too_many_requests',
-    error: 'Too many requests. Wait a moment and try again.',
+    error: t('api.error.rate_limited'),
     status: 429,
   });
 }
 
-export const INVALID_REQUEST_MESSAGE =
-  'The request is not valid. Check what you entered and try again.';
+export const INVALID_REQUEST_MESSAGE = t('api.error.invalid_request');
 
 /** API-075: a schema validation failure. */
 export function invalidRequest(c: ErrorContext, error: z.core.$ZodError) {
@@ -90,7 +90,7 @@ export function invalidRequest(c: ErrorContext, error: z.core.$ZodError) {
 export function internalError(c: ErrorContext, error?: unknown) {
   return apiError(c, {
     code: 'internal_error',
-    error: 'Something went wrong on our side. Try again later.',
+    error: t('api.error.internal_error'),
     status: 500,
     details:
       error === undefined
@@ -103,7 +103,7 @@ export function internalError(c: ErrorContext, error?: unknown) {
 export function versionGone(c: ErrorContext) {
   return apiError(c, {
     code: 'version_gone',
-    error: 'This API version is no longer supported. Update the app to continue.',
+    error: t('api.error.version_gone'),
     status: 410,
   });
 }
