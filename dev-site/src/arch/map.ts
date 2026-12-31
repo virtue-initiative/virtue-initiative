@@ -79,4 +79,5 @@ export const PART_EDGES: Edge[] = [
   { from: 'partner/web', to: 'server/api', label: 'requests' },
   { from: 'server/api', to: 'server/donate', label: 'newsletter list' },
   { from: 'server/landing', to: 'server/donate', label: 'gifts' },
+  { from: 'server/landing', to: 'server/api', label: 'forms' },
 ];

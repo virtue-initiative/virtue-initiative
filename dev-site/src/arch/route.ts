@@ -235,7 +235,11 @@ function placeLabel(
         let score = n * 4 + Math.abs(t - 0.5) * 20 - Math.min(length, 200) * 0.05;
         for (const box of boxes) score += area(rect, box) * 10;
         for (const label of placed) score += area(rect, label) * 8;
-        for (const s of others) if (crosses(s.a, s.b, rect)) score += 120;
+        for (const s of others) {
+          if (crosses(s.a, s.b, rect)) score += 120;
+          // Close to another line, it reads as that line's label.
+          else if (crosses(s.a, s.b, rect, 14)) score += 40;
+        }
         // Sitting on its own line hides it, so only as a last resort.
         if (n === 2) score += 25;
         score += (w * h - area(rect, { x: 0, y: 0, ...bounds })) * 20;

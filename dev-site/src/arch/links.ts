@@ -15,6 +15,6 @@ export const blob = (sha: string, file: string, line?: number) =>
 export function symbolOf(find: string): string {
   const impl = /^impl (\w+) for (\w+)/.exec(find);
   if (impl) return `${impl[2]}: ${impl[1]}`;
-  const named = /(?:fn|struct|trait|function|enum) (\w+)/.exec(find);
+  const named = /(?:fn|struct|trait|function|enum|const) (\w+)/.exec(find);
   return named ? named[1] : find.replace(/[,(]+$/, '');
 }

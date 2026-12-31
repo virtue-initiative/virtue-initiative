@@ -1,4 +1,5 @@
 // Pure logic for the architecture map: paths, levels, URLs, walkthroughs and moving between boxes.
+import { allCalls, boundaryBetween, crossingsAt, findBoundary, type Crossing } from './boundaries';
 import { IDEA_EDGES, MAP, PART_EDGES } from './map';
 import type { Depth, Edge, Level, Node, Step, View, Walkthrough } from './types';
 import { WALKTHROUGHS } from './walkthroughs';
@@ -14,6 +15,9 @@ export type State = {
   level: Level;
   walk?: string;
   step?: string;
+  /** The open boundary, shown in place of the picture, and the call open in it. */
+  via?: string;
+  call?: string;
   /** The child last visited under each node, kept in memory. */
   last: Record<string, string>;
 };
@@ -35,6 +39,10 @@ export function findNode(path: string): Node | undefined {
   }
   return node;
 }
+
+/** The name of a place that a comment is about: a box, or a boundary as `via/ID`. */
+export const placeName = (at: string): string | undefined =>
+  at.startsWith('via/') ? findBoundary(at.slice(4))?.name : findNode(at)?.name;
 
 export function childPaths(path: string): string[] {
   const nodes = path ? (findNode(path)?.children ?? []) : MAP;
@@ -80,8 +88,18 @@ export function atLevel(
 export function select(state: State, at: string, level = depthOf(at) as Level): State {
   const last = { ...state.last };
   for (let d = 2; d <= depthOf(at); d++) last[ancestorAt(at, d - 1)] = ancestorAt(at, d);
-  return { ...state, at, level, last };
+  return { ...state, at, level, last, via: undefined, call: undefined };
 }
+
+/** Opens a boundary, or one call in it. The place on the map is kept for the way back. */
+export const cross = (state: State, via: string, call?: string): State => ({
+  ...state,
+  via,
+  call,
+});
+
+export const leaveBoundary = (state: State): State =>
+  state.via ? { ...state, via: undefined, call: undefined } : state;
 
 /** Changes level and keeps the place. Returns the state unchanged when nothing is drawn there. */
 export function setLevel(state: State, level: Level): State {
@@ -132,6 +150,27 @@ export function goToStep(
   return { ...select(state, viewAt(step, level)!.at, level), walk: walkId, step: step.id };
 }
 
+/** The boundary a step crosses to get here from the step before, and the call that does it. */
+export function crossingInto(
+  walk: Walkthrough,
+  stepId: string | undefined,
+  level: Level,
+): { boundary: Crossing['boundary']; call?: string } | undefined {
+  if (level < 2) return undefined;
+  const steps = shownSteps(walk, level);
+  const index = steps.findIndex((s) => s.id === stepId);
+  if (index < 1) return undefined;
+  const from = viewAt(steps[index - 1], level)!.at;
+  const to = viewAt(steps[index], level)!.at;
+  if (depthOf(from) < 2 || depthOf(to) < 2) return undefined;
+  const boundary = boundaryBetween(ancestorAt(from, 2), ancestorAt(to, 2));
+  if (!boundary || ancestorAt(from, 2) === ancestorAt(to, 2)) return undefined;
+  // Name the call only when the step's code is at one end of exactly one.
+  const deep = steps[index].views[4]?.at ?? to;
+  const calls = crossingsAt(deep).filter((c) => c.boundary === boundary);
+  return { boundary, call: calls.length === 1 ? calls[0].call.id : undefined };
+}
+
 export const leaveWalk = (state: State): State => ({ ...state, walk: undefined, step: undefined });
 
 /** Next (1) or previous (-1) shown step. Stays put at either end. */
@@ -145,7 +184,8 @@ export function moveStep(state: State, by: 1 | -1): State {
 }
 
 /** The level control. During a walk it follows the walk, not the place. */
-export function changeLevel(state: State, level: Level): State {
+export function changeLevel(from: State, level: Level): State {
+  const state = leaveBoundary(from);
   if (level === state.level) return state;
   const walk = findWalk(state.walk);
   if (walk && shownSteps(walk, level).length) return goToStep(state, walk.id, state.step, level);
@@ -153,7 +193,7 @@ export function changeLevel(state: State, level: Level): State {
 }
 
 export const levelAvailable = (state: State, level: Level) =>
-  level === state.level || changeLevel(state, level) !== state;
+  level === state.level || changeLevel(state, level).level === level;
 
 /** Reads a query string. Anything unknown falls back to the nearest valid value. */
 export function fromUrl(search: string, last: Record<string, string> = {}): State {
@@ -175,19 +215,26 @@ export function fromUrl(search: string, last: Record<string, string> = {}): Stat
       state = { ...state, walk: walk.id, step: step.id };
     }
   }
-  return state;
+  const boundary = findBoundary(query.get('via') ?? undefined);
+  if (!boundary) return state;
+  const call = allCalls(boundary).find((c) => c.id === query.get('call'));
+  return cross(state, boundary.id, call?.id);
 }
 
 export function toUrl(state: State): string {
   const query = [`at=${state.at}`];
   if (state.level !== depthOf(state.at)) query.push(`level=${state.level}`);
   if (state.walk) query.push(`walk=${state.walk}`, `step=${state.step}`);
+  if (state.via) query.push(`via=${state.via}`);
+  if (state.via && state.call) query.push(`call=${state.call}`);
   return `?${query.join('&')}`;
 }
 
 /** A new history entry for a new level or picture, not for moving within one. */
 export const historyMode = (from: State, to: State): 'push' | 'replace' =>
-  from.level !== to.level || sceneParent(from.at, from.level) !== sceneParent(to.at, to.level)
+  from.via !== to.via ||
+  from.level !== to.level ||
+  sceneParent(from.at, from.level) !== sceneParent(to.at, to.level)
     ? 'push'
     : 'replace';
 

@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDEA_EDGES, MAP, PART_EDGES } from '../src/arch/map.ts';
+import { allCalls, BOUNDARIES, boundaryFor, LEFT_OUT } from '../src/arch/boundaries.ts';
 import { WALKTHROUGHS } from '../src/arch/walkthroughs.ts';
 import { extract } from '../src/arch/extract.ts';
 import type { Edge, Node } from '../src/arch/types.ts';
@@ -94,9 +95,87 @@ for (const walk of WALKTHROUGHS) {
   }
 }
 
+// Boundaries: both ends exist, every arrow between parts opens one, and every route is listed.
+const listed = new Set<string>();
+for (const boundary of BOUNDARIES) {
+  const where = `boundary ${boundary.id}`;
+  for (const id of boundary.specs ?? []) {
+    if (!specIds.has(id)) problems.push(`${where}: no spec section ${id}`);
+  }
+  for (const doc of boundary.docs ?? []) checkFile(where, doc.file);
+  if (boundary.why && !decisions.has(boundary.why.decision)) {
+    problems.push(`${where}: no decision ${boundary.why.decision}`);
+  }
+  const seen = new Set<string>();
+  for (const call of allCalls(boundary)) {
+    const name = `${where}/${call.id}`;
+    if (seen.has(call.id)) problems.push(`${name}: used twice`);
+    seen.add(call.id);
+    listed.add(call.name);
+    for (const path of [...call.from, ...call.to]) {
+      if (!depths.has(path)) problems.push(`${name}: ${path} is not on the map`);
+    }
+    for (const ref of [...(call.send ?? []), ...(call.reply ?? [])]) {
+      checkFile(name, ref.file, ref.find);
+    }
+    for (const id of call.specs ?? []) {
+      if (!specIds.has(id)) problems.push(`${name}: no spec section ${id}`);
+    }
+  }
+}
+for (const { from, to } of PART_EDGES) {
+  if (!boundaryFor(from, to)) problems.push(`no boundary for the arrow from ${from} to ${to}`);
+}
+
+/** The routes a Worker declares, as `METHOD /path`. */
+function routesOf(worker: string): string[] {
+  const index = readFileSync(join(ROOT, worker, 'src/index.ts'), 'utf8');
+  const found: string[] = [];
+  const collect = (text: string, prefix: string) => {
+    for (const m of text.matchAll(/^\w+\.(get|post|put|patch|delete)\(\s*'([^']*)'/gm)) {
+      const path = `${prefix}${m[2]}`.replace(/\/$/, '') || '/';
+      found.push(`${m[1].toUpperCase()} ${path}`);
+    }
+  };
+  collect(index, '');
+  const files = new Map(
+    [...index.matchAll(/^import (\w+) from '\.\/routes\/([\w-]+)'/gm)].map((m) => [m[1], m[2]]),
+  );
+  for (const m of index.matchAll(/^app\.route\('([^']*)', (\w+)\)/gm)) {
+    const file = files.get(m[2]);
+    if (!file) {
+      problems.push(`${worker}/src/index.ts: cannot find the file of the routes ${m[2]}`);
+      continue;
+    }
+    const text = readFileSync(join(ROOT, worker, 'src/routes', `${file}.ts`), 'utf8');
+    collect(text, m[1].replace(/\/$/, ''));
+  }
+  return found;
+}
+const routes = [
+  ...routesOf('api').map((name) => ({ name, key: name })),
+  ...routesOf('api-donate').map((name) => ({
+    name,
+    key: name === 'GET /' ? 'api-donate GET /' : name,
+  })),
+];
+for (const { key } of routes) {
+  if (!listed.has(key) && !LEFT_OUT[key]) {
+    problems.push(`${key} is on no boundary. Add it to src/arch/boundaries.ts.`);
+  }
+}
+const known = new Set(routes.map((r) => r.key));
+for (const name of [...listed, ...Object.keys(LEFT_OUT)]) {
+  if (/^(api-donate )?[A-Z]+ \//.test(name) && !known.has(name)) {
+    problems.push(`src/arch/boundaries.ts names ${name}, which no server has`);
+  }
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s). Fix src/arch/ to match the code.`);
   process.exit(1);
 }
-console.log(`The architecture map is up to date: ${depths.size} nodes, ${edges.length} arrows.`);
+console.log(
+  `The architecture map is up to date: ${depths.size} nodes, ${edges.length} arrows, ${routes.length} routes.`,
+);

@@ -1,21 +1,25 @@
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { COMMENTS_URL, useComments, type Line } from '../arch/comments';
+import { allCalls, BOUNDARIES, findBoundary } from '../arch/boundaries';
 import type { Resolved } from '../arch/links';
 import {
   ancestorAt,
   changeLevel,
+  cross,
   findNode,
   findWalk,
   fromUrl,
   goToStep,
   historyMode,
+  leaveBoundary,
   leaveWalk,
   levelAvailable,
   moveStep,
   nearest,
   open,
   canOpen,
+  placeName,
   sceneParent,
   select,
   shownSteps,
@@ -25,6 +29,7 @@ import {
 } from '../arch/nav';
 import { LEVELS, type Level } from '../arch/types';
 import { WALKTHROUGHS } from '../arch/walkthroughs';
+import BoundaryView from './Boundary';
 import CommentsView from './Comments';
 import Panel from './Panel';
 import Picture, { boxRect } from './Picture';
@@ -42,7 +47,7 @@ const KEYS = [
   ['+ and -', 'Go deeper or shallower'],
   ['Arrow keys', 'Move between boxes'],
   ['Enter', 'Open the selected box'],
-  ['Escape', 'Go shallower'],
+  ['Escape', 'Go shallower, or leave a boundary'],
   ['n and p', 'Next or previous step'],
 ];
 
@@ -51,10 +56,13 @@ type Zoom = { path: string; rect: DOMRect };
 
 export default function ArchMap({ resolved }: { resolved: Resolved }) {
   const [state, setState] = useState<State>(() => fromUrl(''));
-  const [menu, setMenu] = useState<'walk' | 'keys' | 'comments' | null>(null);
+  const [menu, setMenu] = useState<'walk' | 'keys' | 'comments' | 'boundaries' | null>(null);
   const comments = useComments();
   const [line, setLine] = useState<{ at: string; line: Line }>();
-  const openThreads = comments.threads.filter((t) => !t.done && findNode(t.at));
+  const openThreads = comments.threads.filter((t) => !t.done && placeName(t.at));
+  const boundary = findBoundary(state.via);
+  /** What a comment written now is about. */
+  const place = boundary ? `via/${boundary.id}` : state.at;
   const countAt = (path: string) =>
     openThreads.filter((t) => t.at === path || t.at.startsWith(`${path}/`)).length;
 
@@ -147,12 +155,13 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
         next = now.level < 5 ? changeLevel(now, (now.level + 1) as Level) : now;
       } else if (event.key === '-' || event.key === 'Escape') {
         if (event.key === 'Escape' && root.current?.querySelector('.menu')) return setMenu(null);
-        next = now.level > 1 ? changeLevel(now, (now.level - 1) as Level) : now;
+        if (now.via) next = leaveBoundary(now);
+        else next = now.level > 1 ? changeLevel(now, (now.level - 1) as Level) : now;
       } else if (event.key === 'n') next = moveStep(now, 1);
       else if (event.key === 'p') next = moveStep(now, -1);
-      else if (event.key === 'Enter' && onBox) {
+      else if (event.key === 'Enter' && onBox && !now.via) {
         next = open(now, now.at);
-      } else if (ARROWS[event.key] && onBox && now.level < 5) {
+      } else if (ARROWS[event.key] && onBox && now.level < 5 && !now.via) {
         const boxes = [...root.current!.querySelectorAll<HTMLElement>('button[data-path]')];
         const rects = Object.fromEntries(boxes.map((b) => [b.dataset.path!, boxRect(b)]));
         const to = nearest(rects, now.at, ARROWS[event.key]);
@@ -192,7 +201,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
               key={level}
               title={hint}
               aria-label={`${level} ${name}`}
-              aria-pressed={state.level === level}
+              aria-pressed={state.level === level && !boundary}
               disabled={!levelAvailable(state, level)}
               onClick={() => show(changeLevel(state, level))}
             >
@@ -200,7 +209,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
             </button>
           ))}
         </div>
-        <span class="level-name">{LEVELS[state.level - 1].name}</span>
+        <span class="level-name">{boundary ? 'A boundary' : LEVELS[state.level - 1].name}</span>
         {blocked && <p class="reason">Nothing deeper is drawn here yet.</p>}
       </div>
 
@@ -212,7 +221,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
                 <li key={path}>
                   <button
                     type="button"
-                    aria-current={path === state.at ? 'location' : undefined}
+                    aria-current={path === state.at && !boundary ? 'location' : undefined}
                     onClick={() => {
                       const depth = path.split('/').length as Level;
                       move(select(state, path, depth));
@@ -222,6 +231,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
                   </button>
                 </li>
               ))}
+              {boundary && <li aria-current="location">{boundary.name}</li>}
             </ol>
           </nav>
           <div class="tools">
@@ -232,6 +242,14 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
               onClick={() => setMenu(menu === 'walk' ? null : 'walk')}
             >
               Walk through it
+            </button>
+            <button
+              type="button"
+              class="tool"
+              aria-expanded={menu === 'boundaries'}
+              onClick={() => setMenu(menu === 'boundaries' ? null : 'boundaries')}
+            >
+              Boundaries
             </button>
             <button
               type="button"
@@ -261,7 +279,7 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
                       writeComment();
                     }}
                   >
-                    <strong>Comment on {node.name}</strong>
+                    <strong>Comment on {placeName(place)}</strong>
                   </button>
                 </li>
                 {openThreads.map((t) => (
@@ -270,15 +288,41 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
                       type="button"
                       onClick={() => {
                         setMenu(null);
-                        show(leaveWalk(select(state, t.at, t.line ? 5 : undefined)));
+                        show(
+                          leaveWalk(
+                            t.at.startsWith('via/')
+                              ? cross(state, t.at.slice(4))
+                              : select(state, t.at, t.line ? 5 : undefined),
+                          ),
+                        );
                       }}
                     >
                       <strong>
-                        {findNode(t.at)!.name}
+                        {placeName(t.at)}
                         {t.line && `, line ${t.line.number}`}
                         {t.messages.at(-1)!.by === 'maintainer' && ' · answered'}
                       </strong>
                       <span>{t.messages[0].text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {menu === 'boundaries' && (
+              <ul class="menu">
+                {BOUNDARIES.map((b) => (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(null);
+                        show(cross(state, b.id));
+                      }}
+                    >
+                      <strong>{b.name}</strong>
+                      <span>
+                        {b.how}. {allCalls(b).length} ways across.
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -314,7 +358,16 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
             )}
           </div>
         </div>
-        {state.level === 5 ? (
+        {boundary ? (
+          <BoundaryView
+            boundary={boundary}
+            open={state.call}
+            sha={resolved.sha}
+            onCall={(id) => show(cross(state, boundary.id, id))}
+            onGo={(path) => move(select(state, path))}
+            onBack={() => move(leaveBoundary(state))}
+          />
+        ) : state.level === 5 ? (
           <Source
             state={state}
             sha={resolved.sha}
@@ -326,13 +379,14 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
           <Picture
             state={state}
             onPick={pick}
+            onCross={(id) => show(cross(state, id))}
             countAt={countAt}
             onGo={(path) => move(select(state, path))}
             parent={sceneParent(state.at, state.level)}
           />
         )}
         <div class="foot">
-          <ul class="legend" aria-label="Legend" hidden={state.level === 5}>
+          <ul class="legend" aria-label="Legend" hidden={state.level === 5 || Boolean(boundary)}>
             <li>
               <span class="swatch store" /> Stores data
             </li>
@@ -347,6 +401,8 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
       <Panel
         state={state}
         node={node}
+        boundary={boundary}
+        onCross={(id, call) => show(cross(state, id, call))}
         resolved={resolved}
         onStep={(by) => show(moveStep(state, by))}
         onLeave={() => show(leaveWalk(state))}
@@ -355,15 +411,17 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
         }
       >
         <CommentsView
-          at={state.at}
-          name={node.name}
+          at={place}
+          name={placeName(place)!}
           comments={comments}
-          line={line?.at === state.at ? line.line : undefined}
+          line={line?.at === place ? line.line : undefined}
           onClearLine={() => setLine(undefined)}
         />
       </Panel>
       <p class="sr-only" aria-live="polite">
-        Level {state.level}, {LEVELS[state.level - 1].name}. {node.name} selected.
+        {boundary
+          ? `Boundary: ${boundary.name}.`
+          : `Level ${state.level}, ${LEVELS[state.level - 1].name}. ${node.name} selected.`}
       </p>
     </div>
   );

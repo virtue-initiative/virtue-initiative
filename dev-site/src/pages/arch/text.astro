@@ -1,4 +1,5 @@
 ---
+import { BOUNDARIES } from '../../arch/boundaries';
 import { findNode } from '../../arch/nav';
 import { IDEA_EDGES, MAP, PART_EDGES } from '../../arch/map';
 import { resolveLinks } from '../../arch/resolve';
@@ -36,6 +37,34 @@ const overview = [
       ))
     }
     {MAP.map((node) => <TextNode node={node} depth={1} resolved={resolved} />)}
+    {
+      BOUNDARIES.map((boundary) => (
+        <section id={boundary.id}>
+          <h2>Boundary: {boundary.name}</h2>
+          <p>{boundary.how}.</p>
+          {boundary.body.map((p) => (
+            <p>{p}</p>
+          ))}
+          <p>
+            <strong>What must agree.</strong> {boundary.agree}
+          </p>
+          {boundary.groups.map((group) => (
+            <>
+              <h3>{group.name}</h3>
+              <ul>
+                {group.calls.map((call) => (
+                  <li>
+                    <strong>{call.name}</strong>, from {call.from.map(name).join(', ')} to{' '}
+                    {call.to.map(name).join(', ')}. {call.text}
+                    {call.who && ` Who may call it: ${call.who}.`}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ))}
+        </section>
+      ))
+    }
     {
       WALKTHROUGHS.map((walk) => (
         <section>

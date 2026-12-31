@@ -1,6 +1,8 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { boundaryFor, crossingsAt } from '../arch/boundaries';
 import {
+  ancestorAt,
   canOpen,
   childPaths,
   descend,
@@ -21,6 +23,8 @@ type Props = {
   parent: string;
   onPick: (path: string, event: JSX.TargetedMouseEvent<HTMLButtonElement>) => void;
   onGo: (path: string) => void;
+  /** Opens the boundary behind an arrow between two parts. */
+  onCross: (id: string) => void;
   /** Open comments on a place or anything inside it. */
   countAt: (path: string) => number;
 };
@@ -69,7 +73,15 @@ function marks(state: State): Record<string, number[]> {
   return result;
 }
 
-export default function Picture({ state, parent, onPick, onGo, countAt }: Props) {
+/** The parts that the code in a box deals with directly, such as `from Rust core`. */
+function reaches(path: string): string[] {
+  const found = crossingsAt(path).flatMap(({ way, others }) =>
+    others.map((o) => `${way === 'in' ? 'from' : 'to'} ${findNode(ancestorAt(o, 2))!.name}`),
+  );
+  return [...new Set(found)].sort();
+}
+
+export default function Picture({ state, parent, onPick, onGo, onCross, countAt }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<{ arrows: Routed[]; edges: Edge[]; w: number; h: number }>();
   const { level, at } = state;
@@ -114,6 +126,11 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
   const fade = related.size > 1;
   const visited = marks(state);
 
+  const opener = (edge: Edge) => {
+    const boundary = boundaryFor(edge.from, edge.to);
+    return boundary && (() => onCross(boundary.id));
+  };
+
   const box = (path: string) => {
     const node = findNode(path)!;
     const opens = canOpen(state, path);
@@ -137,6 +154,13 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
         >
           <span class="box-name">{breakable(node.name)}</span>
           <span class="box-short">{node.short}</span>
+          {level > 2 && reaches(path).length > 0 && (
+            <span class="reaches">
+              {reaches(path).map((name) => (
+                <span key={name}>{name}</span>
+              ))}
+            </span>
+          )}
           {opens && <span class="box-open">Open</span>}
           {countAt(path) > 0 && (
             <span class="box-comments">
@@ -154,7 +178,13 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
           <ul class="outs">
             {out.map((e) => (
               <li key={e.to + e.label}>
-                {e.label} → {findNode(e.to)!.name}
+                {opener(e) ? (
+                  <button type="button" class="edge-link" onClick={opener(e)}>
+                    {e.label} → {findNode(e.to)!.name}
+                  </button>
+                ) : (
+                  `${e.label} → ${findNode(e.to)!.name}`
+                )}
               </li>
             ))}
           </ul>
@@ -171,7 +201,12 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
     // At level 3, show the neighbour's insides if it has any, else the neighbour among the parts.
     const target = level === 3 ? (descend(other, state.last) ?? other) : other;
     return (
-      <button type="button" class="chip" key={edge.from + edge.to} onClick={() => onGo(target)}>
+      <button
+        type="button"
+        class="chip"
+        key={edge.from + edge.to}
+        onClick={opener(edge) ?? (() => onGo(target))}
+      >
         <span class="chip-label">{incoming ? `${edge.label} from` : `${edge.label} →`}</span>{' '}
         {findNode(other)!.name}
       </button>
@@ -270,6 +305,7 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
             {drawn.arrows.map((arrow, i) => {
               const edge = drawn.edges[i];
               const on = edge && (edge.from === at || edge.to === at);
+              if (edge && opener(edge)) return null;
               return (
                 <text class={on ? 'on' : ''} text-anchor="middle">
                   {arrow.lines.map((line, n) => (
@@ -283,6 +319,29 @@ export default function Picture({ state, parent, onPick, onGo, countAt }: Props)
           </svg>
         )}
         {scene}
+        {drawn?.arrows.map((arrow, i) => {
+          const edge = drawn.edges[i];
+          const onClick = edge && opener(edge);
+          if (!onClick) return null;
+          const on = edge.from === at || edge.to === at;
+          return (
+            <button
+              type="button"
+              class={on ? 'edge-label on' : 'edge-label'}
+              key={edge.from + edge.to}
+              style={{
+                left: `${arrow.label.x + arrow.label.w / 2}px`,
+                top: `${arrow.label.y + arrow.label.h / 2}px`,
+              }}
+              aria-label={`Boundary: ${findNode(edge.from)!.name} to ${findNode(edge.to)!.name}, ${edge.label}`}
+              onClick={onClick}
+            >
+              {arrow.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

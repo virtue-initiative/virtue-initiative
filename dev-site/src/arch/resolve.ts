@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Resolved } from './links';
+import { allCalls, BOUNDARIES } from './boundaries';
 import { MAP } from './map';
 import type { Node } from './types';
 
@@ -66,7 +67,7 @@ export function resolveLinks(): Resolved {
   );
 
   const resolved: Resolved = { sha, code: {}, specs: {} };
-  const visit = (node: Node) => {
+  const visit = (node: Pick<Node, 'code' | 'specs' | 'children'>) => {
     for (const ref of node.code ?? []) {
       if (!ref.find) continue;
       const line = lines(ref.file).findIndex((l) => l.includes(ref.find!)) + 1;
@@ -85,5 +86,6 @@ export function resolveLinks(): Resolved {
     node.children?.forEach(visit);
   };
   MAP.forEach(visit);
+  for (const boundary of BOUNDARIES) [boundary, ...allCalls(boundary)].forEach(visit);
   return resolved;
 }

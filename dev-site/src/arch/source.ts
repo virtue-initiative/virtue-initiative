@@ -82,7 +82,7 @@ function link(tokens: Token[], from: Target): Token[] {
   return cut;
 }
 
-export async function blocksOf(path: string, node: Node): Promise<Block[]> {
+export async function blocksOf(path: string, node: Pick<Node, 'code'>): Promise<Block[]> {
   const blocks: Block[] = [];
   for (const { file, find } of node.code ?? []) {
     const all = repo().lines(file);

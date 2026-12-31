@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Line, Thread } from '../arch/comments';
 import { blob } from '../arch/links';
-import { edgesFor, findNode, findWalk, parentOf, viewAt, type State } from '../arch/nav';
+import { crossingsAt } from '../arch/boundaries';
+import {
+  ancestorAt,
+  edgesFor,
+  findNode,
+  findWalk,
+  parentOf,
+  viewAt,
+  type State,
+} from '../arch/nav';
 import type { Block } from '../arch/source';
 
 type Props = {
@@ -58,7 +67,15 @@ export default function Source({ state, sha, onGo, onLine, threads }: Props) {
   const ways = [
     ...edges.filter((e) => e.to === at).map((e) => ({ path: e.from, label: 'From' })),
     ...edges.filter((e) => e.from === at).map((e) => ({ path: e.to, label: 'To' })),
-  ];
+    ...crossingsAt(at).flatMap(({ way, others }) =>
+      others
+        .filter((path) => path.split('/').length === 4)
+        .map((path) => ({
+          path,
+          label: `${way === 'in' ? 'From' : 'To'} ${findNode(ancestorAt(path, 2))!.name}:`,
+        })),
+    ),
+  ].filter((w, i, all) => all.findIndex((o) => o.path === w.path && o.label === w.label) === i);
 
   return (
     <div class="scroller source-scroller" key={at}>
