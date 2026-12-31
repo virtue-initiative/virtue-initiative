@@ -76,7 +76,11 @@ describe('Settings — save name (WEB-059)', () => {
   });
 });
 
-describe('Settings — change email (WEB-060)', () => {
+// Sending the form runs the real Argon2id, which takes seconds on a busy machine, so these wait
+// longer than the default 1s for what it leads to.
+const SLOW = { timeout: 20_000 };
+
+describe('Settings — change email (WEB-060)', { timeout: 30_000 }, () => {
   async function typeNewEmail() {
     const user = userEvent.setup();
     renderWithClient(<Settings />);
@@ -107,8 +111,9 @@ describe('Settings — change email (WEB-060)', () => {
     );
     const { user, verify } = await typeNewEmail();
     await user.click(verify);
-    expect(await screen.findByText(/We sent a verification link to/)).toBeInTheDocument();
-    await waitFor(() => expect(body.email).toBe('new@example.com'));
+    await waitFor(() => expect(body.email).toBe('new@example.com'), SLOW);
+    // The dialog's words are in the page before it opens. The new address is not.
+    expect(await screen.findByText('new@example.com', { selector: 'strong' })).toBeInTheDocument();
     expect(Uint8Array.fromBase64(body.current_password_auth as string)).toHaveLength(32);
     expect(JSON.stringify(body)).not.toContain('my password');
   });
@@ -122,7 +127,7 @@ describe('Settings — change email (WEB-060)', () => {
     );
     const { user, field, verify } = await typeNewEmail();
     await user.click(verify);
-    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(await screen.findByText(error, {}, SLOW)).toBeInTheDocument();
     expect(field).toHaveValue('new@example.com');
   });
 });
