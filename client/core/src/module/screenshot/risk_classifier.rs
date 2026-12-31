@@ -146,7 +146,14 @@ pub struct RegionRiskScores {
 
 pub struct RiskClassifier {
     model_bytes: &'static [u8],
+    /// When set, every classification answers this instead of looking at the picture.
+    #[cfg(any(test, feature = "testing"))]
+    stand_in: Option<StandIn>,
 }
+
+/// A test's answer in place of the detector's, see [`RiskClassifier::stand_in`].
+#[cfg(any(test, feature = "testing"))]
+pub type StandIn = std::sync::Arc<dyn Fn() -> f32 + Send + Sync>;
 
 /// A built model, for evaluation tooling that needs raw class probabilities for images the
 /// gates would skip. Production code goes through [`RiskClassifier`]'s `classify_*` methods,
@@ -201,7 +208,30 @@ impl RiskClassifier {
     /// every later capture's own decode/redact allocations. Rebuilding costs a few seconds of
     /// CPU on each triggering capture instead, which is preferable to that standing memory risk.
     pub fn new(model_bytes: &'static [u8]) -> Self {
-        Self { model_bytes }
+        Self {
+            model_bytes,
+            #[cfg(any(test, feature = "testing"))]
+            stand_in: None,
+        }
+    }
+
+    /// A detector that runs no model and gives every picture the risk `score`
+    /// returns, so tests can reach any score with a plain colored picture.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn stand_in(score: StandIn) -> Self {
+        Self {
+            model_bytes: &[],
+            stand_in: Some(score),
+        }
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn stand_in_scores(&self) -> Option<RiskScores> {
+        self.stand_in.as_ref().map(|score| RiskScores {
+            risk: score(),
+            skin: 0.0,
+            nsfw: None,
+        })
     }
 
     /// Returns the [`RiskScores`] for an image using a two-stage cascade:
@@ -222,6 +252,10 @@ impl RiskClassifier {
     /// that also needs the decoded image for something else (e.g. the fingerprint) doesn't pay
     /// for a second full PNG decode of the same bytes.
     pub fn classify_image(&self, img: &DynamicImage) -> CoreResult<RiskScores> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(scores) = self.stand_in_scores() {
+            return Ok(scores);
+        }
         let skin = skin_score(img, false);
         let contribution = skin * SKIN_WEIGHT;
         if contribution <= SKIN_GATE {
@@ -286,6 +320,14 @@ impl RiskClassifier {
         img: &DynamicImage,
         screen: Screen,
     ) -> CoreResult<RegionRiskScores> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(scores) = self.stand_in_scores() {
+            return Ok(RegionRiskScores {
+                scores,
+                regions: Vec::new(),
+                model_runs: 0,
+            });
+        }
         let extracted = image_regions::extract_regions_tagged(
             img,
             MAX_REGIONS,

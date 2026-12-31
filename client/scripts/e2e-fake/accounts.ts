@@ -18,6 +18,31 @@ export interface Pair {
   partner: { email: string };
 }
 
+/**
+ * Gives the partner a daily digest in `timezone`, and dates the device from when
+ * the person signed in: the server dates it by its own clock, which is later
+ * than the fake one, and a digest ignores days before a device existed.
+ */
+export async function askForDailyDigest(
+  apiDir: string,
+  { accounts, signedInAtMs }: { accounts: Pair; signedInAtMs: number },
+  timezone: string,
+) {
+  await query(
+    apiDir,
+    `UPDATE devices SET created_at = ${signedInAtMs}
+       WHERE owner = X'${accounts.owner.id.replaceAll('-', '')}';
+     UPDATE users SET settings = '${JSON.stringify({ email_frequency: 'daily', timezone })}'
+       WHERE email = '${accounts.partner.email}'`,
+  );
+}
+
+async function query(apiDir: string, sql: string) {
+  const database = await d1DatabaseId('api', 'staging', 'DB');
+  const result = d1Raw('api', database, 'staging', sql, join(apiDir, '.cloudflare', 'state'));
+  if (!result.ok) throw new Error(`the database query failed: ${JSON.stringify(result)}`);
+}
+
 export async function createPairs(apiDir: string, count: number): Promise<Pair[]> {
   // The password hash and keys do not depend on the email, so every account
   // can have the seeded admin's.
@@ -54,14 +79,9 @@ export async function createPairs(apiDir: string, count: number): Promise<Pair[]
     return { owner, partner };
   });
 
-  const database = await d1DatabaseId('api', 'staging', 'DB');
-  const result = d1Raw(
-    'api',
-    database,
-    'staging',
-    statements.join(';\n'),
-    join(apiDir, '.cloudflare', 'state'),
-  );
-  if (!result.ok) throw new Error(`creating the accounts failed: ${JSON.stringify(result)}`);
+  // D1 limits how long one request may be.
+  for (let start = 0; start < statements.length; start += 10) {
+    await query(apiDir, statements.slice(start, start + 10).join(';\n'));
+  }
   return pairs;
 }

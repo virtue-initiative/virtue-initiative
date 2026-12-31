@@ -336,6 +336,17 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         self
     }
 
+    /// Replace the content detector with one that gives every screenshot the
+    /// risk `score` returns, for tests that need a certain score (CORE-004).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_stand_in_detector(
+        mut self,
+        score: impl Fn() -> f32 + Send + Sync + 'static,
+    ) -> Self {
+        self.classifier = Some(Arc::new(RiskClassifier::stand_in(Arc::new(score))));
+        self
+    }
+
     /// Swap in a different [`DnsProbe`] for the DNS filter check
     /// (CORE-029) — used by the test [`Scenario`] harness to script answers.
     ///

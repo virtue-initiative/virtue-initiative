@@ -19,6 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { HOURLY_CRON } from '../../../api/src/crons';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { PASSWORD } from '../../../scripts/seed/accounts';
 import {
@@ -27,7 +28,7 @@ import {
   setupApiDevEnvironment,
   waitForHttpReady,
 } from '../integration-test-lib';
-import { createPairs, type Pair } from './accounts';
+import { askForDailyDigest, createPairs, type Account, type Pair } from './accounts';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const API_DIR = join(ROOT, 'api');
@@ -85,16 +86,37 @@ export class Device {
     return reply;
   }
 
-  signIn = () =>
-    this.send({ cmd: 'sign_in', email: this.accounts.owner.email, password: PASSWORD });
-  show(picture: Picture) {
+  /** When the person signed in, on the device's clock. */
+  signedInAtMs = 0;
+
+  signIn = async () => {
+    const { email } = this.accounts.owner;
+    const reply = await this.send({ cmd: 'sign_in', email, password: PASSWORD });
+    this.signedInAtMs = reply.now_ms;
+  };
+  /**
+   * Puts `picture` on the screen. `detectorSays` is the percentage the stand-in
+   * content detector gives it: the picture itself is only ever two colors.
+   */
+  show(picture: Picture, { detectorSays = 0 } = {}) {
     const [left, right] = picture.split('/') as (keyof typeof COLORS)[];
-    return this.send({ cmd: 'show', left: COLORS[left], right: COLORS[right] });
+    return this.send({
+      cmd: 'show',
+      left: COLORS[left],
+      right: COLORS[right],
+      detector_percent: detectorSays,
+    });
   }
   use = (minutes: number) => this.send({ cmd: 'use', minutes });
   leave = (minutes: number) => this.send({ cmd: 'leave', minutes });
   sleep = (minutes: number) => this.send({ cmd: 'sleep', minutes });
+  /** The device stays on, but the app is kept from running. */
+  hold = (minutes: number) => this.send({ cmd: 'hold', minutes });
   reboot = () => this.send({ cmd: 'reboot' });
+  /** The app is removed: its process ends and nothing of it runs again. */
+  remove() {
+    this.process.stdin!.end();
+  }
   stop = () => this.send({ cmd: 'stop' });
   resume = () => this.send({ cmd: 'resume' });
   status = async (): Promise<Status> => (await this.send({ cmd: 'status' })).status;
@@ -198,15 +220,18 @@ EMAIL_DELIVERY_MODE="log"
     }
   }
 
-  /** A new device with accounts of its own for one story, not yet signed in. */
-  device(os: Os, story: string): Device {
+  /**
+   * A new device with accounts of its own for one story, not yet signed in. Its
+   * story begins `hoursAgo`.
+   */
+  device(os: Os, story: string, { hoursAgo = 24 } = {}): Device {
     const name = `${story}-${os}-${process.pid}`;
     const stateDir = join(this.dir, name);
     const accounts = this.pairs.pop();
     if (!accounts) throw new Error('more devices than stories, see STORIES in stories.test.ts');
     mkdirSync(stateDir);
     const child = startGroup(
-      [DRIVER, os, this.apiUrl, stateDir, name],
+      [DRIVER, os, this.apiUrl, stateDir, name, `${hoursAgo}`],
       this.dir,
       join(this.dir, `${name}.log`),
       {},
@@ -218,28 +243,91 @@ EMAIL_DELIVERY_MODE="log"
 
   /** The alert emails sent to the partner about `device`. */
   alertEmails(device: Device): string[] {
+    return this.emails(device.accounts.partner, 'tamper_alert').filter((email) =>
+      email.includes(device.name),
+    );
+  }
+
+  /** The emails of one kind sent to `recipient`, as the API logged them. */
+  private emails(recipient: Account, kind: string): string[] {
     return readFileSync(join(this.dir, 'api.log'), 'utf8')
       .split('email delivery logged')
       .filter(
         (email) =>
-          email.includes(`recipient: '${device.accounts.partner.email}'`) &&
-          email.includes(`kind: 'tamper_alert'`) &&
-          email.includes(device.name),
+          email.includes(`recipient: '${recipient.email}'`) && email.includes(`kind: '${kind}'`),
       );
+  }
+
+  /**
+   * The daily digest the partner gets about the day `daysLater` after the one
+   * the person signed in on. Runs the API's hourly job as of 06:05 on the
+   * morning after that day.
+   */
+  async dailyDigest(device: Device, { daysLater = 0 } = {}): Promise<string> {
+    const HOUR = 60 * 60 * 1000;
+    // A timezone where the sign-in was around noon, so the story's first hours
+    // fall on one day. `Etc/GMT` names have the sign backwards.
+    const offset = 12 - new Date(device.signedInAtMs).getUTCHours();
+    const timezone =
+      offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+    const dayStartMs =
+      Math.floor((device.signedInAtMs + offset * HOUR) / (24 * HOUR) + daysLater) * 24 * HOUR -
+      offset * HOUR;
+    await askForDailyDigest(API_DIR, device, timezone);
+
+    const time = dayStartMs + (24 + 6) * HOUR + 5 * 60 * 1000;
+    const response = await fetch(
+      `${this.apiUrl}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent(HOURLY_CRON)}&time=${time}`,
+    );
+    if (!response.ok) throw new Error(`the scheduled job failed: ${await response.text()}`);
+
+    // Another story's run of the job may have sent this one too. The last one
+    // has everything this story did.
+    const digest = this.emails(device.accounts.partner, 'daily_digest')
+      .filter((email) => email.includes(`windowStart: ${dayStartMs},`))
+      .at(-1);
+    if (!digest) throw new Error(`no digest was sent to ${device.accounts.partner.email}`);
+    return digest;
+  }
+
+  /** The status of the device where the partner's web app lists it. */
+  async deviceStatus(device: Device): Promise<string> {
+    return this.asPartner(device.accounts, async (_, page) => {
+      await page.goto(`${this.webUrl}/partners`);
+      const row = page
+        .locator('.partner-device-row', { hasText: device.name })
+        .filter({ visible: true });
+      return row.getByText(/^(Online|Offline|Deactivated)$/).innerText();
+    });
   }
 
   /** The partner signs in to the web app and reads the device's log. */
   async partnerView(device: Device): Promise<PartnerView> {
+    return this.asPartner(device.accounts, (context, page) =>
+      this.readLog(context, page, device.accounts),
+    );
+  }
+
+  /** Runs `look` in a browser where the partner has just signed in. */
+  private async asPartner<T>(
+    { partner }: Pair,
+    look: (context: BrowserContext, page: Page) => Promise<T>,
+  ): Promise<T> {
     const context = await this.browser.newContext({ viewport: { width: 1400, height: 4000 } });
     try {
       const page = await context.newPage();
-      return await this.readLog(context, page, device.accounts);
+      await page.goto(`${this.webUrl}/login`);
+      await page.locator('#email').fill(partner.email);
+      await page.locator('#password').fill(PASSWORD);
+      await page.locator('button[type="submit"]').click();
+      await page.waitForURL((url) => url.pathname !== '/login');
+      return await look(context, page);
     } finally {
       await context.close();
     }
   }
 
-  private async readLog(context: BrowserContext, page: Page, { owner, partner }: Pair) {
+  private async readLog(context: BrowserContext, page: Page, { owner }: Pair) {
     const files: Promise<Buffer>[] = [];
     context.on('response', (response) => {
       if (!response.url().includes('/r2/')) return;
@@ -247,11 +335,6 @@ EMAIL_DELIVERY_MODE="log"
       // Awaited below. If the story fails first, this is not a second failure.
       files.at(-1)!.catch(() => {});
     });
-    await page.goto(`${this.webUrl}/login`);
-    await page.locator('#email').fill(partner.email);
-    await page.locator('#password').fill(PASSWORD);
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL((url) => url.pathname !== '/login');
     // A week, because the default day view would cut off a device that ran 24 hours ago.
     await page.goto(`${this.webUrl}/logs/${owner.id}/list?range=week`);
     await page.getByText('Logs synced').waitFor();

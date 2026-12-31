@@ -51,15 +51,24 @@ whose behavior it serves.
 ### Fake operating systems
 
 `just e2e-fake` drives simulated devices through stories and reads the partner's log
-in a headless Chromium. It takes about 30 seconds once built, and CI does not run it
+in a headless Chromium. It takes about two minutes once built, and CI does not run it
 yet. Each profile (Linux, iOS) sits at the core's `ScreenshotHooks` and
 `LifecycleHooks` and imitates how that OS runs the daemon: its processes, clocks,
 sleep, reboot and login. The devices live through the last 24 hours in fast-forward,
 so a story can wait hours without waiting.
 
+The stories never run the real content detector. The pictures on a fake screen are
+two plain colors, and each story says what score a stand-in detector gives them
+(`Daemon::with_stand_in_detector`, only in `testing` builds). They show what happens
+to a score on its way to the partner. **They do not show whether the real detector
+recognizes anything.** Do not put explicit or suggestive pictures in a test.
+
+A story that needs a digest runs the API's hourly job itself, as of the hour it
+names, through `cf dev`'s `/cdn-cgi/handler/scheduled`.
+
 A run has its own settings (`api/.dev.vars.e2e`, read by `--mode e2e`), so a
 `./scripts/launch.sh` stack keeps its own. The two share the local database,
-because `cf dev` cannot be pointed at another one, and each run adds 16 test
+because `cf dev` cannot be pointed at another one, and each run adds 34 test
 accounts to it.
 
 A passing story says nothing about:
@@ -68,7 +77,9 @@ A passing story says nothing about:
 - The app screens and buttons of the client apps.
 - OS behaviour that nobody has taught the fakes. A profile is only as true as what
   was read from the real adapter, so update it when the adapter changes.
-- Network failures, and emails sent by the API's scheduled jobs.
+- Network failures.
+- Whether the content detector recognizes a picture (see above).
+- Weekly digests, or that production's cron trigger runs the job.
 
 To add a profile, implement the two hook traits and `FakeDevice` beside `linux.rs`,
 name it in `client/core/examples/fake_device.rs` and add it to `OSES` in

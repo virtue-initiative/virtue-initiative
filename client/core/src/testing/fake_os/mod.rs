@@ -44,6 +44,10 @@ pub trait FakeDevice {
     fn lock_for(&mut self, time: Duration);
     /// The device is suspended.
     fn sleep(&mut self, time: Duration);
+    /// The device stays on and awake, but the app is kept from running.
+    fn hold_for(&mut self, time: Duration) {
+        self.machine().pass(time.as_millis() as i64, false);
+    }
     /// The person restarts the device.
     fn reboot(&mut self);
     /// The person presses the app's Stop (or Pause) button.
@@ -70,6 +74,8 @@ struct State {
     previous_shutdown_ms: Option<i64>,
     locked: bool,
     screen: Vec<u8>,
+    /// What the stand-in content detector says about `screen`, 0 to 1.
+    screen_risk: f32,
 }
 
 /// How long after boot a person has signed in and their apps can run.
@@ -94,6 +100,7 @@ impl Machine {
             previous_shutdown_ms: None,
             locked: false,
             screen: Vec::new(),
+            screen_risk: 0.0,
         })));
         machine.show([255, 255, 255], [0, 0, 0]);
         machine
@@ -104,14 +111,23 @@ impl Machine {
     }
 
     /// Puts a picture on the screen: two colored halves, so that a test can
-    /// tell its pictures apart after they are resized and recompressed.
+    /// tell its pictures apart after they are resized and recompressed. The
+    /// content detector finds nothing in it.
     pub fn show(&self, left: [u8; 3], right: [u8; 3]) {
+        self.show_scored(left, right, 0.0);
+    }
+
+    /// [`Machine::show`], for a picture the stand-in content detector gives
+    /// `risk`. The picture itself is as plain as any other.
+    pub fn show_scored(&self, left: [u8; 3], right: [u8; 3], risk: f32) {
         let picture = RgbImage::from_fn(320, 200, |x, _| Rgb(if x < 160 { left } else { right }));
         let mut png = Cursor::new(Vec::new());
         picture
             .write_to(&mut png, ImageFormat::Png)
             .expect("a PNG encodes to memory");
-        self.state().screen = png.into_inner();
+        let mut state = self.state();
+        state.screen = png.into_inner();
+        state.screen_risk = risk;
     }
 
     fn pass(&self, ms: i64, suspended: bool) {
@@ -163,10 +179,13 @@ impl<A: ApiTransport + Clone + 'static> Install<A> {
             api: self.api.clone(),
             machine: machine.clone(),
         };
+        let screen = machine.clone();
         Daemon::new(self.config.clone(), hooks, api, self.state_path.clone())
             .expect("the daemon starts")
             // Screenshot and filter-check times are the same on every run.
             .with_rng(Arc::new(TestRandomSource::new()))
+            // No story depends on the real detector (TESTING.md).
+            .with_stand_in_detector(move || screen.state().screen_risk)
     }
 }
 

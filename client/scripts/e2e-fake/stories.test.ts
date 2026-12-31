@@ -6,7 +6,9 @@ import { OSES, readableWithoutKey, World } from './world';
 let world: World;
 let failed = true;
 
-const STORIES = 4 * OSES.length;
+// An iPhone cannot tell that it was kept from running (CORE-002).
+const TELLS_A_GAP = OSES.filter((os) => os !== 'ios');
+const STORIES = 8 * OSES.length + TELLS_A_GAP.length;
 
 beforeAll(async () => {
   world = await World.start(STORIES);
@@ -100,6 +102,86 @@ describe.each(OSES)('on %s', (os) => {
     await device.show('magenta/cyan');
     await device.use(60);
     expect((await world.partnerView(device)).pictures).toContain('magenta/cyan');
+    done();
+  });
+
+  test.concurrent('CORE-002: a night asleep is not tampering', async () => {
+    const device = world.device(os, 'sleep');
+    await device.signIn();
+    await device.use(60);
+
+    await device.sleep(8 * 60);
+    await device.show('red/blue');
+    await device.use(60);
+
+    expect(world.alertEmails(device)).toBeEmpty();
+    const partner = await world.partnerView(device);
+    expect(partner.pictures).toContain('red/blue');
+    expect(partner.entries.join('\n')).not.toContain('missed a scheduled screenshot');
+    done();
+  });
+
+  if (TELLS_A_GAP.includes(os)) {
+    test.concurrent('CORE-002: the app kept from running shows as a gap', async () => {
+      const device = world.device(os, 'held');
+      await device.signIn();
+      await device.use(60);
+
+      await device.hold(8 * 60);
+      await device.use(60);
+
+      const partner = await world.partnerView(device);
+      expect(partner.entries.join('\n')).toContain(`${device.name} missed a scheduled screenshot`);
+      done();
+    });
+  }
+
+  test.concurrent('API-029 WEB-019 API-057: a removed app is noticed', async () => {
+    // Removed after an hour, which leaves between two and a half and three and a
+    // half hours since it was last heard from.
+    const device = world.device(os, 'removed', { hoursAgo: 3.5 });
+    await device.signIn();
+    await device.use(60);
+
+    device.remove();
+
+    expect(await world.deviceStatus(device)).toBe('Offline');
+    const missing = `${device.name}: no logs`;
+    expect(await world.dailyDigest(device)).not.toContain(missing);
+    expect(await world.dailyDigest(device, { daysLater: 1 })).toContain(missing);
+    done();
+  });
+
+  test.concurrent('CORE-004 CORE-005 API-038: an explicit screen is emailed at once', async () => {
+    const device = world.device(os, 'explicit');
+    await device.signIn();
+    await device.use(60);
+
+    await device.show('red/blue', { detectorSays: 90 });
+    await device.use(60);
+
+    expect(world.alertEmails(device)).toHaveLength(1);
+    const partner = await world.partnerView(device);
+    expect(partner.entries.filter((entry) => /alert/i.test(entry))).toEqual([
+      expect.stringContaining(`Screenshot captured on ${device.name}`),
+    ]);
+    done();
+  });
+
+  test.concurrent('CORE-004 CORE-005 API-038: below 90% is only reported', async () => {
+    const device = world.device(os, 'suggestive');
+    await device.signIn();
+    await device.use(60);
+
+    await device.show('red/blue', { detectorSays: 89 });
+    await device.use(60);
+
+    expect(world.alertEmails(device)).toBeEmpty();
+    const partner = await world.partnerView(device);
+    expect(partner.entries.filter((entry) => /high/i.test(entry))).toEqual([
+      expect.stringContaining(`Screenshot captured on ${device.name}`),
+    ]);
+    expect(await world.dailyDigest(device)).toContain('High risk alerts and screenshots: 1');
     done();
   });
 });
