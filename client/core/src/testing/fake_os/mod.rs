@@ -1,8 +1,9 @@
 //! Fake operating systems for end-to-end tests (TESTING.md).
 //!
 //! [`Machine`] is the engine: one simulated device's time, power, login
-//! session and screen. A profile ([`linux`], [`ios`]) adds what its real
-//! adapter does: the platform hooks and which processes run when. Everything
+//! session and screen. A profile ([`linux`], [`android`], [`macos`],
+//! [`windows`], [`ios`]) adds what its real adapter does: the platform hooks
+//! and which processes run when. Everything
 //! above the hooks is the real core.
 //!
 //! The clocks can only be moved together, by something that happens to a
@@ -11,8 +12,11 @@
 //!
 //! To add an OS, add a file here with its hooks and a [`FakeDevice`].
 
+pub mod android;
 pub mod ios;
 pub mod linux;
+pub mod macos;
+pub mod windows;
 
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -26,9 +30,10 @@ use crate::api::{
 };
 use crate::config::Config;
 use crate::daemon::Daemon;
-use crate::error::CoreResult;
-use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, ServiceStatus};
+use crate::error::{CoreError, CoreResult};
+use crate::model::{BatchUpload, ChosenServer, DeviceCredentials, Screenshot, ServiceStatus};
 use crate::platform::PlatformHooks;
+use crate::request::Request;
 use crate::testing::TestRandomSource;
 
 /// What a person does with a device. Each profile says what that means for
@@ -46,12 +51,31 @@ pub trait FakeDevice {
     fn sleep(&mut self, time: Duration);
     /// The person restarts the device.
     fn reboot(&mut self);
-    /// The person presses the app's Stop (or Pause) button.
+    /// The person turns monitoring off the way this OS offers: a Stop or Pause
+    /// button, a command, or quitting the app.
     fn stop(&mut self) -> CoreResult<()>;
-    /// The person presses the app's Resume button.
+    /// The person turns it back on.
     fn resume(&mut self) -> CoreResult<()>;
     /// What the app shows when the person opens it.
     fn status(&mut self) -> CoreResult<ServiceStatus>;
+
+    /// The process that monitors dies without warning, and whatever this OS
+    /// has to bring it back does so.
+    fn kill(&mut self) -> CoreResult<()> {
+        Err(unsupported("kill"))
+    }
+    /// The person takes away the permission capture needs, in system settings.
+    fn revoke(&mut self) -> CoreResult<()> {
+        Err(unsupported("revoke"))
+    }
+    /// The person grants it again.
+    fn restore(&mut self) -> CoreResult<()> {
+        Err(unsupported("restore"))
+    }
+}
+
+fn unsupported(action: &str) -> CoreError {
+    CoreError::CommandFailed(format!("this fake OS has no `{action}`"))
 }
 
 /// The physical device. Cloning gives another handle on the same one.
@@ -137,6 +161,16 @@ impl Machine {
         state.boot_ms = BOOT_MS;
         state.awake_ms = BOOT_MS;
         state.locked = false;
+    }
+
+    /// What is on the screen now, as a successful capture.
+    fn capture(&self) -> Screenshot {
+        let state = self.state();
+        Screenshot {
+            captured_at_ms: state.now_ms,
+            bytes: state.screen.clone(),
+            content_type: "image/png".to_string(),
+        }
     }
 
     fn set_locked(&self, locked: bool) {
@@ -237,6 +271,42 @@ impl<A: ApiTransport + 'static> ApiTransport for DeviceTime<A> {
         log_file: Option<&[u8]>,
     ) -> CoreResult<()> {
         self.api.report_issue(credentials, request, log_file)
+    }
+}
+
+/// The longest the loop waits before it looks again (daemon.rs `run_forever`).
+const MAX_WAIT_MS: i64 = 60_000;
+
+/// `Daemon::run_forever` in fake time: tick, then wait for the next wakeup.
+/// With no daemon, time just passes.
+fn run<P: PlatformHooks, A: ApiTransport + 'static>(
+    machine: &Machine,
+    daemon: Option<&Daemon<P, A>>,
+    time: Duration,
+) {
+    let end_ms = machine.now_ms() + time.as_millis() as i64;
+    while machine.now_ms() < end_ms {
+        let wait_ms = match daemon {
+            Some(daemon) => {
+                daemon.tick_once();
+                let next_ms = daemon.state_snapshot().next_wakeup_at_ms;
+                (next_ms - machine.now_ms()).clamp(1_000, MAX_WAIT_MS)
+            }
+            None => end_ms - machine.now_ms(),
+        };
+        // A hook may have taken time of its own, past the end.
+        machine.pass(wait_ms.min(end_ms - machine.now_ms()).max(0), false);
+    }
+}
+
+/// The request an app's sign-in form sends.
+fn login(email: &str, password: &str) -> Request {
+    Request::Login {
+        email: email.to_string(),
+        password: password.to_string().into(),
+        device_name: None,
+        server: None,
+        app_transaction_id: None,
     }
 }
 

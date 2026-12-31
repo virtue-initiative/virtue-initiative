@@ -55,13 +55,17 @@ export async function createPairs(apiDir: string, count: number): Promise<Pair[]
   });
 
   const database = await d1DatabaseId('api', 'staging', 'DB');
-  const result = d1Raw(
-    'api',
-    database,
-    'staging',
-    statements.join(';\n'),
-    join(apiDir, '.cloudflare', 'state'),
-  );
-  if (!result.ok) throw new Error(`creating the accounts failed: ${JSON.stringify(result)}`);
+  // The SQL goes to `cf` as one argument, which Linux caps at 128 KiB, so a few
+  // accounts at a time.
+  for (let from = 0; from < statements.length; from += 15) {
+    const result = d1Raw(
+      'api',
+      database,
+      'staging',
+      statements.slice(from, from + 15).join(';\n'),
+      join(apiDir, '.cloudflare', 'state'),
+    );
+    if (!result.ok) throw new Error(`creating the accounts failed: ${JSON.stringify(result)}`);
+  }
   return pairs;
 }

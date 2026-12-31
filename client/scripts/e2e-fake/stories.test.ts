@@ -6,7 +6,11 @@ import { OSES, readableWithoutKey, World } from './world';
 let world: World;
 let failed = true;
 
-const STORIES = 4 * OSES.length;
+// The OSes that start monitoring again after it dies, and those where the
+// person can take away what capture needs.
+const RESTARTS_IT = ['linux', 'macos', 'windows'] as const;
+const HAS_PERMISSION = ['android', 'macos'] as const;
+const STORIES = 4 * OSES.length + RESTARTS_IT.length + HAS_PERMISSION.length;
 
 beforeAll(async () => {
   world = await World.start(STORIES);
@@ -41,6 +45,8 @@ describe.each(OSES)('on %s', (os) => {
     },
   );
 
+  // Stop is a button on Android and iOS, a command on Linux, and quitting the
+  // app on macOS and Windows, where nothing of ours runs afterwards.
   test.concurrent('CORE-011 API-038: pressing Stop tells the partner, once', async () => {
     const device = world.device(os, 'stop');
     await device.signIn();
@@ -83,8 +89,8 @@ describe.each(OSES)('on %s', (os) => {
     done();
   });
 
-  // Linux starts its daemon with the session. On iOS nothing runs until the
-  // person opens Safari.
+  // Linux, Android, macOS and Windows each start monitoring by themselves. On
+  // iOS nothing runs until the person opens Safari.
   test.concurrent('CORE-016 CORE-015: a reboot brings monitoring back', async () => {
     const device = world.device(os, 'reboot');
     await device.signIn();
@@ -95,11 +101,50 @@ describe.each(OSES)('on %s', (os) => {
     await device.show('green/yellow');
     await device.leave(60);
     const before = (await world.partnerView(device)).pictures;
-    expect(before.includes('green/yellow')).toBe(os === 'linux');
+    expect(before.includes('green/yellow')).toBe(os !== 'ios');
 
     await device.show('magenta/cyan');
     await device.use(60);
     expect((await world.partnerView(device)).pictures).toContain('magenta/cyan');
+    done();
+  });
+});
+
+describe.each(RESTARTS_IT)('on %s', (os) => {
+  // systemd, launchd or the Windows watchdog task.
+  test.concurrent('CLIENT-002: monitoring that dies comes back', async () => {
+    const device = world.device(os, 'killed');
+    await device.signIn();
+    await device.use(30);
+
+    await device.kill();
+    await device.show('green/yellow');
+    await device.leave(30);
+    expect((await world.partnerView(device)).pictures).toContain('green/yellow');
+    done();
+  });
+});
+
+describe.each(HAS_PERMISSION)('on %s', (os) => {
+  // Turning Accessibility off ends monitoring on Android, as a stop. Without
+  // Screen Recording the macOS daemon runs on, and its captures fail.
+  test.concurrent('CORE-006 CORE-033: taking the permission away tells the partner', async () => {
+    const device = world.device(os, 'revoked');
+    await device.signIn();
+    await device.use(30);
+
+    await device.revoke();
+    await device.use(60);
+    const told = {
+      android: `Monitoring stopped by user on ${device.name}`,
+      macos: `Capture failed repeatedly on ${device.name}`,
+    };
+    expect((await world.partnerView(device)).entries.join('\n')).toContain(told[os]);
+
+    await device.restore();
+    await device.show('green/yellow');
+    await device.use(60);
+    expect((await world.partnerView(device)).pictures).toContain('green/yellow');
     done();
   });
 });

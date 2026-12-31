@@ -130,13 +130,7 @@ impl<A: ApiTransport + Clone + 'static> FakeDevice for IosDevice<A> {
     }
 
     fn sign_in(&mut self, email: &str, password: &str) -> CoreResult<()> {
-        answer(self.open_app().handle_once(Request::Login {
-            email: email.to_string(),
-            password: password.to_string().into(),
-            device_name: None,
-            server: None,
-            app_transaction_id: None,
-        }))?;
+        answer(self.open_app().handle_once(super::login(email, password)))?;
         self.enabled = true;
         Ok(())
     }

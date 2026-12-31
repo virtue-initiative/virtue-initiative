@@ -64,8 +64,6 @@ impl LifecycleHooks for LinuxHooks {
 
 /// packaging/systemd/virtue.service: `RestartSec=5`.
 const RESTART_MS: i64 = 5_000;
-/// `Daemon::run_forever` never waits longer than this.
-const MAX_WAIT_MS: i64 = 60_000;
 
 /// One long-running daemon (daemon.rs `run_daemon`), started with the session
 /// and restarted by systemd. The CLI and tray reach it over its socket.
@@ -99,16 +97,8 @@ impl<A: ApiTransport + Clone + 'static> LinuxDevice<A> {
             .start(&self.machine, LinuxHooks(self.machine.clone()));
     }
 
-    /// `Daemon::run_forever` in fake time: tick, then wait for the next wakeup.
     fn run(&mut self, time: Duration) {
-        let end_ms = self.machine.now_ms() + time.as_millis() as i64;
-        while self.machine.now_ms() < end_ms {
-            self.daemon.tick_once();
-            let now_ms = self.machine.now_ms();
-            let next_ms = self.daemon.state_snapshot().next_wakeup_at_ms;
-            let wait_ms = (next_ms - now_ms).clamp(1_000, MAX_WAIT_MS);
-            self.machine.pass(wait_ms.min(end_ms - now_ms), false);
-        }
+        super::run(&self.machine, Some(&self.daemon), time);
     }
 }
 
@@ -118,13 +108,7 @@ impl<A: ApiTransport + Clone + 'static> FakeDevice for LinuxDevice<A> {
     }
 
     fn sign_in(&mut self, email: &str, password: &str) -> CoreResult<()> {
-        answer(self.daemon.handle_once(Request::Login {
-            email: email.to_string(),
-            password: password.to_string().into(),
-            device_name: None,
-            server: None,
-            app_transaction_id: None,
-        }))
+        answer(self.daemon.handle_once(super::login(email, password)))
     }
 
     // The daemon runs the same whether or not anyone is at the screen.
@@ -168,5 +152,10 @@ impl<A: ApiTransport + Clone + 'static> FakeDevice for LinuxDevice<A> {
 
     fn status(&mut self) -> CoreResult<ServiceStatus> {
         Ok(self.daemon.status())
+    }
+
+    fn kill(&mut self) -> CoreResult<()> {
+        self.crash();
+        Ok(())
     }
 }

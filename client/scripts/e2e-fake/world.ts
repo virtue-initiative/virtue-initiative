@@ -41,7 +41,7 @@ const WEB_DIR = join(ROOT, 'web');
 // in, and it shares that cache with a dev stack.
 const WEB_BUILD = join(WEB_DIR, 'node_modules', '.e2e-fake-build');
 
-export const OSES = ['linux', 'ios'] as const;
+export const OSES = ['linux', 'android', 'macos', 'windows', 'ios'] as const;
 export type Os = (typeof OSES)[number];
 
 /** The pictures a device can show, each two colored halves. */
@@ -97,6 +97,9 @@ export class Device {
   reboot = () => this.send({ cmd: 'reboot' });
   stop = () => this.send({ cmd: 'stop' });
   resume = () => this.send({ cmd: 'resume' });
+  kill = () => this.send({ cmd: 'kill' });
+  revoke = () => this.send({ cmd: 'revoke' });
+  restore = () => this.send({ cmd: 'restore' });
   status = async (): Promise<Status> => (await this.send({ cmd: 'status' })).status;
 }
 

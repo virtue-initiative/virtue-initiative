@@ -51,15 +51,25 @@ whose behavior it serves.
 ### Fake operating systems
 
 `just e2e-fake` drives simulated devices through stories and reads the partner's log
-in a headless Chromium. It takes about 30 seconds once built, and CI does not run it
-yet. Each profile (Linux, iOS) sits at the core's `ScreenshotHooks` and
-`LifecycleHooks` and imitates how that OS runs the daemon: its processes, clocks,
-sleep, reboot and login. The devices live through the last 24 hours in fast-forward,
-so a story can wait hours without waiting.
+in a headless Chromium. CI does not run it yet. Each profile (Linux, Android, macOS,
+Windows, iOS) sits at the core's `ScreenshotHooks` and `LifecycleHooks` and imitates
+how that OS runs the daemon: its processes, clocks, sleep, reboot and login. The
+devices live through the last 24 hours in fast-forward, so a story can wait hours
+without waiting.
+
+Where the OSes differ:
+
+| OS      | What Stop is     | After a reboot              | When the process dies        | Permission to take away               |
+| ------- | ---------------- | --------------------------- | ---------------------------- | ------------------------------------- |
+| Linux   | A command        | Starts with the session     | systemd restarts it          | None                                  |
+| Android | A button         | Starts by itself            | Not modeled                  | Accessibility, which records a stop   |
+| macOS   | Quitting the app | Login item opens the app    | launchd restarts the daemon  | Screen Recording, so captures fail    |
+| Windows | Exiting the app  | Startup task opens the app  | Watchdog opens it in a minute | None                                 |
+| iOS     | A button         | Waits for Safari to be used | Not modeled                  | None                                  |
 
 A run has its own settings (`api/.dev.vars.e2e`, read by `--mode e2e`), so a
 `./scripts/launch.sh` stack keeps its own. The two share the local database,
-because `cf dev` cannot be pointed at another one, and each run adds 16 test
+because `cf dev` cannot be pointed at another one, and each run adds 50 test
 accounts to it.
 
 A passing story says nothing about:

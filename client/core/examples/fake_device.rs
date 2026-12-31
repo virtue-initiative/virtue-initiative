@@ -8,8 +8,11 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use virtue_core::api::HttpApiClient;
+use virtue_core::testing::fake_os::android::AndroidDevice;
 use virtue_core::testing::fake_os::ios::IosDevice;
 use virtue_core::testing::fake_os::linux::LinuxDevice;
+use virtue_core::testing::fake_os::macos::MacDevice;
+use virtue_core::testing::fake_os::windows::WindowsDevice;
 use virtue_core::testing::fake_os::{FakeDevice, Install, Machine};
 use virtue_core::{Config, CoreResult};
 
@@ -26,6 +29,9 @@ enum Command {
     Stop,
     Resume,
     Status,
+    Kill,
+    Revoke,
+    Restore,
 }
 
 /// Far enough back for any story, and recent enough for the server.
@@ -34,7 +40,9 @@ const STARTS_AGO: Duration = Duration::from_secs(24 * 60 * 60);
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [os, api_url, state_dir, name] = args.as_slice() else {
-        eprintln!("usage: fake_device <ios|linux> <api url> <state dir> <device name>");
+        eprintln!(
+            "usage: fake_device <android|ios|linux|macos|windows> <api url> <state dir> <device name>"
+        );
         std::process::exit(2);
     };
     let state_dir = PathBuf::from(state_dir);
@@ -44,8 +52,11 @@ fn main() {
             name,
             platform,
             state_dir.clone(),
-            // Screenshots come about 14 minutes apart, and each is sent at once.
-            Duration::from_secs(20 * 60),
+            // Screenshots come about 14 minutes apart, and each is sent at
+            // once. On macOS they come 5 and a half minutes apart, so that five
+            // can fail within the half hour that alerts partners (CORE-006).
+            // Not everywhere, since reading the log costs more for each one.
+            Duration::from_secs(if platform == "macos" { 8 * 60 } else { 20 * 60 }),
             Duration::from_secs(60),
         )
     };
@@ -66,6 +77,18 @@ fn main() {
         "ios" => Box::new(IosDevice::new(
             machine,
             install(IosDevice::<HttpApiClient>::PLATFORM),
+        )),
+        "android" => Box::new(AndroidDevice::new(
+            machine,
+            install(AndroidDevice::<HttpApiClient>::PLATFORM),
+        )),
+        "macos" => Box::new(MacDevice::new(
+            machine,
+            install(MacDevice::<HttpApiClient>::PLATFORM),
+        )),
+        "windows" => Box::new(WindowsDevice::new(
+            machine,
+            install(WindowsDevice::<HttpApiClient>::PLATFORM),
         )),
         other => panic!("no fake OS called {other}"),
     };
@@ -94,6 +117,9 @@ fn run(device: &mut dyn FakeDevice, command: Command) -> CoreResult<Value> {
         Command::Reboot => device.reboot(),
         Command::Stop => device.stop()?,
         Command::Resume => device.resume()?,
+        Command::Kill => device.kill()?,
+        Command::Revoke => device.revoke()?,
+        Command::Restore => device.restore()?,
         Command::Status => return Ok(json!({ "status": device.status()? })),
     }
     Ok(json!({ "now_ms": device.machine().now_ms() }))
