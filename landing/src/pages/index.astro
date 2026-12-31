@@ -9,10 +9,15 @@ import NewsletterForm from '../components/NewsletterForm.astro';
 import RightArrowIcon from '../components/icons/RightArrowIcon.astro';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import { APP_URL } from '../lib/app-url';
+import { isReleased } from '../lib/release-gate';
+import { gate } from '../lib/site-gate';
 
 const latestPosts = (await getPublishedPosts())
   .sort((a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime())
   .slice(0, 3);
+
+// LAND-015: drop this check, and keep the text, once 0.1.11 is out.
+const fasterAfterAlert = isReleased('0.1.11', gate);
 ---
 
 <SiteLayout pageTitle="Free Accountability Software" tagline="Est. 2026">
@@ -193,8 +198,12 @@ const latestPosts = (await getPublishedPosts())
         <details class="faq-item">
           <summary>How often does it take screenshots?</summary>
           <p>
-            About every 5 minutes on average, at random times. The app uploads them in an encrypted
-            batch about once an hour.
+            About every 5 minutes on average, at random times.{' '}
+            {
+              fasterAfterAlert &&
+                'After a screenshot scores in the Alert range, it takes them about once a minute for 10 minutes. '
+            }
+            The app uploads them in an encrypted batch about once an hour.
           </p>
         </details>
 
