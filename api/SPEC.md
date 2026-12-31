@@ -799,7 +799,9 @@ The server MUST respond **HTTP 200**:
 }
 ```
 
-If `accessed_at` was previously null, the server MUST permanently set it to now (no endpoint may clear it) and MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`).
+If `accessed_at` was previously null, the server MUST immediately email every accepted watcher that this password was accessed, naming it by its `label` but never including its value, using the same immediate-alert delivery as a tamper alert (skipping watchers whose `email_frequency` is `none`). After every one of those emails has been accepted for sending, the server MUST permanently set `accessed_at` to now (no endpoint may clear it).
+
+If any of those emails is not accepted for sending, the server MUST still try the other watchers, MUST leave `accessed_at` null and MUST respond **HTTP 503** with `code` `alert_not_sent` and no `wrapped_value`, so that a later request emails the watchers again. A watcher who is not emailed because their email is unverified or has a permanent bounce (see API-056) MUST NOT cause this. A watcher MAY receive the alert more than once.
 
 ### API-047 `DELETE /locked-password/:id`
 

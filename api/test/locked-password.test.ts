@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { env, SELF } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createExecutionContext, env, fetchMock, SELF } from 'cloudflare:test';
+import worker from '../src/index';
 import {
   acceptPartnerInvite,
   authHeaders,
@@ -644,4 +645,117 @@ describe('Locked password deletion (API-047, API-048, API-049)', () => {
       expect((await lockedCall(cookie, 'DELETE', `/${target}/permanent`)).status).toBe(404);
     },
   );
+});
+
+describe('Locked password alerts that cannot be sent (API-046)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fetchMock.deactivate();
+  });
+
+  async function ownerWithPartners(...partners: string[]) {
+    const { cookie } = await signupAndGetCookie('alert-owner@example.com');
+    for (const email of partners) {
+      await acceptPartnership(cookie, 'alert-owner@example.com', email);
+    }
+    return { cookie, id: await createEntry(cookie) };
+  }
+
+  /** Stands in for SES, rejecting the recipients in `rejected`. Change it between reveals. */
+  function fakeSes() {
+    const ses = { recipients: [] as string[], rejected: [] as string[] };
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+    fetchMock
+      .get('https://email.us-east-1.amazonaws.com')
+      .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+      .reply((opts) => {
+        const body = JSON.parse(String(opts.body)) as { Destination: { ToAddresses: string[] } };
+        const recipient = body.Destination.ToAddresses[0]!;
+        ses.recipients.push(recipient);
+        return ses.rejected.includes(recipient)
+          ? {
+              statusCode: 400,
+              data: JSON.stringify({ message: 'Rejected.' }),
+              responseOptions: { headers: { 'x-amzn-errortype': 'MessageRejected' } },
+            }
+          : { statusCode: 200, data: JSON.stringify({ MessageId: 'sent' }) };
+      })
+      .persist();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    return ses;
+  }
+
+  async function revealThroughSes(cookie: string, id: string) {
+    const res = await worker.fetch(
+      new Request(`${BASE}/locked-password/${id}/reveal`, {
+        method: 'POST',
+        headers: authHeaders(cookie),
+      }),
+      { ...env, EMAIL_DELIVERY_MODE: 'ses' },
+      createExecutionContext(),
+    );
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it('keeps the password locked when one partner cannot be emailed, and alerts on the retry (API-046)', async () => {
+    const partners = ['alert-a@example.com', 'alert-b@example.com'];
+    const { cookie, id } = await ownerWithPartners(...partners);
+
+    const ses = fakeSes();
+    ses.rejected = [partners[0]!];
+    const failed = await revealThroughSes(cookie, id);
+
+    expect(failed.status).toBe(503);
+    expect(failed.body.code).toBe('alert_not_sent');
+    expect(failed.body).not.toHaveProperty('wrapped_value');
+    expect([...ses.recipients].sort()).toEqual(partners);
+    expect((await listEntries(cookie))[0]?.accessed_at).toBeNull();
+
+    ses.rejected = [];
+    ses.recipients = [];
+    const retry = await revealThroughSes(cookie, id);
+
+    expect(retry.status).toBe(200);
+    expect(retry.body.wrapped_value).toBe(VALUE);
+    expect([...ses.recipients].sort()).toEqual(partners);
+    expect((await listEntries(cookie))[0]?.accessed_at).toBeTypeOf('number');
+  });
+
+  it('does not lock the owner out over a bounced or unverified partner (API-046, API-056)', async () => {
+    const { cookie, id } = await ownerWithPartners(
+      'alert-bounced@example.com',
+      'alert-unverified@example.com',
+    );
+    await env.DB.prepare(
+      "INSERT INTO email_bounces (id, email, bounced_at, reason) VALUES (?, ?, ?, 'permanent')",
+    )
+      .bind(uuidToBytes(crypto.randomUUID()), 'alert-bounced@example.com', Date.now())
+      .run();
+    await env.DB.prepare(
+      "UPDATE users SET email_verified = 0 WHERE email = 'alert-unverified@example.com'",
+    ).run();
+
+    const ses = fakeSes();
+    const res = await revealThroughSes(cookie, id);
+
+    expect(res.status).toBe(200);
+    expect(res.body.wrapped_value).toBe(VALUE);
+    expect(ses.recipients).toEqual([]);
+  });
+
+  it('never returns the value without an alert when asked twice at once (API-046)', async () => {
+    const { cookie, id } = await ownerWithPartners('alert-twice@example.com');
+
+    const responses = await Promise.all([
+      lockedCall(cookie, 'POST', `/${id}/reveal`),
+      lockedCall(cookie, 'POST', `/${id}/reveal`),
+    ]);
+
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    const alerts = (await listEmailDeliveries()).filter(
+      (delivery) => delivery.kind === 'locked_password_accessed',
+    );
+    expect(alerts.length).toBeGreaterThanOrEqual(1);
+  });
 });

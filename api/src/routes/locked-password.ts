@@ -15,7 +15,7 @@ import {
 import { sendEmail } from '../lib/email';
 import { renderLockedPasswordAccessedTemplate } from '../lib/email/templates';
 import { Env, Variables } from '../types/bindings';
-import { notFound } from '../lib/errors';
+import { apiError, notFound } from '../lib/errors';
 import {
   createLockedPasswordSchema,
   type RevealLockedPasswordResponse,
@@ -23,6 +23,10 @@ import {
 
 const lockedPasswords = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+/**
+ * API-046: emails every watcher. Returns false if any email was not accepted for sending.
+ * An unverified or bounced watcher is skipped by sendEmail, which does not count.
+ */
 async function notifyWatchersAboutLockedPasswordAccess(
   db: D1Database,
   env: Env,
@@ -31,9 +35,10 @@ async function notifyWatchersAboutLockedPasswordAccess(
 ) {
   const owner = await findUserById(db, ownerId);
   if (!owner) {
-    return;
+    return true;
   }
 
+  let allAccepted = true;
   const targets = await listAcceptedNotificationTargetsForUser(db, ownerId);
   for (const target of targets) {
     const email = renderLockedPasswordAccessedTemplate({
@@ -44,20 +49,27 @@ async function notifyWatchersAboutLockedPasswordAccess(
       label,
     });
 
-    await sendEmail({
-      env,
-      db,
-      kind: 'locked_password_accessed',
-      recipient: target.watcher_email,
-      recipientEmailVerified: target.watcher_email_verified,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: ownerId,
-      related_partnership_id: target.partnership_id,
-      metadata: { label },
-    });
+    try {
+      await sendEmail({
+        env,
+        db,
+        kind: 'locked_password_accessed',
+        recipient: target.watcher_email,
+        recipientEmailVerified: target.watcher_email_verified,
+        subject: email.subject,
+        text: email.text,
+        html: email.html,
+        related_user_id: ownerId,
+        related_partnership_id: target.partnership_id,
+        metadata: { label },
+      });
+    } catch (error) {
+      allAccepted = false;
+      console.error('failed to send locked password alert', error);
+    }
   }
+
+  return allAccepted;
 }
 
 lockedPasswords.post(
@@ -104,12 +116,25 @@ lockedPasswords.post('/:id/reveal', authenticateWebSession(), async (c) => {
     return notFound(c);
   }
 
-  const wasAccessed = entry.accessed_at !== null;
   const accessedAt = entry.accessed_at ?? Date.now();
 
-  if (!wasAccessed) {
+  if (entry.accessed_at === null) {
+    // API-046: alert first, mark second. A failure here, or the Worker dying, leaves the
+    // entry unaccessed, so the next try alerts again. Two requests at once may both alert.
+    const alerted = await notifyWatchersAboutLockedPasswordAccess(
+      c.env.DB,
+      c.env,
+      ownerId,
+      entry.label,
+    );
+    if (!alerted) {
+      return apiError(c, {
+        code: 'alert_not_sent',
+        error: "We couldn't email your partners, so the password stays locked. Try again.",
+        status: 503,
+      });
+    }
     await markLockedPasswordAccessed(c.env.DB, id, accessedAt);
-    await notifyWatchersAboutLockedPasswordAccess(c.env.DB, c.env, ownerId, entry.label);
   }
 
   return c.json<RevealLockedPasswordResponse>({
