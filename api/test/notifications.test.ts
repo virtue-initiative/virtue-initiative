@@ -517,6 +517,13 @@ describe('Notification routes and tamper alerts', () => {
         .first<string>('name');
     expect(await nameOf()).toBe('Sam Smith');
 
+    await SELF.fetch(`${BASE}/user`, {
+      method: 'PATCH',
+      headers: authHeaders(cookie),
+      body: JSON.stringify({ name: 'Sam\ud800' }),
+    });
+    expect(await nameOf()).toBe('Sam\ufffd');
+
     const res = await SELF.fetch(`${BASE}/user`, {
       method: 'PATCH',
       headers: authHeaders(cookie),
