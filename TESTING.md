@@ -79,10 +79,10 @@ name it in `client/core/examples/fake_device.rs` and add it to `OSES` in
 `just e2e-android-screens` runs `MainActivity` and the Accessibility service on the
 JVM with Robolectric, joined to the core built for this machine, the real API and
 the web app. One story signs in, pauses and reads the partner's log. It needs the
-Android SDK (`ANDROID_HOME`) and takes about 25 seconds once built. CI does not run
-it. The first run downloads about 350 MB: Robolectric's libraries go to the Gradle
-cache and its Android jar to `~/.m2/repository/org/robolectric`, which CI would
-have to cache.
+Android SDK (`ANDROID_HOME`) and takes about 25 seconds once built. CI runs it in
+the `screen-story` job of `client-android.yml` (`docs/ci-checks.md`). The first run
+downloads about 350 MB: Robolectric's libraries go to the Gradle cache and its
+Android jar to `~/.m2/repository/org/robolectric`.
 
 The Kotlin half is the `screen` package of the app's unit tests (`ScreenStory.kt`) and runs
 only with `-PscreenStory`. `client/scripts/e2e-fake/android-screens.test.ts` starts

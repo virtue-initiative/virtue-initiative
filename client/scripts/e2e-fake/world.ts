@@ -185,7 +185,8 @@ EMAIL_DELIVERY_MODE="log"
       await waitForHttpReady(`${apiUrl}/`, 'api');
       await waitForHttpReady(`${webUrl}/`, 'web');
       const browser = await chromium.launch({
-        executablePath: existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined,
+        // An installed browser if there is one, else Playwright's own.
+        executablePath: ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync),
         // Never ask the system keyring for anything.
         args: ['--password-store=basic'],
       });

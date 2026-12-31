@@ -118,13 +118,15 @@ class ScreenStory {
         requireNotNull(System.getenv(name)) { "$name is not set: run just e2e-android-screens" }
 
     /** Runs what Android's main thread would, until [condition] holds. */
-    private fun waitFor(what: String, condition: () -> Boolean) {
+    private fun waitFor(what: String, screen: (() -> View)? = null, condition: () -> Boolean) {
         val deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos()
         while (true) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
             if (condition()) return
             check(System.nanoTime() < deadline) {
-                "timed out waiting for $what; status ${NativeBridge.status()}"
+                // Read now, so it is the screen as it is when the wait gives up.
+                val shown = screen?.let { " (screen: ${texts(it())})" }.orEmpty()
+                "timed out waiting for $what$shown; status ${NativeBridge.status()}"
             }
             // Lets the core's threads run; Robolectric's clock keeps pace.
             Thread.sleep(20)
@@ -144,7 +146,7 @@ class ScreenStory {
 
     private fun see(root: () -> View, id: Int) {
         val wanted = app.getString(id)
-        waitFor("\"$wanted\" (screen: ${texts(root())})") { text(root, wanted) != null }
+        waitFor("\"$wanted\"", root) { text(root, wanted) != null }
     }
 
     private fun texts(root: View) =
@@ -160,7 +162,7 @@ class ScreenStory {
             .firstNotNullOfOrNull { label ->
                 generateSequence<View>(label) { it.parent as? View }.firstOrNull { it.isClickable }
             }
-        waitFor("a \"$label\" to tap (screen: ${texts(root())})") { target() != null }
+        waitFor("a \"$label\" to tap", root) { target() != null }
         val view = target()!!
         check(view.isEnabled) { "$label is disabled" }
         view.performClick()
@@ -172,7 +174,7 @@ class ScreenStory {
         fun field(): EditText? = views(root()).filterIsInstance<TextInputLayout>()
             .firstOrNull { it.hint?.toString() == hint }
             ?.editText
-        waitFor("the \"$hint\" field (screen: ${texts(root())})") { field() != null }
+        waitFor("the \"$hint\" field", root) { field() != null }
         field()!!.setText(value)
     }
 }
