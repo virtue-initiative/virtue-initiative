@@ -1,11 +1,14 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env, fetchMock, SELF } from 'cloudflare:test';
+import { notifyPartnersAboutRiskLog } from '../src/lib/tamper';
 import {
+  acceptPartnerInvite,
   authHeaders,
   BASE,
   batchMetadataForm,
   clearDB,
   createDeviceForUser,
+  invitePartner,
   listEmailDeliveries,
   markUserEmailVerified,
   signupAndGetCookie,
@@ -537,5 +540,58 @@ describe('Notification routes and tamper alerts', () => {
       .bind(uuidToBytes(device.id))
       .first<string>('name');
     expect(stored).toBe('host');
+  });
+});
+
+describe('Tamper alert delivery failures (API-038)', () => {
+  it('still emails the second partner when the first send fails (API-038)', async () => {
+    const { cookie, userId } = await signupAndGetCookie('tamper-fail@example.com', 'pw');
+    const partners = ['tamper-fail-a@example.com', 'tamper-fail-b@example.com'];
+    for (const email of partners) {
+      const partner = await signupAndGetCookie(email, 'pw');
+      await markUserEmailVerified(partner.userId);
+      const { token } = await invitePartner(cookie, email);
+      expect((await acceptPartnerInvite(partner.cookie, token)).status).toBe(200);
+    }
+
+    const recipients: string[] = [];
+    fetchMock
+      .get('https://email.us-east-1.amazonaws.com')
+      .intercept({ path: '/v2/email/outbound-emails', method: 'POST' })
+      .reply((opts) => {
+        const body = JSON.parse(String(opts.body)) as {
+          Destination: { ToAddresses: string[] };
+        };
+        recipients.push(body.Destination.ToAddresses[0]);
+        if (recipients.length === 1) {
+          return {
+            statusCode: 400,
+            data: JSON.stringify({ message: 'Email address is not verified.' }),
+            responseOptions: { headers: { 'x-amzn-errortype': 'MessageRejected' } },
+          };
+        }
+        return { statusCode: 200, data: JSON.stringify({ MessageId: 'sent' }) };
+      })
+      .times(partners.length);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(
+      notifyPartnersAboutRiskLog(
+        env.DB,
+        { ...env, EMAIL_DELIVERY_MODE: 'ses' },
+        {
+          logId: 'log-1',
+          userId,
+          deviceName: 'Desk PC',
+          type: 'service_stopped',
+          severity: 'critical',
+          risk: 1,
+          title: 'Device reported service stopped.',
+          happenedAt: 1710000000000,
+        },
+      ),
+    ).rejects.toThrow('Email address is not verified.');
+
+    expect(recipients.sort()).toEqual(partners);
   });
 });
