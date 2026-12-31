@@ -393,7 +393,7 @@ export const DATA: { name: string; rows: Datum[] }[] = [
       {
         id: 'bugs',
         name: 'Bug reports',
-        what: 'What went wrong, and the logs if the person includes them. The app takes private details out of the logs first.',
+        what: 'What went wrong, and the logs if the person includes them. The app takes sign-in tokens out of the logs first.',
         cells: {
           0: open('Written in the app'),
           1: open('Passed on, not kept'),
@@ -418,7 +418,7 @@ export const DATA: { name: string; rows: Datum[] }[] = [
         what: 'Amazon says when an email could not be delivered or was marked as spam. Virtue then stops writing to that address.',
         cells: { 1: open('The address and the reason'), 3: open('Reported by Amazon') },
         moves: [[3, 1]],
-        until: 'Until someone signs up with that address.',
+        until: 'Until someone proves that the address works, by opening a link sent to it.',
         tables: ['api.email_bounces'],
         calls: [['api-email', 'sns']],
       },
