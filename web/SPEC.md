@@ -270,7 +270,7 @@ Logs shows events for one person: the user (`/logs`, "My logs") or a watched per
 
 Filters MUST live in the URL, so a link or reload keeps them and the back button undoes them. A filter at its default MUST be left out of the URL, and a filter with an unknown value MUST be treated as its default.
 
-- **Date range** (`range`): "Past day" (default), "Past week" or "Past month", always ending today.
+- **Date range** (`range`): "Past day" (default), "Past week" or "Past month", from midnight one day, week or month before today through the end of today. Days MUST be those of the browser's time zone.
 - **Device** (`device_id`): "All devices" or one of the person's devices. A `device_id` that is not one of their devices MUST be dropped once the lists load.
 - **Concern** (`risk`): All, Alert, High (High and Alert) or Medium (Medium and above), per WEB-024.
 - **Type** (`type`): All, or one category from WEB-041.
