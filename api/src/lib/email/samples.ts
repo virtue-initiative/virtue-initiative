@@ -1,4 +1,5 @@
 import {
+  renderAccountDeletedTemplate,
   renderAccountExistsTemplate,
   renderBugReportConfirmationTemplate,
   renderBugReportTemplate,
@@ -340,6 +341,18 @@ export function buildEmailSamples(env: { APP_NAME: string; APP_URL: string }): E
         otherName: 'Alex Kim',
         otherEmail: 'alex@example.com',
         forOwner: false,
+        appName,
+        appUrl,
+      }),
+    },
+    {
+      id: 'account-deleted-partner',
+      label: 'Account deleted, to partner',
+      to: viewer,
+      email: renderAccountDeletedTemplate({
+        recipientName: 'Jordan',
+        ownerName: 'Alex Kim',
+        ownerEmail: 'alex@example.com',
         appName,
         appUrl,
       }),
