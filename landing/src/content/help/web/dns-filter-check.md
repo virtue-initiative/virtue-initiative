@@ -8,7 +8,8 @@ order: 4
 If you use a DNS filter such as NextDNS, Virtue can check that it stays on. You
 add a domain to your filter's block list and enter the same domain in Virtue.
 Your devices then look it up at random times, at least once an hour. If the
-filter stops blocking it, your partners get an alert.
+filter stops blocking it, your partners can see that in your logs and reports.
+They are not emailed about it.
 
 Virtue only reports what it finds. It never blocks or changes your DNS traffic.
 
@@ -83,7 +84,7 @@ plan around.
 ## What your partners see
 
 - **DNS Filter Off** appears in your logs when a device reaches the domain's
-  real website.
+  real website. It counts in your partners' reports, but no email is sent.
 - **DNS Filter On** appears when the domain is blocked again. No email is sent.
 - Your partners get an email right away when you turn the check off, change the
   domain, or turn the check off for one device.
@@ -106,12 +107,12 @@ Some devices use their own DNS, such as a work laptop. Open **Devices**, click
 **Edit** on that device and turn off **Check the DNS filter on this device**.
 Your partners are notified.
 
-## Test the alert
+## Test the check
 
 Tell your partner before you test. In NextDNS, turn off the switch next to your
 check domain on the **Denylist** tab.
 
 ![the NextDNS Denylist with example.net switched off](./nextdns-denylist-disabled.png)
 
-Within an hour, your device logs **DNS Filter Off** and your partners see it in
-your logs. Turn the switch back on when you are done.
+Within an hour, your device logs **DNS Filter Off** and your partners can see it in
+your logs and reports. No email is sent. Turn the switch back on when you are done.
