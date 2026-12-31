@@ -91,7 +91,7 @@ public enum CoreReply {
     /// CORE-032's message for the `failed` code, for a reply the app cannot
     /// read or one with no message (CLIENT-015).
     public static let failedMessage =
-        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+        VText.t("apple.kit.something_went_wrong")
 
     /// The message of an `Error` reply, to show as it is, or nil for any
     /// other.

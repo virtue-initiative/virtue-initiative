@@ -237,7 +237,7 @@ final class AgeAssurance: ObservableObject {
                 } else if lastCode != code {
                     let change = SignificantChange(
                         id: "age-rating-\(code)",
-                        description: "Virtue's App Store age rating changed."
+                        description: VText.t("apple.ios.age_rating_changed")
                     )
                     if !handled.contains(change.id) {
                         pending.append(change)
@@ -284,7 +284,7 @@ struct AgeGateView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if ageAssurance.gate == .checking {
-                ProgressView("Checking your age range.")
+                ProgressView(VText.t("apple.ios.checking_age"))
                     .frame(maxWidth: .infinity)
             } else {
                 Text(title)
@@ -308,10 +308,10 @@ struct AgeGateView: View {
 
     private var title: String {
         switch ageAssurance.gate {
-        case .underMinimumAge: return "Virtue is for people 13 and older."
-        case .ageNotShared: return "Share your age range to continue."
-        case .awaitingParentalApproval: return "Waiting for a parent or guardian."
-        case .updateNotAcknowledged: return "Review what changed."
+        case .underMinimumAge: return VText.t("apple.ios.age_headline_under_minimum")
+        case .ageNotShared: return VText.t("apple.ios.age_headline_not_shared")
+        case .awaitingParentalApproval: return VText.t("apple.ios.age_headline_parental")
+        case .updateNotAcknowledged: return VText.t("apple.ios.age_headline_update")
         case .checking, .allowed: return ""
         }
     }
@@ -320,16 +320,16 @@ struct AgeGateView: View {
         switch ageAssurance.gate {
         case .underMinimumAge:
             return
-                "Your Apple Account shows you are under 13, so you can't use Virtue on this device."
+                VText.t("apple.ios.age_detail_under_minimum")
         case .ageNotShared:
             return
-                "The law in your region requires Virtue to check your age range. Tap Try Again and share your age range when asked."
+                VText.t("apple.ios.age_detail_not_shared")
         case .awaitingParentalApproval:
             return
-                "Virtue has changed since you last used it. The law in your region requires a parent or guardian to approve the change. Ask them to approve the request on their device."
+                VText.t("apple.ios.age_detail_parental")
         case .updateNotAcknowledged:
             return
-                "Virtue has changed since you last used it. The law in your region requires you to review the change before you continue."
+                VText.t("apple.ios.age_detail_update")
         case .checking, .allowed:
             return ""
         }
@@ -337,9 +337,9 @@ struct AgeGateView: View {
 
     private var retryLabel: String? {
         switch ageAssurance.gate {
-        case .ageNotShared, .underMinimumAge: return "Try Again"
-        case .awaitingParentalApproval: return "Ask Again"
-        case .updateNotAcknowledged: return "Review Changes"
+        case .ageNotShared, .underMinimumAge: return VText.t("apple.ios.try_again")
+        case .awaitingParentalApproval: return VText.t("apple.ios.ask_again")
+        case .updateNotAcknowledged: return VText.t("apple.ios.review_changes")
         case .checking, .allowed: return nil
         }
     }

@@ -9,11 +9,11 @@ enum Screen {
 
     var title: String {
         switch self {
-        case .home: return "Virtue Initiative"
-        case .details: return "Status Details"
-        case .monitors: return "What Virtue Monitors"
-        case .report: return "Report an Issue"
-        case .licenses: return "Licenses"
+        case .home: return VText.t("apple.mac.app_name")
+        case .details: return VText.t("apple.mac.status_details")
+        case .monitors: return VText.t("apple.mac.what_virtue_monitors")
+        case .report: return VText.t("apple.mac.report_an_issue")
+        case .licenses: return VText.t("apple.mac.licenses")
         }
     }
 }
@@ -37,30 +37,30 @@ struct ContentView: View {
             .toolbar { toolbar }
             .overlay(alignment: .bottom) { toast }
             .background { shortcuts }
-            .alert("Report Sent", isPresented: $showReportSent) {
-                Button("OK") {}
+            .alert(VText.t("apple.mac.report_sent"), isPresented: $showReportSent) {
+                Button(VText.t("apple.mac.ok")) {}
             } message: {
-                Text("Thanks, your report was sent to the Virtue Initiative team.")
+                Text(VText.t("apple.mac.report_sent_thanks"))
             }
-            .alert("Stop monitoring and quit?", isPresented: $showStopConfirmation) {
-                Button("Cancel", role: .cancel) {}
-                Button("Stop Monitoring and Quit", role: .destructive) {
+            .alert(VText.t("apple.mac.stop_confirm_title"), isPresented: $showStopConfirmation) {
+                Button(VText.t("apple.mac.cancel"), role: .cancel) {}
+                Button(VText.t("apple.mac.stop_confirm_button"), role: .destructive) {
                     coordinator.stopMonitoringAndQuit()
                 }
             } message: {
                 Text(
-                    "This will stop monitoring on this device and quit Virtue. People monitoring you may be alerted."
+                    VText.t("apple.mac.stop_confirm_message")
                 )
             }
-            .alert("Sign out?", isPresented: $showLogoutConfirmation) {
-                Button("Cancel", role: .cancel) {}
-                Button("Sign Out", role: .destructive) {
+            .alert(VText.t("apple.mac.sign_out_confirm_title"), isPresented: $showLogoutConfirmation) {
+                Button(VText.t("apple.mac.cancel"), role: .cancel) {}
+                Button(VText.t("apple.mac.sign_out"), role: .destructive) {
                     coordinator.logout()
                     screen = .home
                 }
             } message: {
                 Text(
-                    "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
+                    VText.t("apple.mac.sign_out_confirm_message")
                 )
             }
     }
@@ -109,8 +109,8 @@ struct ContentView: View {
                 Image(systemName: "ellipsis")
             }
             .menuIndicator(.hidden)
-            .help("Menu")
-            .accessibilityLabel("Menu")
+            .help(VText.t("apple.mac.menu"))
+            .accessibilityLabel(VText.t("apple.mac.menu"))
         }
     }
 
@@ -138,8 +138,8 @@ struct ContentView: View {
             }
             .pointingHandCursor()
             .keyboardShortcut("[", modifiers: .command)
-            .help("Back")
-            .accessibilityLabel("Back")
+            .help(VText.t("apple.mac.back"))
+            .accessibilityLabel(VText.t("apple.mac.back"))
         }
     }
 
@@ -167,9 +167,9 @@ struct ContentView: View {
     /// While a Test Screenshot runs, its current step (CLIENT-008).
     private var testScreenshotLabel: String {
         guard coordinator.isForceCapturing else {
-            return "Test Screenshot"
+            return VText.t("apple.mac.test_screenshot")
         }
-        return coordinator.forceCaptureMessage ?? "Screenshot uploading…"
+        return coordinator.forceCaptureMessage ?? VText.t("apple.mac.screenshot_uploading")
     }
 
     @ViewBuilder
@@ -180,31 +180,31 @@ struct ContentView: View {
             }
             .disabled(coordinator.needsScreenRecording || coordinator.isForceCapturing)
             if coordinator.needsScreenRecording {
-                Text("Allow Screen Recording to use this feature")
+                Text(VText.t("apple.mac.allow_screen_recording_for_feature"))
             }
             Divider()
         }
-        Button("Status Details") { screen = .details }
-        Button("What Virtue Monitors") { screen = .monitors }
-        Button("Report an Issue") { screen = .report }
-        Button("Licenses") { screen = .licenses }
+        Button(VText.t("apple.mac.status_details")) { screen = .details }
+        Button(VText.t("apple.mac.what_virtue_monitors")) { screen = .monitors }
+        Button(VText.t("apple.mac.report_an_issue")) { screen = .report }
+        Button(VText.t("apple.mac.licenses")) { screen = .licenses }
         if updateController.isEnabled || coordinator.loggedIn {
             Divider()
         }
         if updateController.isEnabled {
-            Button("Check for Updates") {
+            Button(VText.t("apple.mac.check_for_updates")) {
                 updateController.checkForUpdates()
             }
             .disabled(!updateController.canCheckForUpdates)
         }
         if coordinator.loggedIn {
-            Button(coordinator.isSigningOut ? "Signing Out…" : "Sign Out", role: .destructive) {
+            Button(coordinator.isSigningOut ? VText.t("apple.mac.signing_out") : VText.t("apple.mac.sign_out"), role: .destructive) {
                 showLogoutConfirmation = true
             }
             .disabled(coordinator.isSigningOut)
         }
         Divider()
-        Text("Build \(coordinator.buildLabel)")
+        Text(VText.t("apple.mac.build", ["build_label": coordinator.buildLabel]))
         if let updateStatus = updateController.statusMessage {
             Text(updateStatus)
         }
@@ -235,11 +235,11 @@ struct ContentView: View {
     /// need handling here. Cmd+Q asks the same question as Stop Monitoring.
     private var shortcuts: some View {
         ZStack {
-            Button("Close Window") {
+            Button(VText.t("apple.mac.close_window")) {
                 NSApp.keyWindow?.performClose(nil)
             }
             .keyboardShortcut("w", modifiers: .command)
-            Button("Quit") {
+            Button(VText.t("apple.mac.quit")) {
                 if coordinator.loggedIn && !coordinator.isPaused {
                     showStopConfirmation = true
                 } else {
@@ -265,7 +265,7 @@ private struct WebsiteLink: View {
                 VirtueLogoShape()
                     .fill(VirtueBrand.logo)
                     .frame(width: 19, height: 20)
-                Text("Virtue Initiative")
+                Text(VText.t("apple.mac.app_name"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(VirtueBrand.text)
             }
@@ -280,8 +280,8 @@ private struct WebsiteLink: View {
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .pointingHandCursor()
-        .help("Open virtueinitiative.org")
-        .accessibilityLabel("Virtue Initiative website")
+        .help(VText.t("apple.mac.open_website"))
+        .accessibilityLabel(VText.t("apple.mac.website_label"))
     }
 }
 
@@ -294,13 +294,13 @@ enum HomeState {
 
     var headline: String {
         switch self {
-        case .needsScreenRecording: return "Screen Recording off"
-        case .signedOut: return "Signed out"
-        case .stopped: return "Monitoring stopped"
-        case .paused: return "Monitoring paused"
-        case .needsAttention: return "Monitoring needs attention"
-        case .active: return "Monitoring active"
-        case .waiting: return "Waiting for the first screenshot"
+        case .needsScreenRecording: return VText.t("apple.mac.headline_screen_recording_off")
+        case .signedOut: return VText.t("apple.mac.headline_signed_out")
+        case .stopped: return VText.t("apple.mac.headline_stopped")
+        case .paused: return VText.t("apple.mac.headline_paused")
+        case .needsAttention: return VText.t("apple.mac.headline_needs_attention")
+        case .active: return VText.t("apple.mac.headline_active")
+        case .waiting: return VText.t("apple.mac.headline_waiting")
         }
     }
 
@@ -363,11 +363,11 @@ private struct ScreenRecordingSteps: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Allow Screen Recording")
+            Text(VText.t("apple.mac.allow_screen_recording"))
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(VirtueBrand.text)
                 .accessibilityAddTraits(.isHeader)
-            Text("Virtue can't take screenshots until you allow Screen Recording.")
+            Text(VText.t("apple.mac.cant_screenshot_without_permission"))
                 .font(.system(size: 14))
                 .foregroundStyle(VirtueBrand.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -376,10 +376,10 @@ private struct ScreenRecordingSteps: View {
             // there is no restart step (CLIENT-025).
             Card {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Turn on Virtue")
+                    Text(VText.t("apple.mac.turn_on_virtue"))
                         .font(.system(size: 15, weight: .semibold))
-                    Text("Open Privacy & Security, then Screen Recording. Turn on **Virtue**.")
-                    Button("Open System Settings") {
+                    Text(LocalizedStringKey(VText.t("apple.mac.open_privacy_settings_steps")))
+                    Button(VText.t("apple.mac.open_system_settings")) {
                         coordinator.openScreenRecordingSettings()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true))
@@ -392,8 +392,8 @@ private struct ScreenRecordingSteps: View {
                                 .stroke(VirtueBrand.border, lineWidth: 1)
                         )
                         .accessibilityLabel(
-                            "Privacy & Security settings, Screen Recording, with Virtue turned on")
-                    Text("If macOS asks to quit and reopen Virtue, either choice works.")
+                            VText.t("apple.mac.screen_recording_image_label"))
+                    Text(VText.t("apple.mac.quit_and_reopen_note"))
                         .font(.system(size: 12))
                         .foregroundStyle(VirtueBrand.textMuted)
                 }
@@ -415,16 +415,16 @@ private struct SignInForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Log in")
+            Text(VText.t("apple.mac.log_in_heading"))
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(VirtueBrand.text)
                 .accessibilityAddTraits(.isHeader)
-            Text("Log in to start monitoring on this device.")
+            Text(VText.t("apple.mac.log_in_intro"))
                 .font(.system(size: 14))
                 .foregroundStyle(VirtueBrand.textMuted)
                 .padding(.bottom, 8)
 
-            TextField("Email", text: $coordinator.email)
+            TextField(VText.t("apple.mac.email"), text: $coordinator.email)
                 .textContentType(.username)
                 .focused($focused, equals: .email)
                 .modifier(InputStyle(isFocused: focused == .email))
@@ -433,9 +433,9 @@ private struct SignInForm: View {
                     // SwiftUI has no reveal on SecureField, so swap in a plain
                     // TextField. Both bind the same text.
                     if isPasswordVisible {
-                        TextField("Password", text: $coordinator.password)
+                        TextField(VText.t("apple.mac.password"), text: $coordinator.password)
                     } else {
-                        SecureField("Password", text: $coordinator.password)
+                        SecureField(VText.t("apple.mac.password"), text: $coordinator.password)
                     }
                 }
                 .textContentType(.password)
@@ -454,11 +454,11 @@ private struct SignInForm: View {
                 .buttonStyle(.plain)
                 .pointingHandCursor()
                 .padding(.trailing, 8)
-                .help(isPasswordVisible ? "Hide password" : "Show password")
-                .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
+                .help(isPasswordVisible ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password"))
+                .accessibilityLabel(isPasswordVisible ? VText.t("apple.mac.hide_password") : VText.t("apple.mac.show_password"))
             }
             TextField(
-                "Device name (default \"\(NativeBridge.defaultDeviceName())\")",
+                VText.t("apple.mac.device_name_placeholder", ["name": NativeBridge.defaultDeviceName()]),
                 text: $coordinator.deviceName
             )
             .focused($focused, equals: .deviceName)
@@ -468,17 +468,17 @@ private struct SignInForm: View {
             // can only change by signing out first. It sits under Advanced
             // so most users never see it.
             DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
-                TextField("Custom server URL", text: $coordinator.serverAddress)
+                TextField(VText.t("apple.mac.custom_server_url"), text: $coordinator.serverAddress)
                     .focused($focused, equals: .server)
                     .modifier(InputStyle(isFocused: focused == .server))
                     .padding(.top, 8)
             } label: {
-                Text("Advanced")
+                Text(VText.t("apple.mac.advanced"))
                     .font(.system(size: 13))
             }
             .disclosureGroupStyle(AccordionStyle())
 
-            Button(coordinator.isSigningIn ? "Logging In…" : "Log In", action: coordinator.login)
+            Button(coordinator.isSigningIn ? VText.t("apple.mac.logging_in") : VText.t("apple.mac.log_in_button"), action: coordinator.login)
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(coordinator.isSigningIn)
@@ -499,7 +499,7 @@ private struct SignInForm: View {
             // A custom server's accounts are made on its own website.
             if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
                 Link(
-                    "Don't have an account? Sign up",
+                    VText.t("apple.mac.sign_up_link"),
                     destination: WebAppLink.url("/signup", webAppUrl: nil)
                 )
                 .font(.system(size: 13))
@@ -554,8 +554,8 @@ private struct StatusFocus: View {
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage Partners" }
-        return count > 0 ? "Add More Partners" : "Add Partners"
+        guard let count = coordinator.coreStatus?.partnerCount else { return VText.t("apple.mac.manage_partners") }
+        return count > 0 ? VText.t("apple.mac.add_more_partners") : VText.t("apple.mac.add_partners")
     }
 
     var body: some View {
@@ -574,13 +574,13 @@ private struct StatusFocus: View {
 
             VStack(spacing: 10) {
                 if state == .stopped {
-                    Button("Relaunch Virtue") {
+                    Button(VText.t("apple.mac.relaunch")) {
                         coordinator.restartApp()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
                 } else if state == .paused {
                     // CLIENT-011: resumes without asking.
-                    Button("Resume Monitoring") {
+                    Button(VText.t("apple.mac.resume_monitoring")) {
                         coordinator.resumeMonitoring()
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
@@ -593,16 +593,16 @@ private struct StatusFocus: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if state == .needsAttention {
-                    Button("Report an Issue", action: onReport)
+                    Button(VText.t("apple.mac.report_an_issue"), action: onReport)
                         .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
-                    Button("Stop Monitoring & Quit", action: onStop)
+                    Button(VText.t("apple.mac.stop_and_quit_amp"), action: onStop)
                         .buttonStyle(VirtueButtonStyle(large: true))
                 } else {
                     Button(partnersTitle) {
                         openURL(partnersURL)
                     }
                     .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
-                    Button("Stop Monitoring & Quit", action: onStop)
+                    Button(VText.t("apple.mac.stop_and_quit_amp"), action: onStop)
                         .buttonStyle(VirtueButtonStyle(large: true))
                 }
             }
@@ -635,19 +635,19 @@ private struct StatusFocus: View {
                 .replacingOccurrences(of: "\n\n", with: " ")
         case .paused:
             guard let since = coordinator.coreStatus?.monitoringStoppedAtMs else {
-                return "Monitoring is paused on this device."
+                return VText.t("apple.mac.sentence_paused")
             }
-            return "Monitoring has been paused on this device since \(shortTime(since))."
+            return VText.t("apple.mac.sentence_paused_since", ["time": shortTime(since)])
         case .needsAttention:
-            return "Recent screenshot captures failed."
+            return VText.t("apple.mac.sentence_captures_failed")
         case .active:
             let last =
                 coordinator.coreStatus?.lastScreenshotAtMs.map {
-                    " Last screenshot at \(shortTime($0))."
+                    VText.t("apple.mac.sentence_last_screenshot", ["time": shortTime($0)])
                 } ?? ""
-            return "Virtue is capturing every display.\(last)"
+            return VText.t("apple.mac.sentence_active", ["last": last])
         default:
-            return "Virtue is getting ready. The first screenshot is taken within a few minutes."
+            return VText.t("apple.mac.sentence_getting_ready")
         }
     }
 }
@@ -662,13 +662,13 @@ private struct WhatVirtueMonitorsView: View {
             Card {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(
-                        "Virtue takes a screenshot of every display about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners."
+                        VText.t("apple.mac.monitoring_explainer")
                     )
                     .font(.system(size: 14))
                     .foregroundStyle(VirtueBrand.text)
                     .fixedSize(horizontal: false, vertical: true)
                     Link(
-                        "Learn more",
+                        VText.t("apple.mac.learn_more"),
                         destination: URL(
                             string: "https://virtueinitiative.org/help/what-virtue-monitors/mac")!
                     )
@@ -720,10 +720,10 @@ enum StatusKind {
 
     var accessibilityLabel: String {
         switch self {
-        case .good: return "Working"
-        case .warn: return "Not yet"
-        case .bad: return "Needs attention"
-        case .neutral: return "Not applicable"
+        case .good: return VText.t("apple.mac.status_working")
+        case .warn: return VText.t("apple.mac.status_not_yet")
+        case .bad: return VText.t("apple.mac.status_needs_attention")
+        case .neutral: return VText.t("apple.mac.status_not_applicable")
         }
     }
 }

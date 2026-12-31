@@ -76,103 +76,103 @@ struct StatusDetailsView: View {
 
     private var summarySentence: String {
         switch state {
-        case .needsScreenRecording: return "Allow Screen Recording to start monitoring."
-        case .signedOut: return "Log in to start monitoring."
-        case .stopped: return stopMessage ?? "The background service is not running."
-        case .needsAttention: return "Recent screenshot captures failed."
+        case .needsScreenRecording: return VText.t("apple.mac.summary_allow_screen_recording")
+        case .signedOut: return VText.t("apple.mac.summary_log_in")
+        case .stopped: return stopMessage ?? VText.t("apple.mac.summary_not_running")
+        case .needsAttention: return VText.t("apple.mac.sentence_captures_failed")
         case .paused:
-            return "Monitoring is paused. Choose Resume Monitoring to start again."
-        case .active: return "Everything is working. Screenshots are being taken and uploaded."
+            return VText.t("apple.mac.summary_paused")
+        case .active: return VText.t("apple.mac.summary_working")
         case .waiting:
             return coordinator.daemonStatus == .running
-                ? "Waiting for the first screenshot."
-                : "Waiting for the background service to start."
+                ? VText.t("apple.mac.summary_waiting_first")
+                : VText.t("apple.mac.summary_waiting_daemon")
         }
     }
 
     private var thisMac: some View {
-        DetailSection("This Mac") {
+        DetailSection(VText.t("apple.mac.this_mac")) {
             if coordinator.needsScreenRecording {
                 StatusRow(
-                    kind: .bad, label: "Screen Recording", value: "Off",
-                    hint: "Allow it so Virtue can take screenshots.")
+                    kind: .bad, label: VText.t("apple.mac.screen_recording"), value: VText.t("apple.mac.off"),
+                    hint: VText.t("apple.mac.screen_recording_hint"))
             } else {
-                StatusRow(kind: .good, label: "Screen Recording", value: "On")
+                StatusRow(kind: .good, label: VText.t("apple.mac.screen_recording"), value: VText.t("apple.mac.on"))
             }
             RowDivider()
             if let stopMessage {
                 StatusRow(
-                    kind: .bad, label: "Background service", value: "Stopped", hint: stopMessage)
+                    kind: .bad, label: VText.t("apple.mac.background_service"), value: VText.t("apple.mac.stopped"), hint: stopMessage)
             } else if coordinator.daemonStatus == .running {
-                StatusRow(kind: .good, label: "Background service", value: "Running")
+                StatusRow(kind: .good, label: VText.t("apple.mac.background_service"), value: VText.t("apple.mac.running"))
             } else {
-                StatusRow(kind: .warn, label: "Background service", value: "Starting")
+                StatusRow(kind: .warn, label: VText.t("apple.mac.background_service"), value: VText.t("apple.mac.starting"))
             }
         }
     }
 
     private var screenshots: some View {
-        DetailSection("Screenshots") {
+        DetailSection(VText.t("apple.mac.screenshots")) {
             if let last = status?.lastScreenshotAtMs {
                 StatusRow(
-                    kind: .good, label: "Last screenshot", value: StatusTimestamp.short(last))
+                    kind: .good, label: VText.t("apple.mac.last_screenshot"), value: StatusTimestamp.short(last))
             } else if coordinator.loggedIn {
                 StatusRow(
-                    kind: .warn, label: "Last screenshot", value: "None yet",
-                    hint: "The first one is taken within a few minutes.")
+                    kind: .warn, label: VText.t("apple.mac.last_screenshot"), value: VText.t("apple.mac.none_yet"),
+                    hint: VText.t("apple.mac.first_one_soon"))
             } else {
-                StatusRow(kind: .neutral, label: "Last screenshot", value: "None")
+                StatusRow(kind: .neutral, label: VText.t("apple.mac.last_screenshot"), value: VText.t("apple.mac.none"))
             }
             RowDivider()
             if let status {
                 let waiting = status.pendingBatchCount ?? 0
                 StatusRow(
-                    kind: coordinator.loggedIn ? .good : .neutral, label: "Waiting to upload",
+                    kind: coordinator.loggedIn ? .good : .neutral, label: VText.t("apple.mac.waiting_to_upload"),
                     value: "\(waiting)")
             } else {
-                StatusRow(kind: .neutral, label: "Waiting to upload", value: "Unknown")
+                StatusRow(kind: .neutral, label: VText.t("apple.mac.waiting_to_upload"), value: VText.t("apple.mac.unknown"))
             }
         }
     }
 
     private var account: some View {
-        DetailSection("Account") {
+        DetailSection(VText.t("apple.mac.account")) {
             if coordinator.loggedIn {
                 StatusRow(
-                    kind: .good, label: "Logged in",
-                    value: status?.accountEmail ?? coordinator.accountEmail ?? "Yes")
+                    kind: .good, label: VText.t("apple.mac.logged_in"),
+                    value: status?.accountEmail ?? coordinator.accountEmail ?? VText.t("apple.mac.yes"))
                 RowDivider()
                 if let count = status?.partnerCount {
                     StatusRow(
                         kind: count > 0 ? .good : .warn,
-                        label: "Partners",
+                        label: VText.t("apple.mac.partners"),
                         value: "\(count)",
                         hint: count == 0
-                            ? "Add a partner on the Virtue website so someone receives your reports."
+                            ? VText.t("apple.mac.add_partner_hint")
                             : nil
                     )
                 } else {
-                    StatusRow(kind: .neutral, label: "Partners", value: "Unknown")
+                    StatusRow(kind: .neutral, label: VText.t("apple.mac.partners"), value: VText.t("apple.mac.unknown"))
                 }
             } else {
-                StatusRow(kind: .neutral, label: "Logged in", value: "No")
+                StatusRow(kind: .neutral, label: VText.t("apple.mac.logged_in"), value: VText.t("apple.mac.no"))
             }
         }
     }
 
     private var problems: some View {
-        DetailSection("Problems") {
+        DetailSection(VText.t("apple.mac.problems")) {
             if status == nil {
-                StatusRow(kind: .neutral, label: "Recent problems", value: "Unknown")
+                StatusRow(kind: .neutral, label: VText.t("apple.mac.recent_problems"), value: VText.t("apple.mac.unknown"))
             } else if let error = status?.recentErrors?.first(where: isRecent) {
                 StatusRow(
                     kind: .warn,
-                    label: "Recent problems",
+                    label: VText.t("apple.mac.recent_problems"),
                     value: error.message,
                     hint: "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
                 )
             } else {
-                StatusRow(kind: .good, label: "Recent problems", value: "None")
+                StatusRow(kind: .good, label: VText.t("apple.mac.recent_problems"), value: VText.t("apple.mac.none"))
             }
         }
     }
@@ -186,7 +186,7 @@ struct StatusDetailsView: View {
                 }
                 RowDivider()
                 HStack {
-                    Button("Reveal Logs") {
+                    Button(VText.t("apple.mac.reveal_logs")) {
                         NSWorkspace.shared.activateFileViewerSelecting([
                             coordinator.logDirectory
                         ])
@@ -199,7 +199,7 @@ struct StatusDetailsView: View {
             }
             .padding(.top, 8)
         } label: {
-            Text("Advanced")
+            Text(VText.t("apple.mac.advanced"))
                 .font(.system(size: 14, weight: .medium))
         }
         .disclosureGroupStyle(AccordionStyle())
@@ -207,25 +207,25 @@ struct StatusDetailsView: View {
 
     private var advancedRows: [(label: String, value: String)] {
         var rows: [(label: String, value: String)] = [
-            ("Device name", status?.deviceName ?? "<none>"),
-            ("Opens at login", coordinator.opensAtLogin ? "On" : "Off"),
-            ("Last upload", coordinator.formatStatusTimestamp(status?.lastBatchAtMs)),
-            ("Device ID", coordinator.deviceId),
-            ("API URL", status?.apiBaseUrl ?? "<unknown>"),
-            ("Capture interval", status?.captureIntervalSeconds.map { "\($0)s" } ?? "<unknown>"),
-            ("Batch window", status?.batchWindowSeconds.map { "\($0)s" } ?? "<unknown>"),
-            ("Build", coordinator.buildLabel),
-            ("Background service state", daemonStatusLabel),
-            ("Waiting in batch", String(status?.pendingBatchCount ?? 0)),
-            ("Pending requests", String(coordinator.pendingRequestCount)),
-            ("Last loop", coordinator.formatStatusTimestamp(status?.lastLoopAtMs)),
-            ("Last attempt", coordinator.formatStatusTimestamp(status?.lastScreenshotAttemptAtMs)),
-            ("Last screenshot", coordinator.formatStatusTimestamp(status?.lastScreenshotAtMs)),
-            ("Last skip reason", status?.lastSkipMessage ?? "<none>"),
+            (VText.t("apple.mac.device_name"), status?.deviceName ?? "<none>"),
+            (VText.t("apple.mac.opens_at_login"), coordinator.opensAtLogin ? VText.t("apple.mac.on") : VText.t("apple.mac.off")),
+            (VText.t("apple.mac.last_upload"), coordinator.formatStatusTimestamp(status?.lastBatchAtMs)),
+            (VText.t("apple.mac.device_id"), coordinator.deviceId),
+            (VText.t("apple.mac.api_url"), status?.apiBaseUrl ?? "<unknown>"),
+            (VText.t("apple.mac.capture_interval"), status?.captureIntervalSeconds.map { "\($0)s" } ?? "<unknown>"),
+            (VText.t("apple.mac.batch_window"), status?.batchWindowSeconds.map { "\($0)s" } ?? "<unknown>"),
+            (VText.t("apple.mac.build_row"), coordinator.buildLabel),
+            (VText.t("apple.mac.background_service_state"), daemonStatusLabel),
+            (VText.t("apple.mac.waiting_in_batch"), String(status?.pendingBatchCount ?? 0)),
+            (VText.t("apple.mac.pending_requests"), String(coordinator.pendingRequestCount)),
+            (VText.t("apple.mac.last_loop"), coordinator.formatStatusTimestamp(status?.lastLoopAtMs)),
+            (VText.t("apple.mac.last_attempt"), coordinator.formatStatusTimestamp(status?.lastScreenshotAttemptAtMs)),
+            (VText.t("apple.mac.last_screenshot"), coordinator.formatStatusTimestamp(status?.lastScreenshotAtMs)),
+            (VText.t("apple.mac.last_skip_reason"), status?.lastSkipMessage ?? "<none>"),
         ]
         let errors = status?.recentErrors ?? []
         if errors.isEmpty {
-            rows.append(("Recent errors", "<none>"))
+            rows.append((VText.t("apple.mac.recent_errors"), "<none>"))
         } else {
             for error in errors {
                 rows.append(
@@ -236,17 +236,17 @@ struct StatusDetailsView: View {
             }
         }
         if let message = coordinator.unexpectedStopMessage {
-            rows.append(("Service message", message.replacingOccurrences(of: "\n\n", with: " ")))
+            rows.append((VText.t("apple.mac.service_message"), message.replacingOccurrences(of: "\n\n", with: " ")))
         }
-        rows.append(("Logs", coordinator.logDirectory.path))
+        rows.append((VText.t("apple.mac.logs"), coordinator.logDirectory.path))
         return rows
     }
 
     private var daemonStatusLabel: String {
         switch coordinator.daemonStatus {
-        case .running: return "Running"
-        case .stopped: return "Stopped"
-        case .unreachable: return "Unreachable (busy)"
+        case .running: return VText.t("apple.mac.running")
+        case .stopped: return VText.t("apple.mac.stopped")
+        case .unreachable: return VText.t("apple.mac.unreachable")
         }
     }
 }

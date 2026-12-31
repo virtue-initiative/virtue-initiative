@@ -77,8 +77,8 @@ public sealed class CoreReply
     /// CORE-032's message for the <c>failed</c> code, for a reply the app
     /// cannot read or one with no message (CLIENT-015).
     /// </summary>
-    public const string FailedMessage =
-        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening.";
+    public static readonly string FailedMessage =
+        VText.T("windows.something_went_wrong");
 
     /// <summary>The message of an <c>Error</c> reply, to show as it is, or null for any other.</summary>
     public string? ErrorMessage =>

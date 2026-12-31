@@ -71,6 +71,10 @@ schemes:
     build:
       targets:
         VirtueMac: all
+      preActions:
+        - name: Write app text
+          script: '"$PROJECT_DIR/../scripts/generate-text.sh"'
+          settingsTarget: VirtueMac
     run:
       config: Debug
     archive:

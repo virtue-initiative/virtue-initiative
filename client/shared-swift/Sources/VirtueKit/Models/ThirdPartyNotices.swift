@@ -7,7 +7,7 @@ public enum ThirdPartyNotices {
 
     /// Shown where the text would be when the build left the file out.
     public static let missingMessage =
-        "The license notices are missing from this build. They are at https://github.com/virtue-initiative/virtue-initiative."
+        VText.t("apple.kit.notices_missing")
 
     /// The whole file from the app's resources, or nil when it isn't there.
     public static func load(bundle: Bundle = .main) -> String? {

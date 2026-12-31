@@ -30,6 +30,8 @@ jobs:
       paths: |
         client/windows/**
         client/about.toml
+        text/**
+        scripts/text.ts
         scripts/notices.ts
         THIRD_PARTY_NOTICES.md
         .github/workflows/client-windows.yml

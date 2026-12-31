@@ -1,3 +1,4 @@
+import VirtueKit
 import AppKit
 import Combine
 import Foundation
@@ -114,7 +115,7 @@ final class UpdateController: NSObject, ObservableObject {
     /// asking. Otherwise the result shows in an alert (CLIENT-026).
     func checkForUpdates() {
         guard let updater, updater.canCheckForUpdates else { return }
-        statusMessage = "Checking for updates…"
+        statusMessage = VText.t("apple.mac.checking_for_updates")
         userInitiatedCheck = true
         updater.checkForUpdates()
     }
@@ -143,10 +144,10 @@ final class UpdateController: NSObject, ObservableObject {
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let (title, text) =
             current == notice["version"]
-            ? ("Virtue updated", "Virtue is now on the latest version, \(display).")
+            ? (VText.t("apple.mac.updated_title"), VText.t("apple.mac.updated_message", ["version": display]))
             : (
-                "Update didn't install",
-                "Virtue couldn't install version \(display). It will try again at the next update check."
+                VText.t("apple.mac.update_failed_title"),
+                VText.t("apple.mac.update_failed_message", ["version": display])
             )
         // Give the window a moment to open first, so the alert lands on top.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -160,7 +161,7 @@ final class UpdateController: NSObject, ObservableObject {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: VText.t("apple.mac.ok"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
@@ -179,7 +180,7 @@ extension UpdateController: SPUUpdaterDelegate {
     nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
         NSLog("Sparkle found update \(item.displayVersionString) (\(item.versionString))")
         MainActor.assumeIsolated {
-            statusMessage = "Update found; installing…"
+            statusMessage = VText.t("apple.mac.update_found")
             // No alert now, since one would hold up the quit Sparkle needs to
             // install. The relaunched app shows it instead.
             if userInitiatedCheck {
@@ -211,19 +212,19 @@ extension UpdateController: SPUUpdaterDelegate {
                 // notice must not wait for the next launch.
                 UserDefaults.standard.removeObject(forKey: Self.pendingNoticeKey)
                 finishCheck(
-                    status: "Update check failed: \(error.localizedDescription)",
-                    alertTitle: "Update check failed",
+                    status: VText.t("apple.mac.update_check_failed_status", ["error": error.localizedDescription]),
+                    alertTitle: VText.t("apple.mac.update_check_failed"),
                     alertText: error.localizedDescription
                 )
-            } else if statusMessage == "Update found; installing…" {
+            } else if statusMessage == VText.t("apple.mac.update_found") {
                 // The update is installing, and the relaunch reports it.
                 userInitiatedCheck = false
             } else {
                 // Sparkle reports "no update" as noUpdateError.
                 finishCheck(
-                    status: "No updates found.",
-                    alertTitle: "No updates found",
-                    alertText: "This is the latest version of Virtue."
+                    status: VText.t("apple.mac.no_updates_status"),
+                    alertTitle: VText.t("apple.mac.no_updates_title"),
+                    alertText: VText.t("apple.mac.latest_version")
                 )
             }
         }

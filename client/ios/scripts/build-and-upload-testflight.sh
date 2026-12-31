@@ -69,6 +69,8 @@ cp "$IOS_ASC_API_KEY_PATH" "$ASC_KEYS_DIR/AuthKey_${IOS_ASC_KEY_ID}.p8"
 
 echo "Archiving ${SCHEME} ${MARKETING_VERSION} (build ${CURRENT_PROJECT_VERSION})"
 
+"${CLIENT_ROOT}/scripts/generate-text.sh"
+
 xcodebuild archive \
   -project "$PROJECT_PATH" \
   -scheme "$SCHEME" \

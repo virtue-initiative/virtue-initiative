@@ -147,6 +147,8 @@ if [[ -z "${VIRTUE_IOS_RUST_PREBUILT:-}" ]]; then
   bun "${CLIENT_ROOT}/../scripts/notices.ts" ios
 fi
 
+"${CLIENT_ROOT}/scripts/generate-text.sh"
+
 xcodebuild "${ARGS[@]}" build
 
 echo "Build complete"

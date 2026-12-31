@@ -101,7 +101,7 @@ final class MonitoringCoordinator: ObservableObject {
 
         let initError = NativeBridge.initialize()
         if let initError {
-            unexpectedStopMessage = "Core initialization failed: \(initError)"
+            unexpectedStopMessage = VText.t("apple.mac.core_init_failed", ["error": initError])
         }
         Task {
             // `ensureDaemonRunning` below restarts the daemon, so this first
@@ -143,7 +143,7 @@ final class MonitoringCoordinator: ObservableObject {
             // generic "stopped unexpectedly" after the grace window expired,
             // with no indication of the actual cause.
             if let error {
-                unexpectedStopMessage = "Failed to start background service: \(error)"
+                unexpectedStopMessage = VText.t("apple.mac.daemon_start_failed", ["error": error])
             }
         }
 
@@ -163,11 +163,11 @@ final class MonitoringCoordinator: ObservableObject {
             return
         }
         guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            loginError = "Email is required"
+            loginError = VText.t("apple.mac.email_required")
             return
         }
         guard !password.isEmpty else {
-            loginError = "Password is required"
+            loginError = VText.t("apple.mac.password_required")
             return
         }
         let server = CustomServer.server(fromInput: serverAddress)
@@ -268,15 +268,15 @@ final class MonitoringCoordinator: ObservableObject {
     /// Anyway, offered only when `offerQuitAnyway` (CLIENT-011).
     private func showStopFailed(_ error: String, offerQuitAnyway: Bool) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Could not stop monitoring"
+        alert.messageText = VText.t("apple.mac.could_not_stop")
         if offerQuitAnyway {
             alert.informativeText =
-                "The background service is not running, so nothing is being monitored. \(error)"
-            alert.addButton(withTitle: "Quit Anyway")
-            alert.addButton(withTitle: "Cancel")
+                VText.t("apple.mac.not_running_nothing_monitored", ["error": error])
+            alert.addButton(withTitle: VText.t("apple.mac.quit_anyway"))
+            alert.addButton(withTitle: VText.t("apple.mac.cancel"))
         } else {
-            alert.informativeText = "Monitoring is still running. \(error)"
-            alert.addButton(withTitle: "OK")
+            alert.informativeText = VText.t("apple.mac.still_running", ["error": error])
+            alert.addButton(withTitle: VText.t("apple.mac.ok"))
         }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
@@ -298,7 +298,7 @@ final class MonitoringCoordinator: ObservableObject {
             }.value
             isResuming = false
             if let error {
-                resumeError = "Could not resume monitoring: \(error)"
+                resumeError = VText.t("apple.mac.could_not_resume", ["error": error])
                 return
             }
             pollTick()
@@ -310,8 +310,7 @@ final class MonitoringCoordinator: ObservableObject {
     static let testScreenshotDelaySeconds = 10
 
     static func testScreenshotWaitingMessage(_ seconds: Int) -> String {
-        let unit = seconds == 1 ? "second" : "seconds"
-        return "Taking screenshot in \(seconds) \(unit)…"
+        return VText.t("apple.mac.test_screenshot_waiting", ["count": seconds])
     }
 
     /// After counting down `testScreenshotDelaySeconds`, forces a screenshot capture,
@@ -331,7 +330,7 @@ final class MonitoringCoordinator: ObservableObject {
                 forceCaptureMessage = Self.testScreenshotWaitingMessage(left)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
-            forceCaptureMessage = "Screenshot uploading…"
+            forceCaptureMessage = VText.t("apple.mac.screenshot_uploading")
             let result = await Task.detached(priority: .userInitiated) {
                 NativeBridge.forceCapture()
             }.value
@@ -341,7 +340,7 @@ final class MonitoringCoordinator: ObservableObject {
             case .finished(let text):
                 message = text
             case .failed(let error):
-                message = "Test screenshot failed: \(error)"
+                message = VText.t("apple.mac.test_screenshot_failed", ["error": error])
             }
             forceCaptureMessage = message
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -482,7 +481,7 @@ final class MonitoringCoordinator: ObservableObject {
             }
             daemonStatus = .stopped
             unexpectedStopMessage =
-                "Virtue background service stopped unexpectedly.\n\nRelaunch the Virtue app to continue monitoring."
+                VText.t("apple.mac.daemon_stopped_unexpectedly")
             return
         case .running:
             stoppedSince = nil

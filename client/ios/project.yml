@@ -86,6 +86,10 @@ schemes:
       targets:
         VirtueIOS: all
         VirtueSafariWebExtension: all
+      preActions:
+        - name: Write app text
+          script: '"$PROJECT_DIR/../scripts/generate-text.sh"'
+          settingsTarget: VirtueIOS
     run:
       config: Debug
     archive:

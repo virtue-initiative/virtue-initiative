@@ -10,11 +10,19 @@ its wording.
 | `web/src/generated/text.ts`                                    | Generated. Never edit it                              |
 | `api/src/generated/text.ts`                                    | Generated, for the emails. Never edit it              |
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
+| `client/shared-swift/Sources/VirtueKit/Generated/VText.swift`  | Generated, for iOS and Mac. Never edit it             |
+| `client/windows/Virtue.WindowsApp.Core/Generated/VText.cs`     | Generated, for Windows. Never edit it                 |
 
 The generated files are not committed. The web app's Vite config, the API's
 `cloudflare.config.ts` (dev, tests and deploy), `bun run typecheck` in both, and Android's Gradle
 build (`generateText`) run the script themselves, so `bun` must be installed. Run `just text` to write them by hand, for example after editing text while the dev server or
 Android Studio is open.
+
+Xcode builds through `client/scripts/generate-text.sh`, which the build scripts and the scheme's
+pre-action run. The Swift package needs the file to exist before Xcode reads it, so run
+`just text` once before opening a new clone in Xcode (`scripts/setup.sh` does). The Windows
+project writes it from an MSBuild target. `remote-apple-build.sh` and `remote-windows-build.sh`
+write both on Linux and send them over.
 
 ## Who wrote it
 
@@ -36,6 +44,8 @@ The generator removes that one `~`, so users never see it.
 - Web: `web.<page>.<name>`, for example `web.login.submit`.
 - API (email text): `api.email.<name>`.
 - Android: `android.<resource name>`, keeping the name from `strings.xml` exactly.
+- iOS and Mac: `apple.ios.<name>`, `apple.mac.<name>`, and `apple.kit.<name>` for VirtueKit.
+- Windows: `windows.<name>`.
 
 Use lower case letters, digits and `_`. Do not reuse one key for two places just because
 the words match.
@@ -69,6 +79,10 @@ t('web.report.blocked', { count: 2 });
 A translation may also have `_zero`, `_two`, `_few` and `_many`, and must have `_other`. Android
 gets a `<plurals>`, read with `getQuantityString(R.plurals.name, count, count)`. A sentence with
 two counts has no good plural form. Say it as two sentences, or stop and report it.
+
+Swift reads `VText.t("apple.mac.name", ["count": 2])` and C# reads
+`VText.T("windows.name", ("count", 2))`. Both take the plural key without its ending, and
+`just text-check` fails on a key that English does not have.
 
 **Links and bold (web only).** Mark the words with a tag of your choosing and draw each tag with
 `tx`. A translator may move the tags anywhere in the sentence. Tags cannot be nested.
@@ -134,13 +148,10 @@ For Weblate, the file mask is `text/strings/*.json`, the monolingual base file i
 `_other` endings as plurals. It writes placeholders as `{{name}}`, so turn off its placeholder
 check and rely on `just text-check`.
 
-## iOS, Mac and Windows
+## Not moved yet
 
-The script writes nothing for them yet. Each would need:
-
-- iOS and Mac: a String Catalog (`.xcstrings`) or `.strings` plus `.stringsdict` for plurals, with
-  placeholders turned into numbered `%1$@` (`%1$lld` for a count), and an `apple.` key prefix.
-- Windows: a `.resw` or `.resx` file or a generated C# class, a `windows.` key prefix, and our own
-  plural lookup, since neither file format has plurals.
-- The Rust core's user-facing text: a generated module like the TypeScript one.
-- For all of them, a build step that runs the script, and `bun` on the machines that build them.
+- The Rust core's and daemons' messages that apps show. They need a generated module like the
+  TypeScript one.
+- Placeholders such as `<none>` and `<unknown>`, the relative times in `StatusTimestamp` ("5m
+  ago"), `Info.plist` usage strings, the Windows package manifest and the Safari extension's
+  diagnostic errors.

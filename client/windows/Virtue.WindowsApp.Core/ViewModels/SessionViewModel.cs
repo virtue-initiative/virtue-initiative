@@ -56,7 +56,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>The countdown line for <paramref name="seconds"/> left (CLIENT-008).</summary>
     public static string TestScreenshotWaitingMessage(int seconds) =>
-        seconds == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {seconds} seconds...";
+        VText.T("windows.test_screenshot_waiting", ("count", seconds));
 
     /// <param name="delay">Waits out a delay; tests pass one that doesn't really wait.</param>
     public SessionViewModel(
@@ -136,17 +136,17 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string BuildLabelText =>
         string.IsNullOrWhiteSpace(_windowsPackageVersion)
-            ? $"Build {BuildLabel}"
-            : $"Build {BuildLabel} | Windows package {_windowsPackageVersion}";
+            ? VText.T("windows.build", ("build_label", BuildLabel))
+            : VText.T("windows.build_with_windows_package", ("build_label", BuildLabel), ("package", _windowsPackageVersion));
 
     public string WindowsPackageVersion => _windowsPackageVersion;
 
-    public string LoggedInText => !HasLoadedStatus ? "Loading..." : (LoggedIn ? "Yes" : "No");
+    public string LoggedInText => !HasLoadedStatus ? VText.T("windows.loading") : (LoggedIn ? VText.T("windows.yes") : VText.T("windows.no"));
 
     public string AccountSummary => !HasLoadedStatus
-        ? "Loading..."
-        : !LoggedIn ? "Not signed in"
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? "Signed in" : AccountEmail);
+        ? VText.T("windows.loading")
+        : !LoggedIn ? VText.T("windows.not_signed_in")
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? VText.T("windows.signed_in") : AccountEmail);
 
     public string EmailInput
     {
@@ -245,30 +245,30 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string Headline =>
         Phase switch
         {
-            MonitorPhase.Loading => "Loading...",
-            MonitorPhase.SignedOut => "Signed out",
-            MonitorPhase.Paused => "Monitoring paused",
-            MonitorPhase.Stopped => "Monitoring stopped",
-            MonitorPhase.NeedsAttention => "Monitoring needs attention",
-            MonitorPhase.Active => "Monitoring active",
-            _ => "Waiting for the first screenshot",
+            MonitorPhase.Loading => VText.T("windows.loading"),
+            MonitorPhase.SignedOut => VText.T("windows.headline_signed_out"),
+            MonitorPhase.Paused => VText.T("windows.headline_paused"),
+            MonitorPhase.Stopped => VText.T("windows.headline_stopped"),
+            MonitorPhase.NeedsAttention => VText.T("windows.headline_needs_attention"),
+            MonitorPhase.Active => VText.T("windows.headline_active"),
+            _ => VText.T("windows.headline_waiting"),
         };
 
     /// <summary>The one sentence under <see cref="Headline"/> (CLIENT-027).</summary>
     public string StatusSentence =>
         Phase switch
         {
-            MonitorPhase.Loading => "Checking your sign-in status...",
-            MonitorPhase.SignedOut => "Sign in to start monitoring on this device.",
+            MonitorPhase.Loading => VText.T("windows.checking_sign_in"),
+            MonitorPhase.SignedOut => VText.T("windows.sign_in_intro"),
             MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Monitoring is stopped on this device."
+                ? VText.T("windows.sentence_stopped")
                 : WithTerminalPunctuation(MonitorError!.Trim()),
             MonitorPhase.Paused => MonitorStatus?.MonitoringStoppedAtMs is long since
-                ? $"Monitoring has been paused on this device since {FormatShortTime(since)}."
-                : "Monitoring is paused on this device.",
-            MonitorPhase.NeedsAttention => "Recent screenshot captures failed.",
-            MonitorPhase.Active => $"Virtue is capturing every screen. Last screenshot at {FormatShortTime(LastScreenshotAtMs!.Value)}.",
-            _ => "Virtue is getting ready. The first screenshot is taken within a few minutes.",
+                ? VText.T("windows.sentence_paused_since", ("time", FormatShortTime(since)))
+                : VText.T("windows.sentence_paused"),
+            MonitorPhase.NeedsAttention => VText.T("windows.sentence_captures_failed"),
+            MonitorPhase.Active => VText.T("windows.sentence_active", ("time", FormatShortTime(LastScreenshotAtMs!.Value))),
+            _ => VText.T("windows.sentence_getting_ready"),
         };
 
     /// <summary>The local time, with the date in front when it isn't today.</summary>
@@ -365,22 +365,22 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string MonitorStateDisplay => MonitorState.Replace('_', ' ');
 
     public string TrayTooltip =>
-        BaseTrayTooltip + (_updateReady ? " (update ready)" : string.Empty);
+        BaseTrayTooltip + (_updateReady ? VText.T("windows.tray_update_ready") : string.Empty);
 
     // Running and starting follow the headline, so the tray never says active
     // while the window still says starting.
     private string BaseTrayTooltip =>
         Phase switch
         {
-            MonitorPhase.Loading => "Virtue: loading status",
-            MonitorPhase.SignedOut => "Virtue: sign in required",
+            MonitorPhase.Loading => VText.T("windows.tray_loading"),
+            MonitorPhase.SignedOut => VText.T("windows.tray_sign_in_required"),
             MonitorPhase.Stopped => string.IsNullOrWhiteSpace(MonitorError)
-                ? "Virtue: monitoring stopped"
-                : $"Virtue: {MonitorError}",
-            MonitorPhase.Paused => "Virtue: monitoring paused",
-            MonitorPhase.NeedsAttention => "Virtue: monitoring needs attention",
-            MonitorPhase.Active => "Virtue: monitoring active",
-            _ => "Virtue: waiting for the first screenshot",
+                ? VText.T("windows.tray_stopped")
+                : VText.T("windows.tray_error", ("error", MonitorError)),
+            MonitorPhase.Paused => VText.T("windows.tray_paused"),
+            MonitorPhase.NeedsAttention => VText.T("windows.tray_needs_attention"),
+            MonitorPhase.Active => VText.T("windows.tray_active"),
+            _ => VText.T("windows.tray_waiting"),
         };
 
     /// <summary>
@@ -517,13 +517,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (string.IsNullOrWhiteSpace(EmailInput))
         {
-            ErrorText = "Email is required.";
+            ErrorText = VText.T("windows.email_required");
             return;
         }
 
         if (string.IsNullOrEmpty(PasswordInput))
         {
-            ErrorText = "Password is required.";
+            ErrorText = VText.T("windows.password_required");
             return;
         }
 
@@ -546,7 +546,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
 
             await RefreshInternalAsync();
-        }, "Signing in...");
+        }, VText.T("windows.signing_in"));
     }
 
     public async Task LogoutAsync()
@@ -555,7 +555,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             await Task.Run(() => _interopClient.Logout());
             await RefreshInternalAsync();
-        }, "Signing out...");
+        }, VText.T("windows.signing_out"));
     }
 
     /// <summary>
@@ -576,7 +576,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 await _delay(TimeSpan.FromSeconds(1));
             }
 
-            TransitionMessage = "Screenshot uploading...";
+            TransitionMessage = VText.T("windows.screenshot_uploading");
             try
             {
                 result = await Task.Run(() => _interopClient.ForceScreenshotAndUpload());
@@ -584,7 +584,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             catch (Exception ex)
             {
                 // CLIENT-008: RunBusyAsync shows this message as the error.
-                throw new InvalidOperationException($"Test screenshot failed: {ex.Message}", ex);
+                throw new InvalidOperationException(VText.T("windows.test_failed", ("error", ex.Message)), ex);
             }
             await RefreshInternalAsync();
         });
@@ -601,7 +601,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             await Task.Run(() => _interopClient.ReportIssue(message, contactEmail, includeLogs));
             succeeded = true;
-        }, "Sending report...");
+        }, VText.T("windows.sending_report"));
         return succeeded;
     }
 
@@ -755,7 +755,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             await Task.Run(() => _interopClient.ResumeMonitoring());
             await RefreshInternalAsync();
-        }, "Resuming monitoring...");
+        }, VText.T("windows.resuming"));
     }
 
     private async Task RunBusyAsync(Func<Task> action, string? transitionMessage = null)

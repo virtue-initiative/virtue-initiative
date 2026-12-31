@@ -24,7 +24,7 @@ struct ReportBugSheet: View {
                     .frame(height: 120)
                     .overlay(alignment: .topLeading) {
                         if message.isEmpty {
-                            Text("Describe the issue")
+                            Text(VText.t("apple.ios.describe_the_issue"))
                                 .foregroundStyle(VirtueBrand.textMuted)
                                 .padding(.top, 8)
                                 .padding(.leading, 5)
@@ -32,26 +32,25 @@ struct ReportBugSheet: View {
                         }
                     }
             } header: {
-                Text("What happened?")
+                Text(VText.t("apple.ios.what_happened"))
             }
 
             Section {
-                TextField("Email", text: $contactEmail)
+                TextField(VText.t("apple.ios.email"), text: $contactEmail)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .focused($emailFocused)
             } header: {
-                Text("Contact email (optional)")
+                Text(VText.t("apple.ios.contact_email"))
             }
 
             Section {
-                Toggle("Attach logs from the last two days", isOn: $includeLogs)
+                Toggle(VText.t("apple.ios.attach_logs"), isOn: $includeLogs)
             } footer: {
                 Text(
-                    "Includes timestamps, monitoring status, and error messages. "
-                        + "No screenshots or window titles are included. Known tokens are redacted automatically."
+                    VText.t("apple.ios.logs_explainer")
                 )
             }
 
@@ -63,7 +62,7 @@ struct ReportBugSheet: View {
             }
 
             Section {
-                Button(isSending ? "Sending…" : "Send Report") {
+                Button(isSending ? VText.t("apple.ios.sending") : VText.t("apple.ios.send_report")) {
                     send()
                 }
                 .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true, capsule: true))
@@ -76,18 +75,18 @@ struct ReportBugSheet: View {
         }
         .scrollContentBackground(.hidden)
         .background(VirtueBrand.bg)
-        .navigationTitle("Report an Issue")
+        .navigationTitle(VText.t("apple.ios.report_an_issue"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSending)
         .alert(
-            "We can't reply to you without your email address.",
+            VText.t("apple.ios.no_email_warning"),
             isPresented: $showNoEmailWarning
         ) {
-            Button("Add Email", role: .cancel) {
+            Button(VText.t("apple.ios.add_email"), role: .cancel) {
                 // Focus does not take while the alert is still up.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { emailFocused = true }
             }
-            Button("Send Anyway") { submit() }
+            Button(VText.t("apple.ios.send_anyway")) { submit() }
         }
         .onAppear {
             if contactEmail.isEmpty {
@@ -98,7 +97,7 @@ struct ReportBugSheet: View {
 
     private func send() {
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorText = "Please describe the issue."
+            errorText = VText.t("apple.ios.please_describe")
             return
         }
         // Signed out with no email, there is no one to reply to (CLIENT-016).

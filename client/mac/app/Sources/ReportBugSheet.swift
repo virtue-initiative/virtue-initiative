@@ -30,7 +30,7 @@ struct ReportIssueView: View {
                     )
                     .overlay(alignment: .topLeading) {
                         if message.isEmpty {
-                            Text("Describe what happened.")
+                            Text(VText.t("apple.mac.describe_what_happened_prompt"))
                                 .font(.system(size: 14))
                                 .foregroundStyle(VirtueBrand.textMuted)
                                 .padding(.top, 6)
@@ -42,9 +42,9 @@ struct ReportIssueView: View {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .stroke(VirtueBrand.border)
                     )
-                    .accessibilityLabel("Describe what happened")
+                    .accessibilityLabel(VText.t("apple.mac.describe_what_happened_label"))
 
-                TextField("Contact email (optional)", text: $contactEmail)
+                TextField(VText.t("apple.mac.contact_email"), text: $contactEmail)
                     .textFieldStyle(.plain)
                     .focused($emailFocused)
                     .font(.system(size: 14))
@@ -60,11 +60,10 @@ struct ReportIssueView: View {
                     )
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Attach logs from the last two days", isOn: $includeLogs)
+                    Toggle(VText.t("apple.mac.attach_logs"), isOn: $includeLogs)
                         .toggleStyle(AccentCheckboxStyle())
                     Text(
-                        "Includes timestamps, monitoring status, and error messages. "
-                            + "No screenshots or window titles are included."
+                        VText.t("apple.mac.logs_explainer")
                     )
                     .font(.system(size: 12))
                     .foregroundStyle(VirtueBrand.textMuted)
@@ -79,7 +78,7 @@ struct ReportIssueView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button(isSending ? "Sending…" : "Send Report") {
+                Button(isSending ? VText.t("apple.mac.sending") : VText.t("apple.mac.send_report")) {
                     send()
                 }
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
@@ -90,13 +89,13 @@ struct ReportIssueView: View {
             .frame(maxWidth: .infinity)
         }
         .alert(
-            "We can't reply to you without your email address.",
+            VText.t("apple.mac.no_email_warning"),
             isPresented: $showNoEmailWarning
         ) {
-            Button("Add Email", role: .cancel) { addEmail() }
+            Button(VText.t("apple.mac.add_email"), role: .cancel) { addEmail() }
                 // Return must not send a report nobody can reply to.
                 .keyboardShortcut(.defaultAction)
-            Button("Send Anyway") { submit() }
+            Button(VText.t("apple.mac.send_anyway")) { submit() }
         }
         // The default shortcut takes Esc away from the cancel button, so handle it here.
         .onChange(of: showNoEmailWarning) { shown in
@@ -154,13 +153,13 @@ struct ReportIssueView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(configuration.isOn ? "On" : "Off")
+            .accessibilityValue(configuration.isOn ? VText.t("apple.mac.on") : VText.t("apple.mac.off"))
         }
     }
 
     private func send() {
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorText = "Please describe the issue."
+            errorText = VText.t("apple.mac.describe_the_issue")
             return
         }
         // Signed out with no email, there is no one to reply to (CLIENT-016).

@@ -235,6 +235,9 @@ fi
 echo "Writing the third party notices..."
 logged bun "$REPO_ROOT/scripts/notices.ts" "$([[ "$PLATFORM" == "mac" ]] && echo macos || echo ios)"
 
+# The text the Swift code compiles against (docs/text.md). The Mac gets it with client/.
+logged bun "$REPO_ROOT/scripts/text.ts"
+
 echo "Copying to $HOST..."
 mac "mkdir -p $BUILD_DIR/client && echo $(printf '%q' "$REPO_ROOT") > $BUILD_DIR/source"
 logged rsync -az --delete \

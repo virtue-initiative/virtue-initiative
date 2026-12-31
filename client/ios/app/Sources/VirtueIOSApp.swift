@@ -54,7 +54,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack(path: $path) {
             HomeView(coordinator: coordinator, onPause: { showPauseConfirmation = true })
-                .navigationTitle("Home")
+                .navigationTitle(VText.t("apple.ios.home"))
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Route.self) { route in
                     switch route {
@@ -81,28 +81,28 @@ struct ContentView: View {
         .onChange(of: coordinator.loggedIn) { loggedIn in
             if !loggedIn { path = [] }
         }
-        .alert("Report Sent", isPresented: $showReportSent) {
-            Button("OK") {}
+        .alert(VText.t("apple.ios.report_sent"), isPresented: $showReportSent) {
+            Button(VText.t("apple.ios.ok")) {}
         } message: {
-            Text("Thanks, your report was sent to the Virtue Initiative team.")
+            Text(VText.t("apple.ios.report_sent_thanks"))
         }
-        .alert("Pause monitoring?", isPresented: $showPauseConfirmation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Pause Monitoring", role: .destructive) {
+        .alert(VText.t("apple.ios.pause_confirm_title"), isPresented: $showPauseConfirmation) {
+            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
+            Button(VText.t("apple.ios.pause_monitoring"), role: .destructive) {
                 Haptics.tap()
                 coordinator.toggleMonitoring()
             }
         } message: {
-            Text("This will stop monitoring on this device. People monitoring you may be alerted.")
+            Text(VText.t("apple.ios.pause_confirm_message"))
         }
-        .alert("Sign out?", isPresented: $showLogoutConfirmation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Sign Out", role: .destructive) {
+        .alert(VText.t("apple.ios.sign_out_confirm_title"), isPresented: $showLogoutConfirmation) {
+            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
+            Button(VText.t("apple.ios.sign_out"), role: .destructive) {
                 coordinator.logout()
             }
         } message: {
             Text(
-                "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
+                VText.t("apple.ios.sign_out_confirm_message")
             )
         }
     }
@@ -148,7 +148,7 @@ private struct HomeView: View {
                         .fill(VirtueBrand.logo)
                         .frame(width: 28, height: 30)
                         .accessibilityHidden(true)
-                    Text("Virtue Initiative")
+                    Text(VText.t("apple.ios.app_name"))
                         .font(.system(size: titleSize, weight: .semibold))
                         .foregroundStyle(VirtueBrand.text)
                 }
@@ -161,7 +161,7 @@ private struct HomeView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("Menu")
+            .accessibilityLabel(VText.t("apple.ios.menu"))
         }
     }
 
@@ -188,15 +188,15 @@ private struct SignInForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Sign in")
+            Text(VText.t("apple.ios.sign_in_heading"))
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(VirtueBrand.text)
                 .accessibilityAddTraits(.isHeader)
-            Text("Sign in to register this device and start monitoring.")
+            Text(VText.t("apple.ios.sign_in_intro"))
                 .foregroundStyle(VirtueBrand.textMuted)
 
             VStack(spacing: 12) {
-                TextField("Email", text: $coordinator.email)
+                TextField(VText.t("apple.ios.email"), text: $coordinator.email)
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -212,11 +212,11 @@ private struct SignInForm: View {
                 HStack(spacing: 8) {
                     Group {
                         if isPasswordVisible {
-                            TextField("Password", text: $coordinator.password)
+                            TextField(VText.t("apple.ios.password"), text: $coordinator.password)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                         } else {
-                            SecureField("Password", text: $coordinator.password)
+                            SecureField(VText.t("apple.ios.password"), text: $coordinator.password)
                         }
                     }
                     .textContentType(.password)
@@ -233,12 +233,12 @@ private struct SignInForm: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isPasswordVisible ? "Hide password" : "Show password")
+                    .accessibilityLabel(isPasswordVisible ? VText.t("apple.ios.hide_password") : VText.t("apple.ios.show_password"))
                 }
                 .fieldStyle(trailingPadding: 0)
 
                 TextField(
-                    "Device name (default \"\(UIDevice.current.name)\")",
+                    VText.t("apple.ios.device_name_placeholder", ["name": UIDevice.current.name]),
                     text: $coordinator.deviceName
                 )
                 .autocorrectionDisabled()
@@ -251,7 +251,7 @@ private struct SignInForm: View {
                 // it can only change by signing out first. It sits under
                 // Advanced so most users never see it.
                 DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
-                    TextField("Custom server URL", text: $coordinator.serverAddress)
+                    TextField(VText.t("apple.ios.custom_server_url"), text: $coordinator.serverAddress)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -262,13 +262,13 @@ private struct SignInForm: View {
                         .fieldStyle()
                         .padding(.top, 8)
                 } label: {
-                    Text("Advanced")
+                    Text(VText.t("apple.ios.advanced"))
                         .font(.subheadline)
                 }
                 .disclosureGroupStyle(AccordionStyle())
             }
 
-            Button(coordinator.isSigningIn ? "Signing In…" : "Sign In") {
+            Button(coordinator.isSigningIn ? VText.t("apple.ios.signing_in") : VText.t("apple.ios.sign_in_button")) {
                 signIn()
             }
             .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
@@ -284,7 +284,7 @@ private struct SignInForm: View {
             // A custom server's accounts are made on its own website.
             if CustomServer.server(fromInput: coordinator.serverAddress) == nil {
                 Link(
-                    "Don't have an account? Sign up",
+                    VText.t("apple.ios.sign_up_link"),
                     destination: WebAppLink.url("/signup", webAppUrl: nil)
                 )
                 .font(.subheadline)
@@ -295,14 +295,14 @@ private struct SignInForm: View {
         // App Review 2.5.14 requires explicit consent before an app records
         // user activity, so every sign-in asks first. Keep the description in
         // step with WhatVirtueMonitorsView.
-        .alert("Allow Virtue to monitor Safari?", isPresented: $showSignInConsent) {
-            Button("Cancel", role: .cancel) {}
-            Button("Agree and Sign In") {
+        .alert(VText.t("apple.ios.consent_title"), isPresented: $showSignInConsent) {
+            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
+            Button(VText.t("apple.ios.agree_and_sign_in")) {
                 coordinator.login()
             }
         } message: {
             Text(
-                "After you sign in and turn on the Safari extension, Virtue takes a screenshot of the web page you are viewing in Safari about every 5 minutes. Screenshots are blurred, text is blacked out, and they are encrypted before upload. The accountability partners you invite can view them. Your partners may be alerted if you pause monitoring or sign out."
+                VText.t("apple.ios.consent_message")
             )
         }
     }
@@ -345,8 +345,8 @@ private struct StatusFocus: View {
     /// A missing count means unknown, not zero, so it never claims there are
     /// no partners.
     private var partnersTitle: String {
-        guard let count = coordinator.coreStatus?.partnerCount else { return "Manage Partners" }
-        return count > 0 ? "Add More Partners" : "Add Partners"
+        guard let count = coordinator.coreStatus?.partnerCount else { return VText.t("apple.ios.manage_partners") }
+        return count > 0 ? VText.t("apple.ios.add_more_partners") : VText.t("apple.ios.add_partners")
     }
 
     var body: some View {
@@ -377,7 +377,7 @@ private struct StatusFocus: View {
 
             VStack(spacing: 10) {
                 if paused {
-                    Button("Resume Monitoring") {
+                    Button(VText.t("apple.ios.resume_monitoring")) {
                         Haptics.tap()
                         coordinator.toggleMonitoring()
                     }
@@ -388,10 +388,10 @@ private struct StatusFocus: View {
                     }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
                     if needsAttention {
-                        NavigationLink("Report an Issue", value: Route.reportIssue)
+                        NavigationLink(VText.t("apple.ios.report_an_issue"), value: Route.reportIssue)
                             .buttonStyle(IOSButtonStyle(fullWidth: true))
                     }
-                    Button("Pause Monitoring", action: onPause)
+                    Button(VText.t("apple.ios.pause_monitoring"), action: onPause)
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
                     ExtensionCheckButton(coordinator: coordinator, style: .link)
                 }
@@ -420,20 +420,19 @@ private struct StatusFocus: View {
 
     private var sentence: String {
         if paused {
-            return "Monitoring is stopped on this device until you resume it."
+            return VText.t("apple.ios.sentence_paused")
         }
         if needsAttention {
-            return "Recent screenshot captures failed."
+            return VText.t("apple.ios.sentence_captures_failed")
         }
         if coordinator.monitoringState == .waiting {
-            return "Virtue is getting ready. "
-                + "The first screenshot is taken when you next browse in Safari."
+            return VText.t("apple.ios.sentence_getting_ready")
         }
-        var text = "Virtue is watching Safari."
+        var text = VText.t("apple.ios.sentence_watching")
         if let lastSeen = coordinator.safariSetup.lastMessageAt {
-            text += " Safari last reported \(relativeTime(lastSeen))."
+            text += VText.t("apple.ios.sentence_last_reported", ["time": relativeTime(lastSeen)])
             if Date().timeIntervalSince(lastSeen) > 24 * 60 * 60 {
-                text += " If you have used Safari since then, tap Check Extension."
+                text += VText.t("apple.ios.sentence_if_used_since")
             }
         }
         return text
@@ -448,8 +447,8 @@ private struct LegalLinks: View {
     var body: some View {
         HStack(spacing: 16) {
             Link(
-                "Privacy Policy", destination: URL(string: "https://virtueinitiative.org/privacy")!)
-            Link("Terms of Use", destination: URL(string: "https://virtueinitiative.org/terms")!)
+                VText.t("apple.ios.privacy_policy"), destination: URL(string: "https://virtueinitiative.org/privacy")!)
+            Link(VText.t("apple.ios.terms_of_use"), destination: URL(string: "https://virtueinitiative.org/terms")!)
         }
         .font(.footnote)
         .foregroundStyle(VirtueBrand.link)
@@ -464,27 +463,27 @@ private struct MenuView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Setup Steps", value: Route.setupSteps)
-                NavigationLink("Status Details", value: Route.statusDetails)
-                NavigationLink("What Virtue Monitors", value: Route.whatVirtueMonitors)
+                NavigationLink(VText.t("apple.ios.setup_steps"), value: Route.setupSteps)
+                NavigationLink(VText.t("apple.ios.status_details"), value: Route.statusDetails)
+                NavigationLink(VText.t("apple.ios.what_virtue_monitors"), value: Route.whatVirtueMonitors)
             }
             .listRowBackground(VirtueBrand.surface)
 
             Section {
-                NavigationLink("Report an Issue", value: Route.reportIssue)
-                NavigationLink("Licenses", value: Route.licenses)
+                NavigationLink(VText.t("apple.ios.report_an_issue"), value: Route.reportIssue)
+                NavigationLink(VText.t("apple.ios.licenses"), value: Route.licenses)
                 if coordinator.loggedIn {
                     // App Review 5.1.1(v) requires account deletion in any app that
                     // offers sign-up. It lives on the web Settings page (API-021),
                     // and Apple accepts a direct link to it. A self-hosted server's
                     // web app has its own (CLIENT-034).
                     Link(
-                        "Delete Account",
+                        VText.t("apple.ios.delete_account"),
                         destination: WebAppLink.url("/settings", status: coordinator.coreStatus)
                     )
                     .foregroundStyle(VirtueBrand.bad)
                     Button(
-                        coordinator.isSigningOut ? "Signing Out…" : "Sign Out", role: .destructive,
+                        coordinator.isSigningOut ? VText.t("apple.ios.signing_out") : VText.t("apple.ios.sign_out"), role: .destructive,
                         action: onSignOut
                     )
                     .foregroundStyle(VirtueBrand.bad)
@@ -494,7 +493,7 @@ private struct MenuView: View {
             .listRowBackground(VirtueBrand.surface)
 
             Section {
-                Text("Build \(VirtueShared.buildLabel)")
+                Text(VText.t("apple.ios.build", ["build_label": VirtueShared.buildLabel]))
                     .font(.footnote)
                     .foregroundStyle(VirtueBrand.textMuted)
                     .frame(maxWidth: .infinity)
@@ -504,7 +503,7 @@ private struct MenuView: View {
         .foregroundStyle(VirtueBrand.text)
         .scrollContentBackground(.hidden)
         .background(VirtueBrand.bg)
-        .navigationTitle("Menu")
+        .navigationTitle(VText.t("apple.ios.menu"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -516,12 +515,12 @@ private struct WhatVirtueMonitorsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(
-                    "Virtue only captures Safari. It takes a screenshot of the web page you are viewing about every 5 minutes, blurred and with text blacked out."
+                    VText.t("apple.ios.monitoring_explainer")
                 )
                 .foregroundStyle(VirtueBrand.text)
                 .fixedSize(horizontal: false, vertical: true)
                 Link(
-                    "Learn more",
+                    VText.t("apple.ios.learn_more"),
                     destination: URL(
                         string: "https://virtueinitiative.org/help/what-virtue-monitors/ios")!
                 )
@@ -532,7 +531,7 @@ private struct WhatVirtueMonitorsView: View {
             .padding(20)
         }
         .background(VirtueBrand.bg)
-        .navigationTitle("What Virtue Monitors")
+        .navigationTitle(VText.t("apple.ios.what_virtue_monitors"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -546,7 +545,7 @@ private struct LicensesView: View {
     var body: some View {
         NoticesTextView(text: notices)
             .background(VirtueBrand.bg)
-            .navigationTitle("Licenses")
+            .navigationTitle(VText.t("apple.ios.licenses"))
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -572,7 +571,7 @@ private struct StatusDetailsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(VirtueBrand.bg)
-        .navigationTitle("Status Details")
+        .navigationTitle(VText.t("apple.ios.status_details"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -595,45 +594,45 @@ private struct StatusDetailsView: View {
     }
 
     private var accountSection: some View {
-        Section("Account") {
+        Section(VText.t("apple.ios.account")) {
             if coordinator.loggedIn {
                 DetailRow(
                     kind: .good,
-                    label: "Signed in",
-                    value: status?.accountEmail ?? "Yes",
-                    hint: "Device: \(status?.deviceName ?? UIDevice.current.name)"
+                    label: VText.t("apple.ios.signed_in"),
+                    value: status?.accountEmail ?? VText.t("apple.ios.yes"),
+                    hint: VText.t("apple.ios.device_hint", ["name": status?.deviceName ?? UIDevice.current.name])
                 )
             } else {
-                DetailRow(kind: .neutral, label: "Signed in", value: "No")
+                DetailRow(kind: .neutral, label: VText.t("apple.ios.signed_in"), value: VText.t("apple.ios.no"))
             }
             if let count = status?.partnerCount {
                 DetailRow(
                     kind: count > 0 ? .good : .warn,
-                    label: "Partners",
+                    label: VText.t("apple.ios.partners"),
                     value: "\(count)",
-                    hint: count == 0 ? "Nobody is receiving your reports yet." : nil
+                    hint: count == 0 ? VText.t("apple.ios.nobody_receiving") : nil
                 )
             } else {
-                DetailRow(kind: .neutral, label: "Partners", value: "Unknown")
+                DetailRow(kind: .neutral, label: VText.t("apple.ios.partners"), value: VText.t("apple.ios.unknown"))
             }
         }
     }
 
     private var safariSection: some View {
-        Section("Safari") {
+        Section(VText.t("apple.ios.safari_section")) {
             if setup.extensionTurnedOn {
                 DetailRow(
                     kind: .good,
-                    label: "Safari extension",
-                    value: "On",
-                    hint: setup.lastMessageAt.map { "Last heard from Safari \(relativeTime($0))." }
+                    label: VText.t("apple.ios.safari_extension"),
+                    value: VText.t("apple.ios.on"),
+                    hint: setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
                 )
             } else {
                 DetailRow(
                     kind: setup.reportedOff ? .bad : .warn,
-                    label: "Safari extension",
-                    value: "Off",
-                    hint: "Turn it on in Settings."
+                    label: VText.t("apple.ios.safari_extension"),
+                    value: VText.t("apple.ios.off"),
+                    hint: VText.t("apple.ios.turn_on_in_settings")
                 )
             }
             accessRow
@@ -644,54 +643,54 @@ private struct StatusDetailsView: View {
     private var accessRow: some View {
         let progress = SetupProgress(setup: setup, loggedIn: coordinator.loggedIn)
         let missing = [
-            setup.allSitesGranted == false ? "All websites" : nil,
-            setup.privateAllowed == false ? "Private Browsing" : nil,
+            setup.allSitesGranted == false ? VText.t("apple.ios.all_websites") : nil,
+            setup.privateAllowed == false ? VText.t("apple.ios.private_browsing") : nil,
         ].compactMap { $0 }
         if !missing.isEmpty {
             DetailRow(
                 kind: .bad,
-                label: "Access",
-                value: "Missing: \(missing.joined(separator: ", "))",
+                label: VText.t("apple.ios.access"),
+                value: VText.t("apple.ios.access_missing_list", ["missing": missing.joined(separator: ", ")]),
                 valueColor: VirtueBrand.bad,
-                hint: "Allow it in Settings so Virtue can see every page."
+                hint: VText.t("apple.ios.allow_in_settings_hint")
             )
         } else if progress.isDone(.allowAllWebsites) == true && setup.privateAllowed == true {
-            DetailRow(kind: .good, label: "Access", value: "All websites and Private Browsing")
+            DetailRow(kind: .good, label: VText.t("apple.ios.access"), value: VText.t("apple.ios.all_and_private"))
         } else {
-            DetailRow(kind: .warn, label: "Access", value: "Not confirmed")
+            DetailRow(kind: .warn, label: VText.t("apple.ios.access"), value: VText.t("apple.ios.not_confirmed"))
         }
     }
 
     private var screenshotsSection: some View {
         let pending = status?.pendingBatchCount ?? 0
-        return Section("Screenshots") {
+        return Section(VText.t("apple.ios.screenshots")) {
             if let ms = status?.lastScreenshotAtMs {
                 DetailRow(
                     kind: .good,
-                    label: "Last screenshot",
+                    label: VText.t("apple.ios.last_screenshot"),
                     value: coordinator.formatStatusTimestamp(ms),
-                    hint: coordinator.safariLastPageHost.map { "Last page: \($0)" }
+                    hint: coordinator.safariLastPageHost.map { VText.t("apple.ios.last_page", ["host": $0]) }
                 )
             } else if status == nil {
-                DetailRow(kind: .neutral, label: "Last screenshot", value: "Unknown")
+                DetailRow(kind: .neutral, label: VText.t("apple.ios.last_screenshot"), value: VText.t("apple.ios.unknown"))
             } else {
                 DetailRow(
                     kind: .warn,
-                    label: "Last screenshot",
-                    value: "None yet",
-                    hint: "Open a web page in Safari to take the first one."
+                    label: VText.t("apple.ios.last_screenshot"),
+                    value: VText.t("apple.ios.none_yet"),
+                    hint: VText.t("apple.ios.open_page_hint")
                 )
             }
             if status == nil {
-                DetailRow(kind: .neutral, label: "Waiting to upload", value: "Unknown")
+                DetailRow(kind: .neutral, label: VText.t("apple.ios.waiting_to_upload"), value: VText.t("apple.ios.unknown"))
             } else {
                 DetailRow(
                     kind: pending == 0 ? .good : .warn,
-                    label: "Waiting to upload",
+                    label: VText.t("apple.ios.waiting_to_upload"),
                     value: pending == 0
-                        ? "None" : "\(pending) screenshot\(pending == 1 ? "" : "s")",
+                        ? VText.t("apple.ios.none") : VText.t("apple.ios.pending_screenshots", ["count": pending]),
                     hint: status?.lastBatchAtMs.map {
-                        "Last upload: \(coordinator.formatStatusTimestamp($0))"
+                        VText.t("apple.ios.last_upload", ["time": coordinator.formatStatusTimestamp($0)])
                     }
                 )
             }
@@ -699,21 +698,21 @@ private struct StatusDetailsView: View {
     }
 
     private var problemsSection: some View {
-        Section("Problems") {
+        Section(VText.t("apple.ios.problems")) {
             if status == nil {
-                DetailRow(kind: .neutral, label: "Recent problems", value: "Unknown")
+                DetailRow(kind: .neutral, label: VText.t("apple.ios.recent_problems"), value: VText.t("apple.ios.unknown"))
             } else if let error = status?.recentErrors?.first {
                 let fresh = Date().timeIntervalSince1970 * 1000 - Double(error.atMs) < 86_400_000
                 DetailRow(
                     kind: fresh ? .warn : .neutral,
                     // The warn dot's usual "Not yet" fits a setup step, not an error.
-                    kindLabel: fresh ? "Warning" : nil,
-                    label: "Recent problems",
+                    kindLabel: fresh ? VText.t("apple.ios.warning") : nil,
+                    label: VText.t("apple.ios.recent_problems"),
                     value: error.message,
                     hint: "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
                 )
             } else {
-                DetailRow(kind: .good, label: "Recent problems", value: "None")
+                DetailRow(kind: .good, label: VText.t("apple.ios.recent_problems"), value: VText.t("apple.ios.none"))
             }
         }
     }
@@ -721,63 +720,63 @@ private struct StatusDetailsView: View {
     private var advancedSection: some View {
         Section {
             DisclosureGroup {
-                DetailRow(label: "Device ID", value: coordinator.deviceId)
+                DetailRow(label: VText.t("apple.ios.device_id"), value: coordinator.deviceId)
                 DetailRow(
-                    label: "API URL", value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
+                    label: VText.t("apple.ios.api_url"), value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
                 DetailRow(
-                    label: "Capture interval",
+                    label: VText.t("apple.ios.capture_interval"),
                     value: status?.captureIntervalSeconds.map { "\($0)s" }
                         ?? "\(VirtueShared.defaultCaptureIntervalSeconds)s"
                 )
                 DetailRow(
-                    label: "Batch window",
+                    label: VText.t("apple.ios.batch_window"),
                     value: status?.batchWindowSeconds.map { "\($0)s" }
                         ?? "\(VirtueShared.defaultBatchWindowSeconds)s"
                 )
-                DetailRow(label: "Build", value: VirtueShared.buildLabel)
-                DetailRow(label: "Waiting in batch", value: "\(status?.pendingBatchCount ?? 0)")
-                DetailRow(label: "Pending requests", value: "\(coordinator.pendingRequestCount)")
-                DetailRow(label: "Last loop", value: coordinator.lastCoreLoop)
-                DetailRow(label: "Last attempt", value: coordinator.lastCoreScreenshotAttempt)
+                DetailRow(label: VText.t("apple.ios.build_row"), value: VirtueShared.buildLabel)
+                DetailRow(label: VText.t("apple.ios.waiting_in_batch"), value: "\(status?.pendingBatchCount ?? 0)")
+                DetailRow(label: VText.t("apple.ios.pending_requests"), value: "\(coordinator.pendingRequestCount)")
+                DetailRow(label: VText.t("apple.ios.last_loop"), value: coordinator.lastCoreLoop)
+                DetailRow(label: VText.t("apple.ios.last_attempt"), value: coordinator.lastCoreScreenshotAttempt)
                 DetailRow(
-                    label: "Last skip reason", value: status?.lastSkipMessage ?? "<none>")
-                DetailRow(label: "Capture health", value: coordinator.safariCaptureHealth)
-                DetailRow(label: "Permission state", value: coordinator.safariPermissionSummary)
-                DetailRow(label: "Extension status", value: coordinator.safariDaemonStatus)
-                DetailRow(label: "Last heartbeat", value: coordinator.safariLastHeartbeat)
-                DetailRow(label: "Last frame", value: coordinator.safariLastFrame)
-                DetailRow(label: "Last page", value: coordinator.safariLastPage)
-                DetailRow(label: "Last error", value: coordinator.safariLastError)
-                DetailRow(label: "Status", value: coordinator.statusMessage)
+                    label: VText.t("apple.ios.last_skip_reason"), value: status?.lastSkipMessage ?? "<none>")
+                DetailRow(label: VText.t("apple.ios.capture_health"), value: coordinator.safariCaptureHealth)
+                DetailRow(label: VText.t("apple.ios.permission_state"), value: coordinator.safariPermissionSummary)
+                DetailRow(label: VText.t("apple.ios.extension_status"), value: coordinator.safariDaemonStatus)
+                DetailRow(label: VText.t("apple.ios.last_heartbeat"), value: coordinator.safariLastHeartbeat)
+                DetailRow(label: VText.t("apple.ios.last_frame"), value: coordinator.safariLastFrame)
+                DetailRow(label: VText.t("apple.ios.last_page_row"), value: coordinator.safariLastPage)
+                DetailRow(label: VText.t("apple.ios.last_error"), value: coordinator.safariLastError)
+                DetailRow(label: VText.t("apple.ios.status_row"), value: coordinator.statusMessage)
                 if let errors = status?.recentErrors, !errors.isEmpty {
                     ForEach(Array(errors.enumerated()), id: \.offset) { _, error in
                         DetailRow(
-                            label: "Recent error",
+                            label: VText.t("apple.ios.recent_error"),
                             value: error.message,
                             hint:
                                 "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
                         )
                     }
                 } else {
-                    DetailRow(label: "Recent errors", value: "<none>")
+                    DetailRow(label: VText.t("apple.ios.recent_errors"), value: "<none>")
                 }
 
                 Button(
                     coordinator.forceCaptureRequested
-                        ? "Waiting for Safari…"
-                        : "Capture Next Safari Page"
+                        ? VText.t("apple.ios.waiting_for_safari")
+                        : VText.t("apple.ios.capture_next_page")
                 ) {
                     coordinator.requestForceCapture()
                 }
                 .disabled(coordinator.forceCaptureRequested || !coordinator.loggedIn)
 
                 Text(
-                    "Capture Next Safari Page takes a screenshot the next time you view a page in Safari. It uploads that screenshot right away, along with anything else waiting to upload."
+                    VText.t("apple.ios.capture_next_explainer")
                 )
                 .font(.footnote)
                 .foregroundStyle(VirtueBrand.textMuted)
             } label: {
-                Text("Advanced")
+                Text(VText.t("apple.ios.advanced"))
                     .font(.subheadline)
             }
             .disclosureGroupStyle(AccordionStyle())
@@ -856,10 +855,10 @@ enum StatusKind {
 
     var accessibilityLabel: String {
         switch self {
-        case .good: return "Working"
-        case .warn: return "Not yet"
-        case .bad: return "Needs attention"
-        case .neutral: return "Not applicable"
+        case .good: return VText.t("apple.ios.status_working")
+        case .warn: return VText.t("apple.ios.status_not_yet")
+        case .bad: return VText.t("apple.ios.status_needs_attention")
+        case .neutral: return VText.t("apple.ios.status_not_applicable")
         }
     }
 }
@@ -867,13 +866,13 @@ enum StatusKind {
 extension MonitoringState {
     var headline: String {
         switch self {
-        case .signedOut: return "Signed out"
-        case .paused: return "Monitoring paused"
-        case .needsSetup: return "Setup not finished"
-        case .needsPermission: return "Safari permission needed"
-        case .needsAttention: return "Monitoring needs attention"
-        case .active: return "Monitoring active"
-        case .waiting: return "Waiting for the first screenshot"
+        case .signedOut: return VText.t("apple.ios.headline_signed_out")
+        case .paused: return VText.t("apple.ios.headline_paused")
+        case .needsSetup: return VText.t("apple.ios.setup_not_finished")
+        case .needsPermission: return VText.t("apple.ios.safari_permission_needed")
+        case .needsAttention: return VText.t("apple.ios.headline_needs_attention")
+        case .active: return VText.t("apple.ios.headline_active")
+        case .waiting: return VText.t("apple.ios.headline_waiting")
         }
     }
 
@@ -889,21 +888,20 @@ extension MonitoringState {
     var summarySentence: String {
         switch self {
         case .signedOut:
-            return "Sign in to register this device and start monitoring."
+            return VText.t("apple.ios.sign_in_intro")
         case .paused:
-            return "Monitoring is stopped on this device until you resume it."
+            return VText.t("apple.ios.sentence_paused")
         case .needsSetup:
-            return "Virtue is not monitoring yet. Finish the Safari setup steps."
+            return VText.t("apple.ios.summary_needs_setup")
         case .needsPermission:
             return
-                "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page."
+                VText.t("apple.ios.summary_needs_permission")
         case .needsAttention:
-            return "Recent screenshot captures failed."
+            return VText.t("apple.ios.sentence_captures_failed")
         case .active:
-            return "The Safari extension is on. Virtue takes screenshots as you browse in Safari."
+            return VText.t("apple.ios.summary_active")
         case .waiting:
-            return "The Safari extension is on. "
-                + "The first screenshot is taken when you next browse in Safari."
+            return VText.t("apple.ios.summary_waiting")
         }
     }
 }

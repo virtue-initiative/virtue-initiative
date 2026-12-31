@@ -21,8 +21,6 @@ CLIENT-010  todo: needs an OS-level or platform UI test harness
 CLIENT-013  todo
 CLIENT-022  todo: needs an OS-level or platform UI test harness
 CLIENT-023  todo: needs an OS-level or platform UI test harness
-CLIENT-024  todo: needs an OS-level or platform UI test harness
-CLIENT-026  todo: needs an OS-level or platform UI test harness
 
 # batch-format/SPEC.md
 BATCH-001   overview, covered through the sections it introduces

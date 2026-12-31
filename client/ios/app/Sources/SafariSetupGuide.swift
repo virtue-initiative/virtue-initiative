@@ -15,11 +15,11 @@ enum SetupStep: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .signIn: return "Sign in"
-        case .turnOnExtension: return "Turn on the Safari extension"
-        case .allowAllWebsites: return "Allow it on all websites"
-        case .allowPrivate: return "Allow it in Private Browsing"
-        case .tryIt: return "Check that it works"
+        case .signIn: return VText.t("apple.ios.step_sign_in")
+        case .turnOnExtension: return VText.t("apple.ios.step_turn_on")
+        case .allowAllWebsites: return VText.t("apple.ios.step_all_websites")
+        case .allowPrivate: return VText.t("apple.ios.step_private")
+        case .tryIt: return VText.t("apple.ios.step_try")
         }
     }
 }
@@ -55,19 +55,19 @@ struct SetupProgress {
         switch (step, done) {
         case (.turnOnExtension, false) where setup.reportedOff:
             return setup.reportedOffAt.map {
-                "The extension was turned off when Virtue checked \(relativeTime($0))."
+                VText.t("apple.ios.reported_off", ["time": relativeTime($0)])
             }
         case (.turnOnExtension, true):
-            return setup.lastMessageAt.map { "Last heard from Safari \(relativeTime($0))." }
+            return setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
         case (.tryIt, true):
-            if let frame = setup.lastFrameAt { return "Last web page seen \(relativeTime(frame))." }
-            return setup.lastMessageAt.map { "Last heard from Safari \(relativeTime($0))." }
+            if let frame = setup.lastFrameAt { return VText.t("apple.ios.last_page_seen", ["time": relativeTime(frame)]) }
+            return setup.lastMessageAt.map { VText.t("apple.ios.last_heard", ["time": relativeTime($0)]) }
         case (.allowPrivate, nil):
-            return "Virtue can't check this setting. Make sure it's on."
+            return VText.t("apple.ios.cant_check")
         case (.allowAllWebsites, false) where setup.allSitesGranted == false:
-            return "Safari reports this is not allowed."
+            return VText.t("apple.ios.reports_not_allowed")
         case (.allowPrivate, false) where setup.privateAllowed == false:
-            return "Safari reports this is turned off."
+            return VText.t("apple.ios.reports_off")
         default:
             return nil
         }
@@ -89,8 +89,8 @@ struct SafariSetupGuide: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(
                     progress.isComplete
-                        ? "Every step is done. Virtue monitors Safari while you browse."
-                        : "Virtue only works after the Safari extension is turned on."
+                        ? VText.t("apple.ios.every_step_done")
+                        : VText.t("apple.ios.only_after_extension")
                 )
                 .font(.subheadline)
                 .foregroundStyle(VirtueBrand.textMuted)
@@ -108,7 +108,7 @@ struct SafariSetupGuide: View {
                 }
 
                 Link(
-                    "See these steps on the website",
+                    VText.t("apple.ios.see_steps_on_website"),
                     destination: URL(string: "https://virtueinitiative.org/download#ios")!
                 )
                 .font(.subheadline)
@@ -117,7 +117,7 @@ struct SafariSetupGuide: View {
             .padding(20)
         }
         .background(VirtueBrand.bg)
-        .navigationTitle("Setup Steps")
+        .navigationTitle(VText.t("apple.ios.setup_steps"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -156,8 +156,8 @@ struct SafariSetupGuide: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityHint(expanded ? "Collapses the step" : "Expands the step")
+            .accessibilityValue(expanded ? VText.t("apple.ios.expanded") : VText.t("apple.ios.collapsed"))
+            .accessibilityHint(expanded ? VText.t("apple.ios.collapses_step") : VText.t("apple.ios.expands_step"))
 
             if expanded {
                 SetupStepDetails(step: step, coordinator: coordinator)
@@ -204,11 +204,11 @@ struct SetupWizard: View {
                     label: needsPermission ? "!" : "\(step.rawValue + 1)"
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(needsPermission ? "Safari permission needed" : "Setup not finished")
+                    Text(needsPermission ? VText.t("apple.ios.safari_permission_needed") : VText.t("apple.ios.setup_not_finished"))
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(VirtueBrand.text)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Step \(step.rawValue + 1) of \(SetupStep.allCases.count)")
+                    Text(VText.t("apple.ios.step_of", ["number": step.rawValue + 1, "total": SetupStep.allCases.count]))
                         .font(.subheadline)
                         .foregroundStyle(VirtueBrand.textMuted)
                 }
@@ -239,10 +239,10 @@ struct SetupWizard: View {
             }
 
             HStack(spacing: 10) {
-                Button("Back") { move(-1) }
+                Button(VText.t("apple.ios.back")) { move(-1) }
                     .buttonStyle(IOSButtonStyle(fullWidth: true))
                     .disabled(step == .turnOnExtension)
-                Button("Next") { move(1) }
+                Button(VText.t("apple.ios.next")) { move(1) }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
                     .disabled(step == SetupStep.allCases.last)
             }
@@ -274,7 +274,7 @@ struct SetupStepDetails: View {
             switch step {
             case .signIn:
                 Instruction(
-                    "Enter your Virtue email and password on the home screen, then tap Sign In.")
+                    VText.t("apple.ios.step_enter_credentials"))
             case .turnOnExtension:
                 Instruction(openSettingsText)
                 openSettingsButton
@@ -282,32 +282,32 @@ struct SetupStepDetails: View {
                     if #available(iOS 18.0, *) {
                         StepImage("ios_setup_apps_safari")
                     }
-                    Instruction("Scroll down and tap Extensions.", image: "ios_setup_extensions")
-                    Instruction("Tap Virtue Safari Capture.", image: "ios_setup_extension_list")
+                    Instruction(VText.t("apple.ios.step_tap_extensions"), image: "ios_setup_extensions")
+                    Instruction(VText.t("apple.ios.step_tap_capture"), image: "ios_setup_extension_list")
                 } else {
-                    Instruction("If Safari shows a list of extensions, tap Virtue Safari Capture.")
+                    Instruction(VText.t("apple.ios.step_tap_capture_if_list"))
                 }
-                Instruction("Turn on Allow Extension.", image: "ios_setup_allow_extension")
-                Instruction("Virtue sees this the next time you open Safari.")
+                Instruction(VText.t("apple.ios.step_allow_extension"), image: "ios_setup_allow_extension")
+                Instruction(VText.t("apple.ios.step_seen_next_time"))
                 ScreenTimeNote()
             case .allowAllWebsites:
                 Instruction(reopenText)
                 openSettingsButton
-                Instruction("Under Permissions, tap All Websites.", image: "ios_setup_all_websites")
-                Instruction("Tap Allow.", image: "ios_setup_all_websites_allow")
+                Instruction(VText.t("apple.ios.step_tap_all_websites"), image: "ios_setup_all_websites")
+                Instruction(VText.t("apple.ios.step_tap_allow"), image: "ios_setup_all_websites_allow")
             case .allowPrivate:
                 Instruction(reopenText)
                 openSettingsButton
-                Instruction("Turn on Allow in Private Browsing.", image: "ios_setup_allow_private")
+                Instruction(VText.t("apple.ios.step_allow_private"), image: "ios_setup_allow_private")
             case .tryIt:
                 Instruction(
-                    "Close Safari completely. Swipe up from the bottom of the screen and pause, then swipe Safari up and away."
+                    VText.t("apple.ios.step_close_safari")
                 )
                 Instruction(
-                    "Tap Check Extension. Safari opens a page that shows whether the extension is on."
+                    VText.t("apple.ios.step_tap_check")
                 )
                 Instruction(
-                    "Come back to Virtue. This step turns green once the check page reports that the extension is on."
+                    VText.t("apple.ios.step_come_back")
                 )
                 ExtensionCheckButton(coordinator: coordinator, style: .prominent)
             }
@@ -321,20 +321,20 @@ struct SetupStepDetails: View {
     /// has to be right wherever Settings opens.
     private var openSettingsText: String {
         if hasDirectExtensionLink {
-            return "Tap Open Settings. It opens Safari's settings for the Virtue extension."
+            return VText.t("apple.ios.open_settings_direct")
         }
         if #available(iOS 18.0, *) {
             return
-                "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then tap Safari in the list of apps."
+                VText.t("apple.ios.open_settings_apps")
         }
         return
-            "Tap Open Settings. If Settings shows Virtue's page, tap the back button at the top left. Then scroll down and tap Safari."
+            VText.t("apple.ios.open_settings_scroll")
     }
 
     private var reopenText: String {
         hasDirectExtensionLink
-            ? "Tap Open Settings to go back to the Virtue Safari Capture settings."
-            : "Open the Virtue Safari Capture page in Settings again (\(extensionPath))."
+            ? VText.t("apple.ios.reopen_direct")
+            : VText.t("apple.ios.reopen_path", ["path": extensionPath])
     }
 
     /// iOS 26.2 added a link straight to an extension's settings. It was
@@ -349,13 +349,13 @@ struct SetupStepDetails: View {
 
     private var extensionPath: String {
         if #available(iOS 18.0, *) {
-            return "Apps, Safari, Extensions, Virtue Safari Capture"
+            return VText.t("apple.ios.extension_path_apps")
         }
-        return "Safari, Extensions, Virtue Safari Capture"
+        return VText.t("apple.ios.extension_path")
     }
 
     private var openSettingsButton: some View {
-        Button("Open Settings") {
+        Button(VText.t("apple.ios.open_settings")) {
             Task { await openSettings() }
         }
         .buttonStyle(IOSButtonStyle(prominent: true))
@@ -399,7 +399,7 @@ struct ExtensionCheckButton: View {
 
     var body: some View {
         VStack(alignment: style == .link ? .center : .leading, spacing: 8) {
-            Button("Check Extension") {
+            Button(VText.t("apple.ios.check_extension")) {
                 openURL(coordinator.startExtensionCheck())
             }
             .modifier(CheckButtonStyle(style: style))
@@ -434,14 +434,14 @@ struct ExtensionCheckButton: View {
         switch coordinator.extensionCheck {
         case .waiting(_, true):
             return (
-                "No answer yet. On the check page, tap Back to Virtue to see the result.",
+                VText.t("apple.ios.check_no_answer"),
                 "hourglass", false
             )
         case .passed:
-            return ("The extension is on.", "checkmark.circle.fill", true)
+            return (VText.t("apple.ios.check_on"), "checkmark.circle.fill", true)
         case .failed:
             return (
-                "The extension is turned off. Turn it on with the Turn on the Safari extension step.",
+                VText.t("apple.ios.check_off"),
                 "exclamationmark.triangle", false
             )
         case .waiting(_, false), nil:
@@ -477,7 +477,7 @@ private struct StepBadge: View {
         }
         .frame(width: 24, height: 24)
         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-        .accessibilityLabel(done == true ? "Step \(number), done" : "Step \(number)")
+        .accessibilityLabel(done == true ? VText.t("apple.ios.step_done_label", ["number": number]) : VText.t("apple.ios.step_label", ["number": number]))
     }
 }
 
@@ -534,7 +534,7 @@ private struct ScreenTimeNote: View {
             Image(systemName: "hourglass")
                 .foregroundStyle(VirtueBrand.ochre)
             Text(
-                "If Allow Extension is grayed out or won't stay on, Screen Time restrictions are blocking it. Whoever knows your Screen Time passcode can open Settings, tap Screen Time, and turn off Content & Privacy Restrictions. Turn on the extension, then turn the restrictions back on."
+                VText.t("apple.ios.screen_time_note")
             )
             .font(.footnote)
             .foregroundStyle(VirtueBrand.textMuted)

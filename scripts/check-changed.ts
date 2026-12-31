@@ -111,12 +111,24 @@ const AREAS: Area[] = [
     name: 'client-mac',
     // The app build writes the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under(
+        'client/mac/',
+        'client/shared-swift/',
+        'client/core/',
+        'client/text-detection/',
+        'text/',
+      )(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-mac --all-targets -- -D warnings' },
       { cwd: 'client', cmd: 'cargo test -p virtue-text-detection' },
+      { cwd: 'client', cmd: './scripts/generate-text.sh' },
       { cwd: 'client/shared-swift', cmd: 'swift test' },
       { cwd: 'client', cmd: './mac/scripts/build-app.sh --arch arm64 --profile debug' },
       { cwd: 'client', cmd: './mac/scripts/check-notices.sh target/macos/Virtue.app' },
@@ -127,8 +139,13 @@ const AREAS: Area[] = [
     name: 'client-windows',
     // The MSIX packages the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/windows/', 'client/core/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under('client/windows/', 'client/core/', 'text/')(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-windows --all-targets -- -D warnings' },
@@ -143,8 +160,13 @@ const AREAS: Area[] = [
   {
     name: 'client-ios',
     matches: (f) =>
-      under('client/ios/', 'client/shared-swift/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under('client/ios/', 'client/shared-swift/', 'text/')(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       {
         cwd: 'client/ios',

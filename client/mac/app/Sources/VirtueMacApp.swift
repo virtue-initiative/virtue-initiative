@@ -50,20 +50,20 @@ private struct MenuBarMenuContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Open Virtue") {
+        Button(VText.t("apple.mac.open_virtue")) {
             openWindow(id: MonitoringCoordinator.mainWindowID)
             NSApp.activate(ignoringOtherApps: true)
         }
 
         if !coordinator.loggedIn {
             Divider()
-            Button("Log In") {
+            Button(VText.t("apple.mac.log_in_button")) {
                 openWindow(id: MonitoringCoordinator.mainWindowID)
                 NSApp.activate(ignoringOtherApps: true)
             }
         } else {
             Divider()
-            Button("Test Screenshot") {
+            Button(VText.t("apple.mac.test_screenshot")) {
                 coordinator.forceCapture()
             }
             .disabled(coordinator.isForceCapturing || coordinator.needsScreenRecording)
@@ -71,7 +71,7 @@ private struct MenuBarMenuContent: View {
 
         if updateController.isEnabled {
             Divider()
-            Button("Check for Updates") {
+            Button(VText.t("apple.mac.check_for_updates")) {
                 updateController.checkForUpdates()
             }
             .disabled(!updateController.canCheckForUpdates)
@@ -82,7 +82,7 @@ private struct MenuBarMenuContent: View {
         // Paused or signed out, Quit records nothing, so there is nothing to
         // confirm (CLIENT-011).
         let recordsStop = coordinator.loggedIn && !coordinator.isPaused
-        Button(recordsStop ? "Stop Monitoring and Quit" : "Quit") {
+        Button(recordsStop ? VText.t("apple.mac.stop_confirm_button") : VText.t("apple.mac.quit")) {
             if recordsStop {
                 guard confirmStopMonitoring() else { return }
             }
@@ -96,12 +96,12 @@ private struct MenuBarMenuContent: View {
 /// same message as the in-window confirmation shows.
 private func confirmStopMonitoring() -> Bool {
     let alert = NSAlert()
-    alert.messageText = "Stop monitoring and quit?"
+    alert.messageText = VText.t("apple.mac.stop_confirm_title")
     alert.informativeText =
-        "This will stop monitoring on this device and quit Virtue. People monitoring you may be alerted."
+        VText.t("apple.mac.stop_confirm_message")
     alert.alertStyle = .warning
-    alert.addButton(withTitle: "Stop Monitoring and Quit")
-    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: VText.t("apple.mac.stop_confirm_button"))
+    alert.addButton(withTitle: VText.t("apple.mac.cancel"))
     NSApp.activate(ignoringOtherApps: true)
     return alert.runModal() == .alertFirstButtonReturn
 }

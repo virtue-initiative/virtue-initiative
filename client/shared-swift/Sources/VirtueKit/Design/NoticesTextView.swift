@@ -23,7 +23,7 @@ import SwiftUI
             view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             view.textColor = NSColor(VirtueBrand.text)
             view.textContainerInset = NSSize(width: 16, height: 16)
-            view.setAccessibilityLabel("License notices")
+            view.setAccessibilityLabel(VText.t("apple.kit.license_notices"))
             view.string = text
             return scroll
         }
@@ -56,7 +56,7 @@ import SwiftUI
             view.adjustsFontForContentSizeCategory = true
             view.textColor = UIColor(VirtueBrand.text)
             view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
-            view.accessibilityLabel = "License notices"
+            view.accessibilityLabel = VText.t("apple.kit.license_notices")
             view.text = text
             return view
         }
