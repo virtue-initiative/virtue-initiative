@@ -69,7 +69,9 @@ describe.each(OSES)('on %s', (os) => {
     await device.use(120);
 
     expect((await device.status()).monitoring_stopped).toBe(true);
-    expect((await world.partnerView(device)).pictures).not.toContain('green/yellow');
+    const paused = await world.partnerView(device);
+    expect(paused.pictures).not.toContain('green/yellow');
+    expect(paused.entries.join('\n')).toContain(`Monitoring stopped by user on ${device.name}`);
 
     // Resume looks at the screen at once, so change what is on it first.
     await device.show('magenta/cyan');
