@@ -100,7 +100,7 @@ class VirtueAccessibilityService : AccessibilityService() {
             !MonitoringNotice.accessibilitySettingOn(applicationContext)
         ) {
             Log.i(TAG, "Accessibility turned off, recording a user stop")
-            val t = Thread { runCatching { NativeBridge.noteUserStop("accessibility_off") } }
+            val t = Thread { runCatching { NativeBridge.noteUserStopFromDyingService("accessibility_off") } }
             t.start()
             // Bounded: onDestroy runs on the main thread. The foreground
             // service keeps the process alive if the note needs longer.
