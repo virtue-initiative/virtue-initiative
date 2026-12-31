@@ -1,5 +1,6 @@
 import { listAcceptedNotificationTargetsForUser, listIncomingPartners } from './db';
 import { sendEmail } from './email';
+import { emailPartners } from './partner-emails';
 import { renderAccountDeletedTemplate, renderPartnerRemovedTemplate } from './email/templates';
 import { Env } from '../types/bindings';
 
@@ -20,23 +21,22 @@ export async function prepareAccountDeletedEmails(
 
   const sends = [
     // The same delivery rules as the sign-out email (API-037).
-    ...watchers.map((watcher) => () => {
-      const email = renderAccountDeletedTemplate({
-        ...base,
-        recipientName: watcher.watcher_name,
-        ownerName: user.name,
-        ownerEmail: user.email,
-      });
-      return sendEmail({
+    () =>
+      emailPartners(
         env,
-        db: env.DB,
-        kind: 'account_deleted',
-        recipient: watcher.watcher_email,
-        allowUnverified: true,
-        ...email,
-        related_partnership_id: watcher.partnership_id,
-      });
-    }),
+        user.id,
+        (watcher) => ({
+          ...renderAccountDeletedTemplate({
+            ...base,
+            recipientName: watcher.watcher_name,
+            ownerName: user.name,
+            ownerEmail: user.email,
+          }),
+          kind: 'account_deleted',
+          allowUnverified: true,
+        }),
+        watchers,
+      ),
     // The people this account monitored hear what they would if it removed itself (API-027).
     ...partnerships
       .filter((partnership) => partnership.status === 'accepted')

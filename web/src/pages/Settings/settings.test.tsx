@@ -348,6 +348,10 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await checkSwitch()).toBeChecked();
     expect(screen.getByText(/add a domain to your dns filter's block list/i)).toBeInTheDocument();
     expect(screen.getByText(/all your devices check that it stays blocked/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/in your logs and reports, but they are not emailed/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/alerts your partners/i)).not.toBeInTheDocument();
     expect(saveDomain()).toBeDisabled();
   });
 
@@ -562,7 +566,8 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(
       screen.getByText(/add the new domain to your dns filter\'s block list first/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/your partners are notified of the change/i)).toBeInTheDocument();
+    expect(screen.getByText(/can see that in your logs and reports\./i)).toBeInTheDocument();
+    expect(screen.getByText(/your partners are emailed about the change/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel', hidden: false })).toHaveAttribute(
       'autofocus',
     );

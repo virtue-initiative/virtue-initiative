@@ -23,8 +23,9 @@ On Linux, run `virtue status` to see the same information.
 
 ## Screenshots that are skipped on purpose
 
-Virtue skips a screenshot when the screen has not changed since the last one, and when the screen
-is locked or the screensaver is on. These are normal. The status details screen, in the app's menu, shows
+Virtue skips a screenshot when the screen has not changed since the last one, when the screen
+is locked or the screensaver is on, and on Android when the screen is off. These are normal. The
+status details screen, in the app's menu, shows
 the last screenshot taken and the reason the last one was skipped.
 
 :::release{version="0.1.11"}

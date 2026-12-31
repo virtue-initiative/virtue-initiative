@@ -1,5 +1,6 @@
-import { findUserById, listAcceptedNotificationTargetsForUser } from './db';
+import { findUserById } from './db';
 import { sendEmail } from './email';
+import { emailPartners } from './partner-emails';
 import { Env } from '../types/bindings';
 
 type Recipient = {
@@ -38,26 +39,16 @@ export async function sendDeviceEmails(
     });
   }
 
-  const targets = await listAcceptedNotificationTargetsForUser(env.DB, device.owner);
-  for (const target of targets) {
-    const email = render({
+  await emailPartners(env, device.owner, (target) => ({
+    ...render({
       recipientName: target.watcher_name,
       ownerName: owner?.name,
       ownerEmail: owner?.email,
       forPartner: true,
-    });
-    await sendEmail({
-      env,
-      db: env.DB,
-      kind,
-      recipient: target.watcher_email,
-      allowUnverified: true,
-      subject: email.subject,
-      text: email.text,
-      html: email.html,
-      related_user_id: device.owner,
-      related_partnership_id: target.partnership_id,
-      metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
-    });
-  }
+    }),
+    kind,
+    allowUnverified: true,
+    related_user_id: device.owner,
+    metadata: { deviceId: device.id, deviceName: device.name, forPartner: true },
+  }));
 }

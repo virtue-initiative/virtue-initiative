@@ -75,7 +75,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::ScreenshotOCR;
 
-#[cfg(target_os = "android")]
+// Also built for tests, so that the record parsing is tested without a phone.
+#[cfg(any(target_os = "android", test))]
 pub mod android;
 #[cfg(target_os = "android")]
 pub use android::{ScreenshotOCR, register_recognize_fn};

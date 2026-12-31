@@ -72,6 +72,7 @@
           "last_screenshot_attempt_at_ms": 1765000001000,
           "last_screenshot_at_ms": 1765000002000,
           "last_skip_reason": "locked_or_screensaver",
+          "last_skip_message": "Screen locked or screensaver active",
           "last_batch_at_ms": 1765000003000,
           "recent_errors": [
             { "at_ms": 1765000004000, "context": "batch upload", "message": "Server error" }
@@ -88,7 +89,7 @@
             "url": "https://example.org/update",
             "level": "urgent"
           },
-          "protocol_version": 4
+          "protocol_version": 5
         }
       }
     },

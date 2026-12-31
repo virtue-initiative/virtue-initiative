@@ -540,6 +540,22 @@ describe('what the cache keeps (WEB-013)', () => {
     expect(await cachedImage('b-slow:0')).toBeNull();
   });
 
+  it('removes a screenshot with its event, however the event is deleted (WEB-013)', async () => {
+    const now = Date.now();
+    served = [await batchOf([screenshot(now), screenshot(now - 1000)], { id: 'b' })];
+    await startSession(await keyFor(source));
+    const [kept, deleted] = (await syncAndRead()).logs;
+
+    // Opening again, as after a clear or an upgrade, leaves the cache doing the same.
+    await startWorker();
+    const file = new shared.sqlite3.oo1.DB('/cache.db', 'w');
+    file.exec(`DELETE FROM events WHERE id=?`, { bind: [deleted.id] });
+    file.close();
+
+    expect(await cachedImage(deleted.id)).toBeNull();
+    expect(await cachedImage(kept.id)).toEqual(IMAGE);
+  });
+
   it('removes screenshots an older release left without an event when the cache opens (WEB-013)', async () => {
     const now = Date.now();
     served = [await batchOf([screenshot(now), screenshot(now - 1000)], { id: 'b' })];
@@ -547,6 +563,8 @@ describe('what the cache keeps (WEB-013)', () => {
     const [kept, orphaned] = (await syncAndRead()).logs;
 
     const file = new shared.sqlite3.oo1.DB('/cache.db', 'w');
+    // Such a release had no trigger to remove the image with the event.
+    file.exec(`DROP TRIGGER delete_event_image`);
     file.exec(`DELETE FROM events WHERE id=?`, { bind: [orphaned.id] });
     file.close();
     expect(await cachedImage(orphaned.id)).toEqual(IMAGE);

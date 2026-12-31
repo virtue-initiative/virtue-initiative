@@ -24,6 +24,7 @@ use crate::module::lifecycle::{self, LifecycleState};
 use crate::module::screenshot::{
     self, CaptureOutcome, Scoring, ScreenshotState, risk_classifier::RiskClassifier,
 };
+use crate::module::sign_out::{self, UnsentSignOut};
 use crate::module::status;
 use crate::module::upload::{self, Upload, UploadState};
 use crate::platform::{NoReportHooks, PlatformHooks, ReportHooks};
@@ -189,6 +190,10 @@ pub struct DaemonState {
     pub dns_filter: DnsFilterState,
     #[serde(default)]
     pub errors: ErrorState,
+    /// Sessions ended here that the server has yet to hear about (CORE-039).
+    /// Kept across logins and logouts, and never part of `status`.
+    #[serde(default)]
+    pub unsent_sign_outs: Vec<UnsentSignOut>,
     pub next_wakeup_at_ms: i64,
     pub last_tick_at_ms: Option<i64>,
 }
@@ -311,6 +316,15 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         // First, so the clock is set from the server before anything is
         // recorded, when the server can be reached (CORE-027).
         daemon.refresh_settings_on_startup();
+
+        // CORE-039: where no loop runs while signed out (iOS, and Android
+        // after its loop stopped), this may be the only chance for a while.
+        if !daemon.state_snapshot().unsent_sign_outs.is_empty() {
+            daemon.with_locked_state(|working| {
+                daemon.send_sign_outs(working);
+                daemon.sync_clock(working);
+            });
+        }
 
         // A restart never ends a user stop: monitoring stays stopped until
         // the user resumes it (CORE-033). Nor is a stopped daemon's restart
@@ -596,7 +610,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         device_name_override: Option<&str>,
         server: Option<&str>,
         app_transaction_id: Option<&str>,
-        now_ms: i64,
     ) -> CoreResult<String> {
         // CORE-008: a blank server means the build's default.
         let server = server.filter(|s| !s.trim().is_empty());
@@ -613,7 +626,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             server,
             app_transaction_id,
             remembered.as_ref(),
-            now_ms,
         )?;
         auth::write_remembered_device(
             &self.state_path,
@@ -630,15 +642,22 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         Ok(device_id)
     }
 
+    /// Only records the sign-out, so it never waits on the network. The tick
+    /// that follows every request sends it (CORE-009, CORE-039).
     fn apply_logout(&self, state: &mut DaemonState) {
-        auth::logout(state, &self.api)
+        auth::logout(state)
+    }
+
+    fn send_sign_outs(&self, state: &mut DaemonState) {
+        sign_out::send_due(&mut state.unsent_sign_outs, &self.api, || self.now_ms());
     }
 
     /// A logout nobody asked for: the server rejected the device. Keeps the
-    /// recent errors, which hold the reason (CORE-009).
+    /// recent errors, which hold the reason, and has nothing to tell the
+    /// server (CORE-009).
     fn apply_rejected_device_logout(&self, state: &mut DaemonState) {
         let errors = std::mem::take(&mut state.errors);
-        self.apply_logout(state);
+        auth::reset(state);
         state.errors = errors;
     }
 
@@ -707,7 +726,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 &self.platform,
                 self.classifier.as_deref(),
                 scoring,
-                self.ocr.as_deref(),
+                self.ocr
+                    .as_deref()
+                    .map(|o| o as &dyn screenshot::TextReader),
             )
         });
         record_capture_failure(&mut state.errors, captured.as_ref(), now_ms);
@@ -949,17 +970,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         device_name: Option<&str>,
         server: Option<&str>,
     ) -> CoreResult<String> {
-        let now_ms = self.now_ms();
         let mut guard = self.state.lock().expect("daemon state lock poisoned");
-        let result = self.apply_login(
-            &mut guard,
-            email,
-            password,
-            device_name,
-            server,
-            None,
-            now_ms,
-        );
+        let result = self.apply_login(&mut guard, email, password, device_name, server, None);
         let _ = self.persist(&guard);
         result
     }
@@ -1092,7 +1104,6 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                             device_name.as_deref(),
                             server.as_deref(),
                             app_transaction_id.as_deref(),
-                            now_ms,
                         );
                         fires.push(Box::new(move |_| {
                             let _ = reply.send(result);
@@ -1398,7 +1409,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 &self.platform,
                 self.classifier.as_deref(),
                 scoring,
-                self.ocr.as_deref(),
+                self.ocr
+                    .as_deref()
+                    .map(|o| o as &dyn screenshot::TextReader),
             )
         });
         record_capture_failure(&mut working.errors, captured.as_ref(), now_ms);
@@ -1418,8 +1431,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
         heartbeat::tick(&mut working.heartbeat, &mut working.upload, now_ms);
     }
 
-    /// The batch upload and the clock sync, which run whether
-    /// or not monitoring is stopped (CORE-033). Returns
+    /// The batch upload, the unsent sign-outs (CORE-039) and the clock sync,
+    /// which run whether or not monitoring is stopped (CORE-033). Returns
     /// `(screen_active, should_logout)`.
     fn run_upload_phases(
         &self,
@@ -1440,6 +1453,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
             })
             .unwrap_or(false);
 
+        self.send_sign_outs(working);
+
         // Last, after the uploads that brought the server's time.
         self.sync_clock(working);
 
@@ -1448,8 +1463,8 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
 
     /// Picks the next wakeup time (CORE-020): the earliest of the next
     /// scheduled screenshot draw, the next heartbeat, the next DNS filter
-    /// check (CORE-029), and the next time
-    /// the pending batch upload can make progress — never earlier than
+    /// check (CORE-029), the next try at an unsent sign-out (CORE-039), and
+    /// the next time the pending batch upload can make progress — never earlier than
     /// `now_ms`. Uploads held by the screen-lock gate (or missing
     /// credentials/settings) contribute nothing, since no timer clears
     /// those; counting them as due now would spin the loop until they did.
@@ -1479,6 +1494,7 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 }
             },
             upload::next_batch_attempt_at_ms(&state.upload, batch_interval_ms, screen_active),
+            sign_out::next_try_at_ms(&state.unsent_sign_outs),
         ]
         .into_iter()
         .flatten()
@@ -1524,6 +1540,9 @@ fn shift_times(state: &mut DaemonState, delta_ms: i64) {
     state.screenshot.last_protected_at_ms.as_mut().map(shift);
     state.upload.last_batch_at_ms.as_mut().map(shift);
     shift(&mut state.upload.batch_backoff.next_attempt_at_ms);
+    for entry in &mut state.unsent_sign_outs {
+        shift(&mut entry.backoff.next_attempt_at_ms);
+    }
     shift(&mut state.heartbeat.last_heartbeat_ms);
     shift(&mut state.dns_filter.next_check_at_ms);
     state
