@@ -98,7 +98,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.lastLoopAtMs, 1_765_000_000_000)
         XCTAssertEqual(status.lastScreenshotAttemptAtMs, 1_765_000_001_000)
         XCTAssertEqual(status.lastScreenshotAtMs, 1_765_000_002_000)
-        XCTAssertEqual(status.lastSkipReason, .lockedOrScreensaver)
+        XCTAssertEqual(status.lastSkipMessage, "Screen locked or screensaver active")
         XCTAssertEqual(status.lastBatchAtMs, 1_765_000_003_000)
         XCTAssertEqual(status.headline, .paused)
         XCTAssertEqual(status.recentErrors?.first?.context, "batch upload")
@@ -108,7 +108,7 @@ final class CoreRequestTests: XCTestCase {
         XCTAssertEqual(status.captureIntervalSeconds, 300)
         XCTAssertEqual(status.batchWindowSeconds, 3600)
         XCTAssertEqual(status.announcement?.level, .urgent)
-        XCTAssertEqual(status.protocolVersion, 4)
+        XCTAssertEqual(status.protocolVersion, 5)
 
         guard
             case .captured(let outcome, let message) = CoreReply.decode(

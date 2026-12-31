@@ -208,7 +208,7 @@ status() -> {
   account_email, device_id, device_name, partner_count,
   pending_batch_count, pending_request_count,
   last_loop_at_ms, last_screenshot_attempt_at_ms, last_screenshot_at_ms,
-  last_skip_reason, capture_failing, last_batch_at_ms,
+  last_skip_reason, last_skip_message, capture_failing, last_batch_at_ms,
   headline, recent_errors,
   api_base_url, web_app_url, remembered_server, capture_interval_seconds, batch_window_seconds,
   announcement, protocol_version
@@ -223,7 +223,7 @@ MUST return, without blocking on the loop:
 - `partner_count` — the number of partners this device wraps batch keys for: the number of wrapping keys minus the owner's own key. MUST be absent when device settings have never been fetched, which is distinct from a count of zero.
 - `pending_batch_count` — the number of events waiting to go out in a batch. `pending_request_count` is retained for clients that read it and MUST equal `pending_batch_count`.
 - `last_loop_at_ms` — the timestamp of the last completed tick (if any).
-- `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason` — see CORE-018.
+- `last_screenshot_attempt_at_ms`, `last_screenshot_at_ms`, `last_skip_reason`, `last_skip_message` — see CORE-018.
 - `capture_failing` — see CORE-006.
 - `last_batch_at_ms` — when a batch last uploaded successfully.
 - `headline` — the core's part of the CLIENT-006 headline, the first of these that matches: `signed_out` (not authenticated); `paused` (monitoring is stopped, CORE-033); `needs_attention` (`capture_failing`); `active` (a screenshot has been taken); `waiting` otherwise. It MUST NOT depend on `is_running`, so a status computed from the state file gives the same value.
@@ -312,6 +312,7 @@ For a client's status page to be useful, the daemon MUST retain the following in
 - `last_screenshot_attempt_at_ms` — the time of the most recent tick at which a screenshot was due and acted on, whether it resulted in an upload, a skip, or a failure.
 - `last_screenshot_at_ms` — the time of the most recent screenshot that was actually captured and enqueued for upload.
 - `last_skip_reason` — why the most recent attempt did not produce a screenshot (see CORE-003's gates, plus capture failure and a protected screen). It MUST be cleared as soon as an attempt succeeds, so a stale reason cannot outlive the condition that caused it.
+- `last_skip_message` — `last_skip_reason` in the words CLIENT-007 gives, for a client to show as it is. It MUST be absent when there is no reason. It is derived from the reason and is not persisted.
 - `recent_errors` — a bounded, newest-first ring of the most recent errors the daemon hit (capture, batch upload, settings refresh, state persistence), each with the time it occurred, a short stable context identifier, and the error's message. The ring MUST be capped (20 entries) so state cannot grow without bound, and MUST survive a restart, since a client whose daemon has just crashed and restarted is exactly when this is worth reading.
 
 ## CORE-019 Repeated restart detection

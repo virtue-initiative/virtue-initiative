@@ -56,6 +56,18 @@ pub enum StatusSkipReason {
     ProtectedScreen,
 }
 
+impl StatusSkipReason {
+    /// The words every client shows for this reason (CORE-018, CLIENT-007).
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::StaticScreen => "Screen unchanged since the last upload",
+            Self::LockedOrScreensaver => "Screen locked or screensaver active",
+            Self::CaptureFailed => "Capture failed",
+            Self::ProtectedScreen => "An app blocked screenshots",
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum UploadKind {
@@ -480,6 +492,9 @@ pub struct ServiceStatus {
     pub last_screenshot_at_ms: Option<i64>,
     #[serde(default)]
     pub last_skip_reason: Option<StatusSkipReason>,
+    /// `last_skip_reason` in words (CORE-018).
+    #[serde(default)]
+    pub last_skip_message: Option<String>,
     /// Capture failures reached the CORE-006 threshold and no capture has
     /// succeeded since.
     #[serde(default)]

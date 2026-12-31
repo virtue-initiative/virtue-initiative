@@ -78,7 +78,8 @@ class CoreRequestTest {
         assertEquals("virtue.example.org", status.getString("remembered_server"))
         assertEquals("https://app.example.org", status.getString("web_app_url"))
         assertEquals("urgent", status.getJSONObject("announcement").getString("level"))
-        assertEquals(4, status.getInt("protocol_version"))
+        assertEquals("Screen locked or screensaver active", status.getString("last_skip_message"))
+        assertEquals(5, status.getInt("protocol_version"))
 
         val captured = reply("captured")
         assertEquals("Captured", captured.kind)
