@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Line, Thread } from '../arch/comments';
 import { blob } from '../arch/links';
 import { edgesFor, findNode, findWalk, parentOf, viewAt, type State } from '../arch/nav';
 import type { Block } from '../arch/source';
 
-type Props = { state: State; sha: string; onGo: (path: string) => void };
+type Props = {
+  state: State;
+  sha: string;
+  onGo: (path: string) => void;
+  /** Starts a comment on a line. Missing where there are no comments. */
+  onLine?: (line: Line) => void;
+  threads: Thread[];
+};
 
 const loaded = new Map<string, Block[]>();
 
 /** Level 5: the source of one level 4 node. */
-export default function Source({ state, sha, onGo }: Props) {
+export default function Source({ state, sha, onGo, onLine, threads }: Props) {
   const { at } = state;
   const [, redraw] = useState(0);
   const [failed, setFailed] = useState<string>();
@@ -42,6 +50,9 @@ export default function Source({ state, sha, onGo }: Props) {
     if (line) line.scrollIntoView({ block: 'center' });
     else root.current!.scrollIntoView({ block: 'nearest' });
   }, [at, state.step, !blocks]);
+
+  const commented = (file: string, text: string) =>
+    threads.some((t) => t.at === at && t.line?.file === file && t.line.text === text);
 
   const edges = edgesFor(4, parentOf(at));
   const ways = [
@@ -78,9 +89,23 @@ export default function Source({ state, sha, onGo }: Props) {
                   const marked = marks.some((m) => text.includes(m));
                   return (
                     <span class={marked ? 'line marked' : 'line'} key={i}>
-                      <span class="number" aria-hidden="true">
-                        {block.start + i}
-                      </span>
+                      {onLine ? (
+                        <button
+                          type="button"
+                          class={commented(block.file, text) ? 'number has-comment' : 'number'}
+                          title={`Comment on line ${block.start + i}`}
+                          aria-label={`Comment on line ${block.start + i}`}
+                          onClick={() =>
+                            onLine({ file: block.file, number: block.start + i, text })
+                          }
+                        >
+                          {block.start + i}
+                        </button>
+                      ) : (
+                        <span class="number" aria-hidden="true">
+                          {block.start + i}
+                        </span>
+                      )}
                       <span>
                         {tokens.map(([t, kind, to]) =>
                           to ? (
@@ -106,7 +131,10 @@ export default function Source({ state, sha, onGo }: Props) {
           </figure>
         ))}
         {blocks && (
-          <p class="partial">Underlined calls lead to their own source. The rest is on GitHub.</p>
+          <p class="partial">
+            Underlined calls lead to their own source.{' '}
+            {onLine && 'Choose a line number to comment.'}
+          </p>
         )}
       </section>
     </div>

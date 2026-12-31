@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { COMMENTS_URL, useComments, type Line } from '../arch/comments';
 import type { Resolved } from '../arch/links';
 import {
   ancestorAt,
@@ -24,6 +25,7 @@ import {
 } from '../arch/nav';
 import { LEVELS, type Level } from '../arch/types';
 import { WALKTHROUGHS } from '../arch/walkthroughs';
+import CommentsView from './Comments';
 import Panel from './Panel';
 import Picture, { boxRect } from './Picture';
 import Source from './Source';
@@ -49,7 +51,21 @@ type Zoom = { path: string; rect: DOMRect };
 
 export default function ArchMap({ resolved }: { resolved: Resolved }) {
   const [state, setState] = useState<State>(() => fromUrl(''));
-  const [menu, setMenu] = useState<'walk' | 'keys' | null>(null);
+  const [menu, setMenu] = useState<'walk' | 'keys' | 'comments' | null>(null);
+  const comments = useComments();
+  const [line, setLine] = useState<{ at: string; line: Line }>();
+  const openThreads = comments.threads.filter((t) => !t.done && findNode(t.at));
+  const countAt = (path: string) =>
+    openThreads.filter((t) => t.at === path || t.at.startsWith(`${path}/`)).length;
+
+  const writeComment = () => {
+    const box = document.getElementById('new-comment');
+    box?.focus({ preventScroll: true });
+    box?.scrollIntoView({ block: 'center' });
+  };
+  useEffect(() => {
+    if (line) writeComment();
+  }, [line]);
   const current = useRef(state);
   const root = useRef<HTMLDivElement>(null);
   const zoom = useRef<Zoom | null>(null);
@@ -225,6 +241,49 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
             >
               Keys
             </button>
+            {COMMENTS_URL && (
+              <button
+                type="button"
+                class="tool"
+                aria-expanded={menu === 'comments'}
+                onClick={() => setMenu(menu === 'comments' ? null : 'comments')}
+              >
+                Comments{openThreads.length > 0 && ` (${openThreads.length})`}
+              </button>
+            )}
+            {menu === 'comments' && (
+              <ul class="menu">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenu(null);
+                      writeComment();
+                    }}
+                  >
+                    <strong>Comment on {node.name}</strong>
+                  </button>
+                </li>
+                {openThreads.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu(null);
+                        show(leaveWalk(select(state, t.at, t.line ? 5 : undefined)));
+                      }}
+                    >
+                      <strong>
+                        {findNode(t.at)!.name}
+                        {t.line && `, line ${t.line.number}`}
+                        {t.messages.at(-1)!.by === 'maintainer' && ' · answered'}
+                      </strong>
+                      <span>{t.messages[0].text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {menu === 'walk' && (
               <ul class="menu">
                 {WALKTHROUGHS.map((w) => (
@@ -256,11 +315,18 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
           </div>
         </div>
         {state.level === 5 ? (
-          <Source state={state} sha={resolved.sha} onGo={(path) => show(select(state, path, 5))} />
+          <Source
+            state={state}
+            sha={resolved.sha}
+            onGo={(path) => show(select(state, path, 5))}
+            onLine={COMMENTS_URL ? (line) => setLine({ at: state.at, line }) : undefined}
+            threads={openThreads}
+          />
         ) : (
           <Picture
             state={state}
             onPick={pick}
+            countAt={countAt}
             onGo={(path) => move(select(state, path))}
             parent={sceneParent(state.at, state.level)}
           />
@@ -287,7 +353,15 @@ export default function ArchMap({ resolved }: { resolved: Resolved }) {
         onDeeper={() =>
           show(goToStep(state, state.walk!, walk!.steps[0].id, (state.level + 1) as Level))
         }
-      />
+      >
+        <CommentsView
+          at={state.at}
+          name={node.name}
+          comments={comments}
+          line={line?.at === state.at ? line.line : undefined}
+          onClearLine={() => setLine(undefined)}
+        />
+      </Panel>
       <p class="sr-only" aria-live="polite">
         Level {state.level}, {LEVELS[state.level - 1].name}. {node.name} selected.
       </p>

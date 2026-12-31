@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { blob, symbolOf, type Resolved } from '../arch/links';
 import { findWalk, shownSteps, viewAt, type State } from '../arch/nav';
@@ -10,11 +11,20 @@ type Props = {
   onStep: (by: 1 | -1) => void;
   onLeave: () => void;
   onDeeper: () => void;
+  children?: ComponentChildren;
 };
 
 const KINDS = ['The big picture', 'Part', 'Module', 'Code'];
 
-export default function Panel({ state, node, resolved, onStep, onLeave, onDeeper }: Props) {
+export default function Panel({
+  state,
+  node,
+  resolved,
+  onStep,
+  onLeave,
+  onDeeper,
+  children,
+}: Props) {
   const panel = useRef<HTMLElement>(null);
   const walk = findWalk(state.walk);
   const steps = walk ? shownSteps(walk, state.level) : [];
@@ -173,6 +183,7 @@ export default function Panel({ state, node, resolved, onStep, onLeave, onDeeper
             </ul>
           </>
         )}
+        {children}
       </article>
     </aside>
   );

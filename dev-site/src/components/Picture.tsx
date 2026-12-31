@@ -21,6 +21,8 @@ type Props = {
   parent: string;
   onPick: (path: string, event: JSX.TargetedMouseEvent<HTMLButtonElement>) => void;
   onGo: (path: string) => void;
+  /** Open comments on a place or anything inside it. */
+  countAt: (path: string) => number;
 };
 
 /** A box's place inside the stage, unmoved by any animation running on it. */
@@ -67,7 +69,7 @@ function marks(state: State): Record<string, number[]> {
   return result;
 }
 
-export default function Picture({ state, parent, onPick, onGo }: Props) {
+export default function Picture({ state, parent, onPick, onGo, countAt }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const [drawn, setDrawn] = useState<{ arrows: Routed[]; edges: Edge[]; w: number; h: number }>();
   const { level, at } = state;
@@ -136,6 +138,11 @@ export default function Picture({ state, parent, onPick, onGo }: Props) {
           <span class="box-name">{breakable(node.name)}</span>
           <span class="box-short">{node.short}</span>
           {opens && <span class="box-open">Open</span>}
+          {countAt(path) > 0 && (
+            <span class="box-comments">
+              {countAt(path)} {countAt(path) === 1 ? 'comment' : 'comments'}
+            </span>
+          )}
           {visited[path] && (
             <span class="mark">
               <span class="sr-only">Step </span>
