@@ -21,6 +21,7 @@ use clap_complete::Shell;
 #[cfg(debug_assertions)]
 use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
+use virtue_core::text;
 use virtue_core::{
     AnnouncementLevel, ErrorCode, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
     StatusHeadline, Upload, UploadKind,
@@ -39,28 +40,28 @@ const DEFAULT_WEB_APP_URL: &str = "https://app.virtueinitiative.org";
 /// Short summary of what this client captures, printed after login and at the end of
 /// `virtue status`. The full list lives on the linked help page; keep both in step with what
 /// the code actually does (CORE-003, CORE-004).
-const MONITORING_SUMMARY: &[&str] = &[
-    "Virtue takes a screenshot of all your screens about every 5 minutes.",
-    "Screenshots are blurred, have text blacked out, and can only be seen by you and your partners.",
-];
+const MONITORING_SUMMARY: &[&str] = &[text::LINUX_SUMMARY_INTERVAL, text::LINUX_SUMMARY_PRIVACY];
 const MONITORING_HELP_URL: &str = "https://virtueinitiative.org/help/what-virtue-monitors/linux";
 
 fn print_monitoring_summary() {
-    println!("{}", style::heading("What Virtue monitors"));
+    println!("{}", style::heading(text::LINUX_WHAT_MONITORS));
     for line in MONITORING_SUMMARY {
         println!("  {line}");
     }
-    println!("  Learn more: {}", style::link(MONITORING_HELP_URL));
+    println!(
+        "  {}",
+        text::linux_learn_more(style::link(MONITORING_HELP_URL))
+    );
 }
 
 /// Prints a yellow "warning:" line, matching the `error:` prefix.
 fn print_warning(message: &str) {
-    println!("{} {message}", style::warn("warning:"));
+    println!("{} {message}", style::warn(text::LINUX_WARNING_PREFIX));
 }
 
 #[derive(Debug, Parser)]
 #[command(name = "virtue")]
-#[command(about = "Virtue Linux client")]
+#[command(about = text::LINUX_ABOUT)]
 #[command(version = BUILD_LABEL)]
 struct Cli {
     #[command(subcommand)]
@@ -69,71 +70,65 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    #[command(about = "Log in and register this Linux device")]
+    #[command(about = text::LINUX_HELP_ABOUT_LOGIN)]
     Login {
         #[arg(long)]
         email: Option<String>,
         #[arg(long)]
         device_name: Option<String>,
-        /// Sign in to a self-hosted Virtue server at this address instead of the default
-        #[arg(long, value_name = "URL")]
+        #[arg(long, value_name = "URL", help = text::LINUX_HELP_SERVER)]
         server: Option<String>,
     },
-    #[command(about = "Log out and disable monitoring on this device")]
+    #[command(about = text::LINUX_HELP_ABOUT_LOGOUT)]
     Logout {
         #[arg(long)]
         yes: bool,
     },
-    #[command(about = "Run or control the background monitoring daemon")]
+    #[command(about = text::LINUX_HELP_ABOUT_DAEMON)]
     Daemon {
         #[command(subcommand)]
         command: Option<DaemonCommands>,
     },
-    #[command(about = "Show whether monitoring is working")]
+    #[command(about = text::LINUX_HELP_ABOUT_STATUS)]
     Status {
-        /// Also show account, queue, capture and error details.
-        #[arg(long)]
+        #[arg(long, help = text::LINUX_HELP_FULL)]
         full: bool,
-        /// Show everything --full does, plus settings, paths and logs.
-        #[arg(long)]
+        #[arg(long, help = text::LINUX_HELP_ADVANCED)]
         advanced: bool,
-        /// Print every field as JSON.
-        #[arg(long)]
+        #[arg(long, help = text::LINUX_HELP_JSON)]
         json: bool,
     },
-    #[command(about = "Print a shell completion script")]
+    #[command(about = text::LINUX_HELP_ABOUT_COMPLETIONS)]
     Completions {
         #[arg(value_enum)]
         shell: Shell,
     },
-    #[command(about = "Developer-only commands for test logs and batch uploads")]
+    #[command(about = text::LINUX_HELP_ABOUT_DEV)]
     Dev {
         #[command(subcommand)]
         command: DevCommands,
     },
     #[command(
         name = "test-screenshot",
-        about = "Take a screenshot in 10 seconds and upload it, same as Test Screenshot on other platforms"
+        about = text::LINUX_HELP_ABOUT_TEST_SCREENSHOT
     )]
     ForceScreenshot,
-    #[command(about = "Report an issue to the Virtue Initiative team")]
+    #[command(about = text::LINUX_HELP_ABOUT_REPORT_ISSUE)]
     ReportIssue {
-        /// Skips the interactive prompt; the report is submitted as-is.
-        #[arg(long)]
+        #[arg(long, help = text::LINUX_HELP_MESSAGE)]
         message: Option<String>,
         #[arg(long)]
         contact_email: Option<String>,
-        /// Skips the "here's what will be sent" confirmation prompt.
-        #[arg(long)]
+        #[arg(long, help = text::LINUX_HELP_YES)]
         yes: bool,
     },
 }
 
 #[derive(Debug, Subcommand)]
 enum DaemonCommands {
-    #[command(about = "Start the user service via systemd")]
+    #[command(about = text::LINUX_HELP_ABOUT_DAEMON_START)]
     Start,
-    #[command(about = "Stop the user service via systemd and mark it as user-requested")]
+    #[command(about = text::LINUX_HELP_ABOUT_DAEMON_STOP)]
     Stop {
         #[arg(long)]
         yes: bool,
@@ -295,23 +290,23 @@ fn login(
     // CLIENT-034: an empty address fails before any request, rather than
     // quietly signing in to the default server.
     if server.as_deref().is_some_and(|s| s.trim().is_empty()) {
-        anyhow::bail!("Server address is required");
+        anyhow::bail!(text::LINUX_SERVER_REQUIRED);
     }
     // A self-hosted server's accounts are made on its own website.
     if server.is_none() {
         println!(
-            "Don't have an account? Sign up at {}",
-            style::link(&format!("{DEFAULT_WEB_APP_URL}/signup"))
+            "{}",
+            text::linux_sign_up(style::link(&format!("{DEFAULT_WEB_APP_URL}/signup")))
         );
     }
     let email = match email {
         Some(email) => email,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
-            rl.readline("Email: ")?
+            rl.readline(text::LINUX_EMAIL_PROMPT)?
         }
     };
-    let password = prompt_password("Password: ")?;
+    let password = prompt_password(text::LINUX_PASSWORD_PROMPT)?;
 
     // Resolve the device name: use the flag if given, otherwise prompt
     // interactively with the hostname as the blank-accepts default.
@@ -320,7 +315,7 @@ fn login(
         Some(name) => name,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
-            let entered = rl.readline(&format!("Device name [{default_name}]: "))?;
+            let entered = rl.readline(&text::linux_device_name_prompt(&default_name))?;
             let entered = entered.trim();
             if entered.is_empty() {
                 default_name
@@ -351,15 +346,14 @@ fn login(
     } else {
         println!("{}", style::warn(&probe.guidance));
     }
-    println!("{} Device id: {device_id}", style::good("Logged in."));
     println!(
-        "Add partners on the Virtue website. Open {} and select \"Invite partner\".",
-        style::link(&partners_url)
+        "{} {}",
+        style::good(text::LINUX_LOGGED_IN),
+        text::linux_logged_in_device_id(device_id)
     );
+    println!("{}", text::linux_add_partners(style::link(&partners_url)));
     if !probe.captured_ok {
-        print_warning(
-            "capture is not yet working; service will run and log missed captures until fixed.",
-        );
+        print_warning(text::LINUX_CAPTURE_NOT_WORKING);
     }
     println!();
     print_monitoring_summary();
@@ -368,22 +362,19 @@ fn login(
 }
 
 fn logout(paths: ClientPaths, yes: bool) -> Result<()> {
-    print_warning(
-        "signing out will deactivate this device and stop monitoring. Anyone monitoring you may \
-         be alerted. Signing back in restores this device and alerts them again.",
-    );
+    print_warning(text::LINUX_SIGN_OUT_WARNING);
 
-    if !yes && !prompt_yes_no("Continue logout?", false)? {
-        println!("Logout cancelled.");
+    if !yes && !prompt_yes_no(text::LINUX_CONTINUE_LOGOUT, false)? {
+        println!("{}", text::LINUX_LOGOUT_CANCELLED);
         return Ok(());
     }
 
     reply_or_error(request(&paths, Request::Logout), "logout")?;
 
     println!(
-        "{} Monitoring is disabled on this device until you run {}.",
-        style::good("Logged out."),
-        style::link("`virtue login`")
+        "{} {}",
+        style::good(text::LINUX_LOGGED_OUT),
+        text::linux_monitoring_disabled(style::link("`virtue login`"))
     );
     Ok(())
 }
@@ -400,12 +391,12 @@ fn report_issue(
         Some(message) => message,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
-            rl.readline("Describe the issue: ")?
+            rl.readline(text::LINUX_DESCRIBE_ISSUE)?
         }
     };
     let message = message.trim().to_string();
     if message.is_empty() {
-        println!("No message entered; nothing was sent.");
+        println!("{}", text::LINUX_NO_MESSAGE);
         return Ok(());
     }
 
@@ -417,13 +408,13 @@ fn report_issue(
         None if signed_in => None,
         None => {
             let mut rl = rustyline::DefaultEditor::new()?;
-            let mut entered = rl.readline("Contact email (optional, press Enter to skip): ")?;
+            let mut entered = rl.readline(text::LINUX_CONTACT_EMAIL_OPTIONAL)?;
             while warn_without_email && entered.trim().is_empty() {
-                println!("We can't reply to you without your email address.");
-                if !prompt_yes_no("Add email?", true)? {
+                println!("{}", text::LINUX_NO_REPLY_WITHOUT_EMAIL);
+                if !prompt_yes_no(text::LINUX_ADD_EMAIL, true)? {
                     break;
                 }
-                entered = rl.readline("Contact email: ")?;
+                entered = rl.readline(text::LINUX_CONTACT_EMAIL_PROMPT)?;
             }
             let entered = entered.trim();
             (!entered.is_empty()).then(|| entered.to_string())
@@ -436,31 +427,25 @@ fn report_issue(
         .recent_logs()
         .map(|logs| virtue_core::logging::log_attachment(&logs));
 
-    println!(
-        "{}",
-        style::heading("This report will be sent to the Virtue Initiative team and will include:")
-    );
-    println!("  - Your message: \"{message}\"");
+    println!("{}", style::heading(text::LINUX_REPORT_INCLUDES));
+    println!("  {}", text::linux_report_message(&message));
     if let Some(email) = &contact_email {
-        println!("  - Your contact email: {email}");
+        println!("  {}", text::linux_report_email(email));
     }
-    println!("  - Platform details: {platform_details}");
+    println!("  {}", text::linux_report_platform(&platform_details));
     if signed_in {
-        println!("  - This device's identity and your account email (you're logged in)");
+        println!("  {}", text::LINUX_REPORT_IDENTITY);
     }
     match &logs {
         Some(logs) => println!(
-            "  - The last two days of this device's operational logs ({} KB) from \
-             `journalctl --user -u {}`: diagnostic entries only (errors, capture/upload status) \
-             — no screenshots or screenshot content, and no window titles.",
-            logs.len().div_ceil(1024),
-            service_name(),
+            "  {}",
+            text::linux_report_logs(logs.len().div_ceil(1024), service_name())
         ),
-        None => println!("  - (no logs found to attach)"),
+        None => println!("  {}", text::LINUX_REPORT_NO_LOGS),
     }
 
-    if !yes && !prompt_yes_no("Send this report?", true)? {
-        println!("Report cancelled.");
+    if !yes && !prompt_yes_no(text::LINUX_SEND_REPORT, true)? {
+        println!("{}", text::LINUX_REPORT_CANCELLED);
         return Ok(());
     }
 
@@ -471,10 +456,7 @@ fn report_issue(
     };
     reply_or_error(request(&paths, report), "report an issue")?;
 
-    println!(
-        "{}",
-        style::good("Thanks. Your report was sent to the Virtue Initiative team.")
-    );
+    println!("{}", style::good(text::LINUX_REPORT_SENT));
     Ok(())
 }
 
@@ -690,9 +672,9 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     // CLIENT-033. Signing out clears it with the rest of the state.
     if let Some(announcement) = &status.announcement {
         let label = match announcement.level {
-            AnnouncementLevel::Info => style::dim("Note:"),
-            AnnouncementLevel::Warning => style::warn("Important:"),
-            AnnouncementLevel::Urgent => style::bad("Important:"),
+            AnnouncementLevel::Info => style::dim(text::LINUX_NOTE),
+            AnnouncementLevel::Warning => style::warn(text::LINUX_IMPORTANT),
+            AnnouncementLevel::Urgent => style::bad(text::LINUX_IMPORTANT),
         };
         println!("{label} {}", announcement.message);
         if let Some(url) = &announcement.url {
@@ -706,11 +688,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
                 .iter()
                 .map(|command| style::link(&format!("`{command}`")))
                 .collect();
-            println!(
-                "Run {} to {}.",
-                commands.join(", then "),
-                headline.fix_purpose
-            );
+            println!("{}", fix_line(&headline, &commands));
         }
     };
 
@@ -725,40 +703,46 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
         if let Some(email) = &status.account_email
             && status.is_authenticated
         {
-            row("signed in as", email);
+            row(text::LINUX_ROW_SIGNED_IN_AS, email);
         }
         row(
-            "last screenshot",
+            text::LINUX_ROW_LAST_SCREENSHOT,
             &status
                 .last_screenshot_at_ms
                 .map(|ms| format_age(now_ms - ms))
-                .unwrap_or_else(|| "None yet".to_string()),
+                .unwrap_or_else(|| text::LINUX_NONE_YET.to_string()),
         );
-        row("waiting to upload", &status.pending_batch_count.to_string());
+        row(
+            text::LINUX_ROW_WAITING_TO_UPLOAD,
+            &status.pending_batch_count.to_string(),
+        );
         let errors = status.recent_errors.len();
         row(
-            "recent errors",
+            text::LINUX_ROW_RECENT_ERRORS_ROW,
             &if errors == 0 {
-                "None".to_string()
+                text::LINUX_NONE.to_string()
             } else {
                 style::bad(&errors.to_string())
             },
         );
         println!();
         print_fix();
-        println!("Run {} for details.", style::link("`virtue status --full`"));
+        println!(
+            "{}",
+            text::linux_run_for_details(style::link("`virtue status --full`"))
+        );
         return Ok(());
     }
 
     print_fix();
 
-    let none = style::dim("<none>");
-    let unknown = style::dim("<unknown>");
+    let none = style::dim(text::LINUX_NONE_VALUE);
+    let unknown = style::dim(text::LINUX_UNKNOWN_VALUE);
     let yes_no = |value: bool| {
         if value {
-            style::good("yes")
+            style::good(text::LINUX_YES)
         } else {
-            style::bad("no")
+            style::bad(text::LINUX_NO)
         }
     };
     let section = |title: &str| {
@@ -768,50 +752,68 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     let timestamp =
         |value: Option<i64>| value.map_or_else(|| none.clone(), |ms| format_timestamp(now_ms, ms));
 
-    section("Account");
-    row("signed in", &yes_no(status.is_authenticated));
-    row("email", status.account_email.as_deref().unwrap_or(&none));
+    section(text::LINUX_SECTION_ACCOUNT);
+    row(text::LINUX_ROW_SIGNED_IN, &yes_no(status.is_authenticated));
     row(
-        "device name",
+        text::LINUX_ROW_EMAIL,
+        status.account_email.as_deref().unwrap_or(&none),
+    );
+    row(
+        text::LINUX_ROW_DEVICE_NAME,
         status.device_name.as_deref().unwrap_or(&none),
     );
     row(
-        "partners",
+        text::LINUX_ROW_PARTNERS,
         &status
             .partner_count
             .map(|count| count.to_string())
             .unwrap_or_else(|| unknown.clone()),
     );
     row(
-        "add partners at",
+        text::LINUX_ROW_ADD_PARTNERS_AT,
         &style::link(&web_app_link(&status, "/partners")),
     );
 
-    section("Queues");
-    row("waiting in batch", &status.pending_batch_count.to_string());
-    row("last batch upload", &timestamp(status.last_batch_at_ms));
-
-    section("Capture");
-    row("daemon running", &yes_no(status.is_running));
-    row("last loop", &timestamp(status.last_loop_at_ms));
+    section(text::LINUX_SECTION_QUEUES);
     row(
-        "last attempt",
+        text::LINUX_ROW_WAITING_IN_BATCH,
+        &status.pending_batch_count.to_string(),
+    );
+    row(
+        text::LINUX_ROW_LAST_BATCH_UPLOAD,
+        &timestamp(status.last_batch_at_ms),
+    );
+
+    section(text::LINUX_SECTION_CAPTURE);
+    row(text::LINUX_ROW_DAEMON_RUNNING, &yes_no(status.is_running));
+    row(
+        text::LINUX_ROW_LAST_LOOP,
+        &timestamp(status.last_loop_at_ms),
+    );
+    row(
+        text::LINUX_ROW_LAST_ATTEMPT,
         &timestamp(status.last_screenshot_attempt_at_ms),
     );
-    row("last screenshot", &timestamp(status.last_screenshot_at_ms));
     row(
-        "last skip reason",
+        text::LINUX_ROW_LAST_SCREENSHOT,
+        &timestamp(status.last_screenshot_at_ms),
+    );
+    row(
+        text::LINUX_ROW_LAST_SKIP_REASON,
         &status
             .last_skip_message
             .as_deref()
             .map(style::warn)
             .unwrap_or_else(|| none.clone()),
     );
-    row("capture backend", backend().unwrap_or(&unknown));
+    row(
+        text::LINUX_ROW_CAPTURE_BACKEND,
+        backend().unwrap_or(&unknown),
+    );
 
-    section("Recent errors");
+    section(text::LINUX_SECTION_RECENT_ERRORS);
     if status.recent_errors.is_empty() {
-        println!("  {}", style::dim("(none)"));
+        println!("  {}", style::dim(text::LINUX_NO_ERRORS));
     } else {
         for error in status.recent_errors.iter().take(5) {
             println!(
@@ -826,36 +828,45 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     if detail == StatusDetail::Full {
         println!();
         println!(
-            "Run {} for settings, paths and logs.",
-            style::link("`virtue status --advanced`")
+            "{}",
+            text::linux_run_for_settings(style::link("`virtue status --advanced`"))
         );
         println!();
         print_monitoring_summary();
         return Ok(());
     }
 
-    section("Advanced");
-    row("device id", status.device_id.as_deref().unwrap_or(&none));
-    row("api url", &status.api_base_url);
+    section(text::LINUX_SECTION_ADVANCED);
     row(
-        "capture interval",
+        text::LINUX_ROW_DEVICE_ID,
+        status.device_id.as_deref().unwrap_or(&none),
+    );
+    row(text::LINUX_ROW_API_URL, &status.api_base_url);
+    row(
+        text::LINUX_ROW_CAPTURE_INTERVAL,
         &format!("{}s", status.capture_interval_seconds),
     );
-    row("batch window", &format!("{}s", status.batch_window_seconds));
     row(
-        "systemd service",
+        text::LINUX_ROW_BATCH_WINDOW,
+        &format!("{}s", status.batch_window_seconds),
+    );
+    row(
+        text::LINUX_ROW_SYSTEMD_SERVICE,
         &format!(
             "{} ({})",
             service_name(),
             if service_active() {
-                style::good("active")
+                style::good(text::LINUX_SERVICE_ACTIVE)
             } else {
-                style::bad("inactive")
+                style::bad(text::LINUX_SERVICE_INACTIVE)
             }
         ),
     );
-    row("state dir", &paths.state_dir.display().to_string());
-    row("logs", &style::link(&log_command()));
+    row(
+        text::LINUX_ROW_STATE_DIR,
+        &paths.state_dir.display().to_string(),
+    );
+    row(text::LINUX_ROW_LOGS, &style::link(&log_command()));
 
     println!();
     print_monitoring_summary();
@@ -876,8 +887,17 @@ struct Headline {
     tone: Tone,
     /// The commands that fix this state, in order; empty if there is nothing to fix.
     fix_commands: &'static [&'static str],
-    /// What running them does, ending the "Run …" line.
-    fix_purpose: &'static str,
+    /// Running them resumes a pause, which is not a fault.
+    resumes: bool,
+}
+
+/// The line naming the commands that fix `headline`'s state (CLIENT-006).
+fn fix_line(headline: &Headline, commands: &[String]) -> String {
+    match commands {
+        [first, second] => text::linux_run_both_to_fix(first, second),
+        _ if headline.resumes => text::linux_run_to_resume(commands.join("")),
+        _ => text::linux_run_to_fix(commands.join("")),
+    }
 }
 
 /// The one-line monitoring state `virtue status` opens with (CLIENT-006).
@@ -889,7 +909,7 @@ fn status_headline(status: &ServiceStatus) -> Headline {
         text,
         tone,
         fix_commands: &[],
-        fix_purpose: "fix this",
+        resumes: false,
     };
     match row {
         StatusHeadline::SignedOut => Headline {
@@ -899,21 +919,21 @@ fn status_headline(status: &ServiceStatus) -> Headline {
             } else {
                 &["virtue daemon start", "virtue login"]
             },
-            ..headline("Signed out", Tone::Bad)
+            ..headline(text::LINUX_HEADLINE_SIGNED_OUT, Tone::Bad)
         },
         StatusHeadline::Paused => Headline {
             fix_commands: &["virtue daemon start"],
             // A pause is the user's choice, not a fault (CLIENT-020).
-            fix_purpose: "resume monitoring",
-            ..headline("Monitoring paused", Tone::Bad)
+            resumes: true,
+            ..headline(text::LINUX_HEADLINE_PAUSED, Tone::Bad)
         },
         _ if !status.is_running => Headline {
             fix_commands: &["virtue daemon start"],
-            ..headline("Monitoring stopped", Tone::Bad)
+            ..headline(text::LINUX_HEADLINE_STOPPED, Tone::Bad)
         },
-        StatusHeadline::NeedsAttention => headline("Monitoring needs attention", Tone::Bad),
-        StatusHeadline::Active => headline("Monitoring active", Tone::Good),
-        StatusHeadline::Waiting => headline("Waiting for the first screenshot", Tone::Warn),
+        StatusHeadline::NeedsAttention => headline(text::LINUX_HEADLINE_NEEDS_ATTENTION, Tone::Bad),
+        StatusHeadline::Active => headline(text::LINUX_HEADLINE_ACTIVE, Tone::Good),
+        StatusHeadline::Waiting => headline(text::LINUX_HEADLINE_WAITING, Tone::Warn),
     }
 }
 
@@ -935,7 +955,7 @@ fn daemon_start(paths: ClientPaths) -> Result<()> {
     let svc = service_name();
     if !is_user_service_active()? {
         run_systemctl_user(["start", &svc])?;
-        println!("{}", style::good(&format!("Started {svc}.")));
+        println!("{}", style::good(&text::linux_started_service(&svc)));
     }
 
     let sock = paths.state_dir.join("daemon.sock");
@@ -953,9 +973,9 @@ fn daemon_start(paths: ClientPaths) -> Result<()> {
     };
     if status.monitoring_stopped {
         ask(Request::NoteUserStart, "resume monitoring")?;
-        println!("{}", style::good("Monitoring resumed."));
+        println!("{}", style::good(text::LINUX_MONITORING_RESUMED));
     } else if status.is_authenticated {
-        println!("Monitoring is already running.");
+        println!("{}", text::LINUX_ALREADY_RUNNING);
     }
     Ok(())
 }
@@ -979,7 +999,7 @@ fn connect_within(sock: &Path, wait: Duration) -> virtue_core::CoreResult<Client
 fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     let svc = service_name();
     if !is_user_service_active()? {
-        println!("{svc} is already stopped.");
+        println!("{}", text::linux_already_stopped(&svc));
         return Ok(());
     }
 
@@ -989,10 +1009,10 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
         return Ok(());
     }
 
-    print_warning("stopping the daemon will alert people monitoring you.");
+    print_warning(text::LINUX_STOP_WARNING);
 
-    if !yes && !prompt_yes_no("Continue stopping the daemon?", false)? {
-        println!("Daemon stop cancelled.");
+    if !yes && !prompt_yes_no(text::LINUX_CONTINUE_STOP, false)? {
+        println!("{}", text::LINUX_STOP_CANCELLED);
         return Ok(());
     }
 
@@ -1004,10 +1024,7 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
     };
     reply_or_error(request(&paths, stop), STOP_REQUEST)?;
 
-    println!(
-        "{}",
-        style::good("Monitoring paused. Run `virtue daemon start` to resume.")
-    );
+    println!("{}", style::good(text::LINUX_PAUSED_RESUME));
     Ok(())
 }
 
@@ -1015,9 +1032,9 @@ fn daemon_stop(paths: ClientPaths, yes: bool) -> Result<()> {
 /// there is no monitoring, and a pause is already a stop (CLIENT-011).
 fn stop_refusal(status: &ServiceStatus) -> Option<&'static str> {
     if !status.is_authenticated {
-        Some("Not signed in, so there is no monitoring to pause.")
+        Some(text::LINUX_NOTHING_TO_PAUSE)
     } else if status.monitoring_stopped {
-        Some("Monitoring is already paused.")
+        Some(text::LINUX_ALREADY_PAUSED)
     } else {
         None
     }
@@ -1262,7 +1279,7 @@ const TEST_SCREENSHOT_DELAY_SECS: u32 = 10;
 
 /// `reply`, or its error after CLIENT-008's "Test screenshot failed" prefix.
 fn screenshot_reply(reply: Reply) -> Result<Reply> {
-    reply_or_error(reply, "test screenshot").context("Test screenshot failed")
+    reply_or_error(reply, "test screenshot").context(text::LINUX_TEST_SCREENSHOT_FAILED)
 }
 
 fn force_screenshot(paths: ClientPaths) -> Result<()> {
@@ -1277,7 +1294,7 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
     }
     count_down_to_screenshot();
 
-    println!("Screenshot uploading...");
+    println!("{}", text::LINUX_UPLOADING);
     // The reply comes once the screenshot's batch has landed or the wait ran
     // out (CORE-030), so it says what actually happened.
     let reply = screenshot_reply(request(&paths, Request::ForceCapture))?;
@@ -1296,8 +1313,7 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
 fn count_down_to_screenshot() {
     let terminal = io::stdout().is_terminal();
     for left in (1..=TEST_SCREENSHOT_DELAY_SECS).rev() {
-        let unit = if left == 1 { "second" } else { "seconds" };
-        let line = format!("Taking screenshot in {left} {unit}...");
+        let line = text::linux_countdown(left);
         if terminal {
             // Trailing spaces cover the longer line this one replaces.
             print!("\r{line}  ");
@@ -1391,7 +1407,7 @@ fn prompt_yes_no(prompt: &str, default_yes: bool) -> Result<bool> {
             return Ok(false);
         }
 
-        println!("Please answer y or n.");
+        println!("{}", text::LINUX_ANSWER_Y_OR_N);
     }
 }
 
@@ -1419,8 +1435,8 @@ fn format_risk(risk: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cli, Commands, DaemonCommands, Tone, journal_args, parse_os_release, screenshot_reply,
-        status_headline, stop_refusal, web_app_link,
+        Cli, Commands, DaemonCommands, Tone, fix_line, journal_args, parse_os_release,
+        screenshot_reply, status_headline, stop_refusal, web_app_link,
     };
     use clap::Parser;
     use virtue_core::{ErrorCode, Reply, ServiceStatus, StatusHeadline};
@@ -1484,13 +1500,34 @@ mod tests {
             assert_eq!(headline.text, text);
             assert_eq!(headline.tone, tone);
             assert_eq!(headline.fix_commands, fix_commands);
-            let purpose = if row == Paused {
-                "resume monitoring"
-            } else {
-                "fix this"
-            };
-            assert_eq!(headline.fix_purpose, purpose);
+            assert_eq!(headline.resumes, row == Paused);
         }
+    }
+
+    // CLIENT-006: the line under the headline names the commands that fix it.
+    #[test]
+    fn the_fix_line_names_the_commands() {
+        let line = |headline: StatusHeadline, commands: &[&str]| {
+            let status = ServiceStatus {
+                is_running: true,
+                headline,
+                ..Default::default()
+            };
+            let commands: Vec<String> = commands.iter().map(|c| c.to_string()).collect();
+            fix_line(&status_headline(&status), &commands)
+        };
+        assert_eq!(
+            line(StatusHeadline::SignedOut, &["a"]),
+            "Run a to fix this."
+        );
+        assert_eq!(
+            line(StatusHeadline::Paused, &["a"]),
+            "Run a to resume monitoring."
+        );
+        assert_eq!(
+            line(StatusHeadline::SignedOut, &["a", "b"]),
+            "Run a, then b to fix this."
+        );
     }
 
     // CLIENT-006: with the daemon not running, "Monitoring stopped" comes

@@ -8,6 +8,7 @@
 //! the same signals (`last_screenshot_at_ms`, `last_batch_at_ms` and the
 //! pending queues — CORE-010).
 
+use crate::text;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -59,25 +60,20 @@ impl ForcedCaptureOutcome {
     /// "Test Screenshot" confirmation is identical on every platform.
     pub fn message(&self) -> &'static str {
         match self {
-            Self::Uploaded => "Screenshot uploaded. Check the web logs page to view it.",
+            Self::Uploaded => text::CORE_SHOT_UPLOADED,
             Self::NotCaptured(Some(StatusSkipReason::StaticScreen)) => {
-                "No screenshot was taken: the screen hasn't changed since the last one."
+                text::CORE_SHOT_STATIC_SCREEN
             }
             Self::NotCaptured(Some(StatusSkipReason::LockedOrScreensaver)) => {
-                "No screenshot was taken: the screen is locked or the screensaver is on."
+                text::CORE_SHOT_LOCKED
             }
             Self::NotCaptured(Some(StatusSkipReason::CaptureFailed)) => {
-                "The screen could not be captured. See the status page for details."
+                text::CORE_SHOT_CAPTURE_FAILED
             }
-            Self::NotCaptured(Some(StatusSkipReason::ProtectedScreen)) => {
-                "No screenshot was taken: an app on the screen blocks screenshots."
-            }
-            Self::NotCaptured(None) => "No screenshot was taken.",
-            Self::Paused => "No screenshot was taken: monitoring is paused.",
-            Self::Pending => {
-                "Screenshot captured, but it hasn't finished uploading yet. \
-                 The client will keep trying in the background."
-            }
+            Self::NotCaptured(Some(StatusSkipReason::ProtectedScreen)) => text::CORE_SHOT_PROTECTED,
+            Self::NotCaptured(None) => text::CORE_SHOT_NOT_TAKEN,
+            Self::Paused => text::CORE_SHOT_PAUSED,
+            Self::Pending => text::CORE_SHOT_PENDING,
         }
     }
 }
@@ -261,5 +257,49 @@ mod tests {
         );
         assert_eq!(outcome, ForcedCaptureOutcome::Pending);
         assert_eq!(slept, Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::{ForcedCaptureOutcome as Outcome, StatusSkipReason as Skip};
+
+    // CLIENT-008: the exact words for each test screenshot outcome.
+    #[test]
+    fn each_outcome_has_its_sentence() {
+        let cases = [
+            (
+                Outcome::Uploaded,
+                "Screenshot uploaded. Check the web logs page to view it.",
+            ),
+            (
+                Outcome::NotCaptured(Some(Skip::StaticScreen)),
+                "No screenshot was taken: the screen hasn't changed since the last one.",
+            ),
+            (
+                Outcome::NotCaptured(Some(Skip::LockedOrScreensaver)),
+                "No screenshot was taken: the screen is locked or the screensaver is on.",
+            ),
+            (
+                Outcome::NotCaptured(Some(Skip::CaptureFailed)),
+                "The screen could not be captured. See the status page for details.",
+            ),
+            (
+                Outcome::NotCaptured(Some(Skip::ProtectedScreen)),
+                "No screenshot was taken: an app on the screen blocks screenshots.",
+            ),
+            (Outcome::NotCaptured(None), "No screenshot was taken."),
+            (
+                Outcome::Paused,
+                "No screenshot was taken: monitoring is paused.",
+            ),
+            (
+                Outcome::Pending,
+                "Screenshot captured, but it hasn't finished uploading yet. The client will keep trying in the background.",
+            ),
+        ];
+        for (outcome, sentence) in cases {
+            assert_eq!(outcome.message(), sentence);
+        }
     }
 }

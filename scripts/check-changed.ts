@@ -88,7 +88,8 @@ const AREAS: Area[] = [
     // Linux CI runs for any Rust change in client/, and it is the baseline for core changes.
     name: 'client-linux',
     matches: (f) =>
-      under('client/linux/', 'client/core/', 'batch-format/')(f) ||
+      under('client/linux/', 'client/core/', 'batch-format/', 'text/')(f) ||
+      f === 'scripts/text.ts' ||
       (f.startsWith('client/') && (f.endsWith('.rs') || f.endsWith('Cargo.toml'))) ||
       [
         'client/Cargo.lock',

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::text;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -60,10 +61,10 @@ impl StatusSkipReason {
     /// The words every client shows for this reason (CORE-018, CLIENT-007).
     pub fn message(&self) -> &'static str {
         match self {
-            Self::StaticScreen => "Screen unchanged since the last upload",
-            Self::LockedOrScreensaver => "Screen locked or screensaver active",
-            Self::CaptureFailed => "Capture failed",
-            Self::ProtectedScreen => "An app blocked screenshots",
+            Self::StaticScreen => text::CORE_SKIP_STATIC_SCREEN,
+            Self::LockedOrScreensaver => text::CORE_SKIP_LOCKED,
+            Self::CaptureFailed => text::CORE_SKIP_CAPTURE_FAILED,
+            Self::ProtectedScreen => text::CORE_SKIP_PROTECTED,
         }
     }
 }
@@ -715,5 +716,25 @@ mod tests {
         };
         assert_eq!((skin_detection, nsfw_detection), (Some(0.5), Some(0.25)));
         assert_eq!((model_runs, images), (None, None));
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::StatusSkipReason::*;
+
+    // CORE-018, CLIENT-007: the exact words for each skip reason.
+    #[test]
+    fn each_skip_reason_has_its_words() {
+        assert_eq!(
+            StaticScreen.message(),
+            "Screen unchanged since the last upload"
+        );
+        assert_eq!(
+            LockedOrScreensaver.message(),
+            "Screen locked or screensaver active"
+        );
+        assert_eq!(CaptureFailed.message(), "Capture failed");
+        assert_eq!(ProtectedScreen.message(), "An app blocked screenshots");
     }
 }

@@ -19,4 +19,5 @@ mutants.out.old/
 /api/src/generated/
 /client/android/app/src/main/res/values*/strings_generated.xml
 client/shared-swift/Sources/VirtueKit/Generated/
+client/core/src/generated/
 client/windows/Virtue.WindowsApp.Core/Generated/

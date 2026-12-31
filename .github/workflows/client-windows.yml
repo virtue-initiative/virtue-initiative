@@ -64,6 +64,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
+      # The Rust core compiles text generated from text/ (docs/text.md).
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -118,11 +124,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       # Not cached: unpacking the cache takes longer than downloading the packages.
       - name: Install dependencies

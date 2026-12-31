@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use virtue_core::text;
 
 use anyhow::{Context, Result, anyhow};
 use virtue_core::api::HttpApiClient;
@@ -122,7 +123,7 @@ pub fn reply_or_error(reply: Reply, what: &'static str) -> Result<Reply> {
         if what == STOP_REQUEST {
             return Err(anyhow!("{first}."));
         }
-        return Err(anyhow!("{first}. Run `virtue daemon start` to start it."));
+        return Err(anyhow!(text::linux_not_running_start(first)));
     }
     Err(anyhow!(error.message))
 }

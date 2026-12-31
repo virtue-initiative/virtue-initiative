@@ -26,6 +26,8 @@ DOCKER_TARGET_DIR="$CLIENT_ROOT/target-docker"
 # here and hand build-deb.sh the file, which it finds under /workspace.
 bun "$CLIENT_ROOT/../scripts/notices.ts" linux
 export VIRTUE_NOTICES_FILE="target-notices/linux/THIRD_PARTY_NOTICES.txt"
+# The same goes for the text the Rust core compiles (docs/text.md).
+bun "$CLIENT_ROOT/../scripts/text.ts"
 
 docker build -t "$IMAGE_TAG" -f linux/docker/Dockerfile linux/docker
 

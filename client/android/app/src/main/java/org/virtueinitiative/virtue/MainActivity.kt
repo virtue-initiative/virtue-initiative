@@ -1143,35 +1143,35 @@ class MainActivity : AppCompatActivity() {
         // The capture loop is Android's daemon (CLIENT-007).
         val loopRunning = VirtueAccessibilityService.isLoopRunning()
         val monitorState = when {
-            loopRunning && paused(json) -> "Paused"
-            loopRunning -> "Running"
-            else -> "Stopped"
+            loopRunning && paused(json) -> getString(R.string.advanced_paused)
+            loopRunning -> getString(R.string.advanced_running)
+            else -> getString(R.string.advanced_stopped)
         }
         val a11yStatus = when {
-            loopRunning && paused(json) -> "Paused"
-            loopRunning -> "Active"
-            VirtueAccessibilityService.isConnected() -> "Connected (not running)"
-            else -> "Not enabled"
+            loopRunning && paused(json) -> getString(R.string.advanced_paused)
+            loopRunning -> getString(R.string.advanced_active)
+            VirtueAccessibilityService.isConnected() -> getString(R.string.advanced_connected_not_running)
+            else -> getString(R.string.advanced_not_enabled)
         }
         val logFile = java.io.File(filesDir, "core-data/logs").listFiles()?.maxByOrNull { it.lastModified() }
 
         val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
-            DetailRow(null, "Device ID", optText("device_id", StatusTimestamp.NONE)),
-            DetailRow(null, "API URL", optText("api_base_url", "<unknown>")),
-            DetailRow(null, "Capture interval", optSeconds("capture_interval_seconds")),
-            DetailRow(null, "Batch window", optSeconds("batch_window_seconds")),
-            DetailRow(null, "Build", BuildConfig.VIRTUE_BUILD_LABEL),
-            DetailRow(null, "Accessibility service", a11yStatus),
-            DetailRow(null, "Monitor state", monitorState),
-            DetailRow(null, "Waiting in batch", pendingBatch.toString()),
-            DetailRow(null, "Pending requests", json.optInt("pending_request_count", 0).toString()),
-            DetailRow(null, "Last batch upload", optTime("last_batch_at_ms")),
-            DetailRow(null, "Last loop", optTime("last_loop_at_ms")),
-            DetailRow(null, "Last attempt", optTime("last_screenshot_attempt_at_ms")),
-            DetailRow(null, "Last screenshot", optTime("last_screenshot_at_ms")),
-            DetailRow(null, "Last skip reason", skipReason),
-            DetailRow(null, "Log file", logFile?.absolutePath ?: StatusTimestamp.NONE),
+            DetailRow(null, getString(R.string.advanced_device_id), optText("device_id", StatusTimestamp.NONE)),
+            DetailRow(null, getString(R.string.advanced_api_url), optText("api_base_url", "<unknown>")),
+            DetailRow(null, getString(R.string.advanced_capture_interval), optSeconds("capture_interval_seconds")),
+            DetailRow(null, getString(R.string.advanced_batch_window), optSeconds("batch_window_seconds")),
+            DetailRow(null, getString(R.string.advanced_build), BuildConfig.VIRTUE_BUILD_LABEL),
+            DetailRow(null, getString(R.string.advanced_accessibility_service), a11yStatus),
+            DetailRow(null, getString(R.string.advanced_monitor_state), monitorState),
+            DetailRow(null, getString(R.string.advanced_waiting_in_batch), pendingBatch.toString()),
+            DetailRow(null, getString(R.string.advanced_pending_requests), json.optInt("pending_request_count", 0).toString()),
+            DetailRow(null, getString(R.string.advanced_last_batch_upload), optTime("last_batch_at_ms")),
+            DetailRow(null, getString(R.string.advanced_last_loop), optTime("last_loop_at_ms")),
+            DetailRow(null, getString(R.string.advanced_last_attempt), optTime("last_screenshot_attempt_at_ms")),
+            DetailRow(null, getString(R.string.advanced_last_screenshot), optTime("last_screenshot_at_ms")),
+            DetailRow(null, getString(R.string.advanced_last_skip_reason), skipReason),
+            DetailRow(null, getString(R.string.advanced_log_file), logFile?.absolutePath ?: StatusTimestamp.NONE),
         ) + errorRows.ifEmpty {
             listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), StatusTimestamp.NONE))
         }.map { it.second }))
@@ -1302,13 +1302,13 @@ class MainActivity : AppCompatActivity() {
             // reports what actually happened rather than assuming an upload.
             val reply = withDeadline(FORCE_CAPTURE_DEADLINE_MS) {
                 NativeBridge.forceCapture()
-            } ?: CoreReply.error("timed out")
+            } ?: CoreReply.error(app.getString(R.string.msg_timed_out))
             Session.capturing = false
             Session.activity?.testButton?.isEnabled = VirtueAccessibilityService.isConnected()
 
             val message = reply.body?.takeIf { reply.kind == "Captured" }?.optString("message").orEmpty()
             if (message.isBlank()) {
-                val error = reply.errorMessage ?: "unexpected reply ${reply.kind}"
+                val error = reply.errorMessage ?: app.getString(R.string.msg_unexpected_reply, reply.kind)
                 showDetailsMessage(app.getString(R.string.msg_force_capture_failed, error), clear = true)
             } else {
                 showDetailsMessage(message, clear = true)

@@ -1,5 +1,6 @@
 use std::io;
 
+use crate::text;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -121,36 +122,18 @@ impl ErrorCode {
     /// known.
     pub fn message(self) -> &'static str {
         match self {
-            Self::CannotReachServer => {
-                "Can't reach Virtue. Check your internet connection and try again."
-            }
-            Self::BadServerReply => {
-                "The server sent a reply Virtue could not read. Try again later."
-            }
-            Self::ServerError => SERVER_FAILED,
-            Self::NotSignedIn => "This device is not signed in. Sign in and try again.",
-            Self::NotRunning => {
-                "Virtue's background service isn't running. Restart Virtue and try again."
-            }
-            Self::TimedOut => {
-                "Virtue's background service didn't answer. Restart Virtue and try again."
-            }
-            Self::UnknownRequest => {
-                "Virtue could not understand this request. Restart Virtue to finish updating."
-            }
-            Self::UnknownReply => {
-                "Virtue's background service is a different version. Restart Virtue to finish \
-                 updating."
-            }
-            Self::InvalidRequest => {
-                "That request isn't valid. Check what you entered and try again."
-            }
-            Self::InvalidServerAddress => "The server address must start with https://.",
-            Self::ServerNotFound => "No Virtue server found at that address.",
-            Self::Failed => {
-                "Something went wrong in Virtue. Try again, and report an issue if it keeps \
-                 happening."
-            }
+            Self::CannotReachServer => text::CORE_CANNOT_REACH_SERVER,
+            Self::BadServerReply => text::CORE_BAD_SERVER_REPLY,
+            Self::ServerError => text::CORE_SERVER_FAILED,
+            Self::NotSignedIn => text::CORE_NOT_SIGNED_IN,
+            Self::NotRunning => text::CORE_NOT_RUNNING,
+            Self::TimedOut => text::CORE_TIMED_OUT,
+            Self::UnknownRequest => text::CORE_UNKNOWN_REQUEST,
+            Self::UnknownReply => text::CORE_UNKNOWN_REPLY,
+            Self::InvalidRequest => text::CORE_INVALID_REQUEST,
+            Self::InvalidServerAddress => text::CORE_INVALID_SERVER_ADDRESS,
+            Self::ServerNotFound => text::CORE_SERVER_NOT_FOUND,
+            Self::Failed => text::CORE_FAILED,
         }
     }
 }
@@ -169,16 +152,12 @@ fn http_status_display(
     }
 }
 
-/// CORE-026: the generic sentences for a failure reply without a code.
-const SERVER_FAILED: &str = "The server had a problem. Try again later.";
-const SERVER_REFUSED: &str = "The server could not complete this request. Try again later.";
-
 /// CORE-026: the generic sentence for a failure reply with `status`.
 pub fn server_message(status: u16) -> &'static str {
     if status >= 500 {
-        SERVER_FAILED
+        text::CORE_SERVER_FAILED
     } else {
-        SERVER_REFUSED
+        text::CORE_SERVER_REFUSED
     }
 }
 
@@ -410,5 +389,62 @@ mod tests {
         assert_eq!(err.code(), "invalid_credentials");
         assert_eq!(err.message(), "Wrong email or password.");
         assert_eq!(err.details(), None);
+    }
+}
+
+#[cfg(test)]
+mod wording_tests {
+    use super::ErrorCode::*;
+
+    // CORE-032: the exact sentence for each code.
+    #[test]
+    fn each_code_has_its_sentence() {
+        let cases = [
+            (
+                CannotReachServer,
+                "Can't reach Virtue. Check your internet connection and try again.",
+            ),
+            (
+                BadServerReply,
+                "The server sent a reply Virtue could not read. Try again later.",
+            ),
+            (ServerError, "The server had a problem. Try again later."),
+            (
+                NotSignedIn,
+                "This device is not signed in. Sign in and try again.",
+            ),
+            (
+                NotRunning,
+                "Virtue's background service isn't running. Restart Virtue and try again.",
+            ),
+            (
+                TimedOut,
+                "Virtue's background service didn't answer. Restart Virtue and try again.",
+            ),
+            (
+                UnknownRequest,
+                "Virtue could not understand this request. Restart Virtue to finish updating.",
+            ),
+            (
+                UnknownReply,
+                "Virtue's background service is a different version. Restart Virtue to finish updating.",
+            ),
+            (
+                InvalidRequest,
+                "That request isn't valid. Check what you entered and try again.",
+            ),
+            (
+                InvalidServerAddress,
+                "The server address must start with https://.",
+            ),
+            (ServerNotFound, "No Virtue server found at that address."),
+            (
+                Failed,
+                "Something went wrong in Virtue. Try again, and report an issue if it keeps happening.",
+            ),
+        ];
+        for (code, sentence) in cases {
+            assert_eq!(code.message(), sentence);
+        }
     }
 }

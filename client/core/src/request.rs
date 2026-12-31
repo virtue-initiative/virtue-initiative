@@ -12,6 +12,7 @@
 //! requests: they concern the process the core runs in, so each platform
 //! keeps them as native calls.
 
+use crate::text;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -413,7 +414,7 @@ pub fn not_running() -> Reply {
 }
 
 /// CORE-030: the message for a report with nothing in it.
-const BLANK_REPORT: &str = "Describe the issue before sending the report.";
+const BLANK_REPORT: &str = text::CORE_BLANK_REPORT;
 
 fn report_issue<A: ApiTransport + ?Sized>(
     api: &A,

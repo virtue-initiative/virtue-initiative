@@ -43,12 +43,12 @@ object CoreRequest {
 class CoreReply(val kind: String, val body: JSONObject?) {
     /** The message of an `Error` reply, or null for any other. */
     val errorMessage: String?
-        get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { FAILED_MESSAGE } else null
+        get() = if (kind == "Error") body?.optString("message").orEmpty().ifBlank { failedMessage } else null
 
     companion object {
-        /** CORE-032's `failed` sentence, for an error reply with no message (CLIENT-015). */
-        const val FAILED_MESSAGE =
-            "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+        /** CORE-032's `failed` sentence, for an error reply with no message (CLIENT-015). The app
+         * sets it from its resources before it talks to the core. */
+        var failedMessage: String = ""
 
         fun parse(json: String): CoreReply =
             when (val value = JSONTokener(json).nextValue()) {
@@ -66,7 +66,7 @@ class CoreReply(val kind: String, val body: JSONObject?) {
                 "Error",
                 JSONObject()
                     .put("code", "failed")
-                    .put("message", FAILED_MESSAGE)
+                    .put("message", failedMessage)
                     .put("details", cause.toString()),
             )
 

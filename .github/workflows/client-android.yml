@@ -66,6 +66,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The Rust core compiles text generated from text/ (docs/text.md).
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -135,11 +141,6 @@ jobs:
 
       - name: Cache the license scan
         uses: ./.github/actions/notices-cache
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Test Android version codes
         shell: bash
@@ -307,6 +308,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The Rust core compiles text generated from text/ (docs/text.md).
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -350,11 +357,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Cache Bun dependencies
         uses: actions/cache@v4

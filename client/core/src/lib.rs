@@ -16,6 +16,13 @@ pub mod platform;
 pub mod request;
 pub mod rng;
 pub mod state;
+/// The text users see, written from `text/strings/en.json` (docs/text.md).
+pub mod text {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/generated/text.rs"
+    ));
+}
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

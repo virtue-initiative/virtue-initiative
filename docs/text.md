@@ -12,6 +12,7 @@ its wording.
 | `client/android/app/src/main/res/values/strings_generated.xml` | Generated. Never edit it                              |
 | `client/shared-swift/Sources/VirtueKit/Generated/VText.swift`  | Generated, for iOS and Mac. Never edit it             |
 | `client/windows/Virtue.WindowsApp.Core/Generated/VText.cs`     | Generated, for Windows. Never edit it                 |
+| `client/core/src/generated/text.rs`                            | Generated, for the Rust clients. Never edit it        |
 
 The generated files are not committed. The web app's Vite config, the API's
 `cloudflare.config.ts` (dev, tests and deploy), `bun run typecheck` in both, and Android's Gradle
@@ -23,6 +24,11 @@ pre-action run. The Swift package needs the file to exist before Xcode reads it,
 `just text` once before opening a new clone in Xcode (`scripts/setup.sh` does). The Windows
 project writes it from an MSBuild target. `remote-apple-build.sh` and `remote-windows-build.sh`
 write both on Linux and send them over.
+
+The Rust clients compile `client/core/src/generated/text.rs`, which `client/core/build.rs` writes
+by running the script, so any Rust build needs `bun`. The `.deb` build container and the Windows
+build VM see only `client/`, so `build-deb-docker.sh` and `remote-windows-build.sh` write the file
+beforehand.
 
 ## Who wrote it
 
@@ -46,6 +52,9 @@ The generator removes that one `~`, so users never see it.
 - Android: `android.<resource name>`, keeping the name from `strings.xml` exactly.
 - iOS and Mac: `apple.ios.<name>`, `apple.mac.<name>`, and `apple.kit.<name>` for VirtueKit.
 - Windows: `windows.<name>`.
+- Rust: `rust.core.<name>` and `rust.linux.<name>`. Code reads them from `virtue_core::text`:
+  `rust.core.blank_report` is the constant `text::CORE_BLANK_REPORT`, and a string with
+  placeholders is a function, `text::linux_already_stopped(service)`.
 
 Use lower case letters, digits and `_`. Do not reuse one key for two places just because
 the words match.
@@ -150,8 +159,10 @@ check and rely on `just text-check`.
 
 ## Not moved yet
 
-- The Rust core's and daemons' messages that apps show. They need a generated module like the
-  TypeScript one.
-- Placeholders such as `<none>` and `<unknown>`, the relative times in `StatusTimestamp` ("5m
+- Android's `<none>` and `<unknown>`, the relative times in `StatusTimestamp` ("5m
   ago"), `Info.plist` usage strings, the Windows package manifest and the Safari extension's
   diagnostic errors.
+- The clock correction alert in `client/core/src/clock.rs`, which builds a length of time out of
+  two counts.
+- `virtue status`'s relative times, which are written the same way as Android's.
+- The developer-only `virtue dev` output and option help.

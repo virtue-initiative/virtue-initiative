@@ -60,6 +60,12 @@ jobs:
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache
 
+      # The Rust core compiles text generated from text/ (docs/text.md).
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -123,11 +129,6 @@ jobs:
       - name: Rust tests (text detection)
         run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-text-detection
         working-directory: client
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       # The Swift code uses text generated from text/ (docs/text.md).
       - name: Write app text

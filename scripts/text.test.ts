@@ -39,6 +39,24 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     t.remove();
   });
 
+  test('Rust gets a constant, a function or a plural function', () => {
+    const t = tree({
+      en: {
+        'rust.a.plain': '~Say "hi"',
+        'rust.a.hi': 'Hi {who}',
+        'rust.a.n_one': 'One day',
+        'rust.a.n_other': '{count} days',
+      },
+    });
+    expect(t.run().errors).toBe('');
+    const rust = t.read('client/core/src/generated/text.rs');
+    expect(rust).toContain('pub const A_PLAIN: &str = "Say \\"hi\\"";');
+    expect(rust).toContain('pub fn a_hi(who: impl std::fmt::Display) -> String {');
+    expect(rust).toContain('format!("One day")');
+    expect(rust).toContain('format!("{count} days")');
+    t.remove();
+  });
+
   test('--check reports a problem and writes nothing', () => {
     const t = tree({ en: { 'web.a.hi': 'Hi' } });
     expect(t.run('--check').ok).toBe(true);
