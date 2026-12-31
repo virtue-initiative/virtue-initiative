@@ -707,7 +707,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 &self.platform,
                 self.classifier.as_deref(),
                 scoring,
-                self.ocr.as_deref(),
+                self.ocr
+                    .as_deref()
+                    .map(|o| o as &dyn screenshot::TextReader),
             )
         });
         record_capture_failure(&mut state.errors, captured.as_ref(), now_ms);
@@ -1398,7 +1400,9 @@ impl<P: PlatformHooks, A: ApiTransport + Send + Sync + 'static> Daemon<P, A> {
                 &self.platform,
                 self.classifier.as_deref(),
                 scoring,
-                self.ocr.as_deref(),
+                self.ocr
+                    .as_deref()
+                    .map(|o| o as &dyn screenshot::TextReader),
             )
         });
         record_capture_failure(&mut working.errors, captured.as_ref(), now_ms);

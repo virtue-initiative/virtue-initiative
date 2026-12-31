@@ -104,7 +104,7 @@ Screenshots SHOULD first be filtered based on a skin tone detector. If it rates 
 
 When the `per_image_nsfw` feature flag is on (see /api/SPEC.md API-061), the daemon SHOULD instead find the photo-like regions of the screenshot and run the classifier on each region that passes its own skin tone filter, then combine the region scores into one risk. A grayscale region MAY skip the skin tone filter, since the detector can't see skin without color. When no region is found, the whole screenshot SHOULD be scored the same way, as a single region. The skin tone detector used for this SHOULD recognize dark skin tones. Phone screenshots MAY be scored differently from desktop ones, since a desktop can show several windows. When the flag is off, the daemon MUST score screenshots as described above.
 
-Screenshots SHOULD then be redacted using an OCR engine and then compressed into small WebP.
+Text MUST then be blacked out using an OCR engine. When the text can't be read (no engine, or an engine error), the whole screenshot MUST instead be blurred, relative to its size, so that ordinary on-screen text can't be read but rough shapes and colors remain, and MUST be uploaded as usual. The screenshot is then compressed into small WebP.
 
 The skin tone score MUST be 0 for an image with no skin-toned pixels (e.g. all white or all black) and 1 for an image that is entirely skin-toned. The WebP MUST be scaled down by the same fixed factor on each axis (rounding up, never below one pixel), so that each monitor keeps the same detail however the monitors are laid out.
 
