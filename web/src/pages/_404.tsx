@@ -1,21 +1,20 @@
 import { Button } from '@virtueinitiative/shared-web';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import { t } from '../generated/text';
 import './404.css';
 
 export function NotFound() {
-  useDocumentTitle('Page not found');
+  useDocumentTitle(t('web.not_found.document_title'));
   return (
     <div class="not-found">
-      <h1 class="not-found-title">Page not found</h1>
-      <p class="not-found-message">
-        Sorry, we couldn't find the page you were looking for. It may have been moved or deleted.
-      </p>
+      <h1 class="not-found-title">{t('web.not_found.heading')}</h1>
+      <p class="not-found-message">{t('web.not_found.message')}</p>
       <div class="not-found-actions">
         <Button href="/" variant="primary">
-          Go to dashboard
+          {t('web.not_found.dashboard_button')}
         </Button>
         <Button href="/settings" variant="ghost">
-          Settings
+          {t('web.not_found.settings_button')}
         </Button>
       </div>
     </div>

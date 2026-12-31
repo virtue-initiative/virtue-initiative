@@ -89,3 +89,14 @@ describe('Email verification (WEB-033)', () => {
     },
   );
 });
+
+describe('Email verification — exact wording (WEB-033)', () => {
+  it('says exactly this when the link has no token (WEB-033)', async () => {
+    openLink('');
+
+    expect(await screen.findByRole('heading', { name: 'Verification failed' })).toBeInTheDocument();
+    expect(
+      screen.getByText('This verification link is invalid or has expired.', { exact: true }),
+    ).toBeInTheDocument();
+  });
+});

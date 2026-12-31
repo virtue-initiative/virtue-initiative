@@ -67,10 +67,10 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
   useEffect(() => {
     const label =
       mode === 'signup'
-        ? 'Sign Up for Virtue'
+        ? t('web.auth.doc_title_signup')
         : mode === 'forgot-password'
           ? t('web.reset.page_title')
-          : 'Log In to Virtue';
+          : t('web.auth.doc_title_login');
     document.title = `${label} - The Virtue Initiative`;
   }, [mode]);
   const resetToken = useMemo(() => {
@@ -140,7 +140,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
       })
       .catch((err: unknown) => {
         setSignupTokenValid(false);
-        setError(describeError(err, 'Signup token is invalid'));
+        setError(describeError(err, t('web.auth.signup_token_invalid')));
       })
       .finally(() => setLoading(false));
   }, [authMode, signupToken]);
@@ -153,7 +153,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
     try {
       if (requiresTermsAcceptance && !acceptedTerms) {
-        throw new Error('Please accept the Terms of Use and Privacy Policy to continue.');
+        throw new Error(t('web.auth.accept_terms_error'));
       }
 
       if (authMode === 'login') {
@@ -169,13 +169,13 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         setConfirm('');
       } else if (authMode === 'finish-signup') {
         if (!signupToken) {
-          throw new Error('Signup token is missing');
+          throw new Error(t('web.auth.signup_token_missing'));
         }
         if (!signupTokenValid) {
-          throw new Error('Signup token is invalid or expired');
+          throw new Error(t('web.auth.signup_token_invalid_or_expired'));
         }
         if (password !== confirm) {
-          throw new Error('Passwords do not match');
+          throw new Error(t('web.auth.finish_passwords_mismatch'));
         }
         const lengthError = passwordLengthError(password);
         if (lengthError) {
@@ -203,7 +203,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           throw new Error(t('web.reset.token_invalid_or_expired'));
         }
         if (password !== confirm) {
-          throw new Error('Passwords do not match');
+          throw new Error(t('web.auth.reset_passwords_mismatch'));
         }
         const lengthError = passwordLengthError(password);
         if (lengthError) {
@@ -277,9 +277,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           </>
         )}
         {authMode === 'finish-signup' && (
-          <p class="hint-text auth-flow-hint">
-            Welcome! Finish creating your account by choosing a password.
-          </p>
+          <p class="hint-text auth-flow-hint">{t('web.auth.finish_welcome')}</p>
         )}
 
         <form class="auth-form" method="post" onSubmit={handleSubmit}>
@@ -299,14 +297,14 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           </Field>
 
           {authMode === 'finish-signup' && (
-            <Field label="Name" id="name">
+            <Field label={t('web.auth.name_label')} id="name">
               <Input
                 id="name"
                 name="name"
                 type="text"
                 value={name}
                 onInput={(e) => setName((e.target as HTMLInputElement).value)}
-                placeholder="Your name (optional)"
+                placeholder={t('web.auth.name_placeholder')}
                 autoComplete="name"
               />
             </Field>
@@ -318,7 +316,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                 authMode === 'reset'
                   ? t('web.reset.password_label')
                   : authMode === 'finish-signup'
-                    ? 'Choose a password'
+                    ? t('web.auth.new_password_label')
                     : t('web.login.password_label')
               }
               id="password"
@@ -330,7 +328,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                   ? t('web.login.password_placeholder')
                   : authMode === 'reset'
                     ? t('web.reset.password_placeholder')
-                    : 'Choose a password'
+                    : t('web.auth.new_password_placeholder')
               }
               autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
               required
@@ -339,7 +337,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                 (authMode === 'finish-signup' && !signupTokenValid)
               }
               helpText={
-                isNewPassword ? `Use at least ${MIN_PASSWORD_LENGTH} characters.` : undefined
+                isNewPassword
+                  ? t('web.auth.password_help', { count: MIN_PASSWORD_LENGTH })
+                  : undefined
               }
               error={
                 isNewPassword && password.length > 0 && password.length < MIN_PASSWORD_LENGTH
@@ -353,12 +353,12 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
           {(authMode === 'reset' || authMode === 'finish-signup') && (
             <PasswordField
-              label="Confirm password"
+              label={t('web.auth.confirm_label')}
               id="password-confirm"
               name="password-confirm"
               value={confirm}
               onInput={(e) => setConfirm((e.target as HTMLInputElement).value)}
-              placeholder="Retype your password"
+              placeholder={t('web.auth.confirm_placeholder')}
               autoComplete="new-password"
               required
               disabled={
@@ -406,18 +406,13 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
                 disabled={!signupTokenValid}
               />
               <label class="hint-text auth-terms-label" for="newsletter-opt-in">
-                Email me the Virtue Initiative newsletter with project news and updates. This is
-                optional, and you can unsubscribe from any email.
+                {t('web.auth.newsletter_label')}
               </label>
             </div>
           )}
 
           {(authMode === 'signup' || authMode === 'finish-signup') && (
-            <p class="hint-text">
-              During sign-up, Virtue creates an end-to-end encryption key for your account. It
-              protects your uploaded logs, screenshots, and blocks so only you and partners you
-              approve can decrypt them.
-            </p>
+            <p class="hint-text">{t('web.auth.encryption_hint')}</p>
           )}
 
           {authMode === 'signup' && <Turnstile key={turnstileKey} onToken={setTurnstileToken} />}
@@ -440,9 +435,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               : authMode === 'login'
                 ? t('web.login.submit')
                 : authMode === 'signup'
-                  ? 'Send verification email'
+                  ? t('web.auth.submit_signup')
                   : authMode === 'finish-signup'
-                    ? 'Create account'
+                    ? t('web.auth.submit_finish_signup')
                     : authMode === 'forgot'
                       ? t('web.forgot.submit')
                       : t('web.reset.submit')}
@@ -463,7 +458,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         </div>
 
         <Dialog dialogRef={signupVerificationDialogRef}>
-          <DialogHeader>Check your email</DialogHeader>
+          <DialogHeader>{t('web.auth.signup_dialog_heading')}</DialogHeader>
           <p class="invite-desc">
             We sent a verification link to{' '}
             <strong>{signupVerificationEmail || 'your email'}</strong>. Open the link from your
@@ -475,7 +470,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               type="button"
               onClick={() => signupVerificationDialogRef.current?.close()}
             >
-              Got it
+              {t('web.auth.signup_dialog_close')}
             </Button>
           </DialogActions>
         </Dialog>

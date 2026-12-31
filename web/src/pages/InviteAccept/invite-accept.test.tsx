@@ -209,3 +209,13 @@ describe('Invite acceptance (WEB-053)', () => {
     },
   );
 });
+
+describe('Invite acceptance — exact wording (WEB-053)', () => {
+  it('says exactly this when the link has no invite token (WEB-053)', async () => {
+    openLink('');
+
+    expect(await screen.findByRole('heading', { name: 'Invite error' })).toBeInTheDocument();
+    expect(screen.getByText('Missing invite token.', { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to dashboard' })).toBeInTheDocument();
+  });
+});

@@ -386,3 +386,43 @@ describe('Auth — forgot password (WEB-032)', () => {
     });
   });
 });
+
+describe('Auth — exact wording of sign-up and finish sign-up (WEB-030, WEB-031)', () => {
+  it('says exactly this on the sign-up screen (WEB-030)', () => {
+    renderAuth('signup');
+
+    expect(
+      screen.getByText(
+        'During sign-up, Virtue creates an end-to-end encryption key for your account. It protects your uploaded logs, screenshots, and blocks so only you and partners you approve can decrypt them.',
+        { exact: true },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send verification email' })).toBeInTheDocument();
+  });
+
+  it('says exactly this on the finish sign-up screen (WEB-031)', async () => {
+    window.history.pushState({}, '', '/signup?signup_token=test-token');
+    renderAuth('signup');
+
+    expect(
+      await screen.findByText('Welcome! Finish creating your account by choosing a password.', {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Name', { exact: true })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Your name (optional)')).toBeInTheDocument();
+    expect(screen.getByText('Choose a password', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('Use at least 12 characters.', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('Confirm password', { exact: true })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Retype your password')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Email me the Virtue Initiative newsletter with project news and updates. This is optional, and you can unsubscribe from any email.',
+        { exact: true },
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Create account' })).toBeInTheDocument();
+
+    window.history.pushState({}, '', '/');
+  });
+});
