@@ -2,6 +2,8 @@ package org.virtueinitiative.virtue
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 
 /**
@@ -41,9 +43,21 @@ object NativeBridge {
     }
 
     /** Sends one request and returns the reply. Blocks, so call it off the main thread. */
-    fun request(request: String): CoreReply =
+    private fun request(request: String): CoreReply =
         runCatching { CoreReply.parse(nativeRequest(request)) }
             .getOrElse { unreadableReply(it) }
+
+    /**
+     * [request] for one the core's loop has to apply, so it starts the loop
+     * first if it is not running. With Accessibility off there is no service to
+     * run it, and this starts nothing. The start runs on the main thread, where
+     * the service keeps its loop; the request waits in the core until the loop
+     * takes it.
+     */
+    private fun requestFromLoop(request: String): CoreReply {
+        Handler(Looper.getMainLooper()).post { VirtueAccessibilityService.startLoop() }
+        return request(request)
+    }
 
     internal fun unreadableReply(cause: Throwable): CoreReply {
         android.util.Log.w("NativeBridge", "could not read the core's reply", cause)
@@ -56,25 +70,33 @@ object NativeBridge {
     fun isLoggedIn(): Boolean = status().optBoolean("is_authenticated", false)
 
     fun loginReply(email: String, password: String, deviceName: String, server: String?): CoreReply =
-        request(CoreRequest.login(email, password, deviceName, server))
+        requestFromLoop(CoreRequest.login(email, password, deviceName, server))
 
     /** Returns the error message, or null on success. */
     fun login(email: String, password: String, deviceName: String, server: String?): String? =
         loginReply(email, password, deviceName, server).errorMessage
 
-    fun logout(): String? = request(CoreRequest.LOGOUT).errorMessage
+    fun logout(): String? = requestFromLoop(CoreRequest.LOGOUT).errorMessage
 
     /** Records a user stop (CORE-011). Returns the error when it was not recorded. */
-    fun noteUserStop(source: String): String? = request(CoreRequest.noteUserStop(source)).errorMessage
+    fun noteUserStop(source: String): String? =
+        requestFromLoop(CoreRequest.noteUserStop(source)).errorMessage
+
+    /**
+     * [noteUserStop] for the Accessibility service while it is being destroyed.
+     * It never starts the loop: the note goes to the one still running.
+     */
+    fun noteUserStopFromDyingService(source: String): String? =
+        request(CoreRequest.noteUserStop(source)).errorMessage
 
     /** Resumes paused monitoring (CORE-022). Returns the error when it failed. */
-    fun noteUserStart(): String? = request(CoreRequest.NOTE_USER_START).errorMessage
+    fun noteUserStart(): String? = requestFromLoop(CoreRequest.NOTE_USER_START).errorMessage
 
     /** Whether the user paused monitoring (CORE-010 `monitoring_stopped`). */
     fun monitoringPaused(): Boolean = status().optBoolean("monitoring_stopped", false)
 
     /** Waits for the screenshot's batch; the reply is `Captured` with its message. */
-    fun forceCapture(): CoreReply = request(CoreRequest.FORCE_CAPTURE)
+    fun forceCapture(): CoreReply = requestFromLoop(CoreRequest.FORCE_CAPTURE)
 
     fun reportIssue(message: String, contactEmail: String, includeLogs: Boolean): String? =
         request(CoreRequest.reportIssue(message, contactEmail, includeLogs)).errorMessage

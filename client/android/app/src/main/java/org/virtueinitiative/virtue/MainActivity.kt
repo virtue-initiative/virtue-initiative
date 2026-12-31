@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
     private enum class Screen { HOME, SETUP_STEPS, STATUS_DETAILS, MONITORS, REPORT, LICENSES }
 
     private var screen = Screen.HOME
-    private var lastHomeKey: String? = null
+    private var lastHomeScreen: HomeScreen? = null
     private var advancedOpen = false
 
     // Sign-in form state. The form is rebuilt when Home refreshes, so what the
@@ -332,7 +332,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        if (screen != Screen.HOME) lastHomeKey = null
+        if (screen != Screen.HOME) lastHomeScreen = null
         detailsMessageView = null
         testButton = null
         // Licenses has its own list in place of the scrolling content.
@@ -407,9 +407,9 @@ class MainActivity : AppCompatActivity() {
             signedIn = signedIn(json),
             notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
         )
-        val key = homeScreenKey("${state.name}/${focus.name}", json, permissions)
-        if (lastHomeKey == key && content.childCount > 0) return
-        lastHomeKey = key
+        val home = HomeScreen.of(json, state, focus, permissions, ::formatClock)
+        if (lastHomeScreen == home && content.childCount > 0) return
+        lastHomeScreen = home
 
         content.removeAllViews()
         loginErrorView = null
@@ -427,8 +427,8 @@ class MainActivity : AppCompatActivity() {
                 AccessibilitySetupGuide.renderGuide(this, guide, ::handleGuideAction, ::onConsentChanged)
             }
             HomeFocus.ALLOW_NOTIFICATIONS -> renderAllowNotifications(content)
-            HomeFocus.SIGN_IN -> renderSignIn(content)
-            HomeFocus.STATUS -> renderStatusFocus(content, state, json)
+            HomeFocus.SIGN_IN -> renderSignIn(content, home.rememberedServer)
+            HomeFocus.STATUS -> renderStatusFocus(content, home)
         }
     }
 
@@ -441,10 +441,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(filledButton(getString(R.string.btn_allow_notifications)) { requestNotifications() }.topMargin(28))
     }
 
-    private fun renderStatusFocus(content: LinearLayout, state: HomeHeadline, json: JSONObject) {
+    private fun renderStatusFocus(content: LinearLayout, home: HomeScreen) {
+        val state = home.state
         val (icon, sentence) = when (state) {
             HomeHeadline.ACTIVE -> R.drawable.ic_ring_check to
-                getString(R.string.sentence_active, formatClock(lastScreenshotMs(json)))
+                getString(R.string.sentence_active, home.lastScreenshot)
             HomeHeadline.WAITING -> R.drawable.ic_ring_dots to getString(R.string.sentence_waiting)
             HomeHeadline.NEEDS_ATTENTION -> R.drawable.ic_ring_alert to getString(R.string.sentence_needs_attention)
             HomeHeadline.NOT_RUNNING -> R.drawable.ic_ring_dots to getString(R.string.sentence_not_running)
@@ -460,13 +461,12 @@ class MainActivity : AppCompatActivity() {
         val running = state == HomeHeadline.ACTIVE || state == HomeHeadline.WAITING ||
             state == HomeHeadline.NEEDS_ATTENTION
         if (running) {
-            val partners = if (json.isNull("partner_count")) 0 else json.optInt("partner_count", 0)
             content.addView(
                 filledButton(
-                    getString(if (partners > 0) R.string.btn_add_more_partners else R.string.btn_add_partners)
+                    getString(if (home.hasPartners) R.string.btn_add_more_partners else R.string.btn_add_partners)
                 ) {
                     // Partners are managed in the web app, not from this client.
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webAppUrl(json, "/partners"))))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(home.partnersUrl)))
                 }.topMargin(28)
             )
             if (state == HomeHeadline.NEEDS_ATTENTION) {
@@ -480,7 +480,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // CLIENT-033: below the main actions, while signed in.
-        Announcement.fromStatus(json)?.let { content.addView(announcementView(it).topMargin(20)) }
+        home.announcement?.let { content.addView(announcementView(it).topMargin(20)) }
     }
 
     // CLIENT-033: info reads as a small link (or muted text without one);
@@ -548,7 +548,7 @@ class MainActivity : AppCompatActivity() {
         return layout to edit
     }
 
-    private fun renderSignIn(content: LinearLayout) {
+    private fun renderSignIn(content: LinearLayout, remembered: String?) {
         val initError = NativeBridge.ensureInitialized(this)
         if (initError != null) {
             content.addView(statusRing(Tone.BAD, R.drawable.ic_ring_alert).topMargin(24))
@@ -604,7 +604,6 @@ class MainActivity : AppCompatActivity() {
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
         if (serverDraft == null) {
-            val remembered = rememberedServer(statusJson())
             serverDraft = remembered.orEmpty()
             signInAdvancedOpen = remembered != null
         }
@@ -659,12 +658,6 @@ class MainActivity : AppCompatActivity() {
         content.addView(signUp.topMargin(8))
     }
 
-    /** A page of the web app: the self-hosted server's own when the status names one (CLIENT-034). */
-    private fun webAppUrl(json: JSONObject, path: String): String {
-        val base = if (json.isNull("web_app_url")) "" else json.optString("web_app_url")
-        return base.ifBlank { DEFAULT_WEB_APP_URL } + path
-    }
-
     private fun showLoginError(message: String?) {
         Session.loginError = message
         loginErrorView?.text = message.orEmpty()
@@ -677,17 +670,12 @@ class MainActivity : AppCompatActivity() {
         // here too, not only the button.
         if (Session.signingIn) return
 
-        // A login request blocks waiting for a reply from the daemon loop thread,
-        // so the loop must already be running before we call it. The loop is
-        // only ever started by the accessibility service (on connect, or via
-        // startLoop() after a sign-out stopped it) — require that first rather
-        // than attempting a login that can only time out.
+        // Only the accessibility service runs the daemon loop, and a login waits
+        // for it. Require the service first rather than attempting a login that
+        // can only time out.
         if (!VirtueAccessibilityService.isConnected()) {
             refreshUi()
             return
-        }
-        if (!VirtueAccessibilityService.isLoopRunning()) {
-            VirtueAccessibilityService.startLoop()
         }
 
         val email = emailDraft.trim()
@@ -732,7 +720,7 @@ class MainActivity : AppCompatActivity() {
         if (succeeded) {
             // The next sign-in form starts from what was just used (CLIENT-034).
             serverDraft = null
-            lastHomeKey = null
+            lastHomeScreen = null
             configureToolbar()
             refreshUi()
         } else {
@@ -748,11 +736,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(getString(R.string.dialog_sign_out_message))
             .setPositiveButton(getString(R.string.btn_sign_out)) { _, _ ->
                 val app = applicationContext
-                // A logout request waits for the daemon loop.
                 val connected = VirtueAccessibilityService.isConnected()
-                if (connected && !VirtueAccessibilityService.isLoopRunning()) {
-                    VirtueAccessibilityService.startLoop()
-                }
                 Session.scope.launch {
                     withContext(Dispatchers.IO) {
                         NativeBridge.ensureInitialized(app)
@@ -771,7 +755,7 @@ class MainActivity : AppCompatActivity() {
                                 DisclosureNotice.remove(app)
                                 Session.passwordDraft = ""
                                 Session.activity?.apply {
-                                    lastHomeKey = null
+                                    lastHomeScreen = null
                                     emailDraft = ""
                                     configureToolbar()
                                     refreshUi()
@@ -806,12 +790,8 @@ class MainActivity : AppCompatActivity() {
             .setMessage(message)
             .setPositiveButton(confirm) { _, _ ->
                 // The loop keeps running either way; the core pauses and
-                // resumes (CORE-033). Both wait for the loop, so start it
-                // first if it is not running, as sign-in does. A failure
-                // leaves monitoring as it was and says why (CLIENT-011).
-                if (!VirtueAccessibilityService.isLoopRunning()) {
-                    VirtueAccessibilityService.startLoop()
-                }
+                // resumes (CORE-033). A failure leaves monitoring as it was and
+                // says why (CLIENT-011).
                 lifecycleScope.launch(Dispatchers.IO) {
                     val error = if (isRunning) {
                         NativeBridge.noteUserStop("android_pause_button")
@@ -1508,8 +1488,6 @@ class MainActivity : AppCompatActivity() {
         const val KEY_EMAIL = "email"
         const val KEY_DEVICE = "device"
         const val KEY_SERVER = "server"
-        /** The default server's web app. A self-hosted server names its own (CLIENT-034). */
-        const val DEFAULT_WEB_APP_URL = "https://app.virtueinitiative.org"
         const val KEY_REPORT_MESSAGE = "report_message"
         const val KEY_REPORT_EMAIL = "report_email"
         const val KEY_REPORT_LOGS = "report_logs"
@@ -1531,19 +1509,3 @@ internal fun needsEmailWarning(signedIn: Boolean, contactEmail: String): Boolean
 internal fun rememberedServer(status: JSONObject): String? =
     // optString alone would read a JSON null as the text "null".
     if (status.isNull("remembered_server")) null else status.optString("remembered_server")
-
-/**
- * What the home screen shows, so a status refresh rebuilds it only when this
- * changes. The sign-in form keeps focus and the keyboard while the user types.
- */
-internal fun homeScreenKey(
-    state: String,
-    status: JSONObject,
-    permissionsGranted: Boolean,
-): String {
-    val partners = if (status.isNull("partner_count")) 0 else status.optInt("partner_count", 0)
-    val lastScreenshot = status.optLong("last_screenshot_at_ms", 0)
-    // CLIENT-033: a new announcement shows without waiting for anything else to change.
-    val announcement = Announcement.fromStatus(status)
-    return "$state/$permissionsGranted/$lastScreenshot/${partners > 0}/$announcement"
-}
