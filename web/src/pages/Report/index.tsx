@@ -3,6 +3,7 @@ import { SegmentedControl } from '@virtueinitiative/shared-web';
 import { describeRiskLevel, getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
+import { t } from '../../generated/text';
 import { ReportIcon } from '../../components/icons';
 import { useUrlState } from '../../hooks/useUrlState';
 import {
@@ -29,8 +30,8 @@ import '../Logs/style.css';
 import './style.css';
 
 const PERIOD_SEGMENTS = [
-  { label: 'Daily', value: 'day' },
-  { label: 'Weekly', value: 'week' },
+  { label: t('web.report.period_daily'), value: 'day' },
+  { label: t('web.report.period_weekly'), value: 'week' },
 ];
 
 function ordinal(n: number): string {
@@ -121,7 +122,11 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const deviceName = (id: string) => devices.find((d) => d.id === id)?.name ?? `${id.slice(0, 8)}…`;
 
   const title =
-    !isOwn && !partnersLoaded ? 'Loading…' : isOwn ? 'My report' : `${fullName}'s report`;
+    !isOwn && !partnersLoaded
+      ? t('web.report.title_loading')
+      : isOwn
+        ? t('web.report.title_mine')
+        : `${fullName}'s report`;
   const isCurrent = date === today;
   const when =
     period === 'week'
@@ -160,7 +165,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
     : `There were no high risk alerts or screenshots ${when}.`;
   const mediumSentence =
     mediumTotal === 0
-      ? 'There were no medium risk alerts or screenshots.'
+      ? t('web.report.no_medium')
       : `There ${mediumTotal === 1 ? 'was' : 'were'}${highCounts ? ' also' : ''} ${mediumTotal} medium risk ${mediumTotal === 1 ? 'alert or screenshot' : 'alerts and screenshots'}.`;
 
   const timeLabel = (ts: number) =>
@@ -240,10 +245,8 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   if (!isOwn && partnersLoaded && !partner) {
     return (
       <div class="dashboard report-page">
-        <PageHeading icon={<ReportIcon />}>Report</PageHeading>
-        <p class="report-lede">
-          This report isn't available. You can only see reports for people you monitor.
-        </p>
+        <PageHeading icon={<ReportIcon />}>{t('web.report.heading')}</PageHeading>
+        <p class="report-lede">{t('web.report.unavailable')}</p>
       </div>
     );
   }
@@ -262,7 +265,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <button
             type="button"
             class="report-row-nav-button"
-            aria-label={period === 'week' ? 'Previous week' : 'Previous day'}
+            aria-label={period === 'week' ? t('web.report.prev_week') : t('web.report.prev_day')}
             onClick={() => setDate(shiftDateString(date, period === 'week' ? -7 : -1))}
           >
             <ChevronLeftIcon />
@@ -295,7 +298,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <button
             type="button"
             class="report-row-nav-button"
-            aria-label={period === 'week' ? 'Next week' : 'Next day'}
+            aria-label={period === 'week' ? t('web.report.next_week') : t('web.report.next_day')}
             disabled={isCurrent}
             onClick={() => {
               const next = shiftDateString(date, period === 'week' ? 7 : 1);
@@ -331,7 +334,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <p class="report-syncing" role="status">
             {result.total > 0
               ? `Syncing logs (${result.processed} of ${result.total} blocks). Counts may still go up.`
-              : 'Syncing logs.'}
+              : t('web.report.syncing')}
           </p>
         )}
 
@@ -339,13 +342,13 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           {devicesLoaded && deviceSentence} {!nothingFlagged && highSentence}
         </p>
 
-        {alertRow('High risk alerts', report.high.alerts)}
-        {screenshotRow('High risk screenshots', report.high.screenshots)}
+        {alertRow(t('web.report.high_alerts'), report.high.alerts)}
+        {screenshotRow(t('web.report.high_screenshots'), report.high.screenshots)}
 
         {!nothingFlagged && <p class="report-lede">{mediumSentence}</p>}
 
-        {alertRow('Medium risk alerts', report.medium.alerts)}
-        {screenshotRow('Medium risk screenshots', report.medium.screenshots)}
+        {alertRow(t('web.report.medium_alerts'), report.medium.alerts)}
+        {screenshotRow(t('web.report.medium_screenshots'), report.medium.screenshots)}
 
         {noData && !loading && (
           <div class="report-no-data">
@@ -378,14 +381,14 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
         {!nothingFlagged && (
           <p class="report-closing">
             {isOwn
-              ? 'Your accountability partners see this same report. If something here needs explaining, it can help to reach out to them first.'
+              ? t('web.report.partners_see')
               : `If any of this activity looks questionable, reach out to ${firstName} and talk with them about it. Remember, the goal isn't to cause shame. It's to build them up and encourage them to avoid the things they've said they don't want to do.`}
           </p>
         )}
 
         <p class="report-footer">
           <a href={`${routeUserId ? `/logs/${routeUserId}` : '/logs'}?range=${period}`}>
-            See every log in the Logs tab.
+            {t('web.report.see_logs')}
           </a>
         </p>
       </article>

@@ -78,6 +78,39 @@ describe('Report', () => {
     expect(screen.getByText('Monitoring Stopped by User')).toBeInTheDocument();
   });
 
+  it('says a report is unavailable for someone the user does not watch (WEB-045)', async () => {
+    renderWithClient(<Report userId="not-a-watched-person" />);
+
+    expect(
+      await screen.findByText(
+        "This report isn't available. You can only see reports for people you monitor.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the exact wording of the fixed report text (WEB-045)', async () => {
+    SAMPLE_LOGS = [log('stop', 'user_stop', 0.9)];
+    renderWithClient(<Report />);
+
+    expect(await screen.findByRole('heading', { name: 'My report', level: 1 })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Daily' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous day' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled();
+    expect(
+      await screen.findByText(
+        'Monitoring was turned off and has not been turned back on yet. Nothing is being recorded on this device.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('There were no medium risk alerts or screenshots.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your accountability partners see this same report. If something here needs explaining, it can help to reach out to them first.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows an all-clear message when nothing was flagged (WEB-047)', async () => {
     SAMPLE_LOGS = [log('shot', 'screenshot', 0.1)];
     renderWithClient(<Report />);

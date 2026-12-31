@@ -1,5 +1,6 @@
 import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import type { FeedLog } from '../Logs/types';
+import { t } from '../../generated/text';
 
 export type ReportPeriod = 'day' | 'week';
 
@@ -150,9 +151,7 @@ export function explainAlert(
       if (resumed) {
         return `Monitoring was turned off, then turned back on ${minutesLabel(resumed.ts - log.ts)} later. Nothing was recorded in between.`;
       }
-      return periodEnded
-        ? 'Monitoring was turned off and was not turned back on before the end of this report. Nothing was recorded on this device after that.'
-        : 'Monitoring was turned off and has not been turned back on yet. Nothing is being recorded on this device.';
+      return periodEnded ? t('web.report.explain_off_ended') : t('web.report.explain_off_ongoing');
     }
     case 'repeated_restarts': {
       const count = typeof data.count === 'number' ? data.count : null;
@@ -162,11 +161,11 @@ export function explainAlert(
       return `The monitoring app ${what}${within}. A crash loop can cause this, but so can someone trying to stop it.`;
     }
     case 'screenshot_missed':
-      return 'Scheduled screenshots were taken late or not at all while the device was awake. The monitoring app may have been stopped, killed or frozen, or the device may have been too busy to run it on time.';
+      return t('web.report.explain_screenshot_missed');
     case 'capture_failed':
-      return 'The device failed to take several screenshots in a row. This often follows a permissions or settings change.';
+      return t('web.report.explain_capture_failed');
     case 'protected_screen':
-      return 'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.';
+      return t('web.report.explain_protected_screen');
     case 'dns_filter_inactive':
       return `The device resolved its DNS check domain${dnsDomainLabel(data)} normally, so its DNS filter is not blocking it. The filter may be turned off or bypassed.`;
     case 'dns_filter_check_removed':
@@ -174,8 +173,8 @@ export function explainAlert(
     case 'alert':
       return typeof data.message === 'string' && data.message
         ? data.message
-        : 'The monitoring app raised an alert on this device.';
+        : t('web.report.explain_alert');
     default:
-      return 'This activity was flagged as unusual for this device.';
+      return t('web.report.explain_default');
   }
 }
