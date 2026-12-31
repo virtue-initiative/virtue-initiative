@@ -649,6 +649,10 @@ fn status_reports_a_skip_reason_when_the_screen_is_locked() {
         status.last_skip_reason,
         Some(StatusSkipReason::LockedOrScreensaver)
     );
+    assert_eq!(
+        status.last_skip_message.as_deref(),
+        Some("Screen locked or screensaver active")
+    );
     assert_eq!(status.last_screenshot_attempt_at_ms, Some(1_000));
     assert_eq!(status.last_screenshot_at_ms, None);
 

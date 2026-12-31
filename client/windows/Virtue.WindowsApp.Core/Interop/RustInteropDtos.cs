@@ -89,7 +89,7 @@ public static class StatusPayloads
             PendingBatchCount: status.PendingBatchCount,
             LastLoopAtMs: status.LastLoopAtMs,
             LastScreenshotAttemptAtMs: status.LastScreenshotAttemptAtMs,
-            LastSkipReason: CoreServiceStatus.SkipReasonLabel(status.LastSkipReason),
+            LastSkipReason: status.LastSkipMessage,
             LastBatchAtMs: status.LastBatchAtMs,
             RecentErrors: status.RecentErrors ?? [],
             ApiBaseUrl: status.ApiBaseUrl,

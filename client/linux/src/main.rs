@@ -23,7 +23,7 @@ use virtue_core::ScreenshotSkipReason;
 use virtue_core::ipc::ClientController;
 use virtue_core::{
     AnnouncementLevel, ErrorCode, Reply, ReportHooks, Request, ScreenshotHooks, ServiceStatus,
-    StatusHeadline, StatusSkipReason, Upload, UploadKind,
+    StatusHeadline, Upload, UploadKind,
 };
 
 use crate::capture::{CaptureBackend, LinuxPlatformHooks, detect_backend, probe_backend};
@@ -625,15 +625,6 @@ fn format_age(delta_ms: i64) -> String {
     }
 }
 
-fn skip_reason_label(reason: &StatusSkipReason) -> &'static str {
-    match reason {
-        StatusSkipReason::StaticScreen => "screen unchanged since the last upload",
-        StatusSkipReason::LockedOrScreensaver => "screen locked or screensaver active",
-        StatusSkipReason::CaptureFailed => "capture failed",
-        StatusSkipReason::ProtectedScreen => "an app blocked screenshots",
-    }
-}
-
 fn log_command() -> String {
     format!("journalctl --user -u {} --since -1h", service_name())
 }
@@ -811,9 +802,9 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     row(
         "last skip reason",
         &status
-            .last_skip_reason
-            .as_ref()
-            .map(|reason| style::warn(skip_reason_label(reason)))
+            .last_skip_message
+            .as_deref()
+            .map(style::warn)
             .unwrap_or_else(|| none.clone()),
     );
     row("capture backend", backend().unwrap_or(&unknown));

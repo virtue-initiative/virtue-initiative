@@ -1135,12 +1135,10 @@ class MainActivity : AppCompatActivity() {
         )))
 
         // Advanced
-        val skipReason = when (if (json.isNull("last_skip_reason")) "" else json.optString("last_skip_reason", "")) {
-            "static_screen" -> "Screen unchanged since the last upload"
-            "locked_or_screensaver" -> "Screen locked or screensaver active"
-            "capture_failed" -> "Capture failed"
-            "protected_screen" -> "An app blocked screenshots"
-            else -> StatusTimestamp.NONE
+        val skipReason = if (json.isNull("last_skip_message")) {
+            StatusTimestamp.NONE
+        } else {
+            json.optString("last_skip_message", StatusTimestamp.NONE)
         }
         // The capture loop is Android's daemon (CLIENT-007).
         val loopRunning = VirtueAccessibilityService.isLoopRunning()
