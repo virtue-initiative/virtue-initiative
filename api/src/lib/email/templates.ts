@@ -1258,22 +1258,23 @@ export function renderNewsletterConfirmationTemplate(input: {
   confirmUrl: string;
 }) {
   const appName = normalizeAppName(input.appName);
-  const asked = `Someone, hopefully you, asked to get ${appName} project updates at this address.`;
-  const ignore = "If this wasn't you, ignore this email and you won't hear from us again.";
+  const asked = t('api.email.newsletter_asked', { app: appName });
+  const confirmLine = t('api.email.newsletter_confirm_line', { url: input.confirmUrl });
+  const ignore = t('api.email.newsletter_ignore');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
-    headline: 'Confirm your subscription',
-    textLines: [asked, '', `Confirm your subscription: ${input.confirmUrl}`, '', ignore],
+    headline: t('api.email.newsletter_headline'),
+    textLines: [asked, '', confirmLine, '', ignore],
     htmlSections: [
       paragraph(asked),
-      actionButton(input.confirmUrl, 'Confirm subscription'),
+      actionButton(input.confirmUrl, t('api.email.newsletter_confirm_button')),
       paragraph(ignore),
     ],
   });
 
   return {
-    subject: `Confirm your ${appName} newsletter subscription`,
+    subject: t('api.email.newsletter_subject', { app: appName }),
     text: footer.text,
     html: footer.html,
   };
