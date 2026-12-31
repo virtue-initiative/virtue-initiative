@@ -32,6 +32,7 @@ import {
   formatDate,
   formatRelativeTimestamp,
 } from '../../utils/time';
+import { t } from '../../generated/text';
 import './style.css';
 
 const MAX_LISTED_DEVICES = 4;
@@ -105,14 +106,14 @@ export function Partners() {
 
   return (
     <div class="dashboard">
-      <PageHeading icon={<PartnersIcon />}>Partners</PageHeading>
+      <PageHeading icon={<PartnersIcon />}>{t('web.partners.heading')}</PageHeading>
       <section class="dashboard-section">
         <div class="dashboard-section-header">
-          <h2>You monitor</h2>
+          <h2>{t('web.partners.you_monitor_heading')}</h2>
         </div>
         <PartnerArea
           kind="watching"
-          emptyLabel="You cannot monitor anyone yet."
+          emptyLabel={t('web.partners.empty_watching')}
           pending={pendingWatching}
           accepted={acceptedWatching}
           partnerDevicesByOwner={devicesByOwner}
@@ -123,12 +124,12 @@ export function Partners() {
 
       <section class="dashboard-section">
         <div class="dashboard-section-header">
-          <h2>Monitor you</h2>
+          <h2>{t('web.partners.monitor_you_heading')}</h2>
           <InviteButton onInvitePartner={invitePartner} />
         </div>
         <PartnerArea
           kind="watcher"
-          emptyLabel="No one can monitor you yet."
+          emptyLabel={t('web.partners.empty_watchers')}
           pending={pendingWatchers}
           accepted={acceptedWatchers}
           partnerDevicesByOwner={devicesByOwner}
@@ -202,7 +203,7 @@ function PartnerArea({
 type InvitePartner = (email: string, replaceId?: string) => Promise<'pending' | 'invite_failed'>;
 
 function bouncedMessage(email: string) {
-  return `Email to ${email} bounced, so the invite was not sent. Use a different email address.`;
+  return t('web.partners.invite_bounced', { email });
 }
 
 function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
@@ -233,7 +234,7 @@ function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
         close();
         if (status === 'invite_failed') pushToast(bouncedMessage(email), 'error');
       } catch (err) {
-        const message = describeError(err, 'Failed to send invite');
+        const message = describeError(err, t('web.partners.invite_error_fallback'));
         if (message) setError(message);
       } finally {
         setLoading(false);
@@ -244,31 +245,31 @@ function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
   return (
     <>
       <Button variant="primary" type="button" onClick={open} style={{ gap: '0.4rem' }}>
-        <UserPlusIcon /> Invite partner
+        <UserPlusIcon /> {t('web.partners.invite_button')}
       </Button>
       <Dialog dialogRef={dialogRef} busy={loading}>
-        <DialogHeader>Invite a partner</DialogHeader>
+        <DialogHeader>{t('web.partners.invite_title')}</DialogHeader>
         <p class="invite-desc">
           Your partner can <b>view any screenshots and activity logs </b>
           uploaded <b>after</b> you add them as a partner and they set up their account.
         </p>
         <form onSubmit={handleSubmit}>
-          <Field label="Partner's email" error={error}>
+          <Field label={t('web.partners.invite_email_label')} error={error}>
             <Input
               type="email"
               value={email}
               onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-              placeholder="partner@example.com"
+              placeholder={t('web.partners.invite_email_placeholder')}
               required
               autoFocus
             />
           </Field>
           <DialogActions>
             <Button variant="ghost" type="button" onClick={close}>
-              Cancel
+              {t('web.partners.invite_cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={loading}>
-              {loading ? 'Sending…' : 'Send invite'}
+              {loading ? t('web.partners.invite_sending') : t('web.partners.invite_submit')}
             </Button>
           </DialogActions>
         </form>
@@ -320,7 +321,7 @@ function PendingPartnerCard({
         resendRef.current?.close();
         if (status === 'invite_failed') pushToast(bouncedMessage(resendEmail), 'error');
       } catch (err) {
-        const message = describeError(err, 'Failed to resend invite');
+        const message = describeError(err, t('web.partners.resend_error_fallback'));
         if (message) setResendError(message);
       } finally {
         setAction(null);
@@ -334,7 +335,7 @@ function PendingPartnerCard({
       try {
         await (kind === 'watching' ? onRemoveWatching(partner.id) : onRemoveWatcher(partner.id));
       } catch (err) {
-        const message = describeError(err, 'Failed to remove request');
+        const message = describeError(err, t('web.partners.pending_remove_error_fallback'));
         if (message) pushToast(message, 'error');
         setAction(null);
       }
@@ -348,15 +349,15 @@ function PendingPartnerCard({
           {partnerLabel}
         </span>
         {inviteFailed ? (
-          <Badge variant="red">Email invite failed</Badge>
+          <Badge variant="red">{t('web.partners.badge_invite_failed')}</Badge>
         ) : (
-          <Badge variant="yellow">Pending</Badge>
+          <Badge variant="yellow">{t('web.partners.badge_pending')}</Badge>
         )}
       </CardHeader>
       <CardActions>
         {inviteFailed && onInvitePartner && (
           <Button variant="ghost" type="button" onClick={openResend} disabled={action !== null}>
-            Resend invite
+            {t('web.partners.resend_button')}
           </Button>
         )}
         <Button
@@ -365,23 +366,25 @@ function PendingPartnerCard({
           onClick={() => confirmRef.current?.showModal()}
           disabled={action !== null}
         >
-          {action === 'remove' ? 'Removing…' : 'Remove'}
+          {action === 'remove'
+            ? t('web.partners.pending_remove_removing')
+            : t('web.partners.pending_remove_button')}
         </Button>
       </CardActions>
       {inviteFailed && (
         <Dialog dialogRef={resendRef} busy={action === 'resend'}>
-          <DialogHeader>Resend invite</DialogHeader>
+          <DialogHeader>{t('web.partners.resend_heading')}</DialogHeader>
           <p class="invite-desc">
             The invite email to <b>{partner.user.email}</b> could not be delivered. Check the
             address and send the invite again.
           </p>
           <form onSubmit={resend}>
-            <Field label="Partner's email" error={resendError}>
+            <Field label={t('web.partners.resend_email_label')} error={resendError}>
               <Input
                 type="email"
                 value={resendEmail}
                 onInput={(e) => setResendEmail((e.target as HTMLInputElement).value)}
-                placeholder="partner@example.com"
+                placeholder={t('web.partners.resend_email_placeholder')}
                 required
                 autoFocus
               />
@@ -393,18 +396,22 @@ function PendingPartnerCard({
                 onClick={() => resendRef.current?.close()}
                 disabled={action !== null}
               >
-                Cancel
+                {t('web.partners.resend_cancel')}
               </Button>
               <Button variant="primary" type="submit" disabled={action !== null}>
-                {action === 'resend' ? 'Sending…' : 'Resend invite'}
+                {action === 'resend'
+                  ? t('web.partners.resend_sending')
+                  : t('web.partners.resend_submit')}
               </Button>
             </DialogActions>
           </form>
         </Dialog>
       )}
       <Dialog dialogRef={confirmRef} busy={action !== null}>
-        <DialogHeader>Remove {partnerName}?</DialogHeader>
-        <p class="invite-desc">This will cancel the pending partner relationship.</p>
+        <DialogHeader>
+          {t('web.partners.pending_remove_heading', { name: partnerName })}
+        </DialogHeader>
+        <p class="invite-desc">{t('web.partners.pending_remove_body')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -412,7 +419,7 @@ function PendingPartnerCard({
             onClick={() => confirmRef.current?.close()}
             disabled={action !== null}
           >
-            Cancel
+            {t('web.partners.pending_remove_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -423,7 +430,9 @@ function PendingPartnerCard({
             }}
             disabled={action !== null}
           >
-            {action === 'remove' ? 'Removing…' : 'Remove partner'}
+            {action === 'remove'
+              ? t('web.partners.pending_remove_confirm_removing')
+              : t('web.partners.pending_remove_confirm')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -447,7 +456,9 @@ function PartnerDeviceRow({ device, onOpen }: { device: Device; onOpen: () => vo
       </button>
       <span
         class="partner-device-activity"
-        title={`Last seen: ${formatRelativeTimestamp(device.last_batch_at)}`}
+        title={t('web.partners.device_last_seen_title', {
+          time: formatRelativeTimestamp(device.last_batch_at),
+        })}
       >
         ({formatCompactRelativeTimestamp(device.last_batch_at)})
       </span>
@@ -491,7 +502,7 @@ function PartnerCard({
       try {
         await (isWatching ? onRemoveWatching(partner.id) : onRemoveWatcher(partner.id));
       } catch (err) {
-        const message = describeError(err, 'Failed to remove partner');
+        const message = describeError(err, t('web.partners.partner_remove_error_fallback'));
         if (message) pushToast(message, 'error');
         setAction(null);
       }
@@ -511,17 +522,19 @@ function PartnerCard({
             onClick={() => confirmRef.current?.showModal()}
             disabled={action !== null}
           >
-            {action === 'remove' ? 'Removing…' : 'Remove'}
+            {action === 'remove'
+              ? t('web.partners.partner_remove_removing')
+              : t('web.partners.partner_remove_button')}
           </Button>
         )}
       </CardHeader>
       {!isWatching && (
         <dl class="partner-details">
-          <dt>Email</dt>
+          <dt>{t('web.partners.partner_email_label')}</dt>
           <dd title={partner.user.email}>{partner.user.email}</dd>
           {partner.accepted_at !== undefined && (
             <>
-              <dt>Added</dt>
+              <dt>{t('web.partners.partner_added_label')}</dt>
               <dd>{formatDate(partner.accepted_at)}</dd>
             </>
           )}
@@ -529,8 +542,12 @@ function PartnerCard({
       )}
       {isWatching && (
         <div class="partner-devices">
-          <h3 class="eyebrow partner-devices-heading">Devices (last seen)</h3>
-          {devices.length === 0 && <p class="empty partner-devices-empty">No devices</p>}
+          <h3 class="eyebrow partner-devices-heading">
+            {t('web.partners.partner_devices_heading')}
+          </h3>
+          {devices.length === 0 && (
+            <p class="empty partner-devices-empty">{t('web.partners.partner_no_devices')}</p>
+          )}
           <div class="partner-device-list">
             {devices.slice(0, MAX_LISTED_DEVICES).map((device) => (
               <PartnerDeviceRow
@@ -555,7 +572,7 @@ function PartnerCard({
         <CardActions>
           {partner.user.id && (
             <Button variant="ghost" type="button" onClick={() => route(`/logs/${partner.user.id}`)}>
-              View logs
+              {t('web.partners.partner_view_logs')}
             </Button>
           )}
           <Button
@@ -564,15 +581,17 @@ function PartnerCard({
             onClick={() => confirmRef.current?.showModal()}
             disabled={action !== null}
           >
-            {action === 'remove' ? 'Removing…' : 'Remove'}
+            {action === 'remove'
+              ? t('web.partners.partner_remove_watcher_removing')
+              : t('web.partners.partner_remove_watcher_button')}
           </Button>
         </CardActions>
       )}
       <Dialog dialogRef={confirmRef} busy={action !== null}>
-        <DialogHeader>Remove {partnerName}?</DialogHeader>
-        <p class="invite-desc">
-          This will remove your partner relationship with this person. The partner will be notified.
-        </p>
+        <DialogHeader>
+          {t('web.partners.partner_remove_heading', { name: partnerName })}
+        </DialogHeader>
+        <p class="invite-desc">{t('web.partners.partner_remove_body')}</p>
         <DialogActions>
           <Button
             variant="ghost"
@@ -580,7 +599,7 @@ function PartnerCard({
             onClick={() => confirmRef.current?.close()}
             disabled={action !== null}
           >
-            Cancel
+            {t('web.partners.partner_remove_cancel')}
           </Button>
           <Button
             variant="danger"
@@ -591,13 +610,19 @@ function PartnerCard({
             }}
             disabled={action !== null}
           >
-            {action === 'remove' ? 'Removing…' : 'Remove partner'}
+            {action === 'remove'
+              ? t('web.partners.partner_remove_confirm_removing')
+              : t('web.partners.partner_remove_confirm')}
           </Button>
         </DialogActions>
       </Dialog>
       <Dialog dialogRef={allDevicesRef}>
-        <DialogHeader>{partnerName}'s devices</DialogHeader>
-        <h3 class="eyebrow partner-devices-heading">Devices (last seen)</h3>
+        <DialogHeader>
+          {t('web.partners.devices_dialog_heading', { name: partnerName })}
+        </DialogHeader>
+        <h3 class="eyebrow partner-devices-heading">
+          {t('web.partners.devices_dialog_section_heading')}
+        </h3>
         <div class="partner-device-list partner-device-list--dialog">
           {devices.map((device) => (
             <PartnerDeviceRow
@@ -609,7 +634,7 @@ function PartnerCard({
         </div>
         <DialogActions>
           <Button variant="ghost" type="button" onClick={() => allDevicesRef.current?.close()}>
-            Close
+            {t('web.partners.devices_dialog_close')}
           </Button>
         </DialogActions>
       </Dialog>

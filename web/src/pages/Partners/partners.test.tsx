@@ -282,3 +282,21 @@ describe('Partners — failed invites (WEB-052)', () => {
     expect(screen.queryByRole('button', { name: 'Resend invite' })).not.toBeInTheDocument();
   });
 });
+
+describe('Partners — exact wording (WEB-049, WEB-051)', () => {
+  it('shows the page heading, section headings and invite dialog text exactly', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Partners />);
+
+    expect(await screen.findByRole('heading', { name: 'Partners' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'You monitor' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Monitor you' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Invite partner' }));
+
+    expect(screen.getByText('Invite a partner', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Partner's email", { exact: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send invite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+});
