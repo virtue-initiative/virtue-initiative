@@ -1,6 +1,7 @@
+import { v4 as uuidv4 } from 'uuid';
 import { TamperSeverity } from './email-domain';
-import { findUserById } from './db';
-import { emailPartners } from './partner-emails';
+import { claimScreenshotAlert, deleteEmailTokenById, findUserById } from './db';
+import { emailPartners, type PartnerEmail, type PartnerTarget } from './partner-emails';
 import { renderTamperAlertTemplate } from './email/templates';
 import { Env } from '../types/bindings';
 import { getRiskRating, type RiskRating } from '../../../shared-web/risk';
@@ -17,6 +18,9 @@ export function riskToSeverity(risk: number | null | undefined): TamperSeverity 
   return rating ? riskRatingToSeverity[rating] : null;
 }
 
+// API-038: each watcher gets at most one screenshot alert per device in this time.
+const SCREENSHOT_ALERT_INTERVAL_MS = 10 * 60 * 1000;
+
 export async function notifyPartnersAboutRiskLog(
   db: D1Database,
   env: Env,
@@ -24,6 +28,7 @@ export async function notifyPartnersAboutRiskLog(
     logId: string;
     appUrl?: string;
     userId: string;
+    deviceId: string;
     deviceName: string;
     type: string;
     severity: TamperSeverity;
@@ -38,8 +43,7 @@ export async function notifyPartnersAboutRiskLog(
     return;
   }
 
-  // API-038: one failed send must not keep the other partners from being told.
-  await emailPartners(env, input.userId, (target) => ({
+  const compose = (target: PartnerTarget): PartnerEmail => ({
     ...renderTamperAlertTemplate({
       type: input.type,
       appName: env.APP_NAME,
@@ -61,5 +65,23 @@ export async function notifyPartnersAboutRiskLog(
       severity: input.severity,
       happenedAt: input.happenedAt,
     },
-  }));
+  });
+
+  // API-038: claimed before sending, so that two uploads at once can't both send.
+  const claimScreenshot = async (target: PartnerTarget) => {
+    const id = uuidv4();
+    const claimed = await claimScreenshotAlert(db, {
+      id,
+      device_id: input.deviceId,
+      target,
+      now: Date.now(),
+      interval_ms: SCREENSHOT_ALERT_INTERVAL_MS,
+    });
+    return claimed ? () => deleteEmailTokenById(db, id) : null;
+  };
+
+  // API-038: one failed send must not keep the other partners from being told.
+  await emailPartners(env, input.userId, compose, {
+    claim: input.type === 'screenshot' ? claimScreenshot : undefined,
+  });
 }

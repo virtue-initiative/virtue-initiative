@@ -627,6 +627,7 @@
   "api.email.alert_note_check": "~This email was sent because our automated checks found something possibly questionable. Please review the activity and talk with your partner. Remember, the goal is not to bring shame, but to bring encouragement to live with integrity.",
   "api.email.alert_text_review": "~Review recent screenshots and activity: {url}",
   "api.email.alert_button": "~Review screenshots and activity",
+  "api.email.alert_limit_note": "~You get at most one email about screenshots from this device every 10 minutes. There may be more in the activity.",
   "api.email.locked_headline": "~Locked password accessed",
   "api.email.locked_subject": "~{owner} accessed a locked password",
   "api.email.locked_line": "~{owner} just accessed a locked password labeled \"{label}\". If this was not expected, you should ask them about it. Locked passwords are designed to stay hidden from the owner unless they really need them.",

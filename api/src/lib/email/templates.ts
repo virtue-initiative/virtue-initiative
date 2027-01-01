@@ -843,6 +843,8 @@ export function renderTamperAlertTemplate(input: {
 }) {
   const appName = normalizeAppName(input.appName);
   const owner = input.ownerName?.trim() || input.ownerEmail;
+  // API-038
+  const limitNote = input.type === 'screenshot' ? t('api.email.alert_limit_note') : null;
   const detailText = input.details?.trim();
   const keys = ALERT_KEYS[input.severity];
   const headline = t(keys.headline);
@@ -867,6 +869,7 @@ export function renderTamperAlertTemplate(input: {
       note,
       '',
       t('api.email.alert_text_review', { url: input.appUrl }),
+      ...(limitNote ? ['', limitNote] : []),
     ],
     htmlSections: [
       paragraph(line),
@@ -875,6 +878,7 @@ export function renderTamperAlertTemplate(input: {
       ...(detailText ? [paragraph(detailText)] : []),
       paragraph(note),
       actionButton(input.appUrl, t('api.email.alert_button')),
+      ...(limitNote ? [paragraph(limitNote)] : []),
     ],
   });
   return {

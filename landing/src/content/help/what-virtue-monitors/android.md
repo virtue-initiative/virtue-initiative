@@ -32,6 +32,12 @@ Virtue uses the Accessibility permission only to take screenshots. It does not r
 
 :::
 
+:::release{version="0.1.11"}
+
+- After a screenshot scores in the [Alert range](/help/web/concern-scores), Virtue takes screenshots about once a minute for 10 minutes. Another one in that range starts the 10 minutes again.
+
+:::
+
 ## Privacy
 
 - Before a screenshot leaves this device, Virtue blacks out any text it finds, then shrinks and blurs the image.

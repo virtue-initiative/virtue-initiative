@@ -34,3 +34,12 @@ Some entries that are not screenshots are also in the Alert range, such as
 They say that monitoring was interrupted, not that anything explicit was on the
 screen.
 :::
+
+:::release{version="0.1.11"}
+Each partner gets at most one email about a screenshot in the Alert range per
+device every 10 minutes. The activity page still shows every screenshot. Emails about
+anything else, such as stopping the app, are not limited.
+
+After a screenshot in the Alert range, the app takes screenshots about once a minute
+for the next 10 minutes. Another one starts the 10 minutes again.
+:::

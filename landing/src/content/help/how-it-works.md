@@ -14,6 +14,11 @@ concern in images. It keeps these screenshots on your device and then uploads
 them in a secure encrypted batch about once an hour. See [what Virtue
 monitors](/help/what-virtue-monitors) for the details on each device.
 
+:::release{version="0.1.11"}
+If a screenshot scores in the [Alert range](/help/web/concern-scores), the app
+takes screenshots about once a minute for the next 10 minutes.
+:::
+
 > Note: On iOS the screenshots can only be captured inside the Safari browser
 > due to Apple's limitations. We have specific instructions on [how to block
 > downloading other browsers on
