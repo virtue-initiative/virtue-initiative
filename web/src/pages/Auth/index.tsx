@@ -227,18 +227,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate('/', true);
       }
     } catch (err: unknown) {
-      setError(
-        describeError(
-          err,
-          authMode === 'login'
-            ? t('web.login.error_fallback')
-            : authMode === 'forgot'
-              ? t('web.forgot.error_fallback')
-              : authMode === 'reset'
-                ? t('web.reset.error_fallback')
-                : t('web.auth.error_fallback'),
-        ),
-      );
+      setError(describeError(err, t('web.error.generic')));
     } finally {
       setLoading(false);
       if (authMode === 'signup') {
