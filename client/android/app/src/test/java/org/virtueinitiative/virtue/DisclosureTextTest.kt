@@ -1,16 +1,10 @@
 package org.virtueinitiative.virtue
 
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.w3c.dom.Element
 
 class DisclosureTextTest {
-    private val strings = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-        .parse(File("src/main/res/values/strings.xml")).getElementsByTagName("string")
-        .let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
-        .associate { it.getAttribute("name") to it.textContent.replace("\\'", "'") }
+    private val strings = stringResources()
 
     // CLIENT-037: Google Play turned down a disclosure that left out the data types
     // declared in Play Console, so the text names them in Google's own words.

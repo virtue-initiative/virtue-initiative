@@ -78,6 +78,31 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     bad.remove();
   });
 
+  test('Android markup, positions and %d come out as written (NO-SPEC)', () => {
+    const t = tree({
+      en: {
+        'android.a11y_disclosure_content': '<b>Bold.</b><br>• "{a}"{c:3}, <b>{b}</b>.',
+        'android.step': 'Step {step:1d} of {total:2d}',
+        'android.wait_one': '{count:d} second',
+        'android.wait_other': '{count:d} seconds',
+      },
+      fr: { 'android.step': '{total} : {step}' },
+    });
+    expect(t.run().errors).toBe('');
+    const xml = t.read(`${RES}/values/strings_generated.xml`);
+    expect(xml).toContain('&lt;b>Bold.&lt;/b>&lt;br>• \\"%1$s\\"%3$s, &lt;b>%2$s&lt;/b>.');
+    expect(xml).toContain('Step %1$d of %2$d');
+    expect(xml).toContain('<item quantity="other">%d seconds</item>');
+    expect(t.read(`${RES}/values-fr/strings_generated.xml`)).toContain('%2$d : %1$d');
+    t.remove();
+  });
+
+  test('a {name:d} placeholder outside Android fails (NO-SPEC)', () => {
+    const t = tree({ en: { 'web.a.n': '{n:d}' } });
+    expect(t.run().errors).toContain('only Android reads');
+    t.remove();
+  });
+
   test('--check reports a problem and writes nothing', () => {
     const t = tree({ en: { 'web.a.hi': 'Hi' } });
     expect(t.run('--check').ok).toBe(true);

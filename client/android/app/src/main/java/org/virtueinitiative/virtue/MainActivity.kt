@@ -1293,7 +1293,7 @@ class MainActivity : AppCompatActivity() {
         Session.scope.launch {
             // CLIENT-008: count down so the user can bring up the screen they want captured.
             for (left in TEST_SCREENSHOT_DELAY_SECONDS downTo 1) {
-                val waiting = app.resources.getQuantityString(R.plurals.msg_force_capture_waiting, left, left)
+                val waiting = app.resources.getQuantityString(R.plurals.common_countdown, left, left)
                 showDetailsMessage(waiting, clear = false)
                 delay(1_000)
             }
