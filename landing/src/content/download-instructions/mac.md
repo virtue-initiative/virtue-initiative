@@ -19,7 +19,7 @@ Virtue needs macOS 13 or later. These screenshots are from macOS 15.
 9. Check that the status says **Monitoring active**. To confirm everything works, click the menu button (**⋯**) at the top right of the window, then click **Test Screenshot**. After about 10 seconds, you should see a message that the screenshot uploaded.
    ![The Virtue window showing Monitoring active](/images/mac-setup/mac_setup_active.webp)
 
-Virtue takes a screenshot about every 5 minutes and uploads them about once an hour. You and your partners can see them on the Logs page of the website.
+Virtue takes a screenshot about every 5 minutes and uploads them about once an hour. You and your partners can see them on the website.
 
 Contact us at [help@virtueinitiative.org](mailto:help@virtueinitiative.org) if you run into trouble.
 

@@ -270,7 +270,7 @@ mod wording_tests {
         let cases = [
             (
                 Outcome::Uploaded,
-                "Screenshot uploaded. Check the web logs page to view it.",
+                "Screenshot uploaded. Check the web Activity page to view it.",
             ),
             (
                 Outcome::NotCaptured(Some(Skip::StaticScreen)),

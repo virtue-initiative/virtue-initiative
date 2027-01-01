@@ -59,6 +59,6 @@ To start monitoring on a computer or phone that has been deactivated, log in on 
 That registers it as a **new** device on the website, listed separately.
 Delete the deactivated device record from the Devices page when you no longer need it.
 
-The deactivated device's existing logs stay where they are until you delete it;
+The deactivated device's existing activity stays where it is until you delete it;
 deactivating on its own removes nothing. Deleting the device does remove its
 stored batches, so leave it in place if you still want its history.

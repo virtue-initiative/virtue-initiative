@@ -393,7 +393,7 @@ describe('Auth — exact wording of sign-up and finish sign-up (WEB-030, WEB-031
 
     expect(
       screen.getByText(
-        'During sign-up, Virtue creates an end-to-end encryption key for your account. It protects your uploaded logs, screenshots, and blocks so only you and partners you approve can decrypt them.',
+        'During sign-up, Virtue creates an end-to-end encryption key for your account. It protects your uploaded activity, screenshots, and blocks so only you and partners you approve can decrypt them.',
         { exact: true },
       ),
     ).toBeInTheDocument();

@@ -280,7 +280,7 @@ EMAIL_DELIVERY_MODE="log"
     await page.waitForURL((url) => url.pathname !== '/login');
     // A week, because the default day view would cut off a device that ran 24 hours ago.
     await page.goto(`${this.webUrl}/logs/${owner.id}/list?range=week`);
-    await page.getByText('Logs synced').waitFor();
+    await page.getByText('Activity synced').waitFor();
     // Every thumbnail has been decrypted and drawn.
     await page.waitForFunction(
       () =>

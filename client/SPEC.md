@@ -114,7 +114,7 @@ Timestamps MUST be shown in local time followed by a relative age in parentheses
 
 A signed-in user MUST be able to request a test screenshot. The app MUST wait 10 s before it calls CORE-021, so the user can bring up the screen they want captured. It MUST then poll status every 0.5 s for up to 20 s (the core's `ForceCapture` reply does this, CORE-030) and report one outcome, with the same wording on every platform:
 
-- Uploaded: "Screenshot uploaded. Check the web logs page to view it."
+- Uploaded: "Screenshot uploaded. Check the web Activity page to view it."
 - Not taken, screen unchanged: "No screenshot was taken: the screen hasn't changed since the last one."
 - Not taken, locked: "No screenshot was taken: the screen is locked or the screensaver is on."
 - Capture failed: "The screen could not be captured. See the status page for details."

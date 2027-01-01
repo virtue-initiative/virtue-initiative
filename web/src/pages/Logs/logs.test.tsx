@@ -86,10 +86,10 @@ vi.mock('../../utils/cache/client', () => ({
 // the UI renders correctly with empty log lists.
 
 describe('Logs — header (WEB-038)', () => {
-  it('shows "My logs" heading by default', async () => {
+  it('shows "My activity" heading by default', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /^my logs$/i, level: 1 })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /^my activity$/i, level: 1 })).toBeInTheDocument();
     });
   });
 });
@@ -201,14 +201,14 @@ describe('Logs — type filter (WEB-039, WEB-041)', () => {
   it('matches a lifecycle log against its specific kind category, not the generic type', async () => {
     // NOTE: LogsList virtualizes rows via @tanstack/react-virtual, which doesn't paint
     // items in happy-dom (no real layout/ResizeObserver signal), so we can't assert on
-    // rendered row text here. Instead we assert on the "No logs found." empty state,
+    // rendered row text here. Instead we assert on the "No activity found." empty state,
     // which the list only shows when the *filtered* item count is truly zero — a
     // faithful proxy for whether the type filter matched.
     const user = userEvent.setup();
     renderWithClient(<Logs />);
 
     await waitFor(() => {
-      expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     });
 
     const typeSelect = screen
@@ -220,12 +220,12 @@ describe('Logs — type filter (WEB-039, WEB-041)', () => {
     // filter like "System Login" would never match and the log would disappear.
     await user.selectOptions(typeSelect, 'System Login');
     await waitFor(() => {
-      expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     });
 
     await user.selectOptions(typeSelect, 'Suspend Detected');
     await waitFor(() => {
-      expect(screen.getByText('No logs found.')).toBeInTheDocument();
+      expect(screen.getByText('No activity found.')).toBeInTheDocument();
     });
   });
 });
@@ -244,7 +244,7 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     SAMPLE_LOGS = [skippedLog];
     renderWithClient(<Logs />);
     await waitFor(() => {
-      expect(screen.getByText('No logs found.')).toBeInTheDocument();
+      expect(screen.getByText('No activity found.')).toBeInTheDocument();
     });
   });
 
@@ -254,14 +254,14 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     renderWithClient(<Logs />);
 
     await waitFor(() => {
-      expect(screen.getByText('No logs found.')).toBeInTheDocument();
+      expect(screen.getByText('No activity found.')).toBeInTheDocument();
     });
 
     const [checkbox] = screen.getAllByRole('checkbox', { name: /show skipped screenshots/i });
     await user.click(checkbox);
 
     await waitFor(() => {
-      expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     });
   });
 
@@ -271,7 +271,7 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     renderWithClient(<Logs />);
 
     await waitFor(() => {
-      expect(screen.getByText('No logs found.')).toBeInTheDocument();
+      expect(screen.getByText('No activity found.')).toBeInTheDocument();
     });
 
     const typeSelect = screen
@@ -280,7 +280,7 @@ describe('Logs — skipped screenshots filter (WEB-039)', () => {
     await user.selectOptions(typeSelect, 'Screenshot Skipped');
 
     await waitFor(() => {
-      expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     });
   });
 });
@@ -296,13 +296,13 @@ describe('Logs — URL-driven filters (#659) (WEB-039)', () => {
       ).toBeInTheDocument();
     });
 
-    // What clicking "My logs" in the sidebar does: preact-iso's LocationProvider
+    // What clicking "My activity" in the sidebar does: preact-iso's LocationProvider
     // navigates by listening for popstate.
     window.history.pushState({}, '', '/logs');
     window.dispatchEvent(new PopStateEvent('popstate'));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /^my logs$/i, level: 1 })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /^my activity$/i, level: 1 })).toBeInTheDocument();
     });
   });
 });
@@ -332,7 +332,7 @@ describe('Logs — date range in the browser time zone (WEB-039)', () => {
     // The empty state stands in for the rows, which do not paint here (see above).
     await waitFor(() => expect(cacheQueryCalls).toHaveBeenCalled());
     await waitFor(() => {
-      const empty = screen.queryByText('No logs found.');
+      const empty = screen.queryByText('No activity found.');
       if (shown) expect(empty).not.toBeInTheDocument();
       else expect(empty).toBeInTheDocument();
     });
@@ -349,7 +349,7 @@ describe('Logs — gallery is the default view (#661) (WEB-042, WEB-039)', () =>
     await waitFor(() => {
       expect(screen.getByRole('option', { name: 'System Login' })).toBeInTheDocument();
     });
-    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
   });
 });
 
@@ -426,10 +426,10 @@ describe('LogDetailDialog — prev/next navigation (#660) (WEB-044)', () => {
     const onNext = vi.fn();
     renderDialog(onPrev, onNext);
 
-    await user.click(screen.getByRole('button', { name: /next log/i }));
+    await user.click(screen.getByRole('button', { name: /next entry/i }));
     expect(onNext).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: /previous log/i }));
+    await user.click(screen.getByRole('button', { name: /previous entry/i }));
     expect(onPrev).toHaveBeenCalledTimes(1);
   });
 });
@@ -527,21 +527,21 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
 });
 
 describe('Logs — sync errors (WEB-040)', () => {
-  it('shows a network failure instead of "Logs synced", and retries on request', async () => {
+  it('shows a network failure instead of "Activity synced", and retries on request', async () => {
     SYNC_ERROR = { kind: 'timeout', message: 'signal timed out' };
     renderWithClient(<Logs />);
 
     expect(
-      await screen.findByText("Couldn't reach the server. Showing saved logs."),
+      await screen.findByText("Couldn't reach the server. Showing saved activity."),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Logs synced')).not.toBeInTheDocument();
+    expect(screen.queryByText('Activity synced')).not.toBeInTheDocument();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
     const callsBefore = cacheQueryCalls.mock.calls.length;
 
     SYNC_ERROR = undefined;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByText('Logs synced')).toBeInTheDocument();
+    expect(await screen.findByText('Activity synced')).toBeInTheDocument();
     expect(cacheQueryCalls.mock.calls.length).toBeGreaterThan(callsBefore);
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
@@ -552,7 +552,7 @@ describe('Logs — sync errors (WEB-040)', () => {
 
     expect(
       await screen.findByText(
-        'Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry.',
+        'Another Virtue tab is using saved activity. Close other Virtue tabs, then select Retry.',
       ),
     ).toBeInTheDocument();
   });
@@ -590,9 +590,9 @@ describe('Logs — filters and history (WEB-039)', () => {
   it('shows the defaults for unknown range, concern and type values', async () => {
     window.history.replaceState({}, '', '/logs?range=bogus&risk=xx&type=zzz');
     renderWithClient(<Logs />);
-    await screen.findByText('Logs synced');
+    await screen.findByText('Activity synced');
 
-    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     expect(selectWith(screen.getAllByRole('option', { name: 'Past week' })).value).toBe('day');
     expect(
       selectWith(screen.getAllByRole('option', { name: 'Past week' })).selectedOptions[0].text,
@@ -622,19 +622,19 @@ describe('Logs — unwatched person (WEB-038)', () => {
 
     expect(
       await screen.findByText(
-        "These logs aren't available. You can only see logs for people you monitor.",
+        "This activity isn't available. You can only see activity for people you monitor.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Logs synced')).not.toBeInTheDocument();
-    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Activity synced')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Past week' })).not.toBeInTheDocument();
     expect(cacheQueryCalls).not.toHaveBeenCalled();
   });
 
-  it("still shows a watched person's logs", async () => {
+  it("still shows a watched person's activity", async () => {
     renderWithClient(<Logs userId={TEST_WATCHING.user.id} />);
     expect(
-      await screen.findByRole('heading', { name: `${TEST_WATCHING.user.name}'s logs` }),
+      await screen.findByRole('heading', { name: `${TEST_WATCHING.user.name}'s activity` }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/aren't available/)).not.toBeInTheDocument();
   });

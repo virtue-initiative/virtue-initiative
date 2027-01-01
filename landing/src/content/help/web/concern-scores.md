@@ -5,7 +5,7 @@ topic: activity
 order: 2
 ---
 
-Every screenshot in your log feed is automatically scored for concern by an
+Every screenshot in your activity feed is automatically scored for concern by an
 on-device classifier. This is not a person's judgment. It is an automated
 estimate meant to help you find the entries most worth a closer look. A high
 risk alert does not prove guilt. Remember, the goal of the app is not to bring

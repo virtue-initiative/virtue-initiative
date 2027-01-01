@@ -91,7 +91,11 @@ const ACTIONS: Action[] = [
       await user.click(screen.getByRole('button', { name: 'Delete device permanently' }));
       return dialogWith(/Delete "My Laptop"\?/);
     },
-    affects: ['My Laptop', /permanently removes its logs and uploads/, /partners will be notified/],
+    affects: [
+      'My Laptop',
+      /permanently removes its activity and uploads/,
+      /partners will be notified/,
+    ],
     confirm: 'Delete device',
     pending: () => {
       const dialog = dialogWith(/Delete "My Laptop"\?/);

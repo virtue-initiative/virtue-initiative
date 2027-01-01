@@ -30,7 +30,7 @@ Some things are not encrypted, because Virtue needs them to work:
 
 - Your email address and name, and who your partners are.
 - Your devices and when each one last checked in.
-- How many logs and screenshots each batch holds, and how many of them looked concerning, so
+- How many entries and screenshots each batch holds, and how many of them looked concerning, so
   Virtue can email summaries to your partners.
 - The title and details of each alert, so Virtue can email it to your partners.
 

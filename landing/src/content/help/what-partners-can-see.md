@@ -10,11 +10,25 @@ that is shared.
 
 ## In the web app
 
+:::release{version="0.1.11"}
+
+- **Activity**: your screenshots and every other entry in your activity feed, such as sign-ins and alerts.
+  See [activity types](/help/web/log-types).
+- **Reports**: a summary of a day or week, with the entries most worth a look.
+- **Devices**: each of your devices on your card on their **Partners** page, with its
+  [status](/help/web/device-status) and when it was last seen.
+
+:::
+
+:::until{version="0.1.11"}
+
 - **Logs**: your screenshots and every other entry in your log feed, such as sign-ins and alerts.
   See [log types](/help/web/log-types).
 - **Reports**: a summary of a day or week, with the entries most worth a look.
 - **Devices**: each of your devices on your card on their **Partners** page, with its
   [status](/help/web/device-status) and when it was last seen.
+
+:::
 
 Screenshots are shrunk, blurred, and have their text blacked out before they leave your device,
 so partners see a rough picture of the screen, not what you were reading. See

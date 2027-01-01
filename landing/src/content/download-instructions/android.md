@@ -74,7 +74,7 @@ Tap <strong>Allow</strong> to let Virtue capture screenshots.
 </div>
 
 11. Go back to the Virtue app and sign in with your account.
-12. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them from the logs page on the website.
+12. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them on the website.
 
 ## Updates
 
