@@ -822,7 +822,9 @@ private struct StatusDetailsView: View {
                         )
                     }
                 } else {
-                    DetailRow(label: VText.t("apple.ios.recent_errors"), value: VText.t("apple.kit.value_none"))
+                    DetailRow(
+                        label: VText.t("apple.ios.recent_errors"),
+                        value: VText.t("apple.kit.value_none"))
                 }
 
                 Button(

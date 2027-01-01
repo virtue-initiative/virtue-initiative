@@ -231,7 +231,10 @@ struct StatusDetailsView: View {
 
     private var advancedRows: [(label: String, value: String)] {
         var rows: [(label: String, value: String)] = [
-            (VText.t("apple.mac.device_name"), status?.deviceName ?? VText.t("apple.kit.value_none")),
+            (
+                VText.t("apple.mac.device_name"),
+                status?.deviceName ?? VText.t("apple.kit.value_none")
+            ),
             (
                 VText.t("apple.mac.opens_at_login"),
                 coordinator.opensAtLogin ? VText.t("apple.mac.on") : VText.t("apple.mac.off")
@@ -241,10 +244,14 @@ struct StatusDetailsView: View {
                 coordinator.formatStatusTimestamp(status?.lastBatchAtMs)
             ),
             (VText.t("apple.mac.device_id"), coordinator.deviceId),
-            (VText.t("apple.mac.api_url"), status?.apiBaseUrl ?? VText.t("apple.kit.value_unknown")),
+            (
+                VText.t("apple.mac.api_url"),
+                status?.apiBaseUrl ?? VText.t("apple.kit.value_unknown")
+            ),
             (
                 VText.t("apple.mac.capture_interval"),
-                status?.captureIntervalSeconds.map { "\($0)s" } ?? VText.t("apple.kit.value_unknown")
+                status?.captureIntervalSeconds.map { "\($0)s" }
+                    ?? VText.t("apple.kit.value_unknown")
             ),
             (
                 VText.t("apple.mac.batch_window"),
@@ -266,7 +273,10 @@ struct StatusDetailsView: View {
                 VText.t("apple.mac.last_screenshot"),
                 coordinator.formatStatusTimestamp(status?.lastScreenshotAtMs)
             ),
-            (VText.t("apple.mac.last_skip_reason"), status?.lastSkipMessage ?? VText.t("apple.kit.value_none")),
+            (
+                VText.t("apple.mac.last_skip_reason"),
+                status?.lastSkipMessage ?? VText.t("apple.kit.value_none")
+            ),
         ]
         let errors = status?.recentErrors ?? []
         if errors.isEmpty {
