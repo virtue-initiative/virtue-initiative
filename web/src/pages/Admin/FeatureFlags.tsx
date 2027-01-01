@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -12,7 +13,7 @@ import {
   useToast,
 } from '@virtueinitiative/shared-web';
 import { FeatureFlag } from '../../utils/api/api';
-import { api, describeError } from '../../utils/api';
+import { api, describeDialogError, describeError } from '../../utils/api';
 import { usePromise } from '../../hooks/usePromise';
 import { formatRelativeTimestamp } from '../../utils/time';
 import { isForbidden } from './forbidden';
@@ -183,6 +184,7 @@ function FlagCard({
   const [overrideEmail, setOverrideEmail] = useState('');
   const [overrideValue, setOverrideValue] = useState<'on' | 'off'>('on');
   const [busy, trackBusy] = usePromise();
+  const [deleteError, setDeleteError] = useState('');
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const percent = parsePercent(percentText);
   const dirty =
@@ -230,13 +232,18 @@ function FlagCard({
   }
 
   function handleDelete() {
-    track(
-      api.deleteAdminFlag(flag.key).then(() => {
-        deleteDialogRef.current?.close();
-        onDeleted(flag.key);
-        pushToast(`Deleted ${flag.key}.`, 'success');
-      }),
-      'Failed to delete flag',
+    setDeleteError('');
+    trackBusy(
+      api
+        .deleteAdminFlag(flag.key)
+        .then(() => {
+          deleteDialogRef.current?.close();
+          onDeleted(flag.key);
+          pushToast(`Deleted ${flag.key}.`, 'success');
+        })
+        .catch((err: unknown) => {
+          setDeleteError(describeDialogError(err, 'Failed to delete flag'));
+        }),
     );
   }
 
@@ -345,7 +352,10 @@ function FlagCard({
           variant="danger"
           type="button"
           disabled={busy}
-          onClick={() => deleteDialogRef.current?.showModal()}
+          onClick={() => {
+            setDeleteError('');
+            deleteDialogRef.current?.showModal();
+          }}
         >
           Delete flag
         </Button>
@@ -356,6 +366,7 @@ function FlagCard({
         <p class="invite-desc">
           Delete {flag.key}? It turns off for everyone, and its overrides are removed.
         </p>
+        {deleteError && <Alert variant="error">{deleteError}</Alert>}
         <DialogActions>
           <Button
             variant="ghost"

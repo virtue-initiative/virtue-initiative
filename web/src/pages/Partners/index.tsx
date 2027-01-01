@@ -5,6 +5,7 @@ import {
   Device,
   WatchingPartner,
   WatcherPartner,
+  describeDialogError,
   describeError,
   useAPIContext,
   useDevices,
@@ -233,8 +234,7 @@ function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
         close();
         if (status === 'invite_failed') pushToast(bouncedMessage(email), 'error');
       } catch (err) {
-        const message = describeError(err, 'Failed to send invite');
-        if (message) setError(message);
+        setError(describeDialogError(err, 'Failed to send invite'));
       } finally {
         setLoading(false);
       }
@@ -320,8 +320,7 @@ function PendingPartnerCard({
         resendRef.current?.close();
         if (status === 'invite_failed') pushToast(bouncedMessage(resendEmail), 'error');
       } catch (err) {
-        const message = describeError(err, 'Failed to resend invite');
-        if (message) setResendError(message);
+        setResendError(describeDialogError(err, 'Failed to resend invite'));
       } finally {
         setAction(null);
       }

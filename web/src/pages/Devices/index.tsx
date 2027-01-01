@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSingleFlight } from '../../hooks/usePromise';
 import { useLocation } from 'preact-iso';
-import { Device, describeError, useAPIContext, useDevices, useUser } from '../../utils/api';
+import { Device, describeDialogError, useAPIContext, useDevices, useUser } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { DeviceStatusBadge } from '../../components/DeviceStatusBadge';
 import { DevicesIcon } from '../../components/icons';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -19,7 +20,6 @@ import {
   Field,
   Input,
   Switch,
-  useToast,
 } from '@virtueinitiative/shared-web';
 import { formatRelativeTimestamp } from '../../utils/time';
 import { LANDING_URL } from '../../utils/landing-url';
@@ -187,8 +187,9 @@ function DeviceCard({
   const [dnsCheck, setDnsCheck] = useState(!device.dns_filter_disabled);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const once = useSingleFlight();
-  const { push: pushToast } = useToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const dnsOffDialogRef = useRef<HTMLDialogElement>(null);
@@ -197,6 +198,7 @@ function DeviceCard({
   function openEdit() {
     setName(device.name);
     setDnsCheck(!device.dns_filter_disabled);
+    setSaveError('');
     dialogRef.current?.showModal();
   }
 
@@ -206,6 +208,7 @@ function DeviceCard({
 
   function openDeleteDialog() {
     dialogRef.current?.close();
+    setDeleteError('');
     deleteDialogRef.current?.showModal();
   }
 
@@ -238,6 +241,7 @@ function DeviceCard({
   async function save() {
     await once(async () => {
       setSaving(true);
+      setSaveError('');
       try {
         const patch: DevicePatch = { name };
         // WEB-074: only send the switch when it changed.
@@ -245,8 +249,7 @@ function DeviceCard({
         await onUpdateDevice(device.id, patch);
         dialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, 'Failed to save');
-        if (message) pushToast(message, 'error');
+        setSaveError(describeDialogError(err, 'Failed to save'));
       } finally {
         setSaving(false);
       }
@@ -256,12 +259,12 @@ function DeviceCard({
   async function handleDeleteConfirmed() {
     await once(async () => {
       setDeleting(true);
+      setDeleteError('');
       try {
         await onRemoveDevice(device.id);
         closeDeleteDialog();
       } catch (err) {
-        const message = describeError(err, 'Failed to delete device');
-        if (message) pushToast(message, 'error');
+        setDeleteError(describeDialogError(err, 'Failed to delete device'));
       } finally {
         setDeleting(false);
       }
@@ -322,6 +325,7 @@ function DeviceCard({
               </p>
             )}
           </div>
+          {saveError && <Alert variant="error">{saveError}</Alert>}
           <DialogSecondaryActions>
             <Button
               variant="danger"
@@ -370,6 +374,7 @@ function DeviceCard({
           Delete "{device.name}"? This permanently removes its logs and uploads, and your partners
           will be notified.
         </p>
+        {deleteError && <Alert variant="error">{deleteError}</Alert>}
         <DialogActions>
           <Button
             variant="ghost"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -20,7 +21,7 @@ import {
   type AnnouncementPlatform,
 } from '@virtueinitiative/shared-web/types';
 import { Announcement, CreateAnnouncementPayload } from '../../utils/api/api';
-import { api, describeError } from '../../utils/api';
+import { api, describeDialogError, describeError } from '../../utils/api';
 import { usePromise } from '../../hooks/usePromise';
 import { formatRelativeTimestamp } from '../../utils/time';
 import { isForbidden } from './forbidden';
@@ -153,6 +154,7 @@ function AnnouncementForm({
   const { push: pushToast } = useToast();
   const [values, setValues] = useState<FormValues>(() => initialValues(initial));
   const [saving, trackSave] = usePromise();
+  const [error, setError] = useState('');
   const platformsValid = values.allPlatforms || values.platforms.length > 0;
 
   function set<K extends keyof FormValues>(key: K, value: FormValues[K]) {
@@ -171,6 +173,7 @@ function AnnouncementForm({
   function handleSubmit(e: Event) {
     e.preventDefault();
     if (!values.message.trim() || !platformsValid) return;
+    setError('');
     trackSave(
       save({
         message: values.message.trim(),
@@ -185,8 +188,7 @@ function AnnouncementForm({
           pushToast(successMessage, 'success');
         })
         .catch((err: unknown) => {
-          const text = describeError(err, failureMessage);
-          if (text) pushToast(text, 'error');
+          setError(describeDialogError(err, failureMessage));
         }),
     );
   }
@@ -259,6 +261,7 @@ function AnnouncementForm({
             />
           ))}
       </fieldset>
+      {error && <Alert variant="error">{error}</Alert>}
       <div>
         <Button
           variant="primary"
@@ -304,6 +307,7 @@ function AnnouncementCard({
   const { push: pushToast } = useToast();
   const [busy, trackBusy] = usePromise();
   const [editing, setEditing] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const editDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -318,6 +322,7 @@ function AnnouncementCard({
   }
 
   function handleDelete() {
+    setDeleteError('');
     trackBusy(
       api
         .deleteAdminAnnouncement(announcement.id)
@@ -327,8 +332,7 @@ function AnnouncementCard({
           pushToast('Announcement deleted.', 'success');
         })
         .catch((err: unknown) => {
-          const text = describeError(err, 'Failed to delete announcement');
-          if (text) pushToast(text, 'error');
+          setDeleteError(describeDialogError(err, 'Failed to delete announcement'));
         }),
     );
   }
@@ -370,7 +374,10 @@ function AnnouncementCard({
           variant="danger"
           type="button"
           disabled={busy}
-          onClick={() => deleteDialogRef.current?.showModal()}
+          onClick={() => {
+            setDeleteError('');
+            deleteDialogRef.current?.showModal();
+          }}
         >
           Delete
         </Button>
@@ -399,6 +406,7 @@ function AnnouncementCard({
         <p class="invite-desc">
           Delete this announcement? Devices stop showing it when they next fetch their settings.
         </p>
+        {deleteError && <Alert variant="error">{deleteError}</Alert>}
         <DialogActions>
           <Button
             variant="ghost"

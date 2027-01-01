@@ -11,7 +11,7 @@ import {
   Textarea,
   useToast,
 } from '@virtueinitiative/shared-web';
-import { api, describeError, useUser } from '../utils/api';
+import { api, describeDialogError, useUser } from '../utils/api';
 
 type ReportBugDialogProps = {
   dialogRef: { current: HTMLDialogElement | null };
@@ -21,6 +21,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
   const [message, setMessage] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const user = useUser();
@@ -32,12 +33,14 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
   function handleClose() {
     setMessage('');
     setContactEmail('');
+    setError('');
   }
 
   async function handleSubmit(e: Event) {
     e.preventDefault();
     await once(async () => {
       setLoading(true);
+      setError('');
       try {
         await api.reportBug({
           message,
@@ -48,8 +51,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
         pushToast('Thanks for the report — we’ll take a look.', 'success');
         close();
       } catch (err) {
-        const message = describeError(err, 'Failed to send report');
-        if (message) pushToast(message, 'error');
+        setError(describeDialogError(err, 'Failed to send report'));
       } finally {
         setLoading(false);
       }
@@ -89,6 +91,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
             placeholder="you@example.com"
           />
         </Field>
+        {error && <Alert variant="error">{error}</Alert>}
         <DialogActions>
           <Button variant="ghost" type="button" onClick={close}>
             Cancel

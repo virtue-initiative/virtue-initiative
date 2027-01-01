@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { User, useUser, useAPIContext, describeError } from '../../utils/api';
+import { User, useUser, useAPIContext, describeDialogError, describeError } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { SettingsIcon } from '../../components/icons';
 import { ClearCacheButton } from '../../components/ClearCacheButton';
@@ -279,7 +279,7 @@ export function Settings() {
           await api.logout();
         })
         .catch((err: unknown) => {
-          setDeleteAccountStatus(describeError(err, 'Failed to delete account'));
+          setDeleteAccountStatus(describeDialogError(err, 'Failed to delete account'));
         }),
     );
   }
