@@ -24,6 +24,7 @@ import {
   DialogActions,
   DialogHeader,
   Field,
+  Spinner,
   Input,
   useToast,
 } from '@virtueinitiative/shared-web';
@@ -60,7 +61,7 @@ function UserPlusIcon() {
 export function Partners() {
   const api = useAPIContext();
   const { devices } = useDevices();
-  const { watchings: watching, watchers } = usePartners();
+  const { watchings: watching, watchers, loaded } = usePartners();
 
   // Partner and device caches otherwise live for the whole session, so invite
   // status and partners' device status would go stale. Refetch on open; the
@@ -112,6 +113,7 @@ export function Partners() {
         </div>
         <PartnerArea
           kind="watching"
+          loaded={loaded}
           emptyLabel="You cannot monitor anyone yet."
           pending={pendingWatching}
           accepted={acceptedWatching}
@@ -128,6 +130,7 @@ export function Partners() {
         </div>
         <PartnerArea
           kind="watcher"
+          loaded={loaded}
           emptyLabel="No one can monitor you yet."
           pending={pendingWatchers}
           accepted={acceptedWatchers}
@@ -143,6 +146,7 @@ export function Partners() {
 
 function PartnerArea({
   kind,
+  loaded,
   emptyLabel,
   pending,
   accepted,
@@ -152,6 +156,7 @@ function PartnerArea({
   onInvitePartner,
 }: {
   kind: 'watching' | 'watcher';
+  loaded: boolean;
   emptyLabel: string;
   pending: Array<WatchingPartner | WatcherPartner>;
   accepted: Array<WatchingPartner | WatcherPartner>;
@@ -166,7 +171,11 @@ function PartnerArea({
 
   return (
     <section class="partners-panel">
-      {partners.length === 0 ? (
+      {!loaded ? (
+        <p class="loading partners-loading">
+          <Spinner size="sm" /> Loading…
+        </p>
+      ) : partners.length === 0 ? (
         <p class="empty">{emptyLabel}</p>
       ) : (
         <CardGrid class={isWatchingPanel ? 'partners-grid--wide' : undefined}>
@@ -504,16 +513,6 @@ function PartnerCard({
         <span class="vi-card__name" title={partnerEmailTooltip}>
           {partnerLabel}
         </span>
-        {!isWatching && (
-          <Button
-            variant="danger"
-            type="button"
-            onClick={() => confirmRef.current?.showModal()}
-            disabled={action !== null}
-          >
-            {action === 'remove' ? 'Removing…' : 'Remove'}
-          </Button>
-        )}
       </CardHeader>
       {!isWatching && (
         <dl class="partner-details">
@@ -551,23 +550,21 @@ function PartnerCard({
           )}
         </div>
       )}
-      {isWatching && (
-        <CardActions>
-          {partner.user.id && (
-            <Button variant="ghost" type="button" onClick={() => route(`/logs/${partner.user.id}`)}>
-              View logs
-            </Button>
-          )}
-          <Button
-            variant="danger"
-            type="button"
-            onClick={() => confirmRef.current?.showModal()}
-            disabled={action !== null}
-          >
-            {action === 'remove' ? 'Removing…' : 'Remove'}
+      <CardActions>
+        {isWatching && partner.user.id && (
+          <Button variant="ghost" type="button" onClick={() => route(`/logs/${partner.user.id}`)}>
+            View logs
           </Button>
-        </CardActions>
-      )}
+        )}
+        <Button
+          variant="danger"
+          type="button"
+          onClick={() => confirmRef.current?.showModal()}
+          disabled={action !== null}
+        >
+          {action === 'remove' ? 'Removing…' : 'Remove'}
+        </Button>
+      </CardActions>
       <Dialog dialogRef={confirmRef} busy={action !== null}>
         <DialogHeader>Remove {partnerName}?</DialogHeader>
         <p class="invite-desc">
