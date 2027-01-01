@@ -282,3 +282,55 @@ describe('Partners — failed invites (WEB-052)', () => {
     expect(screen.queryByRole('button', { name: 'Resend invite' })).not.toBeInTheDocument();
   });
 });
+
+describe('Partners — where Remove sits (WEB-049)', () => {
+  it.each(
+    (['watching', 'watchers'] as const).flatMap((section) =>
+      (['accepted', 'pending', 'invite_failed'] as const).map((status) => ({ section, status })),
+    ),
+  )(
+    'puts Remove last in the action row of a $status card in $section (WEB-049)',
+    async ({ section, status }) => {
+      const partner = { ...(section === 'watching' ? TEST_WATCHING : TEST_WATCHER), status };
+      server.use(
+        http.get(`${BASE}/partner`, () =>
+          HttpResponse.json({ watching: [], watchers: [], [section]: [partner] }),
+        ),
+      );
+      renderWithClient(<Partners />);
+
+      const remove = await screen.findByRole('button', { name: 'Remove' });
+      const actions = remove.closest<HTMLElement>('.vi-card-actions');
+      expect(actions).not.toBeNull();
+      expect([...within(actions!).getAllByRole('button')].pop()).toBe(remove);
+    },
+  );
+});
+
+describe('Partners — loading (WEB-049, WEB-009)', () => {
+  it('shows a spinner in both sections until the lists arrive, and only then "none yet" (WEB-049)', async () => {
+    let respond: (() => void) | undefined;
+    server.use(
+      http.get(
+        `${BASE}/partner`,
+        () =>
+          new Promise((resolve) => {
+            respond = () => resolve(HttpResponse.json({ watchers: [], watching: [] }));
+          }),
+      ),
+    );
+    renderWithClient(<Partners />);
+
+    await waitFor(() => expect(respond).toBeDefined());
+    expect(screen.getAllByRole('status', { name: 'Loading' })).toHaveLength(2);
+    expect(screen.getAllByText('Loading…')).toHaveLength(2);
+    expect(screen.queryByText('No one can monitor you yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('You cannot monitor anyone yet.')).not.toBeInTheDocument();
+
+    respond!();
+
+    expect(await screen.findByText('No one can monitor you yet.')).toBeInTheDocument();
+    expect(screen.getByText('You cannot monitor anyone yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+  });
+});

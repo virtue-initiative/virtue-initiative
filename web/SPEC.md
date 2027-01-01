@@ -76,7 +76,7 @@ Some actions end on another page. Their result MUST be shown as a toast on the n
 
 Every view that loads data MUST distinguish three states: loading ("Loading…"), loaded and empty (a short message saying there is nothing, never a blank area), and loaded with content. It MUST NOT show the empty state while still loading.
 
-> OPEN: when a list request fails with an HTTP error, Devices, Passwords, Settings and the Admin snapshot stay on "Loading…" forever with no message; a network failure shows only the toast from WEB-010 — should a failed load show an error with a way to retry?
+> OPEN: when a list request fails with an HTTP error, Devices, Partners, Passwords, Settings and the Admin snapshot stay on "Loading…" forever with no message; a network failure shows only the toast from WEB-010 — should a failed load show an error with a way to retry?
 
 ### WEB-010 Error messages
 
@@ -385,9 +385,7 @@ Clicking a card or screenshot MUST open the detail dialog (WEB-044), stepping wi
 
 ## WEB-049 Partners
 
-Partners has two sections, each listing pending invites before accepted partners. Opening the page MUST refresh partners and devices (WEB-012). A partner MUST be shown by name, or by email with no name, and the email MUST then also appear as a tooltip.
-
-> OPEN: the page has no loading state, so it shows "You cannot monitor anyone yet." and "No one can monitor you yet." until the list arrives (WEB-009) — should it show "Loading…"?
+Partners has two sections, each listing pending invites before accepted partners. Opening the page MUST refresh partners and devices (WEB-012). A partner MUST be shown by name, or by email with no name, and the email MUST then also appear as a tooltip. Every partner card, in both sections and every state, MUST put **Remove** at the bottom right of the card, after any other button. Until the lists first arrive, each section MUST show a spinner with "Loading…" and MUST NOT show its empty message.
 
 ### WEB-050 You monitor
 

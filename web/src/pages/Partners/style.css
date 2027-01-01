@@ -45,6 +45,12 @@
   margin: 0 0 var(--space-3);
 }
 
+.partners-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .partners-panel {
   display: flex;
   flex-direction: column;
@@ -75,6 +81,12 @@
 
 .partners-panel .vi-card-actions {
   margin-top: auto;
+  gap: var(--space-2);
+}
+
+/* Remove is last, and stays at the bottom right when it is the only button. */
+.partners-panel .vi-card-actions > :last-child {
+  margin-left: auto;
 }
 
 .partner-devices {
