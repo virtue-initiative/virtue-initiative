@@ -11,9 +11,17 @@ device, and only decrypted in your browser when you view your logs (see
 permanently fails to decrypt. This page explains why, and what you need to
 do about it, if anything.
 
+:::release{version="0.1.11"}
+Batch decryption failures are visible in the **Decryption stats** dialog on
+the Activity page (the info icon next to the sync status line), grouped by the
+underlying error message.
+:::
+
+:::until{version="0.1.11"}
 Batch decryption failures are visible in the **Decryption stats** dialog on
 the Logs page (the info icon next to the sync status line), grouped by the
 underlying error message.
+:::
 
 ## Common causes
 

@@ -2,7 +2,7 @@
 
 ## WEB-001 Overview
 
-The web app is where people read what their devices recorded. A **monitored person** signs up, installs Virtue on their devices, and invites **partners** by email. Each partner who accepts can read that person's logs and reports. One account is often both: it monitors its own devices and watches other people. Every batch is decrypted in the browser (BATCH-001), so the server never sees log contents. The app MUST present only what the signed-in account is allowed to read, and MUST make clear when what it shows is incomplete or unreadable.
+The web app is where people read what their devices recorded. A **monitored person** signs up, installs Virtue on their devices, and invites **partners** by email. Each partner who accepts can read that person's activity and reports. One account is often both: it monitors its own devices and watches other people. Every batch is decrypted in the browser (BATCH-001), so the server never sees log contents. The app MUST present only what the signed-in account is allowed to read, and MUST make clear when what it shows is incomplete or unreadable.
 
 This spec defines what a user can see and do. Sections WEB-002 to WEB-027 apply to every page; the sections after them describe each page. Server behavior is defined in `api/SPEC.md` and is referenced by ID rather than restated.
 
@@ -16,7 +16,7 @@ A signed-in user MUST be able to reach these pages:
 | `/partners`                                                  | Partners (WEB-049)           |
 | `/passwords`                                                 | Passwords (WEB-054)          |
 | `/report`, `/report/:userId`                                 | Report (WEB-045)             |
-| `/logs`, `/logs/list`, `/logs/:userId`, `/logs/:userId/list` | Logs (WEB-038)               |
+| `/logs`, `/logs/list`, `/logs/:userId`, `/logs/:userId/list` | Activity (WEB-038)           |
 | `/settings`                                                  | Settings (WEB-058)           |
 | `/admin`                                                     | Admin (WEB-065)              |
 | `/invite-accept?partner_token=…`                             | Invite acceptance (WEB-053)  |
@@ -32,7 +32,7 @@ Every signed-in page MUST show the sidebar. On narrow screens it MUST collapse i
 
 - **Devices**, **Partners** and **Passwords** links MUST show a count when it is above zero: the user's own devices, accepted partners in both directions, and locked passwords that are not deleted.
 - Clicking **Devices** or **Partners** MUST refresh that page's data (WEB-012), even when already on it.
-- **Reports** MUST list "My report" and one "<name>'s report" per accepted watched person. **Logs** MUST list "My logs" and one "<name>'s logs" per accepted watched person. `<name>` is the person's name, or their email when they have none. The link for the current page MUST be marked active.
+- **Reports** MUST list "My report" and one "<name>'s report" per accepted watched person. **Activity** MUST list "My activity" and one "<name>'s activity" per accepted watched person. `<name>` is the person's name, or their email when they have none. The link for the current page MUST be marked active.
 - The account button MUST show the user's name, else their email, else "Account". It MUST open a menu with **Settings**, **Help** (opens the help site in a new tab), **Report an issue** (WEB-064) and **Log out** (WEB-007). The menu MUST close on Escape, and its items MUST NOT be reachable by keyboard while it is closed. The avatar's initials MUST be whole characters, so a name ending in an emoji never shows half of one.
 - There MUST NOT be a link to Admin (WEB-026).
 
@@ -99,7 +99,7 @@ The user, devices, partners and locked passwords MUST each be fetched once per s
 
 ### WEB-013 Log cache
 
-Decrypted logs are kept in a cache in this browser so that they load quickly. Logs and Report MUST read from it.
+Decrypted logs are kept in a cache in this browser so that they load quickly. Activity and Report MUST read from it.
 
 - A view MUST first show what is cached, then sync new batches from API-033 and decrypt them, and MUST update as logs arrive (WEB-040).
 - A view MUST NOT ask the server again if the same person's batches were synced within the last minute, unless the user asked for fresh data (Retry, or a new session).
@@ -128,7 +128,7 @@ The app MUST decrypt batches as defined in BATCH-002 to BATCH-005, opening each 
 
 The app MUST NOT mark any event as verified or unverified. Versions before 0.1.11 checked each batch against a hash chain and marked its events "⚠ Unverified" when it did not match. That check is gone, so a device that deletes or edits its own events before it uploads them is not caught.
 
-> OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Logs says "Logs synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
+> OPEN: when the saved key cannot unlock the user's private key, nothing is decrypted, yet Activity says "Activity synced" and shows no warning — should the app say that logs can't be decrypted in this browser?
 
 ### WEB-018 Batches that cannot be decrypted
 
@@ -136,7 +136,7 @@ A batch that fails to decrypt, decompress or decode MUST be recorded as failed w
 
 > OPEN: an event inside a decrypted batch that is not a byte string, or not valid msgpack, is treated as a network-style failure and retried on every sync, rather than failing the batch permanently as BATCH-002 requires — should it count as a permanent failure?
 
-**Decryption stats**, opened from the info button on the Logs status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link (the expander follows CLIENT-039: label, then an arrow in the label's color that points right when collapsed and down when expanded) to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
+**Decryption stats**, opened from the info button on the Activity status line, MUST show for "All time, all devices" and for "Current filter": batches decrypted out of the total, batches that failed to decrypt, total events and total screenshots. When there are failures, the user MUST be able to expand a list of each distinct error with its count and a "Why?" link (the expander follows CLIENT-039: label, then an arrow in the label's color that points right when collapsed and down when expanded) to the decryption errors help page. The dialog MUST offer **Clear cache** (WEB-013).
 
 ### WEB-019 Device status
 
@@ -244,7 +244,7 @@ The Devices page (`/`) MUST list the user's own devices, not those of people the
 Each card MUST show the device's name, status tag (WEB-019), platform, **Last upload** and **DNS check** (WEB-074), which MUST read "Off" when the check is off for the device, otherwise "Not set up" when the account has no DNS check domain (WEB-073), and otherwise "On".
 
 - **Last upload** MUST be the device's `last_batch_at` from `GET /device` (API-029), so it shows as soon as the card does. It MUST show "Never" for a device whose `last_batch_at` is null.
-- **View logs** MUST open Logs filtered to that device.
+- **View activity** MUST open Activity filtered to that device.
 
 ### WEB-036 Add device
 
@@ -262,9 +262,9 @@ The **Edit** dialog (WEB-037) MUST also offer the switch "Check the DNS filter o
 
 > OPEN: partner device rows (WEB-049) do not show the DNS check. Partners see it only through the log events (WEB-041).
 
-## WEB-038 Logs
+## WEB-038 Activity
 
-Logs shows events for one person: the user (`/logs`, "My logs") or a watched person (`/logs/:userId`, "<name>'s logs"). The heading MUST add " — <device name>" when one device is selected, and MUST add the "Deactivated" tag when that device is logged out. While the device and partner lists load on a watched person's page, the heading MUST say "Loading…". For a `:userId` the user does not watch, it MUST say "These logs aren't available. You can only see logs for people you monitor." in place of the filters and logs.
+Activity shows events for one person: the user (`/logs`, "My activity") or a watched person (`/logs/:userId`, "<name>'s activity"). The heading MUST add " — <device name>" when one device is selected, and MUST add the "Deactivated" tag when that device is logged out. While the device and partner lists load on a watched person's page, the heading MUST say "Loading…". For a `:userId` the user does not watch, it MUST say "These logs aren't available. You can only see logs for people you monitor." in place of the filters and logs.
 
 ### WEB-039 Filters
 
@@ -276,15 +276,15 @@ Filters MUST live in the URL, so a link or reload keeps them and the back button
 - **Type** (`type`): All, or one category from WEB-041.
 - **Show skipped screenshots** (`show_skipped`): off by default. While off, "Screenshot Skipped" events MUST be hidden unless the Type filter is "Screenshot Skipped".
 
-On narrow screens the same filters MUST be available from an **Edit search** button. When the filters match nothing, the view MUST say "No logs found."
+On narrow screens the same filters MUST be available from an **Edit search** button. When the filters match nothing, the view MUST say "No activity found."
 
 ### WEB-040 Sync status
 
-The line above the logs MUST show one of:
+The line above the entries MUST show one of:
 
-- "Syncing logs…", or "Syncing logs… N/M blocks" once the number of batches to decrypt is known. Logs MUST appear as they are decrypted, without waiting for the sync to end.
-- "Logs synced" when the sync finished.
-- An error, with a **Retry** button that syncs again, when the sync could not finish. The logs already cached MUST stay visible. The error MUST read "Couldn't reach the server. Showing saved logs." for a network failure or timeout, "Another Virtue tab is using saved logs. Close other Virtue tabs, then select Retry." when another tab holds the cache, and "Couldn't sync logs." otherwise.
+- "Syncing activity…", or "Syncing activity… N/M blocks" once the number of batches to decrypt is known. Entries MUST appear as they are decrypted, without waiting for the sync to end.
+- "Activity synced" when the sync finished.
+- An error, with a **Retry** button that syncs again, when the sync could not finish. The entries already cached MUST stay visible. The error MUST read "Couldn't reach the server. Showing saved activity." for a network failure or timeout, "Another Virtue tab is using saved activity. Close other Virtue tabs, then select Retry." when another tab holds the cache, and "Couldn't sync activity." otherwise.
 
 ### WEB-041 Log types
 
@@ -334,7 +334,7 @@ In both views a date label MUST show the date and time of the first visible even
 
 Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), a link explaining concern scores, and either the screenshot or an enlarged icon.
 
-- **Previous log** and **Next log** buttons, and the left and right arrow keys, MUST step through the events in the current view. At either end the button MUST be disabled but stay in place. The arrow keys MUST NOT step while the user is typing in a field or while **Advanced** is open.
+- **Previous entry** and **Next entry** buttons, and the left and right arrow keys, MUST step through the events in the current view. At either end the button MUST be disabled but stay in place. The arrow keys MUST NOT step while the user is typing in a field or while **Advanced** is open.
 - Stepping to an event without a screenshot MUST NOT keep showing the previous screenshot.
 - **Advanced** MUST list the event's other data fields, and MUST be hidden when there are none.
 
@@ -349,9 +349,9 @@ The report summarises flagged activity for one person over one day or week: the 
 - Previous and next buttons MUST move by a day or a week. **Next** MUST be disabled on the current period. The date button MUST open a date picker that cannot go past today.
 - The heading MUST read "<Month Dayth, Year> activity report" or "Activity report for the week of <Month Dayth, Year>".
 - For the current period the report MUST note that it is incomplete, with a link to the previous period's report.
-- While syncing, it MUST say "Syncing logs." or "Syncing logs (N of M blocks). Counts may still go up."
+- While syncing, it MUST say "Syncing activity." or "Syncing activity (N of M blocks). Counts may still go up."
 
-> OPEN: Report ignores sync errors and presents a failed sync as a complete report, unlike Logs (WEB-040) — should it show the same error and Retry?
+> OPEN: Report ignores sync errors and presents a failed sync as a complete report, unlike Activity (WEB-040) — should it show the same error and Retry?
 
 > OPEN: the cache holds 30 days (WEB-013), so a report for an older date says "No screen activity was recorded" — should older dates be blocked, or say the data is no longer available?
 
@@ -364,9 +364,9 @@ The report summarises flagged activity for one person over one day or week: the 
 - When nothing was captured, counting screenshots, screenshots skipped because the screen had not changed and protected screens (CORE-038) but not those skipped because it was locked, it MUST say "No screen activity was recorded <when>." and explain that this is often expected. On a watched person's report it MUST suggest reaching out if they were known to be using a device. It MUST NOT show the all-clear in this case.
 - When there was activity but nothing was flagged, it MUST say "Nothing concerning was flagged <when>." with the number of screenshots captured and, when there were any, the number that an app blocked, and on a watched person's report suggest sending a note of encouragement.
 - When something was flagged, it MUST end with guidance: for the user's own report, that partners see the same report; for a watched person's, to reach out without shaming.
-- It MUST link to the Logs page for the same person and period length.
+- It MUST link to the Activity page for the same person and period length.
 
-> OPEN: the "See every log in the Logs tab" link passes only the period length, so from a past report it opens the past day or week ending today rather than the report's date — should Logs accept a date?
+> OPEN: the "See every log in the Activity tab" link passes only the period length, so from a past report it opens the past day or week ending today rather than the report's date — should Activity accept a date?
 
 ### WEB-048 Flagged events
 
@@ -394,7 +394,7 @@ Partners has two sections, each listing pending invites before accepted partners
 People whose logs the user can read. Empty: "You cannot monitor anyone yet."
 
 - An accepted card MUST list up to four of the person's devices under "Devices (last seen)", each with its compact last-seen time (WEB-023) and status tag. More than four MUST add "+N more devices", which opens a dialog listing all of them. With none it MUST say "No devices".
-- Clicking a device MUST open that person's logs for that device. **View logs** MUST open all their logs.
+- Clicking a device MUST open that person's logs for that device. **View activity** MUST open all their logs.
 - **Remove** MUST confirm, saying the partner will be notified (WEB-020, API-027).
 
 ### WEB-051 Monitor you
@@ -479,7 +479,7 @@ Settings MUST explain the local cache and offer **Clear cache** (WEB-013).
 
 The dialog MUST require a description and offer an optional contact email, noting that the account email is used when it is blank (API-042). The report MUST include the current page (API-042). It MUST point users to the device app for problems with logs or screenshots. On success it MUST close and thank the user in a toast.
 
-> OPEN: user-facing copy breaks the copy style checklist in a few places: em dashes in this dialog's note and success toast and in the Logs heading separator, and "Passwords do not match" has no full stop on the auth pages but has one in Settings — should these be fixed?
+> OPEN: user-facing copy breaks the copy style checklist in a few places: em dashes in this dialog's note and success toast and in the Activity heading separator, and "Passwords do not match" has no full stop on the auth pages but has one in Settings — should these be fixed?
 
 ## WEB-065 Admin
 

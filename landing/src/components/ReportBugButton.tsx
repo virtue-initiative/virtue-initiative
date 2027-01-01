@@ -131,8 +131,8 @@ export function ReportBugButton({ variant, label = 'Report an issue' }: ReportBu
             style={step === 'warning' ? { display: 'none' } : undefined}
           >
             <Alert variant="info">
-              If this is about your monitoring logs or screenshots, report it from the Virtue client
-              app on that device instead — it can attach the relevant logs automatically.
+              If this is about your monitoring activity or screenshots, report it from the Virtue
+              client app on that device instead — it can attach the relevant logs automatically.
             </Alert>
             <Field label="What went wrong?">
               <Textarea

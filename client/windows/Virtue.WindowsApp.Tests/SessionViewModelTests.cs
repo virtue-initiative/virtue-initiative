@@ -1283,7 +1283,7 @@ public sealed class SessionViewModelTests
         public Exception? ForceScreenshotAndUploadError { get; set; }
 
         public ForceCapturePayload ForceScreenshotAndUploadResult { get; set; } =
-            new("uploaded", "Screenshot uploaded. Check the web logs page to view it.");
+            new("uploaded", "Screenshot uploaded. Check the web Activity page to view it.");
 
         /// <summary>When set, the call blocks until the test sets it.</summary>
         public ManualResetEventSlim? ForceScreenshotAndUploadGate { get; set; }

@@ -5,7 +5,7 @@ topic: protection
 order: 3
 ---
 
-Virtue notices most ways monitoring can stop, and reports them as entries in your log feed. A few
+Virtue notices most ways monitoring can stop, and reports them as entries in your activity feed. A few
 everyday interruptions are expected and are not treated as a problem.
 
 ## Not reported as a problem
@@ -38,7 +38,7 @@ screenshots. It is emailed to them straight away.
 If you delete your account, partners are emailed that you deleted it and that monitoring has ended.
 :::
 
-Each entry is explained in [log types](/help/web/log-types), and each device status in
+Each entry is explained in [activity types](/help/web/log-types), and each device status in
 [device status](/help/web/device-status).
 
 ## iPhone and iPad

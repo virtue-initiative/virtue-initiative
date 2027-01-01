@@ -4,7 +4,7 @@
 2. Download the [Linux `.deb` file]({LINUX_DOWNLOAD}).
 3. Install the `.deb` file. Once it is installed (and running), you should see an icon in the system tray.
 4. Run `virtue login` and log in with your email and password.
-5. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them from the logs page on the website.
+5. Done! The app will periodically collect screenshots (about once every 5 minutes) and upload them once an hour. You and your partners will be able to view them on the website.
 
 ## Usage
 

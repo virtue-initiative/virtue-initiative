@@ -355,7 +355,7 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(screen.getByText(/add a domain to your dns filter's block list/i)).toBeInTheDocument();
     expect(screen.getByText(/all your devices check that it stays blocked/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/in your logs and reports, but they are not emailed/i),
+      screen.getByText(/in your activity and reports, but they are not emailed/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/alerts your partners/i)).not.toBeInTheDocument();
     expect(saveDomain()).toBeDisabled();
@@ -572,7 +572,7 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(
       screen.getByText(/add the new domain to your dns filter\'s block list first/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/can see that in your logs and reports\./i)).toBeInTheDocument();
+    expect(screen.getByText(/can see that in your activity and reports\./i)).toBeInTheDocument();
     expect(screen.getByText(/your partners are emailed about the change/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel', hidden: false })).toHaveAttribute(
       'autofocus',
@@ -671,17 +671,17 @@ describe('Settings — exact wording (WEB-059)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. If it stops being blocked, your partners can see that in your logs and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off, for all devices or for one.",
+        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. If it stops being blocked, your partners can see that in your activity and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off, for all devices or for one.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Your logs are decrypted and stored on this device so they load quickly. Clear the cache if logs are missing or fail to load. The app downloads and decrypts them again the next time you open your logs.',
+        'Your activity is decrypted and stored on this device so it loads quickly. Clear the cache if activity is missing or fails to load. The app downloads and decrypts it again the next time you open your activity.',
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'This permanently deletes your account, devices, partner relationships, sessions, and stored logs. This cannot be undone.',
+        'This permanently deletes your account, devices, partner relationships, sessions, and stored activity. This cannot be undone.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(`Use at least ${MIN_PASSWORD_LENGTH} characters.`)).toBeInTheDocument();

@@ -72,7 +72,7 @@ async function renderList(logs: FeedLog[]) {
   SAMPLE_LOGS = logs;
   window.history.replaceState({}, '', '/logs/list');
   renderWithClient(<Logs />);
-  await screen.findByText('Logs synced');
+  await screen.findByText('Activity synced');
 }
 
 describe('Events carry no verification mark (WEB-016)', () => {
@@ -196,7 +196,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
     );
     const user = userEvent.setup();
     renderWithClient(<Logs />);
-    await screen.findByText('Logs synced');
+    await screen.findByText('Activity synced');
     await user.click(screen.getByRole('button', { name: 'Decryption stats' }));
     const heading = await screen.findByText('Decryption stats');
     return { user, dialog: heading.closest('dialog') as HTMLElement };

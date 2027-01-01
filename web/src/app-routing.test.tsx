@@ -73,10 +73,10 @@ describe('Pages and navigation (WEB-002)', () => {
     ['/passwords', 'Passwords'],
     ['/report', 'My report'],
     [`/report/${watchedId}`, "Bob's report"],
-    ['/logs', 'My logs'],
-    ['/logs/list', 'My logs'],
-    [`/logs/${watchedId}`, "Bob's logs"],
-    [`/logs/${watchedId}/list`, "Bob's logs"],
+    ['/logs', 'My activity'],
+    ['/logs/list', 'My activity'],
+    [`/logs/${watchedId}`, "Bob's activity"],
+    [`/logs/${watchedId}/list`, "Bob's activity"],
     ['/settings', 'Settings'],
     ['/admin', 'Admin'],
   ];
@@ -114,7 +114,7 @@ describe('Pages and navigation (WEB-002)', () => {
       saveSession();
       visit(path);
       render(<App />);
-      expect(await h1(/logs$/)).toBeInTheDocument();
+      expect(await h1(/activity$/)).toBeInTheDocument();
       // The gallery is the view the alias selects.
       expect(screen.getByRole('link', { name: 'Gallery' })).toHaveClass('is-active');
     },
@@ -344,7 +344,7 @@ describe('Logging in and returning (WEB-005)', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'The Virtue Initiative' });
     await logIn();
-    expect(await h1("Bob's logs")).toBeInTheDocument();
+    expect(await h1("Bob's activity")).toBeInTheDocument();
     expect(location()).toBe(`/logs/${TEST_WATCHING.user.id}?range=week`);
   });
 

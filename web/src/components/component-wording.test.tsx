@@ -20,9 +20,9 @@ describe('Sidebar — exact wording (WEB-003)', () => {
       'Partners',
       'Passwords',
       'Reports',
-      'Logs',
+      'Activity',
       'My report',
-      'My logs',
+      'My activity',
     ]) {
       expect(screen.getByText(label, { exact: true })).toBeInTheDocument();
     }
@@ -49,7 +49,7 @@ describe('Report an issue — exact wording (WEB-064)', () => {
     expect(screen.getByText('Report an issue', { selector: 'dialog *' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'If this is about your monitoring logs or screenshots, report it from the Virtue client app on that device instead — it can attach the relevant logs automatically.',
+        'If this is about your monitoring activity or screenshots, report it from the Virtue client app on that device instead — it can attach the relevant logs automatically.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('What went wrong?')).toBeInTheDocument();
