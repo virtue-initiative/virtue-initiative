@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 // Nh Mm or Nd Nh ago, and absent values show <none>.
 @RunWith(RobolectricTestRunner::class)
 // A plain Application, so the test does not load the native library.
-@Config(application = Application::class)
+@Config(sdk = [35], application = Application::class)
 class StatusTimestampTest {
     private val res get() = RuntimeEnvironment.getApplication().resources
 

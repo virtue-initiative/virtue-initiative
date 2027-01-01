@@ -529,7 +529,8 @@ final class MonitoringCoordinator: ObservableObject {
             .trimmingCharacters(
                 in: .whitespacesAndNewlines
             )
-        safariLastError = (lastError?.isEmpty == false) ? lastError! : VText.t("apple.kit.value_none")
+        safariLastError =
+            (lastError?.isEmpty == false) ? lastError! : VText.t("apple.kit.value_none")
         safariPermissionSummary = deriveSafariPermissionSummary(
             captureStateCode: captureStateCode,
             lastError: lastError,

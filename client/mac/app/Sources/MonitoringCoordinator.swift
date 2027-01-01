@@ -492,7 +492,8 @@ final class MonitoringCoordinator: ObservableObject {
         if let status = snapshot.coreStatus {
             applySession(status)
             pendingRequestCount = status.pendingRequestCount
-            lastLoopAt = status.lastLoopAtMs.map(formatMillisTimestamp) ?? VText.t("apple.kit.value_none")
+            lastLoopAt =
+                status.lastLoopAtMs.map(formatMillisTimestamp) ?? VText.t("apple.kit.value_none")
         }
     }
 
