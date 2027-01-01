@@ -178,9 +178,11 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
     sidebarLoading && routeUserId
       ? t('web.logs.title_loading')
       : routeUserId
-        ? `${groupLabel(routeUserId)}'s logs`
+        ? t('web.logs.title_theirs', { name: groupLabel(routeUserId) })
         : t('web.logs.title_mine');
-  const title = selectedDevice ? `${baseTitle} — ${deviceName(selectedDevice)}` : baseTitle;
+  const title = selectedDevice
+    ? t('web.logs.title_device', { title: baseTitle, device: deviceName(selectedDevice) })
+    : baseTitle;
   // Gallery is the default view; `/logs/gallery` stays valid so old links work.
   const isGallery = !path.endsWith('/list');
 

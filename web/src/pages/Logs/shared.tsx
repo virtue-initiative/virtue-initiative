@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { DataLog } from '../../utils/api/api';
 import { formatDate, formatTime } from '../../utils/time';
 import { Button, Dialog, DialogHeader } from '@virtueinitiative/shared-web';
-import { describeRiskLevel, getRiskLevel } from '@virtueinitiative/shared-web/risk';
+import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LANDING_URL } from '../../utils/landing-url';
 import {
   ActivityIcon,
@@ -35,6 +35,13 @@ const CONCERN_BADGE_KEY = {
 
 /** The pill that marks a medium, high or alert concern level. Pass `children` to replace the
  * short level name; alert and high get a warning sign either way. */
+/** "92% concern (Alert)", or null for an entry with no rating. */
+export function describeConcern(risk: number | null | undefined): string | null {
+  if (risk == null || typeof risk !== 'number' || Number.isNaN(risk)) return null;
+  const percent = Math.round(Math.max(0, Math.min(1, risk)) * 100);
+  return t(`web.concern.title_${getRiskLevel(risk)}`, { percent });
+}
+
 export function ConcernBadge({
   level,
   children,
@@ -546,7 +553,7 @@ export function LogDetailDialog({
   const imgUrlRef = useRef<string | null>(null);
   const metadata = getLogMetadata(item);
   const scoredImages = getScoredImages(item);
-  const riskLabel = describeRiskLevel(item.risk) ?? t('web.logs.concern_unavailable');
+  const riskLabel = describeConcern(item.risk) ?? t('web.logs.concern_unavailable');
   const riskLevel = getRiskLevel(item.risk);
   const riskBadge =
     riskLevel === 'low' ? (

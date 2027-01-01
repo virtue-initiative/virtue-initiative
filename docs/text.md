@@ -111,6 +111,13 @@ tx('web.auth.accept_terms_label', {
 
 With placeholders too, they are the third argument: `tx(key, tags, { email })`.
 
+**Formatting (web and emails).** Any web or email string may use `<strong>`, `<em>` or `<b>`, and
+a line break, whether or not the English does. No code changes for them: `t` returns them as
+private use characters, which `web/src/utils/formatting.ts` and the email templates draw.
+Tab titles, subjects and attributes show the words alone. Do not write a handler for these tags.
+Text elsewhere cannot have them, except Android's setup steps (`android.a11y_step_*_body`), which
+are read as HTML.
+
 **Emails.** Use `t` from `api/src/generated/text` in `api/src/lib/email/templates.ts`. The same
 string serves the plain-text and HTML parts, and `paragraph` and its neighbors escape it, so never
 put HTML in the text. `renderDeviceLoggedOutTemplate` is the example to copy.
@@ -135,8 +142,7 @@ Move one screen, or a few strings, per commit.
 
 Leave these where they are, and list them in your report:
 
-- A sentence with two counts, or a phrase chosen at run time (such as "today" or "this week")
-  that would need many whole sentences.
+- A sentence with two counts, or a changing phrase, that the next section's way does not fit.
 - Markup in Android text or email HTML, and `<br>`.
 - A literal with two or more placeholders whose order you are unsure of, or `%s` and `%d`
   whose meaning you cannot tell from the calling code.
@@ -161,8 +167,7 @@ check and rely on `just text-check`.
 
 ## Not moved yet
 
-- The report summary sentences in the web app, which have two counts ("2 high risk alerts and
-  1 high risk screenshot") or a phrase chosen at run time ("today", "this week").
+- The dates in the web app's report ("September 24th, 2026"), which code writes.
 - The web app's long relative times ("3 hours ago"), which `dayjs` writes.
 - The web Admin pages, which only staff see.
 - `shared-web/`, whose components and input errors the landing site and the API also use.
@@ -170,6 +175,11 @@ check and rely on `just text-check`.
   its diagnostic errors. The operating system reads these from its own files.
 - The units after a number of seconds on the status screens ("60s").
 - The developer-only `virtue dev` output, option help and command-line usage text.
+
+## Two counts, or a changing phrase
+
+Write a plural for each count and a string that joins them, a string for each phrase, and whole
+sentences with placeholders for both. The web report's `web.report.high_found` is the example.
 
 ## A length of time
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SegmentedControl } from '@virtueinitiative/shared-web';
-import { describeRiskLevel, getRiskLevel } from '@virtueinitiative/shared-web/risk';
+import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { t, tx } from '../../generated/text';
@@ -8,6 +8,7 @@ import { ReportIcon } from '../../components/icons';
 import { useUrlState } from '../../hooks/useUrlState';
 import {
   ConcernBadge,
+  describeConcern,
   EventImage,
   FeedLog,
   getLogCategory,
@@ -54,23 +55,25 @@ function shortDate(date: string): string {
   });
 }
 
-function plural(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`;
-}
-
-/** "3 high risk alerts and 5 high risk screenshots", leaving out zero counts. */
-function describeCounts(level: string, alerts: number, screenshots: number): string | null {
-  const parts = [
-    alerts > 0 && plural(alerts, `${level} risk alert`),
-    screenshots > 0 && plural(screenshots, `${level} risk screenshot`),
-  ].filter(Boolean);
-  return parts.length ? parts.join(' and ') : null;
+/** "There were 3 high risk alerts and 1 high risk screenshot today.", leaving out zero counts. */
+function describeHigh(alerts: number, screenshots: number, when: string): string {
+  if (!alerts && !screenshots) return t('web.report.high_none', { when });
+  const alertCount = t('web.report.high_alert_count', { count: alerts });
+  const screenshotCount = t('web.report.high_screenshot_count', { count: screenshots });
+  const found =
+    alerts && screenshots
+      ? t('web.report.high_both', { alerts: alertCount, screenshots: screenshotCount })
+      : alerts
+        ? alertCount
+        : screenshotCount;
+  // The verb agrees with the count that comes first.
+  return t('web.report.high_found', { count: alerts || screenshots, found, when });
 }
 
 function RiskBadge({ log }: { log: FeedLog }) {
   const level = getRiskLevel(log.risk);
   if (level === 'low') return null;
-  return <ConcernBadge level={level} title={describeRiskLevel(log.risk) ?? undefined} />;
+  return <ConcernBadge level={level} title={describeConcern(log.risk) ?? undefined} />;
 }
 
 export function Report({ userId: routeUserId }: { userId?: string }) {
@@ -131,25 +134,21 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const when =
     period === 'week'
       ? isCurrent
-        ? 'this week'
-        : 'that week'
+        ? t('web.report.when_this_week')
+        : t('web.report.when_that_week')
       : isCurrent
-        ? 'today'
+        ? t('web.report.when_today')
         : date === shiftDateString(today, -1)
-          ? 'yesterday'
-          : `on ${shortDate(date)}`;
+          ? t('web.report.when_yesterday')
+          : t('web.report.when_date', { date: shortDate(date) });
   const heading =
     period === 'week'
       ? t('web.report.heading_week', { date: longDate(range.firstDate) })
       : t('web.report.heading_day', { date: longDate(date) });
 
-  const highCounts = describeCounts(
-    'high',
-    report.high.alerts.length,
-    report.high.screenshots.length,
-  );
+  const highCount = report.high.alerts.length + report.high.screenshots.length;
   const mediumTotal = report.medium.alerts.length + report.medium.screenshots.length;
-  const nothingFlagged = !highCounts && mediumTotal === 0;
+  const nothingFlagged = highCount === 0 && mediumTotal === 0;
   const loading = !result.complete;
   // No screenshots at all (not even unchanged-screen skips): there's nothing to
   // report on, which isn't the same as a clean report.
@@ -165,13 +164,17 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
     : deviceCount
       ? t('web.report.their_devices', { count: deviceCount, name: firstName })
       : t('web.report.their_devices_none', { name: firstName });
-  const highSentence = highCounts
-    ? `There ${/^1 /.test(highCounts) ? 'was' : 'were'} ${highCounts} ${when}.`
-    : `There were no high risk alerts or screenshots ${when}.`;
+  const highSentence = describeHigh(
+    report.high.alerts.length,
+    report.high.screenshots.length,
+    when,
+  );
   const mediumSentence =
     mediumTotal === 0
       ? t('web.report.no_medium')
-      : `There ${mediumTotal === 1 ? 'was' : 'were'}${highCounts ? ' also' : ''} ${mediumTotal} medium risk ${mediumTotal === 1 ? 'alert or screenshot' : 'alerts and screenshots'}.`;
+      : highCount
+        ? t('web.report.medium_also', { count: mediumTotal })
+        : t('web.report.medium_found', { count: mediumTotal });
 
   const timeLabel = (ts: number) =>
     new Date(ts).toLocaleString(
@@ -363,10 +366,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
 
         {noData && !loading && (
           <div class="report-no-data">
-            <p>
-              No screen activity was recorded {when}. Devices don't send anything while they're off,
-              asleep, locked or not being used, so this is often expected.
-            </p>
+            <p>{t('web.report.no_data', { when })}</p>
             {!isOwn && <p>{t('web.report.tip_asked', { name: firstName })}</p>}
           </div>
         )}
@@ -374,7 +374,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
         {nothingFlagged && !noData && !loading && (
           <div class="report-all-clear">
             <p>
-              Nothing concerning was flagged {when}.{' '}
+              {t('web.report.nothing_flagged', { when })}{' '}
               {report.screenshotCount > 0 &&
                 t('web.report.captured', { count: report.screenshotCount })}{' '}
               {report.protectedCount > 0 &&

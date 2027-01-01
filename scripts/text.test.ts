@@ -13,6 +13,9 @@ function tree(languages: Record<string, Table>) {
   for (const [lang, table] of Object.entries(languages)) {
     writeFileSync(join(root, `text/strings/${lang}.json`), JSON.stringify(table, null, 2));
   }
+  // The generated web module imports the web app's own drawing code.
+  mkdirSync(join(root, 'web/src/utils'), { recursive: true });
+  writeFileSync(join(root, 'web/src/utils/formatting.ts'), '');
   const run = (...args: string[]) => {
     const proc = Bun.spawnSync(['bun', join(import.meta.dir, 'text.ts'), '--root', root, ...args]);
     return { ok: proc.exitCode === 0, errors: proc.stderr.toString() };
@@ -55,6 +58,24 @@ describe('scripts/text.ts (NO-SPEC)', () => {
     expect(rust).toContain('format!("One day")');
     expect(rust).toContain('format!("{count} days")');
     t.remove();
+  });
+
+  test('bold and line breaks may be added to web and email text, and nowhere else', async () => {
+    const t = tree({
+      en: { 'web.a.hi': '<strong>Hi</strong> {who}.\n<link>More <em>here</em></link>.' },
+      fr: { 'web.a.hi': 'Salut {who}. <link>Plus</link>.' },
+    });
+    expect(t.run().errors).toBe('');
+    const web = await import(join(t.root, 'web/src/generated/text.ts'));
+    const parts = web.tx('web.a.hi', { link: (words: string) => `[${words}]` }, { who: '<b>Sam' });
+    expect(parts.join('')).toBe('\uE000Hi\uE001 <b>Sam.\uE006[More \uE004here\uE005].');
+    t.remove();
+
+    const bad = tree({ en: { 'rust.a.hi': '<b>Hi</b>', 'web.a.open': '<strong>Hi' } });
+    const { errors } = bad.run('--check');
+    expect(errors).toContain('rust.a.hi has bold or italics, which this string cannot show.');
+    expect(errors).toContain('web.a.open has a <tag> that is not closed');
+    bad.remove();
   });
 
   test('--check reports a problem and writes nothing', () => {
@@ -119,12 +140,12 @@ describe('scripts/text.ts (NO-SPEC)', () => {
   });
 
   test('tags can move within a sentence, and filled-in text is never read as one', async () => {
-    const t = tree({ en: { 'web.a.hi': '<b>Hi</b> {who}, <a>read {what}</a>.' } });
+    const t = tree({ en: { 'web.a.hi': '<i>Hi</i> {who}, <a>read {what}</a>.' } });
     expect(t.run().errors).toBe('');
     const web = await import(join(t.root, 'web/src/generated/text.ts'));
-    const tags = { a: (w: string) => ({ a: w }), b: (w: string) => ({ b: w }) };
+    const tags = { a: (w: string) => ({ a: w }), i: (w: string) => ({ i: w }) };
     expect(web.tx('web.a.hi', tags, { who: '<a>x</a>', what: 'this' })).toEqual([
-      { b: 'Hi' },
+      { i: 'Hi' },
       ' <a>x</a>, ',
       { a: 'read this' },
       '.',

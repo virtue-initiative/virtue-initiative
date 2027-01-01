@@ -1,3 +1,4 @@
+import { plainText } from '../utils/formatting';
 import { t } from '../generated/text';
 import { useEffect } from 'preact/hooks';
 
@@ -5,6 +6,6 @@ import { useEffect } from 'preact/hooks';
 export function useDocumentTitle(label: string | null | undefined) {
   useEffect(() => {
     const trimmed = label?.trim();
-    if (trimmed) document.title = t('web.app.document_title', { page: trimmed });
+    if (trimmed) document.title = plainText(t('web.app.document_title', { page: trimmed }));
   }, [label]);
 }

@@ -382,7 +382,9 @@ export function Sidebar() {
                   active={onReport && activeReportUserId === partner.user.id}
                   onNavigate={closeMobile}
                 >
-                  {(partner.user.name ?? partner.user.email) + "'s report"}
+                  {t('web.sidebar.partner_report', {
+                    name: partner.user.name ?? partner.user.email,
+                  })}
                 </NavLink>
               ))}
             </div>
@@ -406,7 +408,9 @@ export function Sidebar() {
                   active={onLogs && activeUserId === partner.user.id}
                   onNavigate={closeMobile}
                 >
-                  {(partner.user.name ?? partner.user.email) + "'s logs"}
+                  {t('web.sidebar.partner_logs', {
+                    name: partner.user.name ?? partner.user.email,
+                  })}
                 </NavLink>
               ))}
             </div>

@@ -9,6 +9,7 @@ import {
 } from '../../utils/api';
 import { newAccountMaterial } from '../../utils/api/session';
 import { t, tx } from '../../generated/text';
+import { plainText } from '../../utils/formatting';
 import './style.css';
 import {
   Alert,
@@ -71,7 +72,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         : mode === 'forgot-password'
           ? t('web.reset.page_title')
           : t('web.auth.doc_title_login');
-    document.title = t('web.app.document_title', { page: label });
+    document.title = plainText(t('web.app.document_title', { page: label }));
   }, [mode]);
   const resetToken = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -226,7 +227,18 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate('/', true);
       }
     } catch (err: unknown) {
-      setError(describeError(err, t('web.auth.error_fallback')));
+      setError(
+        describeError(
+          err,
+          authMode === 'login'
+            ? t('web.login.error_fallback')
+            : authMode === 'forgot'
+              ? t('web.forgot.error_fallback')
+              : authMode === 'reset'
+                ? t('web.reset.error_fallback')
+                : t('web.auth.error_fallback'),
+        ),
+      );
     } finally {
       setLoading(false);
       if (authMode === 'signup') {
@@ -252,7 +264,6 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
         <Alert variant="info" class="auth-dev-warning">
           {tx('web.auth.dev_warning', {
-            strong: (words) => <strong>{words}</strong>,
             link: (words) => <a href={`${LANDING_URL}/help/reporting-an-issue`}>{words}</a>,
           })}
         </Alert>
@@ -340,7 +351,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               }
               helpText={
                 isNewPassword
-                  ? t('web.auth.password_help', { count: MIN_PASSWORD_LENGTH })
+                  ? authMode === 'reset'
+                    ? t('web.reset.password_help', { count: MIN_PASSWORD_LENGTH })
+                    : t('web.auth.password_help', { count: MIN_PASSWORD_LENGTH })
                   : undefined
               }
               error={
@@ -355,12 +368,18 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
 
           {(authMode === 'reset' || authMode === 'finish-signup') && (
             <PasswordField
-              label={t('web.auth.confirm_label')}
+              label={
+                authMode === 'reset' ? t('web.reset.confirm_label') : t('web.auth.confirm_label')
+              }
               id="password-confirm"
               name="password-confirm"
               value={confirm}
               onInput={(e) => setConfirm((e.target as HTMLInputElement).value)}
-              placeholder={t('web.auth.confirm_placeholder')}
+              placeholder={
+                authMode === 'reset'
+                  ? t('web.reset.confirm_placeholder')
+                  : t('web.auth.confirm_placeholder')
+              }
               autoComplete="new-password"
               required
               disabled={
@@ -441,7 +460,15 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             }
           >
             {loading
-              ? t('web.auth.please_wait')
+              ? authMode === 'login'
+                ? t('web.login.please_wait')
+                : authMode === 'signup'
+                  ? t('web.auth.signup_please_wait')
+                  : authMode === 'finish-signup'
+                    ? t('web.auth.please_wait')
+                    : authMode === 'forgot'
+                      ? t('web.forgot.please_wait')
+                      : t('web.reset.please_wait')
               : authMode === 'login'
                 ? t('web.login.submit')
                 : authMode === 'signup'
@@ -470,11 +497,9 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         <Dialog dialogRef={signupVerificationDialogRef}>
           <DialogHeader>{t('web.auth.signup_dialog_heading')}</DialogHeader>
           <p class="invite-desc">
-            {tx(
-              'web.auth.signup_dialog_sent',
-              { strong: (words) => <strong>{words}</strong> },
-              { email: signupVerificationEmail || t('web.auth.signup_dialog_your_email') },
-            )}
+            {t('web.auth.signup_dialog_sent', {
+              email: signupVerificationEmail || t('web.auth.signup_dialog_your_email'),
+            })}
           </p>
           <DialogActions>
             <Button

@@ -91,9 +91,6 @@ describe('Devices — device list (WEB-034)', () => {
     await user.click(screen.getByRole('button', { name: 'Add device' }));
     const dialog = container.querySelector('.device-setup-dialog') as HTMLElement;
     expect(within(dialog).getByRole('heading', { name: 'Add device' })).toBeInTheDocument();
-    expect(dialog.querySelector('.invite-desc')?.textContent).toBe(
-      'Set up Virtue on a phone or computer, then sign in with this account so it starts appearing in your dashboard.',
-    );
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Download' })).toBeInTheDocument();
   });

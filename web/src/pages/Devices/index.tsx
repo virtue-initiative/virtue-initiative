@@ -141,7 +141,6 @@ function AddDeviceButton() {
       </Button>
       <Dialog dialogRef={dialogRef} class="device-setup-dialog">
         <DialogHeader>{t('web.devices.add_title')}</DialogHeader>
-        <p class="invite-desc">{t('web.devices.add_desc')}</p>
         <DeviceSetupSteps />
         <DialogActions
           left={

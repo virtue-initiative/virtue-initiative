@@ -58,14 +58,6 @@
     <string name="a11y_declined_body">Virtue can\'t monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_body_on">Virtue still takes screenshots while Accessibility is on, but it does not check whether an app blocks them. Review the disclosure again when you\'re ready.</string>
     <string name="a11y_declined_review">Review again</string>
-    <string name="a11y_step_open_body">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>.</string>
-    <string name="a11y_step_open_body_restricted">Tap the button below. Under \"%1$s\"%3$s, tap &lt;b>%2$s&lt;/b>. It will be grayed out, which is expected.</string>
-    <string name="a11y_step_warning_body">Android shows &lt;b>%1$s&lt;/b>. Tap &lt;b>%2$s&lt;/b>, then come back to this app.</string>
-    <string name="a11y_step_unlock_body">Tap the button below. On the App info screen, tap &lt;b>⋮&lt;/b> in the top corner, then tap &lt;b>Allow restricted settings&lt;/b>. Enter your PIN if Android asks for it.</string>
-    <string name="a11y_step_unlock_body_from_list">Tap the button below, then tap &lt;b>Virtue&lt;/b> in the list. On the App info screen, tap &lt;b>⋮&lt;/b> in the top corner, then tap &lt;b>Allow restricted settings&lt;/b>. Enter your PIN if Android asks for it.</string>
-    <string name="a11y_step_toggle_body">Turn on &lt;b>%1$s&lt;/b>.</string>
-    <string name="a11y_step_toggle_body_restricted">Open Accessibility settings again and tap &lt;b>%1$s&lt;/b>. Turn on &lt;b>%2$s&lt;/b>.</string>
-    <string name="a11y_step_allow_body">Tap &lt;b>Allow&lt;/b> to let Virtue capture screenshots.</string>
 
     <!-- Accessibility service -->
     <string name="accessibility_service_label">Virtue Screen Monitor</string>

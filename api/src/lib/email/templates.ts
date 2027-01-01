@@ -31,6 +31,14 @@ function inSubject(value: string) {
   return oneLine(value, 60);
 }
 
+// Bold, italics and line breaks arrive as private use characters (see docs/text.md).
+const FORMAT_HTML = ['<strong>', '</strong>', '<b>', '</b>', '<em>', '</em>', '<br />'];
+const FORMAT_MARKS = /[\uE000-\uE006]/g;
+const formatHtml = (html: string) =>
+  html.replace(FORMAT_MARKS, (mark) => FORMAT_HTML[mark.charCodeAt(0) - 0xe000]);
+const formatText = (text: string) =>
+  text.replace(FORMAT_MARKS, (mark) => (mark === '\uE006' ? '\n' : ''));
+
 function inlineStyle(rules: Record<string, string>) {
   return Object.entries(rules)
     .map(([key, value]) => `${key}:${value}`)
@@ -105,7 +113,7 @@ function renderEmailDocument(input: {
   contentHtml: string;
   appUrl: string;
 }) {
-  return `<!doctype html>
+  return formatHtml(`<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -165,7 +173,7 @@ function renderEmailDocument(input: {
                   'font-size': '12px',
                   'line-height': '1.5',
                 })}">
-                  ${themedLink(input.appUrl, `Open ${input.appName}`)}
+                  ${themedLink(input.appUrl, t('api.email.open_app', { app: input.appName }))}
                 </p>
               </td>
             </tr>
@@ -174,7 +182,7 @@ function renderEmailDocument(input: {
       </tr>
     </table>
   </body>
-</html>`;
+</html>`);
 }
 
 function getSettingsUrl(appUrl: string) {
@@ -203,14 +211,16 @@ function withFooter(input: {
   ].join('');
 
   return {
-    text: [
-      ...input.textLines,
-      '',
-      t('api.email.thanks'),
-      t('api.email.team', { app: input.appName }),
-      '',
-      t('api.email.preferences_line', { url: settingsUrl }),
-    ].join('\n'),
+    text: formatText(
+      [
+        ...input.textLines,
+        '',
+        t('api.email.thanks'),
+        t('api.email.team', { app: input.appName }),
+        '',
+        t('api.email.preferences_line', { url: settingsUrl }),
+      ].join('\n'),
+    ),
     html: renderEmailDocument({
       appName: input.appName,
       headline: input.headline,
