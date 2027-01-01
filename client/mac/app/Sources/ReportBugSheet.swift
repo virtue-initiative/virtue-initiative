@@ -78,8 +78,7 @@ struct ReportIssueView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button(isSending ? VText.t("common.sending") : VText.t("apple.kit.send_report"))
-                {
+                Button(isSending ? VText.t("common.sending") : VText.t("apple.kit.send_report")) {
                     send()
                 }
                 .buttonStyle(VirtueButtonStyle(prominent: true, large: true))
