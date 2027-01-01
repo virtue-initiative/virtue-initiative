@@ -16,8 +16,8 @@ public sealed class SessionViewModelTests
 
         Assert.False(viewModel.HasLoadedStatus);
         Assert.Equal("loading", viewModel.MonitorState);
-        Assert.Equal("Loading...", viewModel.LoggedInText);
-        Assert.Equal("Loading...", viewModel.AccountSummary);
+        Assert.Equal("Loading…", viewModel.LoggedInText);
+        Assert.Equal("Loading…", viewModel.AccountSummary);
         Assert.Equal("Virtue: loading status", viewModel.TrayTooltip);
     }
 
@@ -95,7 +95,7 @@ public sealed class SessionViewModelTests
         var reports = 0;
         viewModel.UpdateCheckReported += (_, _) => reports++;
 
-        viewModel.ReportUpdateCheck("Checking for updates...", checking: true);
+        viewModel.ReportUpdateCheck("Checking for updates…", checking: true);
         Assert.True(viewModel.IsCheckingForUpdates);
 
         viewModel.ReportUpdateCheck("Update already downloaded.", checking: false);
@@ -744,7 +744,7 @@ public sealed class SessionViewModelTests
     {
         var viewModel = new SessionViewModel(new FakeRustInteropClient(), "0.0.5.1234");
 
-        Assert.Equal("Loading...", viewModel.Headline);
+        Assert.Equal("Loading…", viewModel.Headline);
         Assert.Equal("Checking your sign-in status...", viewModel.StatusSentence);
     }
 
@@ -968,11 +968,11 @@ public sealed class SessionViewModelTests
 
         var expected = Enumerable.Range(1, 10).Reverse()
             .Select(left => (TimeSpan.FromSeconds(1),
-                (string?)(left == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {left} seconds..."),
+                (string?)(left == 1 ? "Taking screenshot in 1 second…" : $"Taking screenshot in {left} seconds…"),
                 false))
             .ToList();
         Assert.Equal(expected, waits);
-        Assert.Equal("Screenshot uploading...", viewModel.TransitionMessage);
+        Assert.Equal("Screenshot uploading…", viewModel.TransitionMessage);
         Assert.True(viewModel.IsBusy);
 
         fakeClient.ForceScreenshotAndUploadGate.Set();

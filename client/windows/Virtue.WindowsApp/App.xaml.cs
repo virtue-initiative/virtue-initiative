@@ -408,7 +408,7 @@ public partial class App : Application
         catch (InvalidOperationException ex)
         {
             LogStartup($"Force capture failed: {ex}");
-            _trayController?.ShowBalloonTip(VText.T("windows.app_name"), VText.T("windows.test_failed", ("error", ex.Message)));
+            _trayController?.ShowBalloonTip(VText.T("windows.app_name"), VText.T("common.test_screenshot_failed", ("error", ex.Message)));
         }
         finally
         {
@@ -443,7 +443,7 @@ public partial class App : Application
                 return;
             }
 
-            SetUpdateCheckStatus(VText.T("windows.checking_updates"), checking: true);
+            SetUpdateCheckStatus(VText.T("common.checking_for_updates"), checking: true);
             _updateManager.RequestCheckNow();
         };
         window.Activate();

@@ -115,7 +115,7 @@ final class UpdateController: NSObject, ObservableObject {
     /// asking. Otherwise the result shows in an alert (CLIENT-026).
     func checkForUpdates() {
         guard let updater, updater.canCheckForUpdates else { return }
-        statusMessage = VText.t("apple.mac.checking_for_updates")
+        statusMessage = VText.t("common.checking_for_updates")
         userInitiatedCheck = true
         updater.checkForUpdates()
     }
@@ -164,7 +164,7 @@ final class UpdateController: NSObject, ObservableObject {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        alert.addButton(withTitle: VText.t("apple.mac.ok"))
+        alert.addButton(withTitle: VText.t("common.ok"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }

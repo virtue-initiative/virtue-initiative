@@ -299,7 +299,7 @@ export function Sidebar() {
       <button
         class={`app-drawer-backdrop sidebar-backdrop${mobileOpen ? ' is-open' : ''}`}
         type="button"
-        aria-label={t('web.sidebar.close_menu_backdrop')}
+        aria-label={t('web.common.close_navigation_menu')}
         aria-hidden="true"
         tabIndex={-1}
         onClick={closeMobile}
@@ -314,7 +314,7 @@ export function Sidebar() {
             ref={mobileCloseRef}
             class="app-drawer-close sidebar-mobile-close"
             type="button"
-            aria-label={t('web.sidebar.close_menu_button')}
+            aria-label={t('web.common.close_navigation_menu')}
             onClick={closeMobile}
           >
             <CloseIcon />
@@ -451,7 +451,7 @@ export function Sidebar() {
                 <span class="sidebar-nav-icon">
                   <BugIcon />
                 </span>
-                <span class="sidebar-nav-label">{t('web.sidebar.report_issue')}</span>
+                <span class="sidebar-nav-label">{t('common.report_an_issue')}</span>
               </button>
               <button
                 class="sidebar-nav-link sidebar-logout"

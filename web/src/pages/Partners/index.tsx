@@ -256,22 +256,22 @@ function InviteButton({ onInvitePartner }: { onInvitePartner: InvitePartner }) {
           })}
         </p>
         <form onSubmit={handleSubmit}>
-          <Field label={t('web.partners.invite_email_label')} error={error}>
+          <Field label={t('web.common.partner_email_label')} error={error}>
             <Input
               type="email"
               value={email}
               onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-              placeholder={t('web.partners.invite_email_placeholder')}
+              placeholder={t('web.common.partner_email_placeholder')}
               required
               autoFocus
             />
           </Field>
           <DialogActions>
             <Button variant="ghost" type="button" onClick={close}>
-              {t('web.partners.invite_cancel')}
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={loading}>
-              {loading ? t('web.partners.invite_sending') : t('web.partners.invite_submit')}
+              {loading ? t('common.sending') : t('web.partners.invite_submit')}
             </Button>
           </DialogActions>
         </form>
@@ -359,7 +359,7 @@ function PendingPartnerCard({
       <CardActions>
         {inviteFailed && onInvitePartner && (
           <Button variant="ghost" type="button" onClick={openResend} disabled={action !== null}>
-            {t('web.partners.resend_button')}
+            {t('web.common.resend_invite')}
           </Button>
         )}
         <Button
@@ -368,9 +368,7 @@ function PendingPartnerCard({
           onClick={() => confirmRef.current?.showModal()}
           disabled={action !== null}
         >
-          {action === 'remove'
-            ? t('web.partners.pending_remove_removing')
-            : t('web.partners.pending_remove_button')}
+          {action === 'remove' ? t('web.common.removing') : t('web.common.remove')}
         </Button>
       </CardActions>
       {inviteFailed && (
@@ -384,12 +382,12 @@ function PendingPartnerCard({
             )}
           </p>
           <form onSubmit={resend}>
-            <Field label={t('web.partners.resend_email_label')} error={resendError}>
+            <Field label={t('web.common.partner_email_label')} error={resendError}>
               <Input
                 type="email"
                 value={resendEmail}
                 onInput={(e) => setResendEmail((e.target as HTMLInputElement).value)}
-                placeholder={t('web.partners.resend_email_placeholder')}
+                placeholder={t('web.common.partner_email_placeholder')}
                 required
                 autoFocus
               />
@@ -401,21 +399,17 @@ function PendingPartnerCard({
                 onClick={() => resendRef.current?.close()}
                 disabled={action !== null}
               >
-                {t('web.partners.resend_cancel')}
+                {t('common.cancel')}
               </Button>
               <Button variant="primary" type="submit" disabled={action !== null}>
-                {action === 'resend'
-                  ? t('web.partners.resend_sending')
-                  : t('web.partners.resend_submit')}
+                {action === 'resend' ? t('common.sending') : t('web.common.resend_invite')}
               </Button>
             </DialogActions>
           </form>
         </Dialog>
       )}
       <Dialog dialogRef={confirmRef} busy={action !== null}>
-        <DialogHeader>
-          {t('web.partners.pending_remove_heading', { name: partnerName })}
-        </DialogHeader>
+        <DialogHeader>{t('web.common.remove_name_heading', { name: partnerName })}</DialogHeader>
         <p class="invite-desc">{t('web.partners.pending_remove_body')}</p>
         <DialogActions>
           <Button
@@ -424,7 +418,7 @@ function PendingPartnerCard({
             onClick={() => confirmRef.current?.close()}
             disabled={action !== null}
           >
-            {t('web.partners.pending_remove_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -435,9 +429,7 @@ function PendingPartnerCard({
             }}
             disabled={action !== null}
           >
-            {action === 'remove'
-              ? t('web.partners.pending_remove_confirm_removing')
-              : t('web.partners.pending_remove_confirm')}
+            {action === 'remove' ? t('web.common.removing') : t('web.common.remove_partner')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -527,15 +519,13 @@ function PartnerCard({
             onClick={() => confirmRef.current?.showModal()}
             disabled={action !== null}
           >
-            {action === 'remove'
-              ? t('web.partners.partner_remove_removing')
-              : t('web.partners.partner_remove_button')}
+            {action === 'remove' ? t('web.common.removing') : t('web.common.remove')}
           </Button>
         )}
       </CardHeader>
       {!isWatching && (
         <dl class="partner-details">
-          <dt>{t('web.partners.partner_email_label')}</dt>
+          <dt>{t('common.email')}</dt>
           <dd title={partner.user.email}>{partner.user.email}</dd>
           {partner.accepted_at !== undefined && (
             <>
@@ -547,9 +537,7 @@ function PartnerCard({
       )}
       {isWatching && (
         <div class="partner-devices">
-          <h3 class="eyebrow partner-devices-heading">
-            {t('web.partners.partner_devices_heading')}
-          </h3>
+          <h3 class="eyebrow partner-devices-heading">{t('web.common.devices_last_seen')}</h3>
           {devices.length === 0 && (
             <p class="empty partner-devices-empty">{t('web.partners.partner_no_devices')}</p>
           )}
@@ -577,7 +565,7 @@ function PartnerCard({
         <CardActions>
           {partner.user.id && (
             <Button variant="ghost" type="button" onClick={() => route(`/logs/${partner.user.id}`)}>
-              {t('web.partners.partner_view_logs')}
+              {t('web.common.view_activity')}
             </Button>
           )}
           <Button
@@ -586,16 +574,12 @@ function PartnerCard({
             onClick={() => confirmRef.current?.showModal()}
             disabled={action !== null}
           >
-            {action === 'remove'
-              ? t('web.partners.partner_remove_watcher_removing')
-              : t('web.partners.partner_remove_watcher_button')}
+            {action === 'remove' ? t('web.common.removing') : t('web.common.remove')}
           </Button>
         </CardActions>
       )}
       <Dialog dialogRef={confirmRef} busy={action !== null}>
-        <DialogHeader>
-          {t('web.partners.partner_remove_heading', { name: partnerName })}
-        </DialogHeader>
+        <DialogHeader>{t('web.common.remove_name_heading', { name: partnerName })}</DialogHeader>
         <p class="invite-desc">{t('web.partners.partner_remove_body')}</p>
         <DialogActions>
           <Button
@@ -604,7 +588,7 @@ function PartnerCard({
             onClick={() => confirmRef.current?.close()}
             disabled={action !== null}
           >
-            {t('web.partners.partner_remove_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -615,9 +599,7 @@ function PartnerCard({
             }}
             disabled={action !== null}
           >
-            {action === 'remove'
-              ? t('web.partners.partner_remove_confirm_removing')
-              : t('web.partners.partner_remove_confirm')}
+            {action === 'remove' ? t('web.common.removing') : t('web.common.remove_partner')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -625,9 +607,7 @@ function PartnerCard({
         <DialogHeader>
           {t('web.partners.devices_dialog_heading', { name: partnerName })}
         </DialogHeader>
-        <h3 class="eyebrow partner-devices-heading">
-          {t('web.partners.devices_dialog_section_heading')}
-        </h3>
+        <h3 class="eyebrow partner-devices-heading">{t('web.common.devices_last_seen')}</h3>
         <div class="partner-device-list partner-device-list--dialog">
           {devices.map((device) => (
             <PartnerDeviceRow
@@ -639,7 +619,7 @@ function PartnerCard({
         </div>
         <DialogActions>
           <Button variant="ghost" type="button" onClick={() => allDevicesRef.current?.close()}>
-            {t('web.partners.devices_dialog_close')}
+            {t('common.close')}
           </Button>
         </DialogActions>
       </Dialog>

@@ -23,7 +23,7 @@ export function PasswordField({ label, id, error, helpText, ...inputProps }: Pas
           type="button"
           class="password-field-toggle"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? t('web.password_field.hide') : t('web.password_field.show')}
+          aria-label={visible ? t('common.hide_password') : t('common.show_password')}
           aria-pressed={visible}
         >
           {visible ? <EyeSlashIcon /> : <EyeIcon />}

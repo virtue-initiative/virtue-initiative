@@ -43,7 +43,7 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var isSigningIn: Bool = false
     @Published private(set) var isSigningOut: Bool = false
     @Published private(set) var loginError: String?
-    @Published private(set) var deviceId: String = VText.t("apple.kit.value_none")
+    @Published private(set) var deviceId: String = VText.t("common.value_none")
     @Published private(set) var accountEmail: String?
 
     @Published private(set) var daemonStatus: DaemonStatus = .stopped
@@ -53,7 +53,7 @@ final class MonitoringCoordinator: ObservableObject {
     @Published private(set) var needsScreenRecording: Bool = false
 
     @Published private(set) var pendingRequestCount: Int = 0
-    @Published private(set) var lastLoopAt: String = VText.t("apple.kit.value_none")
+    @Published private(set) var lastLoopAt: String = VText.t("common.value_none")
     /// The full shared status payload (CORE-010) the Status Details sheet
     /// renders. The scalars above stay for the main window's own bindings.
     @Published private(set) var coreStatus: CoreServiceStatus?
@@ -101,7 +101,7 @@ final class MonitoringCoordinator: ObservableObject {
 
         let initError = NativeBridge.initialize()
         if let initError {
-            unexpectedStopMessage = VText.t("apple.mac.core_init_failed", ["error": initError])
+            unexpectedStopMessage = VText.t("apple.kit.core_init_failed", ["error": initError])
         }
         Task {
             // `ensureDaemonRunning` below restarts the daemon, so this first
@@ -163,11 +163,11 @@ final class MonitoringCoordinator: ObservableObject {
             return
         }
         guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            loginError = VText.t("apple.mac.email_required")
+            loginError = VText.t("common.email_required")
             return
         }
         guard !password.isEmpty else {
-            loginError = VText.t("apple.mac.password_required")
+            loginError = VText.t("common.password_required")
             return
         }
         let server = CustomServer.server(fromInput: serverAddress)
@@ -268,15 +268,15 @@ final class MonitoringCoordinator: ObservableObject {
     /// Anyway, offered only when `offerQuitAnyway` (CLIENT-011).
     private func showStopFailed(_ error: String, offerQuitAnyway: Bool) -> Bool {
         let alert = NSAlert()
-        alert.messageText = VText.t("apple.mac.could_not_stop")
+        alert.messageText = VText.t("common.could_not_stop")
         if offerQuitAnyway {
             alert.informativeText =
                 VText.t("apple.mac.not_running_nothing_monitored", ["error": error])
             alert.addButton(withTitle: VText.t("apple.mac.quit_anyway"))
-            alert.addButton(withTitle: VText.t("apple.mac.cancel"))
+            alert.addButton(withTitle: VText.t("common.cancel"))
         } else {
             alert.informativeText = VText.t("apple.mac.still_running", ["error": error])
-            alert.addButton(withTitle: VText.t("apple.mac.ok"))
+            alert.addButton(withTitle: VText.t("common.ok"))
         }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
@@ -310,7 +310,7 @@ final class MonitoringCoordinator: ObservableObject {
     static let testScreenshotDelaySeconds = 10
 
     static func testScreenshotWaitingMessage(_ seconds: Int) -> String {
-        return VText.t("apple.mac.test_screenshot_waiting", ["count": seconds])
+        return VText.t("common.countdown", ["count": seconds])
     }
 
     /// After counting down `testScreenshotDelaySeconds`, forces a screenshot capture,
@@ -330,7 +330,7 @@ final class MonitoringCoordinator: ObservableObject {
                 forceCaptureMessage = Self.testScreenshotWaitingMessage(left)
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
-            forceCaptureMessage = VText.t("apple.mac.screenshot_uploading")
+            forceCaptureMessage = VText.t("common.screenshot_uploading")
             let result = await Task.detached(priority: .userInitiated) {
                 NativeBridge.forceCapture()
             }.value
@@ -340,7 +340,7 @@ final class MonitoringCoordinator: ObservableObject {
             case .finished(let text):
                 message = text
             case .failed(let error):
-                message = VText.t("apple.mac.test_screenshot_failed", ["error": error])
+                message = VText.t("common.test_screenshot_failed", ["error": error])
             }
             forceCaptureMessage = message
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -493,7 +493,7 @@ final class MonitoringCoordinator: ObservableObject {
             applySession(status)
             pendingRequestCount = status.pendingRequestCount
             lastLoopAt =
-                status.lastLoopAtMs.map(formatMillisTimestamp) ?? VText.t("apple.kit.value_none")
+                status.lastLoopAtMs.map(formatMillisTimestamp) ?? VText.t("common.value_none")
         }
     }
 
@@ -502,7 +502,7 @@ final class MonitoringCoordinator: ObservableObject {
     private func applySession(_ status: CoreServiceStatus) {
         coreStatus = status
         loggedIn = status.isAuthenticated
-        deviceId = status.deviceId ?? VText.t("apple.kit.value_none")
+        deviceId = status.deviceId ?? VText.t("common.value_none")
         accountEmail = status.accountEmail
     }
 

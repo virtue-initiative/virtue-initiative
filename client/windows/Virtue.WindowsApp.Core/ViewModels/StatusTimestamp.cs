@@ -17,18 +17,18 @@ public static class StatusTimestamp
         var deltaMs = nowUnixMs - unixMs;
         if (deltaMs < 0)
         {
-            return VText.T("windows.age_future");
+            return VText.T("common.age_future");
         }
 
         var secs = deltaMs / 1000;
         if (secs < 60)
         {
-            return VText.T("windows.age_seconds", ("seconds", secs));
+            return VText.T("common.age_seconds", ("seconds", secs));
         }
 
         if (secs < 3600)
         {
-            return VText.T("windows.age_minutes", ("minutes", secs / 60));
+            return VText.T("common.age_minutes", ("minutes", secs / 60));
         }
 
         if (secs < 86_400)
@@ -36,15 +36,15 @@ public static class StatusTimestamp
             var hours = secs / 3600;
             var minutes = secs % 3600 / 60;
             return minutes == 0
-                ? VText.T("windows.age_hours", ("hours", hours))
-                : VText.T("windows.age_hours_minutes", ("hours", hours), ("minutes", minutes));
+                ? VText.T("common.age_hours", ("hours", hours))
+                : VText.T("common.age_hours_minutes", ("hours", hours), ("minutes", minutes));
         }
 
         var days = secs / 86_400;
         var dayHours = secs % 86_400 / 3600;
         return dayHours == 0
-            ? VText.T("windows.age_days", ("days", days))
-            : VText.T("windows.age_days_hours", ("days", days), ("hours", dayHours));
+            ? VText.T("common.age_days", ("days", days))
+            : VText.T("common.age_days_hours", ("days", days), ("hours", dayHours));
     }
 
     /// <summary><c>2026-11-11 19:32:05 (5m ago)</c>, or <c>&lt;none&gt;</c> for an absent value.</summary>
@@ -52,7 +52,7 @@ public static class StatusTimestamp
     {
         if (unixMs is not long value)
         {
-            return VText.T("windows.value_none");
+            return VText.T("common.value_none");
         }
 
         var local = DateTimeOffset.FromUnixTimeMilliseconds(value).ToLocalTime();

@@ -73,7 +73,7 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
           />
         </Field>
         <Field
-          label={t('web.report_bug.email_label')}
+          label={t('common.contact_email_optional')}
           helpText={
             user?.email
               ? t('web.report_bug.email_help_with_account', { email: user.email })
@@ -89,10 +89,10 @@ export function ReportBugDialog({ dialogRef }: ReportBugDialogProps) {
         </Field>
         <DialogActions>
           <Button variant="ghost" type="button" onClick={close}>
-            {t('web.report_bug.cancel')}
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" type="submit" disabled={loading || !message.trim()}>
-            {loading ? t('web.report_bug.sending') : t('web.report_bug.send')}
+            {loading ? t('common.sending') : t('common.send_report')}
           </Button>
         </DialogActions>
       </form>

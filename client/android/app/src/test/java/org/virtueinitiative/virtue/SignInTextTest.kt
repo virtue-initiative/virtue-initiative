@@ -9,11 +9,11 @@ class SignInTextTest {
     fun saysExactlyThis() {
         val strings = stringResources()
         mapOf(
-            "email_hint" to "Email",
-            "password_hint" to "Password",
-            "device_name_hint" to "Device name",
+            "common_email" to "Email",
+            "common_password" to "Password",
+            "common_device_name" to "Device name",
             "btn_sign_in" to "Sign in",
-            "btn_signing_in" to "Signing in…",
+            "common_signing_in" to "Signing in…",
             "btn_sign_up" to "Don't have an account? Sign up",
             "msg_sign_in_required_fields" to "Enter your email and password.",
             "details_device_hint" to "Device: %1\$s",

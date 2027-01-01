@@ -44,7 +44,7 @@ struct ReportIssueView: View {
                     )
                     .accessibilityLabel(VText.t("apple.mac.describe_what_happened_label"))
 
-                TextField(VText.t("apple.mac.contact_email"), text: $contactEmail)
+                TextField(VText.t("common.contact_email_optional"), text: $contactEmail)
                     .textFieldStyle(.plain)
                     .focused($emailFocused)
                     .font(.system(size: 14))
@@ -60,7 +60,7 @@ struct ReportIssueView: View {
                     )
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle(VText.t("apple.mac.attach_logs"), isOn: $includeLogs)
+                    Toggle(VText.t("common.attach_logs"), isOn: $includeLogs)
                         .toggleStyle(AccentCheckboxStyle())
                     Text(
                         VText.t("apple.mac.logs_explainer")
@@ -78,7 +78,7 @@ struct ReportIssueView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button(isSending ? VText.t("apple.mac.sending") : VText.t("apple.mac.send_report"))
+                Button(isSending ? VText.t("common.sending") : VText.t("apple.kit.send_report"))
                 {
                     send()
                 }
@@ -90,13 +90,13 @@ struct ReportIssueView: View {
             .frame(maxWidth: .infinity)
         }
         .alert(
-            VText.t("apple.mac.no_email_warning"),
+            VText.t("common.report_no_email"),
             isPresented: $showNoEmailWarning
         ) {
-            Button(VText.t("apple.mac.add_email"), role: .cancel) { addEmail() }
+            Button(VText.t("apple.kit.add_email"), role: .cancel) { addEmail() }
                 // Return must not send a report nobody can reply to.
                 .keyboardShortcut(.defaultAction)
-            Button(VText.t("apple.mac.send_anyway")) { submit() }
+            Button(VText.t("apple.kit.send_anyway")) { submit() }
         }
         // The default shortcut takes Esc away from the cancel button, so handle it here.
         .onChange(of: showNoEmailWarning) { shown in
@@ -155,13 +155,13 @@ struct ReportIssueView: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(
-                configuration.isOn ? VText.t("apple.mac.on") : VText.t("apple.mac.off"))
+                configuration.isOn ? VText.t("common.on") : VText.t("common.off"))
         }
     }
 
     private func send() {
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            errorText = VText.t("apple.mac.describe_the_issue")
+            errorText = VText.t("common.describe_issue_required")
             return
         }
         // Signed out with no email, there is no one to reply to (CLIENT-016).

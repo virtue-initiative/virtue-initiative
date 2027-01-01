@@ -133,7 +133,7 @@ impl ErrorCode {
             Self::InvalidRequest => text::CORE_INVALID_REQUEST,
             Self::InvalidServerAddress => text::CORE_INVALID_SERVER_ADDRESS,
             Self::ServerNotFound => text::CORE_SERVER_NOT_FOUND,
-            Self::Failed => text::CORE_FAILED,
+            Self::Failed => text::COMMON_SOMETHING_WENT_WRONG,
         }
     }
 }

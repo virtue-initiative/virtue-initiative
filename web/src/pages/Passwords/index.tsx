@@ -96,7 +96,7 @@ function AddPasswordButton() {
   async function handleSubmit(e: Event) {
     e.preventDefault();
     if (!api || !user?.pub_key) {
-      pushToast(t('web.passwords.error_not_set_up_create'), 'error');
+      pushToast(t('web.common.passwords_not_set_up'), 'error');
       return;
     }
 
@@ -124,7 +124,7 @@ function AddPasswordButton() {
   return (
     <>
       <Button variant="primary" type="button" onClick={open}>
-        {t('web.passwords.add_button')}
+        {t('web.common.add_password')}
       </Button>
       <Dialog dialogRef={dialogRef} busy={saving}>
         <DialogHeader>{t('web.passwords.add_title')}</DialogHeader>
@@ -152,10 +152,10 @@ function AddPasswordButton() {
           />
           <DialogActions>
             <Button variant="ghost" type="button" onClick={close} disabled={saving}>
-              {t('web.passwords.add_cancel')}
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={saving}>
-              {saving ? t('web.passwords.saving') : t('web.passwords.add_submit')}
+              {saving ? t('web.common.saving') : t('web.common.add_password')}
             </Button>
           </DialogActions>
         </form>
@@ -176,7 +176,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
 
   async function reveal() {
     if (!api?.session.privateKey) {
-      pushToast(t('web.passwords.error_not_set_up_reveal'), 'error');
+      pushToast(t('web.common.passwords_not_set_up'), 'error');
       return;
     }
 
@@ -186,7 +186,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       try {
         const { wrapped_value, suite } = await api.revealPassword(password.id);
         const key = suite === 'xwing' ? xwingPrivateKey : privateKey;
-        if (!key) throw new Error(t('web.passwords.error_not_set_up_reveal'));
+        if (!key) throw new Error(t('web.common.passwords_not_set_up'));
         const plainBytes = await decryptForOwnKey(key, Uint8Array.fromBase64(wrapped_value), suite);
         setRevealedValue(textDecoder.decode(plainBytes));
       } catch (err) {
@@ -224,7 +224,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
         await api?.removePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, t('web.passwords.error_delete_failed'));
+        const message = describeError(err, t('web.common.password_delete_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
@@ -291,7 +291,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => confirmRevealRef.current?.close()}
             disabled={revealing}
           >
-            {t('web.passwords.reveal_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -317,7 +317,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => deleteDialogRef.current?.close()}
             disabled={deleting}
           >
-            {t('web.passwords.delete_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -325,7 +325,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => handleDeleteConfirmed().catch(() => {})}
             disabled={deleting}
           >
-            {deleting ? t('web.passwords.deleting') : t('web.passwords.delete')}
+            {deleting ? t('web.common.deleting') : t('web.passwords.delete')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -362,7 +362,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
         await api?.permanentlyDeletePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, t('web.passwords.error_delete_permanent_failed'));
+        const message = describeError(err, t('web.common.password_delete_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
@@ -408,7 +408,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => deleteDialogRef.current?.close()}
             disabled={deleting}
           >
-            {t('web.passwords.permanent_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -416,9 +416,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
             onClick={() => handlePermanentDeleteConfirmed().catch(() => {})}
             disabled={deleting}
           >
-            {deleting
-              ? t('web.passwords.deleting_permanently')
-              : t('web.passwords.delete_permanently')}
+            {deleting ? t('web.common.deleting') : t('web.passwords.delete_permanently')}
           </Button>
         </DialogActions>
       </Dialog>

@@ -176,7 +176,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
 
   const baseTitle =
     sidebarLoading && routeUserId
-      ? t('web.logs.title_loading')
+      ? t('common.loading')
       : routeUserId
         ? t('web.logs.title_theirs', { name: groupLabel(routeUserId) })
         : t('web.logs.title_mine');
@@ -254,7 +254,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
             <div class="logs-header-actions">
               <div class="logs-filter-section">
                 <div class="logs-inline-filters">
-                  <Field label={t('web.logs.filter_date_range')} class="logs-filter-field">
+                  <Field label={t('web.common.filter_date_range')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -268,7 +268,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                       ))}
                     </Select>
                   </Field>
-                  <Field label={t('web.logs.filter_device')} class="logs-filter-field">
+                  <Field label={t('web.common.filter_device')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -278,7 +278,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                         setSelectedDevice(val || null);
                       }}
                     >
-                      <option value="">{t('web.logs.device_all')}</option>
+                      <option value="">{t('web.common.all_devices')}</option>
                       {activeDevices.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.name}
@@ -286,7 +286,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                       ))}
                     </Select>
                   </Field>
-                  <Field label={t('web.logs.filter_concern')} class="logs-filter-field">
+                  <Field label={t('web.common.filter_concern')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
@@ -295,20 +295,20 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                         setRiskFilter((e.target as HTMLSelectElement).value as RiskFilter)
                       }
                     >
-                      <option value="all">{t('web.logs.concern_all')}</option>
-                      <option value="alert">{t('web.logs.concern_alert')}</option>
-                      <option value="high">{t('web.logs.concern_high')}</option>
-                      <option value="moderate">{t('web.logs.concern_medium')}</option>
+                      <option value="all">{t('web.common.filter_all')}</option>
+                      <option value="alert">{t('web.common.concern_alert')}</option>
+                      <option value="high">{t('web.common.concern_high')}</option>
+                      <option value="moderate">{t('web.common.concern_medium')}</option>
                     </Select>
                   </Field>
-                  <Field label={t('web.logs.filter_type')} class="logs-filter-field">
+                  <Field label={t('web.common.filter_type')} class="logs-filter-field">
                     <Select
                       size="md"
                       class="logs-filter-select"
                       value={typeFilter ?? ''}
                       onChange={(e) => setTypeFilter((e.target as HTMLSelectElement).value || null)}
                     >
-                      <option value="">{t('web.logs.type_all')}</option>
+                      <option value="">{t('web.common.filter_all')}</option>
                       {LOG_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
                           {cat}
@@ -319,7 +319,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   <div class="logs-filter-field logs-filter-checkbox-field">
                     <Checkbox
                       id="show-skipped-screenshots"
-                      label={t('web.logs.show_skipped')}
+                      label={t('web.common.show_skipped')}
                       checked={showSkippedScreenshots}
                       onChange={(e) =>
                         setShowSkippedScreenshots((e.target as HTMLInputElement).checked)
@@ -413,7 +413,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
           <Dialog dialogRef={filterDialogRef} size="lg" class="logs-filter-dialog">
             <DialogHeader>{t('web.logs.dialog_heading')}</DialogHeader>
             <div class="logs-filter-dialog-fields">
-              <Field label={t('web.logs.dialog_filter_date_range')} class="logs-filter-field">
+              <Field label={t('web.common.filter_date_range')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -427,7 +427,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   ))}
                 </Select>
               </Field>
-              <Field label={t('web.logs.dialog_filter_device')} class="logs-filter-field">
+              <Field label={t('web.common.filter_device')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -437,7 +437,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                     setSelectedDevice(val || null);
                   }}
                 >
-                  <option value="">{t('web.logs.dialog_device_all')}</option>
+                  <option value="">{t('web.common.all_devices')}</option>
                   {activeDevices.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -445,7 +445,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                   ))}
                 </Select>
               </Field>
-              <Field label={t('web.logs.dialog_filter_concern')} class="logs-filter-field">
+              <Field label={t('web.common.filter_concern')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
@@ -454,20 +454,20 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
                     setRiskFilter((e.target as HTMLSelectElement).value as RiskFilter)
                   }
                 >
-                  <option value="all">{t('web.logs.dialog_concern_all')}</option>
-                  <option value="alert">{t('web.logs.dialog_concern_alert')}</option>
-                  <option value="high">{t('web.logs.dialog_concern_high')}</option>
-                  <option value="moderate">{t('web.logs.dialog_concern_medium')}</option>
+                  <option value="all">{t('web.common.filter_all')}</option>
+                  <option value="alert">{t('web.common.concern_alert')}</option>
+                  <option value="high">{t('web.common.concern_high')}</option>
+                  <option value="moderate">{t('web.common.concern_medium')}</option>
                 </Select>
               </Field>
-              <Field label={t('web.logs.dialog_filter_type')} class="logs-filter-field">
+              <Field label={t('web.common.filter_type')} class="logs-filter-field">
                 <Select
                   size="md"
                   class="logs-filter-select"
                   value={typeFilter ?? ''}
                   onChange={(e) => setTypeFilter((e.target as HTMLSelectElement).value || null)}
                 >
-                  <option value="">{t('web.logs.dialog_type_all')}</option>
+                  <option value="">{t('web.common.filter_all')}</option>
                   {LOG_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
@@ -478,7 +478,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
               <div class="logs-filter-field logs-filter-checkbox-field">
                 <Checkbox
                   id="show-skipped-screenshots-dialog"
-                  label={t('web.logs.dialog_show_skipped')}
+                  label={t('web.common.show_skipped')}
                   checked={showSkippedScreenshots}
                   onChange={(e) =>
                     setShowSkippedScreenshots((e.target as HTMLInputElement).checked)

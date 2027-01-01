@@ -38,7 +38,7 @@ function DevComponentsPage() {
       setComp(() => m.ComponentsPage as () => preact.JSX.Element);
     });
   }, []);
-  if (!Comp) return <div class="splash">{t('web.app.loading')}</div>;
+  if (!Comp) return <div class="splash">{t('common.loading')}</div>;
   return <Comp />;
 }
 
@@ -93,7 +93,7 @@ function RedirectToLogin() {
     }
   }, []);
 
-  return <div class="splash">{t('web.app.loading')}</div>;
+  return <div class="splash">{t('common.loading')}</div>;
 }
 
 function RedirectToDashboard() {
@@ -101,7 +101,7 @@ function RedirectToDashboard() {
     navigate('/', true);
   }, []);
 
-  return <div class="splash">{t('web.app.loading')}</div>;
+  return <div class="splash">{t('common.loading')}</div>;
 }
 
 function AppShell() {

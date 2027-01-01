@@ -11,25 +11,25 @@ class DialogTextTest {
     fun saysExactlyThis() {
         val strings = stringResources()
         mapOf(
-            "dialog_sign_out_title" to "Sign out?",
-            "dialog_sign_out_message" to "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.",
+            "common_sign_out_confirm_title" to "Sign out?",
+            "common_sign_out_confirm_message" to "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.",
             "dialog_sign_out_failed_title" to "Could not sign out",
-            "dialog_pause_title" to "Pause monitoring?",
-            "dialog_pause_message" to "This will stop monitoring on this device. People monitoring you may be alerted.",
+            "common_pause_confirm_title" to "Pause monitoring?",
+            "common_pause_confirm_message" to "This will stop monitoring on this device. People monitoring you may be alerted.",
             "dialog_pause_confirm" to "Pause",
             "dialog_pause_failed_title" to "Could not pause monitoring",
             "dialog_resume_title" to "Resume monitoring?",
             "dialog_resume_message" to "Resume monitoring on this device?",
             "dialog_resume_confirm" to "Resume",
             "dialog_resume_failed_title" to "Could not resume monitoring",
-            "dialog_cancel" to "Cancel",
+            "common_cancel" to "Cancel",
             "dialog_report_bug_title" to "Report an issue",
-            "report_bug_description_hint" to "Describe the issue",
-            "report_bug_message_required" to "Please describe the issue.",
-            "dialog_report_no_email_message" to "We can't reply to you without your email address.",
+            "common_describe_issue" to "Describe the issue",
+            "common_describe_issue_required" to "Please describe the issue.",
+            "common_report_no_email" to "We can't reply to you without your email address.",
             "report_bug_send_failed" to "Failed to send the report.",
             "dialog_report_sent_title" to "Report sent",
-            "dialog_report_sent_message" to "Thanks, your report was sent to the Virtue Initiative team.",
+            "common_report_sent_thanks" to "Thanks, your report was sent to the Virtue Initiative team.",
         ).forEach { (name, text) -> assertEquals(name, text, strings[name]) }
     }
 }

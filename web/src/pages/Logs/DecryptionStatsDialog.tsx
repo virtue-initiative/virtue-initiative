@@ -32,7 +32,7 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
           <details class="logs-stats-failures-details">
             <summary class="logs-stats-row">
               <span class="logs-stats-row-start">
-                <dt>{t('web.logs.stats_failed_summary')}</dt>
+                <dt>{t('web.common.failed_batches')}</dt>
                 <span class="logs-stats-toggle" aria-hidden="true" />
               </span>
               <dd>{stats.failedBatches}</dd>
@@ -59,7 +59,7 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
           </details>
         ) : (
           <div class="logs-stats-row">
-            <dt>{t('web.logs.stats_failed_row')}</dt>
+            <dt>{t('web.common.failed_batches')}</dt>
             <dd>{stats.failedBatches}</dd>
           </div>
         )}
@@ -116,7 +116,7 @@ export function DecryptionStatsButton({
       <Dialog dialogRef={dialogRef} class="logs-stats-dialog">
         <DialogHeader>{t('web.logs.stats_heading')}</DialogHeader>
         {loading ? (
-          <p class="logs-stats-loading">{t('web.logs.stats_loading')}</p>
+          <p class="logs-stats-loading">{t('common.loading')}</p>
         ) : (
           <>
             <StatsSection title={t('web.logs.stats_all_time')} stats={globalStats} />

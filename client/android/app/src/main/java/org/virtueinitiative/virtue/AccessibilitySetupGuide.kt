@@ -352,7 +352,7 @@ object AccessibilitySetupGuide {
             else R.string.a11y_warning_restricted
         )
         val warningButton = context.getString(
-            if (sdk >= 36) R.string.a11y_warning_button_close else R.string.a11y_warning_button_ok
+            if (sdk >= 36) R.string.common_close else R.string.common_ok
         )
 
         return listOf(

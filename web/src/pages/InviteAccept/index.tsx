@@ -13,8 +13,8 @@ function navigate(path: string) {
 }
 
 const FREQUENCY_SEGMENTS = [
-  { label: t('web.invite.frequency_daily'), value: 'daily' },
-  { label: t('web.invite.frequency_weekly'), value: 'weekly' },
+  { label: t('web.common.frequency_daily'), value: 'daily' },
+  { label: t('web.common.frequency_weekly'), value: 'weekly' },
 ];
 
 type InviteState =
@@ -129,7 +129,7 @@ export function InviteAccept() {
               </>
             ) : (
               <Button variant="primary" type="button" onClick={() => navigate('/')}>
-                {t('web.invite.back_to_dashboard_success')}
+                {t('web.common.back_to_dashboard')}
               </Button>
             )}
           </>
@@ -139,7 +139,7 @@ export function InviteAccept() {
             <h2>{t('web.invite.error_heading')}</h2>
             {state.message && <p>{state.message}</p>}
             <Button variant="primary" type="button" onClick={() => navigate('/')}>
-              {t('web.invite.back_to_dashboard_error')}
+              {t('web.common.back_to_dashboard')}
             </Button>
           </>
         )}

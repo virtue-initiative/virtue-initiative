@@ -101,7 +101,7 @@ private func confirmStopMonitoring() -> Bool {
         VText.t("apple.mac.stop_confirm_message")
     alert.alertStyle = .warning
     alert.addButton(withTitle: VText.t("apple.mac.stop_confirm_button"))
-    alert.addButton(withTitle: VText.t("apple.mac.cancel"))
+    alert.addButton(withTitle: VText.t("common.cancel"))
     NSApp.activate(ignoringOtherApps: true)
     return alert.runModal() == .alertFirstButtonReturn
 }

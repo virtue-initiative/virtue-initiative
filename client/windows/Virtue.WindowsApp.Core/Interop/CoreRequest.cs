@@ -78,7 +78,7 @@ public sealed class CoreReply
     /// cannot read or one with no message (CLIENT-015).
     /// </summary>
     public static readonly string FailedMessage =
-        VText.T("windows.something_went_wrong");
+        VText.T("common.something_went_wrong");
 
     /// <summary>The message of an <c>Error</c> reply, to show as it is, or null for any other.</summary>
     public string? ErrorMessage =>

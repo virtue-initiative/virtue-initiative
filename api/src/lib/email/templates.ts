@@ -239,7 +239,7 @@ export function renderEmailVerificationTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -274,7 +274,7 @@ export function renderPasswordResetTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -290,7 +290,7 @@ export function renderPasswordResetTemplate(input: {
     htmlSections: [
       paragraph(greeting),
       paragraph(t('api.email.reset_html_intro')),
-      actionButton(input.resetUrl, t('api.email.reset_button')),
+      actionButton(input.resetUrl, t('api.email.common.reset_password_button')),
       paragraph(t('api.email.reset_ignore')),
     ],
   });
@@ -311,7 +311,7 @@ export function renderPasswordChangedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const summary = t('api.email.changed_summary');
   const footer = withFooter({
     appName,
@@ -329,7 +329,7 @@ export function renderPasswordChangedTemplate(input: {
       paragraph(greeting),
       paragraph(summary),
       paragraph(`${t('api.email.changed_html_reset')} ${HELP_LINE}`),
-      actionButton(input.forgotPasswordUrl, t('api.email.changed_button')),
+      actionButton(input.forgotPasswordUrl, t('api.email.common.reset_password_button')),
     ],
   });
 
@@ -350,7 +350,7 @@ export function renderEmailChangeRequestedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const summary = t('api.email.change_summary', { email: input.newEmail });
   const footer = withFooter({
     appName,
@@ -371,7 +371,7 @@ export function renderEmailChangeRequestedTemplate(input: {
       paragraph(
         `${t('api.email.change_did_this')} ${t('api.email.change_html_did_not')} ${HELP_LINE}`,
       ),
-      actionButton(input.forgotPasswordUrl, t('api.email.change_button')),
+      actionButton(input.forgotPasswordUrl, t('api.email.common.reset_password_button')),
     ],
   });
 
@@ -392,9 +392,9 @@ export function renderAccountExistsTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const intro = t('api.email.exists_intro', { app: appName });
-  const ignore = `${t('api.email.exists_ignore')} ${HELP_LINE}`;
+  const ignore = `${t('api.email.common.ignore_unexpected')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -441,9 +441,9 @@ export function renderEmailInUseTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const intro = t('api.email.in_use_intro', { app: appName });
-  const ignore = `${t('api.email.in_use_ignore')} ${HELP_LINE}`;
+  const ignore = `${t('api.email.common.ignore_unexpected')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -460,7 +460,7 @@ export function renderEmailInUseTemplate(input: {
     htmlSections: [
       paragraph(greeting),
       paragraph(intro),
-      actionButton(input.forgotPasswordUrl, t('api.email.in_use_button')),
+      actionButton(input.forgotPasswordUrl, t('api.email.common.reset_password_button')),
       paragraph(ignore),
     ],
   });
@@ -517,7 +517,10 @@ export function renderPartnerAcceptedTemplate(input: {
     appUrl: input.appUrl,
     headline: t('api.email.accepted_headline'),
     textLines: [summary, '', t('api.email.accepted_text_dashboard', { url: input.appUrl })],
-    htmlSections: [paragraph(summary), actionButton(input.appUrl, t('api.email.accepted_button'))],
+    htmlSections: [
+      paragraph(summary),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
+    ],
   });
 
   return {
@@ -542,14 +545,14 @@ export function renderPartnerRemovedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const other = input.otherName?.trim() || input.otherEmail;
   const summary = input.forOwner
     ? t('api.email.removed_owner_summary', { other, app: appName })
     : t('api.email.removed_partner_summary', { other, app: appName });
   const followup = input.forOwner
-    ? `${t('api.email.removed_owner_followup', { other })} ${HELP_LINE}`
-    : t('api.email.removed_partner_followup', { other });
+    ? `${t('api.email.common.reach_out_unexpected', { name: other })} ${HELP_LINE}`
+    : t('api.email.common.reach_out_questions', { name: other });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -560,13 +563,13 @@ export function renderPartnerRemovedTemplate(input: {
       summary,
       followup,
       '',
-      t('api.email.removed_open_line', { url: input.appUrl }),
+      t('api.email.common.open_dashboard_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, t('api.email.removed_button')),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
     ],
   });
 
@@ -587,10 +590,10 @@ export function renderAccountDeletedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const summary = t('api.email.account_deleted_summary', { owner, app: appName });
-  const followup = t('api.email.account_deleted_followup', { owner });
+  const followup = t('api.email.common.reach_out_questions', { name: owner });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -601,13 +604,13 @@ export function renderAccountDeletedTemplate(input: {
       summary,
       followup,
       '',
-      t('api.email.open_dashboard_line', { url: input.appUrl }),
+      t('api.email.common.open_dashboard_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(summary),
       paragraph(followup),
-      actionButton(input.appUrl, t('api.email.open_dashboard_button')),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
     ],
   });
 
@@ -631,7 +634,7 @@ export function renderDeviceDeletedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const deviceLine = input.forPartner
@@ -641,9 +644,9 @@ export function renderDeviceDeletedTemplate(input: {
     : t('api.email.deleted_yours_line', device);
   const followup = input.forPartner
     ? owner != null
-      ? t('api.email.deleted_partner_followup', { owner })
-      : t('api.email.deleted_partner_unnamed_followup')
-    : `${t('api.email.deleted_yours_followup')} ${HELP_LINE}`;
+      ? t('api.email.common.reach_out_unexpected', { name: owner })
+      : t('api.email.common.reach_out_owner_unexpected')
+    : `${t('api.email.common.check_activity')} ${HELP_LINE}`;
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -654,13 +657,13 @@ export function renderDeviceDeletedTemplate(input: {
       deviceLine,
       followup,
       '',
-      t('api.email.deleted_open_line', { url: input.appUrl }),
+      t('api.email.common.open_dashboard_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(deviceLine),
       paragraph(followup),
-      actionButton(input.appUrl, t('api.email.deleted_button')),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
     ],
   });
 
@@ -684,7 +687,7 @@ export function renderDeviceLoggedOutTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const deviceLine = !input.forPartner
@@ -693,10 +696,10 @@ export function renderDeviceLoggedOutTemplate(input: {
       ? t('api.email.logged_out_partner_unnamed', device)
       : t('api.email.logged_out_partner', { ...device, owner });
   const followup = !input.forPartner
-    ? `${t('api.email.logged_out_yours_followup')} ${HELP_LINE}`
+    ? `${t('api.email.common.check_activity')} ${HELP_LINE}`
     : owner === undefined
-      ? t('api.email.logged_out_partner_followup_unnamed')
-      : t('api.email.logged_out_partner_followup', { owner });
+      ? t('api.email.common.reach_out_owner_unexpected')
+      : t('api.email.common.reach_out_unexpected', { name: owner });
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -707,13 +710,13 @@ export function renderDeviceLoggedOutTemplate(input: {
       deviceLine,
       followup,
       '',
-      t('api.email.open_dashboard_line', { url: input.appUrl }),
+      t('api.email.common.open_dashboard_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(deviceLine),
       paragraph(followup),
-      actionButton(input.appUrl, t('api.email.open_dashboard_button')),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
     ],
   });
 
@@ -757,7 +760,7 @@ export function renderDeviceSignedBackInTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const greeting = input.recipientName
     ? t('api.email.greeting_name', { name: input.recipientName })
-    : t('api.email.greeting');
+    : t('api.email.common.greeting');
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const device = { device: input.deviceName, platform: input.devicePlatform, app: appName };
   const signedBackInLine = input.forPartner
@@ -790,14 +793,14 @@ export function renderDeviceSignedBackInTemplate(input: {
       gapLine,
       followup,
       '',
-      t('api.email.signed_back_open_line', { url: input.appUrl }),
+      t('api.email.common.open_dashboard_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(greeting),
       paragraph(signedBackInLine),
       paragraph(gapLine),
       paragraph(followup),
-      actionButton(input.appUrl, t('api.email.signed_back_button')),
+      actionButton(input.appUrl, t('api.email.common.open_dashboard_button')),
     ],
   });
 
@@ -891,7 +894,7 @@ export function renderLockedPasswordAccessedTemplate(input: {
   const appName = normalizeAppName(input.appName);
   const owner = input.ownerName?.trim() || input.ownerEmail;
   const line = t('api.email.locked_line', { owner, label: input.label });
-  const encouragement = t('api.email.locked_encouragement');
+  const encouragement = t('api.email.common.encouragement');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -901,12 +904,12 @@ export function renderLockedPasswordAccessedTemplate(input: {
       '',
       encouragement,
       '',
-      t('api.email.locked_text_review', { url: input.appUrl }),
+      t('api.email.common.review_account_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(line),
       paragraph(encouragement),
-      actionButton(input.appUrl, t('api.email.locked_button')),
+      actionButton(input.appUrl, t('api.email.common.review_account_button')),
     ],
   });
   return {
@@ -944,7 +947,7 @@ export function renderDnsFilterCheckChangedTemplate(input: {
           })
         : t('api.email.dns_line_device_off', { owner, device: change.deviceName, app: appName });
   const followup = t('api.email.dns_followup');
-  const encouragement = t('api.email.dns_encouragement');
+  const encouragement = t('api.email.common.encouragement');
   const footer = withFooter({
     appName,
     appUrl: input.appUrl,
@@ -955,13 +958,13 @@ export function renderDnsFilterCheckChangedTemplate(input: {
       '',
       encouragement,
       '',
-      t('api.email.dns_text_review', { url: input.appUrl }),
+      t('api.email.common.review_account_line', { url: input.appUrl }),
     ],
     htmlSections: [
       paragraph(line),
       paragraph(followup),
       paragraph(encouragement),
-      actionButton(input.appUrl, t('api.email.dns_button')),
+      actionButton(input.appUrl, t('api.email.common.review_account_button')),
     ],
   });
   return {
@@ -1246,7 +1249,7 @@ export function renderBugReportTemplate(input: {
 // text (API-042); otherwise the endpoint would relay arbitrary content.
 export function renderBugReportConfirmationTemplate(input: { appName: string; appUrl: string }) {
   const appName = normalizeAppName(input.appName);
-  const greeting = t('api.email.bug_confirm_greeting');
+  const greeting = t('api.email.common.greeting');
   const received = t('api.email.bug_confirm_received');
   const addMore = t('api.email.bug_confirm_add_more');
   const footer = withFooter({

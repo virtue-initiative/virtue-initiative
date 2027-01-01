@@ -113,7 +113,7 @@ function EmptyDevices() {
       <DeviceSetupSteps />
       <div class="devices-empty-actions">
         <Button variant="ghost" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-          {t('web.devices.empty_view_guide')}
+          {t('web.common.view_guide')}
         </Button>
         <Button variant="primary" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
           {t('web.devices.empty_download')}
@@ -145,12 +145,12 @@ function AddDeviceButton() {
         <DialogActions
           left={
             <Button variant="ghost" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-              {t('web.devices.add_view_guide')}
+              {t('web.common.view_guide')}
             </Button>
           }
         >
           <Button variant="ghost" type="button" onClick={close}>
-            {t('web.devices.add_close')}
+            {t('common.close')}
           </Button>
           <Button variant="primary" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
             {t('web.devices.add_download')}
@@ -236,7 +236,7 @@ function DeviceCard({
         await onUpdateDevice(device.id, patch);
         dialogRef.current?.close();
       } catch (err) {
-        const message = describeError(err, t('web.devices.save_failed'));
+        const message = describeError(err, t('web.common.save_failed'));
         if (message) pushToast(message, 'error');
       } finally {
         setSaving(false);
@@ -281,7 +281,7 @@ function DeviceCard({
       </dl>
       <CardActions>
         <Button variant="ghost" type="button" onClick={() => route(`/logs?device_id=${device.id}`)}>
-          {t('web.devices.view_logs')}
+          {t('web.common.view_activity')}
         </Button>
         <Button variant="ghost" type="button" onClick={openEdit}>
           {t('web.devices.edit_button')}
@@ -329,10 +329,10 @@ function DeviceCard({
           </DialogSecondaryActions>
           <DialogActions>
             <Button variant="ghost" type="button" onClick={closeEdit} disabled={saving || deleting}>
-              {t('web.devices.edit_cancel')}
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={saving || deleting}>
-              {saving ? t('web.devices.edit_saving') : t('web.devices.edit_save')}
+              {saving ? t('web.common.saving') : t('web.common.save')}
             </Button>
           </DialogActions>
         </form>
@@ -348,10 +348,10 @@ function DeviceCard({
             autoFocus
             onClick={() => dnsOffDialogRef.current?.close()}
           >
-            {t('web.devices.dns_off_keep')}
+            {t('web.common.keep_it_on')}
           </Button>
           <Button variant="danger" type="button" onClick={() => void confirmDnsOff()}>
-            {t('web.devices.dns_off_confirm')}
+            {t('web.common.turn_off')}
           </Button>
         </DialogActions>
       </Dialog>
@@ -366,7 +366,7 @@ function DeviceCard({
             onClick={closeDeleteDialog}
             disabled={saving || deleting}
           >
-            {t('web.devices.delete_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -374,7 +374,7 @@ function DeviceCard({
             onClick={() => handleDeleteConfirmed().catch(() => {})}
             disabled={saving || deleting}
           >
-            {deleting ? t('web.devices.delete_deleting') : t('web.devices.delete_confirm')}
+            {deleting ? t('web.common.deleting') : t('web.devices.delete_confirm')}
           </Button>
         </DialogActions>
       </Dialog>

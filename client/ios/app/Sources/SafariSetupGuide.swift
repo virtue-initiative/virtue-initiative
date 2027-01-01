@@ -163,7 +163,7 @@ struct SafariSetupGuide: View {
             }
             .buttonStyle(.plain)
             .accessibilityValue(
-                expanded ? VText.t("apple.ios.expanded") : VText.t("apple.ios.collapsed")
+                expanded ? VText.t("common.expanded") : VText.t("common.collapsed")
             )
             .accessibilityHint(
                 expanded ? VText.t("apple.ios.collapses_step") : VText.t("apple.ios.expands_step"))
@@ -256,10 +256,10 @@ struct SetupWizard: View {
             }
 
             HStack(spacing: 10) {
-                Button(VText.t("apple.ios.back")) { move(-1) }
+                Button(VText.t("common.back")) { move(-1) }
                     .buttonStyle(IOSButtonStyle(fullWidth: true))
                     .disabled(step == .turnOnExtension)
-                Button(VText.t("apple.ios.next")) { move(1) }
+                Button(VText.t("common.next")) { move(1) }
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
                     .disabled(step == SetupStep.allCases.last)
             }

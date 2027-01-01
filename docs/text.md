@@ -48,6 +48,12 @@ The generator removes that one `~`, so users never see it.
 
 ## Keys
 
+- Shared: `common.<name>`, for a string that means the same thing in the same kind of place
+  on more than one platform, such as `common.cancel`. Every generator except the email and
+  donation ones includes these. Android reads it as `common_<name>` and Rust as
+  `text::COMMON_<NAME>`.
+- Repeats within one platform: `web.common.<name>`, `apple.kit.<name>` and
+  `api.email.common.<name>`.
 - Web: `web.<page>.<name>`, for example `web.login.submit`.
 - API (email text): `api.email.<name>`.
 - api-donate: `donate.<area>.<name>`.
@@ -58,8 +64,10 @@ The generator removes that one `~`, so users never see it.
   `rust.core.blank_report` is the constant `text::CORE_BLANK_REPORT`, and a string with
   placeholders is a function, `text::linux_already_stopped(service)`.
 
-Use lower case letters, digits and `_`. Do not reuse one key for two places just because
-the words match.
+Use lower case letters, digits and `_`. Share a key only when the places serve the same
+purpose and would change together. Words that merely match, such as a button and a heading,
+keep their own keys. Apple buttons in Title Case are `apple.` keys, apart from the sentence
+case ones elsewhere.
 
 ## Placeholders, plurals and links
 

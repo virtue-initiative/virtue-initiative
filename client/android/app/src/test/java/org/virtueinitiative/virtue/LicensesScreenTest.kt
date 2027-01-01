@@ -24,7 +24,7 @@ class LicensesScreenTest {
             ),
             ids,
         )
-        assertEquals("Licenses", stringResources()["menu_licenses"])
+        assertEquals("Licenses", stringResources()["common_licenses"])
     }
 
     // CLIENT-030: Licenses shows the whole notices file. The list splits it into

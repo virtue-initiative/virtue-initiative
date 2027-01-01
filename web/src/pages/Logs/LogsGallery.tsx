@@ -115,7 +115,7 @@ export function LogsGallery({
   const selectedIndex = selectedId === null ? -1 : items.findIndex((i) => i.id === selectedId);
 
   if (items.length === 0 && !loading) {
-    return <p class="empty">{t('web.logs.gallery_empty')}</p>;
+    return <p class="empty">{t('web.common.no_activity')}</p>;
   }
 
   return (
@@ -193,7 +193,7 @@ export function LogsGallery({
           );
         })}
       </div>
-      {loading && <p class="logs-loading">{t('web.logs.gallery_loading')}</p>}
+      {loading && <p class="logs-loading">{t('common.loading')}</p>}
       {selectedIndex !== -1 && (
         <LogDetailDialog
           item={items[selectedIndex]}

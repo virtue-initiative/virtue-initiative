@@ -44,7 +44,7 @@ const MONITORING_SUMMARY: &[&str] = &[text::LINUX_SUMMARY_INTERVAL, text::LINUX_
 const MONITORING_HELP_URL: &str = "https://virtueinitiative.org/help/what-virtue-monitors/linux";
 
 fn print_monitoring_summary() {
-    println!("{}", style::heading(text::LINUX_WHAT_MONITORS));
+    println!("{}", style::heading(text::COMMON_WHAT_VIRTUE_MONITORS));
     for line in MONITORING_SUMMARY {
         println!("  {line}");
     }
@@ -410,7 +410,7 @@ fn report_issue(
             let mut rl = rustyline::DefaultEditor::new()?;
             let mut entered = rl.readline(text::LINUX_CONTACT_EMAIL_OPTIONAL)?;
             while warn_without_email && entered.trim().is_empty() {
-                println!("{}", text::LINUX_NO_REPLY_WITHOUT_EMAIL);
+                println!("{}", text::COMMON_REPORT_NO_EMAIL);
                 if !prompt_yes_no(text::LINUX_ADD_EMAIL, true)? {
                     break;
                 }
@@ -585,19 +585,19 @@ fn format_timestamp(now_ms: i64, ms: i64) -> String {
 /// down, without a second unit of zero.
 fn format_age(delta_ms: i64) -> String {
     if delta_ms < 0 {
-        return text::LINUX_AGE_FUTURE.to_string();
+        return text::COMMON_AGE_FUTURE.to_string();
     }
     let secs = delta_ms / 1000;
     match secs {
-        0..=59 => text::linux_age_seconds(secs),
-        60..=3599 => text::linux_age_minutes(secs / 60),
+        0..=59 => text::common_age_seconds(secs),
+        60..=3599 => text::common_age_minutes(secs / 60),
         3600..=86_399 => match secs % 3600 / 60 {
-            0 => text::linux_age_hours(secs / 3600),
-            minutes => text::linux_age_hours_minutes(secs / 3600, minutes),
+            0 => text::common_age_hours(secs / 3600),
+            minutes => text::common_age_hours_minutes(secs / 3600, minutes),
         },
         _ => match secs % 86_400 / 3600 {
-            0 => text::linux_age_days(secs / 86_400),
-            hours => text::linux_age_days_hours(secs / 86_400, hours),
+            0 => text::common_age_days(secs / 86_400),
+            hours => text::common_age_days_hours(secs / 86_400, hours),
         },
     }
 }
@@ -705,7 +705,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
             &status
                 .last_screenshot_at_ms
                 .map(|ms| format_age(now_ms - ms))
-                .unwrap_or_else(|| text::LINUX_NONE_YET.to_string()),
+                .unwrap_or_else(|| text::COMMON_NONE_YET.to_string()),
         );
         row(
             text::LINUX_ROW_WAITING_TO_UPLOAD,
@@ -715,7 +715,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
         row(
             text::LINUX_ROW_RECENT_ERRORS_ROW,
             &if errors == 0 {
-                text::LINUX_NONE.to_string()
+                text::COMMON_NONE.to_string()
             } else {
                 style::bad(&errors.to_string())
             },
@@ -731,8 +731,8 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
 
     print_fix();
 
-    let none = style::dim(text::LINUX_NONE_VALUE);
-    let unknown = style::dim(text::LINUX_UNKNOWN_VALUE);
+    let none = style::dim(text::COMMON_VALUE_NONE);
+    let unknown = style::dim(text::COMMON_VALUE_UNKNOWN);
     let yes_no = |value: bool| {
         if value {
             style::good(text::LINUX_YES)
@@ -747,7 +747,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
     let timestamp =
         |value: Option<i64>| value.map_or_else(|| none.clone(), |ms| format_timestamp(now_ms, ms));
 
-    section(text::LINUX_SECTION_ACCOUNT);
+    section(text::COMMON_ACCOUNT);
     row(text::LINUX_ROW_SIGNED_IN, &yes_no(status.is_authenticated));
     row(
         text::LINUX_ROW_EMAIL,
@@ -806,7 +806,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
         backend().unwrap_or(&unknown),
     );
 
-    section(text::LINUX_SECTION_RECENT_ERRORS);
+    section(text::COMMON_RECENT_ERRORS);
     if status.recent_errors.is_empty() {
         println!("  {}", style::dim(text::LINUX_NO_ERRORS));
     } else {
@@ -831,7 +831,7 @@ fn status(paths: ClientPaths, detail: StatusDetail, json: bool) -> Result<()> {
         return Ok(());
     }
 
-    section(text::LINUX_SECTION_ADVANCED);
+    section(text::COMMON_ADVANCED);
     row(
         text::LINUX_ROW_DEVICE_ID,
         status.device_id.as_deref().unwrap_or(&none),
@@ -914,21 +914,23 @@ fn status_headline(status: &ServiceStatus) -> Headline {
             } else {
                 &["virtue daemon start", "virtue login"]
             },
-            ..headline(text::LINUX_HEADLINE_SIGNED_OUT, Tone::Bad)
+            ..headline(text::COMMON_HEADLINE_SIGNED_OUT, Tone::Bad)
         },
         StatusHeadline::Paused => Headline {
             fix_commands: &["virtue daemon start"],
             // A pause is the user's choice, not a fault (CLIENT-020).
             resumes: true,
-            ..headline(text::LINUX_HEADLINE_PAUSED, Tone::Bad)
+            ..headline(text::COMMON_HEADLINE_PAUSED, Tone::Bad)
         },
         _ if !status.is_running => Headline {
             fix_commands: &["virtue daemon start"],
-            ..headline(text::LINUX_HEADLINE_STOPPED, Tone::Bad)
+            ..headline(text::COMMON_HEADLINE_STOPPED, Tone::Bad)
         },
-        StatusHeadline::NeedsAttention => headline(text::LINUX_HEADLINE_NEEDS_ATTENTION, Tone::Bad),
-        StatusHeadline::Active => headline(text::LINUX_HEADLINE_ACTIVE, Tone::Good),
-        StatusHeadline::Waiting => headline(text::LINUX_HEADLINE_WAITING, Tone::Warn),
+        StatusHeadline::NeedsAttention => {
+            headline(text::COMMON_HEADLINE_NEEDS_ATTENTION, Tone::Bad)
+        }
+        StatusHeadline::Active => headline(text::COMMON_HEADLINE_ACTIVE, Tone::Good),
+        StatusHeadline::Waiting => headline(text::COMMON_HEADLINE_WAITING, Tone::Warn),
     }
 }
 
@@ -1289,7 +1291,7 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
     }
     count_down_to_screenshot();
 
-    println!("{}", text::LINUX_UPLOADING);
+    println!("{}", text::COMMON_SCREENSHOT_UPLOADING);
     // The reply comes once the screenshot's batch has landed or the wait ran
     // out (CORE-030), so it says what actually happened.
     let reply = screenshot_reply(request(&paths, Request::ForceCapture))?;
@@ -1308,7 +1310,7 @@ fn force_screenshot(paths: ClientPaths) -> Result<()> {
 fn count_down_to_screenshot() {
     let terminal = io::stdout().is_terminal();
     for left in (1..=TEST_SCREENSHOT_DELAY_SECS).rev() {
-        let line = text::linux_countdown(left);
+        let line = text::common_countdown(left);
         if terminal {
             // Trailing spaces cover the longer line this one replaces.
             print!("\r{line}  ");

@@ -20,11 +20,11 @@ object MonitoringNotice {
      */
     fun text(accessibilityConnected: Boolean, disclosureAccepted: Boolean, paused: Boolean = false): NoticeText =
         if (accessibilityConnected && paused) {
-            NoticeText(R.string.notice_title, R.string.notice_paused, false)
+            NoticeText(R.string.notice_title, R.string.common_headline_paused, false)
         } else if (accessibilityConnected) {
-            NoticeText(R.string.notice_title, R.string.notice_active, false)
+            NoticeText(R.string.notice_title, R.string.common_headline_active, false)
         } else {
-            NoticeText(R.string.notice_stopped_title, R.string.notice_stopped_text, disclosureAccepted)
+            NoticeText(R.string.common_headline_stopped, R.string.notice_stopped_text, disclosureAccepted)
         }
 
     /**

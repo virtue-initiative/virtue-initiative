@@ -55,7 +55,7 @@ export function APIProvider({ children }: { children: ComponentChildren }) {
   }, [client]);
 
   if (!ready) {
-    return <div class="splash">{t('web.app.loading')}</div>;
+    return <div class="splash">{t('common.loading')}</div>;
   }
 
   return (

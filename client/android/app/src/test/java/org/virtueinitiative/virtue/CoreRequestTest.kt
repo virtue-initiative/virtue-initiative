@@ -18,7 +18,7 @@ class CoreRequestTest {
     // The app reads the sentence from its resources at startup.
     @Before
     fun loadFailedMessage() {
-        CoreReply.failedMessage = stringResources().getValue("msg_core_failed")
+        CoreReply.failedMessage = stringResources().getValue("common_something_went_wrong")
     }
 
     private val vectors = JSONObject(File("../../core/vectors/requests.json").readText())

@@ -120,7 +120,7 @@ public sealed class WindowsTrayIconHost : ITrayIconHost
             _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayForceCapture, VText.T("windows.test_screenshot"));
         }
 
-        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayReportBug, VText.T("windows.report_an_issue"));
+        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayReportBug, VText.T("common.report_an_issue"));
         _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayExit, VText.T("windows.tray_exit"));
 
         if (oldMenuHandle != IntPtr.Zero)

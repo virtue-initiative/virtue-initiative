@@ -7,19 +7,19 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_status_details"
-        android:title="@string/btn_status_details"
+        android:title="@string/common_status_details"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_what_virtue_monitors"
-        android:title="@string/menu_what_virtue_monitors"
+        android:title="@string/common_what_virtue_monitors"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_report_issue"
-        android:title="@string/btn_report_bug"
+        android:title="@string/common_report_an_issue"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_licenses"
-        android:title="@string/menu_licenses"
+        android:title="@string/common_licenses"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_delete_account"
@@ -27,7 +27,7 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_sign_out"
-        android:title="@string/btn_sign_out"
+        android:title="@string/common_sign_out"
         app:showAsAction="never" />
     <item
         android:id="@+id/menu_build"

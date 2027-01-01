@@ -70,8 +70,8 @@ fn format_duration(ms: i64) -> String {
     type Words = fn(i64) -> String;
     let units: [(i64, Words); 3] = [
         (minutes / 1_440, |n| text::core_duration_days(n)),
-        (minutes / 60 % 24, |n| text::core_duration_hours(n)),
-        (minutes % 60, |n| text::core_duration_minutes(n)),
+        (minutes / 60 % 24, |n| text::common_duration_hours(n)),
+        (minutes % 60, |n| text::common_duration_minutes(n)),
     ];
     let mut parts = units
         .iter()

@@ -10,9 +10,9 @@ class StatusTextTest {
     fun saysExactlyThis() {
         val strings = stringResources()
         mapOf(
-            "menu_build" to "Build %1\$s",
+            "common_build_label" to "Build %1\$s",
             "sentence_active" to "Virtue is capturing your screen. Last screenshot at %1\$s.",
-            "msg_force_capture_failed" to "Test screenshot failed: %1\$s",
+            "common_test_screenshot_failed" to "Test screenshot failed: %1\$s",
         ).forEach { (name, text) -> assertEquals(name, text, strings[name]) }
     }
 }

@@ -121,9 +121,9 @@ export function buildReport(logs: FeedLog[], window: ReportWindow): Report {
 
 function minutesLabel(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return t('web.report.duration_minutes', { count: minutes });
+  if (minutes < 60) return t('common.duration_minutes', { count: minutes });
   const hours = Math.round(minutes / 6) / 10;
-  return t('web.report.duration_hours', { count: hours });
+  return t('common.duration_hours', { count: hours });
 }
 
 /**

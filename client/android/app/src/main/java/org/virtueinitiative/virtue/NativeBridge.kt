@@ -26,7 +26,7 @@ object NativeBridge {
 
         synchronized(initLock) {
             if (initialized) return null
-            CoreReply.failedMessage = context.getString(R.string.msg_core_failed)
+            CoreReply.failedMessage = context.getString(R.string.common_something_went_wrong)
             val dataDir = context.filesDir.resolve("core-data")
             val details = androidPlatformDetails()
 

@@ -246,21 +246,21 @@ class MainActivity : AppCompatActivity() {
             toolbar.setNavigationOnClickListener(null)
             brandView.visibility = View.VISIBLE
             toolbar.inflateMenu(R.menu.home_menu)
-            toolbar.menu.findItem(R.id.menu_sign_out).title = tinted(getString(R.string.btn_sign_out), R.color.bad)
+            toolbar.menu.findItem(R.id.menu_sign_out).title = tinted(getString(R.string.common_sign_out), R.color.bad)
             toolbar.menu.findItem(R.id.menu_build).title =
-                tinted(getString(R.string.menu_build, BuildConfig.VIRTUE_BUILD_LABEL), R.color.ink_3)
+                tinted(getString(R.string.common_build_label, BuildConfig.VIRTUE_BUILD_LABEL), R.color.ink_3)
             showAccountItems(signedIn(statusJson()))
         } else {
             brandView.visibility = View.GONE
             toolbar.title = when (screen) {
                 Screen.SETUP_STEPS -> getString(R.string.menu_setup_steps)
-                Screen.STATUS_DETAILS -> getString(R.string.btn_status_details)
-                Screen.MONITORS -> getString(R.string.menu_what_virtue_monitors)
-                Screen.LICENSES -> getString(R.string.menu_licenses)
-                else -> getString(R.string.btn_report_bug)
+                Screen.STATUS_DETAILS -> getString(R.string.common_status_details)
+                Screen.MONITORS -> getString(R.string.common_what_virtue_monitors)
+                Screen.LICENSES -> getString(R.string.common_licenses)
+                else -> getString(R.string.common_report_an_issue)
             }
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
-            toolbar.setNavigationContentDescription(R.string.nav_back)
+            toolbar.setNavigationContentDescription(R.string.common_back)
             toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         }
     }
@@ -370,11 +370,11 @@ class MainActivity : AppCompatActivity() {
     private fun headline(state: HomeHeadline): String = getString(
         when (state) {
             HomeHeadline.A11Y_OFF -> R.string.status_a11y_off
-            HomeHeadline.SIGNED_OUT -> R.string.status_signed_out
-            HomeHeadline.PAUSED -> R.string.status_paused
-            HomeHeadline.NEEDS_ATTENTION -> R.string.status_needs_attention
-            HomeHeadline.ACTIVE -> R.string.status_monitoring
-            HomeHeadline.WAITING, HomeHeadline.NOT_RUNNING -> R.string.status_waiting
+            HomeHeadline.SIGNED_OUT -> R.string.common_headline_signed_out
+            HomeHeadline.PAUSED -> R.string.common_headline_paused
+            HomeHeadline.NEEDS_ATTENTION -> R.string.common_headline_needs_attention
+            HomeHeadline.ACTIVE -> R.string.common_headline_active
+            HomeHeadline.WAITING, HomeHeadline.NOT_RUNNING -> R.string.common_headline_waiting
         }
     )
 
@@ -447,9 +447,9 @@ class MainActivity : AppCompatActivity() {
             HomeHeadline.ACTIVE -> R.drawable.ic_ring_check to
                 getString(R.string.sentence_active, home.lastScreenshot)
             HomeHeadline.WAITING -> R.drawable.ic_ring_dots to getString(R.string.sentence_waiting)
-            HomeHeadline.NEEDS_ATTENTION -> R.drawable.ic_ring_alert to getString(R.string.sentence_needs_attention)
+            HomeHeadline.NEEDS_ATTENTION -> R.drawable.ic_ring_alert to getString(R.string.common_sentence_captures_failed)
             HomeHeadline.NOT_RUNNING -> R.drawable.ic_ring_dots to getString(R.string.sentence_not_running)
-            else -> R.drawable.ic_ring_pause to getString(R.string.sentence_paused)
+            else -> R.drawable.ic_ring_pause to getString(R.string.common_sentence_stopped_until_resume)
         }
         content.addView(statusRing(tone(state), icon).topMargin(24))
         content.addView(text(headline(state), 26f, bold = true).apply {
@@ -463,19 +463,19 @@ class MainActivity : AppCompatActivity() {
         if (running) {
             content.addView(
                 filledButton(
-                    getString(if (home.hasPartners) R.string.btn_add_more_partners else R.string.btn_add_partners)
+                    getString(if (home.hasPartners) R.string.common_add_more_partners else R.string.common_add_partners)
                 ) {
                     // Partners are managed in the web app, not from this client.
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(home.partnersUrl)))
                 }.topMargin(28)
             )
             if (state == HomeHeadline.NEEDS_ATTENTION) {
-                content.addView(tonalButton(getString(R.string.btn_report_bug)) { showScreen(Screen.REPORT) }.topMargin(12))
+                content.addView(tonalButton(getString(R.string.common_report_an_issue)) { showScreen(Screen.REPORT) }.topMargin(12))
             }
             content.addView(tonalButton(getString(R.string.btn_pause_monitoring)) { toggleMonitoring() }.topMargin(12))
         } else {
             content.addView(
-                filledButton(getString(R.string.btn_resume_monitoring)) { toggleMonitoring() }.topMargin(28)
+                filledButton(getString(R.string.common_resume_monitoring)) { toggleMonitoring() }.topMargin(28)
             )
         }
 
@@ -565,24 +565,24 @@ class MainActivity : AppCompatActivity() {
         content.addView(text(getString(R.string.sign_in_title), 26f, bold = true).apply {
             ViewCompat.setAccessibilityHeading(this, true)
         }.topMargin(8))
-        content.addView(text(getString(R.string.sign_in_sentence), 16f, R.color.ink_3).topMargin(8))
+        content.addView(text(getString(R.string.common_sign_in_intro), 16f, R.color.ink_3).topMargin(8))
 
         val (emailLayout, email) = outlinedField(
-            getString(R.string.email_hint),
+            getString(R.string.common_email),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
             EditorInfo.IME_ACTION_NEXT,
             View.AUTOFILL_HINT_EMAIL_ADDRESS,
         )
         emailLayout.topMargin(20)
         val (passwordLayout, password) = outlinedField(
-            getString(R.string.password_hint),
+            getString(R.string.common_password),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
             EditorInfo.IME_ACTION_NEXT,
             View.AUTOFILL_HINT_PASSWORD,
         )
         passwordLayout.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         val (deviceLayout, device) = outlinedField(
-            getString(R.string.device_name_hint_default, androidDeviceName()),
+            getString(R.string.common_device_name_default, androidDeviceName()),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS,
             EditorInfo.IME_ACTION_DONE,
             null,
@@ -608,7 +608,7 @@ class MainActivity : AppCompatActivity() {
             signInAdvancedOpen = remembered != null
         }
         val (serverLayout, server) = outlinedField(
-            getString(R.string.custom_server_hint),
+            getString(R.string.common_custom_server_url),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
             EditorInfo.IME_ACTION_DONE,
             null,
@@ -645,7 +645,7 @@ class MainActivity : AppCompatActivity() {
         showSignUp()
         showDeviceAction()
 
-        val button = filledButton(getString(if (Session.signingIn) R.string.btn_signing_in else R.string.btn_sign_in)) { login() }
+        val button = filledButton(getString(if (Session.signingIn) R.string.common_signing_in else R.string.btn_sign_in)) { login() }
         button.isEnabled = !Session.signingIn
         loginButton = button
         content.addView(button.topMargin(16))
@@ -692,7 +692,7 @@ class MainActivity : AppCompatActivity() {
         showLoginError(null)
         Session.signingIn = true
         loginButton?.isEnabled = false
-        loginButton?.text = getString(R.string.btn_signing_in)
+        loginButton?.text = getString(R.string.common_signing_in)
         val app = applicationContext
         Session.scope.launch {
             val error = withContext(Dispatchers.IO) {
@@ -732,9 +732,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun logout() {
         MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.dialog_sign_out_title))
-            .setMessage(getString(R.string.dialog_sign_out_message))
-            .setPositiveButton(getString(R.string.btn_sign_out)) { _, _ ->
+            .setTitle(getString(R.string.common_sign_out_confirm_title))
+            .setMessage(getString(R.string.common_sign_out_confirm_message))
+            .setPositiveButton(getString(R.string.common_sign_out)) { _, _ ->
                 val app = applicationContext
                 val connected = VirtueAccessibilityService.isConnected()
                 Session.scope.launch {
@@ -769,7 +769,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -781,8 +781,8 @@ class MainActivity : AppCompatActivity() {
             refreshUi()
             return
         }
-        val title = if (isRunning) getString(R.string.dialog_pause_title) else getString(R.string.dialog_resume_title)
-        val message = if (isRunning) getString(R.string.dialog_pause_message) else getString(R.string.dialog_resume_message)
+        val title = if (isRunning) getString(R.string.common_pause_confirm_title) else getString(R.string.dialog_resume_title)
+        val message = if (isRunning) getString(R.string.common_pause_confirm_message) else getString(R.string.dialog_resume_message)
         val confirm = if (isRunning) getString(R.string.dialog_pause_confirm) else getString(R.string.dialog_resume_confirm)
 
         MaterialAlertDialogBuilder(this)
@@ -805,7 +805,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            .setNegativeButton(getString(R.string.dialog_cancel), null)
+            .setNegativeButton(getString(R.string.common_cancel), null)
             .show()
     }
 
@@ -814,7 +814,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.dialog_sign_out_failed_title))
             .setMessage(error)
-            .setPositiveButton(getString(R.string.a11y_warning_button_ok), null)
+            .setPositiveButton(getString(R.string.common_ok), null)
             .show()
     }
 
@@ -823,7 +823,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(if (pausing) R.string.dialog_pause_failed_title else R.string.dialog_resume_failed_title))
             .setMessage(error)
-            .setPositiveButton(getString(R.string.a11y_warning_button_ok), null)
+            .setPositiveButton(getString(R.string.common_ok), null)
             .show()
     }
 
@@ -962,7 +962,7 @@ class MainActivity : AppCompatActivity() {
             R.string.monitors_no_input,
             R.string.monitors_who_sees,
         ).forEach { content.addView(bullet(getString(it))) }
-        content.addView(linkText(getString(R.string.monitoring_learn_more)) {
+        content.addView(linkText(getString(R.string.common_learn_more)) {
             startActivity(
                 Intent(
                     Intent.ACTION_VIEW,
@@ -1025,11 +1025,11 @@ class MainActivity : AppCompatActivity() {
         // null values are both routed through `isNull` first.
         // Absent values read the same on every platform (CLIENT-007): plain
         // words in the summary rows, `<none>` or `<unknown>` under Advanced.
-        val unknown = getString(R.string.details_unknown)
+        val unknown = getString(R.string.common_unknown)
         fun optText(key: String, absent: String): String =
             if (json.isNull(key)) absent else json.optString(key, "").ifBlank { absent }
         fun optSeconds(key: String): String =
-            if (json.isNull(key)) getString(R.string.value_unknown) else "${json.optLong(key, 0)}s"
+            if (json.isNull(key)) getString(R.string.common_value_unknown) else "${json.optLong(key, 0)}s"
         fun optTime(key: String): String = StatusTimestamp.full(resources, json.optLong(key, 0))
 
         // Summary: dot, headline and one sentence.
@@ -1046,12 +1046,12 @@ class MainActivity : AppCompatActivity() {
         })
         content.addView(text(getString(
             when (state) {
-                HomeHeadline.ACTIVE -> R.string.summary_active
+                HomeHeadline.ACTIVE -> R.string.common_sentence_working
                 HomeHeadline.SIGNED_OUT -> R.string.summary_signed_out
                 HomeHeadline.A11Y_OFF -> R.string.summary_a11y_off
                 HomeHeadline.PAUSED, HomeHeadline.NOT_RUNNING -> R.string.summary_paused
                 HomeHeadline.WAITING -> R.string.sentence_waiting
-                HomeHeadline.NEEDS_ATTENTION -> R.string.sentence_needs_attention
+                HomeHeadline.NEEDS_ATTENTION -> R.string.common_sentence_captures_failed
             }
         ), 16f, R.color.ink_3).topMargin(4))
 
@@ -1059,20 +1059,20 @@ class MainActivity : AppCompatActivity() {
         val account = mutableListOf<DetailRow>()
         if (loggedIn) {
             account += DetailRow(
-                Tone.GOOD, getString(R.string.details_signed_in), optText("account_email", unknown),
+                Tone.GOOD, getString(R.string.common_signed_in), optText("account_email", unknown),
                 getString(R.string.details_device_hint, optText("device_name", unknown)),
             )
             val partners = if (json.isNull("partner_count")) null else json.optInt("partner_count", 0)
             account += DetailRow(
                 if ((partners ?: 0) > 0) Tone.GOOD else Tone.WARN,
-                getString(R.string.details_partners),
+                getString(R.string.common_partners),
                 partners?.toString() ?: unknown,
                 if (partners == 0) getString(R.string.details_partners_hint) else null,
             )
         } else {
-            account += DetailRow(Tone.NEUTRAL, getString(R.string.details_account), getString(R.string.details_signed_out))
+            account += DetailRow(Tone.NEUTRAL, getString(R.string.common_account), getString(R.string.common_headline_signed_out))
         }
-        content.addView(sectionLabel(getString(R.string.details_group_account)))
+        content.addView(sectionLabel(getString(R.string.common_account)))
         content.addView(detailGroup(account))
 
         // Android
@@ -1084,13 +1084,13 @@ class MainActivity : AppCompatActivity() {
             DetailRow(
                 if (connected) Tone.GOOD else Tone.BAD,
                 getString(R.string.details_accessibility),
-                getString(if (connected) R.string.details_on else R.string.details_off),
+                getString(if (connected) R.string.common_on else R.string.common_off),
                 if (connected) null else getString(R.string.details_accessibility_hint),
             ),
             DetailRow(
                 if (notificationsOn) Tone.GOOD else Tone.WARN,
                 getString(R.string.details_notifications),
-                getString(if (notificationsOn) R.string.details_on else R.string.details_off),
+                getString(if (notificationsOn) R.string.common_on else R.string.common_off),
                 if (notificationsOn) null else getString(R.string.details_notifications_hint),
             ),
             DetailRow(
@@ -1108,10 +1108,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(detailGroup(listOf(
             DetailRow(
                 if (lastShot > 0) Tone.GOOD else if (loggedIn) Tone.WARN else Tone.NEUTRAL,
-                getString(R.string.details_last_screenshot),
-                if (lastShot > 0) StatusTimestamp.short(resources, lastShot) else getString(R.string.details_none),
+                getString(R.string.common_last_screenshot),
+                if (lastShot > 0) StatusTimestamp.short(resources, lastShot) else getString(R.string.common_none),
             ),
-            DetailRow(null, getString(R.string.details_waiting_upload), pendingBatch.toString()),
+            DetailRow(null, getString(R.string.common_waiting_to_upload), pendingBatch.toString()),
         )))
 
         // Problems: the newest error, if any. Core never clears these, so an old
@@ -1119,33 +1119,33 @@ class MainActivity : AppCompatActivity() {
         val recentErrors = json.optJSONArray("recent_errors")
         val errorRows = (0 until (recentErrors?.length() ?: 0)).mapNotNull { recentErrors?.optJSONObject(it) }.map { error ->
             error.optLong("at_ms", 0) to DetailRow(
-                null, getString(R.string.details_recent_error), error.optString("message"),
+                null, getString(R.string.common_recent_error), error.optString("message"),
                 "${StatusTimestamp.full(resources, error.optLong("at_ms", 0))} · ${error.optString("context")}",
             )
         }
-        content.addView(sectionLabel(getString(R.string.details_group_problems)))
+        content.addView(sectionLabel(getString(R.string.common_problems)))
         content.addView(detailGroup(listOf(
             errorRows.firstOrNull()?.let { (atMs, row) ->
                 val fresh = System.currentTimeMillis() - atMs < DateUtils.DAY_IN_MILLIS
                 row.copy(
                     tone = if (fresh) Tone.WARN else Tone.NEUTRAL,
-                    label = getString(R.string.details_recent_problems),
+                    label = getString(R.string.common_recent_problems),
                 )
-            } ?: DetailRow(Tone.GOOD, getString(R.string.details_recent_problems), getString(R.string.details_none))
+            } ?: DetailRow(Tone.GOOD, getString(R.string.common_recent_problems), getString(R.string.common_none))
         )))
 
         // Advanced
         val skipReason = if (json.isNull("last_skip_message")) {
-            getString(R.string.value_none)
+            getString(R.string.common_value_none)
         } else {
-            json.optString("last_skip_message", getString(R.string.value_none))
+            json.optString("last_skip_message", getString(R.string.common_value_none))
         }
         // The capture loop is Android's daemon (CLIENT-007).
         val loopRunning = VirtueAccessibilityService.isLoopRunning()
         val monitorState = when {
             loopRunning && paused(json) -> getString(R.string.advanced_paused)
-            loopRunning -> getString(R.string.advanced_running)
-            else -> getString(R.string.advanced_stopped)
+            loopRunning -> getString(R.string.common_running)
+            else -> getString(R.string.common_stopped)
         }
         val a11yStatus = when {
             loopRunning && paused(json) -> getString(R.string.advanced_paused)
@@ -1157,23 +1157,23 @@ class MainActivity : AppCompatActivity() {
 
         val (header, advancedBody) = advancedSection(advancedOpen) { advancedOpen = it }
         advancedBody.addView(detailGroup(listOf(
-            DetailRow(null, getString(R.string.advanced_device_id), optText("device_id", getString(R.string.value_none))),
-            DetailRow(null, getString(R.string.advanced_api_url), optText("api_base_url", getString(R.string.value_unknown))),
-            DetailRow(null, getString(R.string.advanced_capture_interval), optSeconds("capture_interval_seconds")),
-            DetailRow(null, getString(R.string.advanced_batch_window), optSeconds("batch_window_seconds")),
-            DetailRow(null, getString(R.string.advanced_build), BuildConfig.VIRTUE_BUILD_LABEL),
+            DetailRow(null, getString(R.string.common_device_id), optText("device_id", getString(R.string.common_value_none))),
+            DetailRow(null, getString(R.string.common_api_url), optText("api_base_url", getString(R.string.common_value_unknown))),
+            DetailRow(null, getString(R.string.common_capture_interval), optSeconds("capture_interval_seconds")),
+            DetailRow(null, getString(R.string.common_batch_window), optSeconds("batch_window_seconds")),
+            DetailRow(null, getString(R.string.common_build_row), BuildConfig.VIRTUE_BUILD_LABEL),
             DetailRow(null, getString(R.string.advanced_accessibility_service), a11yStatus),
-            DetailRow(null, getString(R.string.advanced_monitor_state), monitorState),
-            DetailRow(null, getString(R.string.advanced_waiting_in_batch), pendingBatch.toString()),
-            DetailRow(null, getString(R.string.advanced_pending_requests), json.optInt("pending_request_count", 0).toString()),
+            DetailRow(null, getString(R.string.common_monitor_state), monitorState),
+            DetailRow(null, getString(R.string.common_waiting_in_batch), pendingBatch.toString()),
+            DetailRow(null, getString(R.string.common_pending_requests), json.optInt("pending_request_count", 0).toString()),
             DetailRow(null, getString(R.string.advanced_last_batch_upload), optTime("last_batch_at_ms")),
-            DetailRow(null, getString(R.string.advanced_last_loop), optTime("last_loop_at_ms")),
-            DetailRow(null, getString(R.string.advanced_last_attempt), optTime("last_screenshot_attempt_at_ms")),
-            DetailRow(null, getString(R.string.advanced_last_screenshot), optTime("last_screenshot_at_ms")),
-            DetailRow(null, getString(R.string.advanced_last_skip_reason), skipReason),
-            DetailRow(null, getString(R.string.advanced_log_file), logFile?.absolutePath ?: getString(R.string.value_none)),
+            DetailRow(null, getString(R.string.common_last_loop), optTime("last_loop_at_ms")),
+            DetailRow(null, getString(R.string.common_last_attempt), optTime("last_screenshot_attempt_at_ms")),
+            DetailRow(null, getString(R.string.common_last_screenshot), optTime("last_screenshot_at_ms")),
+            DetailRow(null, getString(R.string.common_last_skip_reason), skipReason),
+            DetailRow(null, getString(R.string.advanced_log_file), logFile?.absolutePath ?: getString(R.string.common_value_none)),
         ) + errorRows.ifEmpty {
-            listOf(0L to DetailRow(null, getString(R.string.details_recent_errors), getString(R.string.value_none)))
+            listOf(0L to DetailRow(null, getString(R.string.common_recent_errors), getString(R.string.common_value_none)))
         }.map { it.second }))
         advancedBody.addView(tonalButton(getString(R.string.btn_open_log)) { openLogFile(logFile) }.topMargin(12))
         val test = tonalButton(getString(R.string.btn_take_test_screenshot)) { forceCapture() }
@@ -1220,7 +1220,7 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(56)
             isClickable = true
             isFocusable = true
-            addView(text(getString(R.string.details_advanced), 14f, R.color.ink_3, bold = true).apply {
+            addView(text(getString(R.string.common_advanced), 14f, R.color.ink_3, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )
@@ -1229,7 +1229,7 @@ class MainActivity : AppCompatActivity() {
             fun describe() {
                 ViewCompat.setStateDescription(
                     this,
-                    getString(if (isOpen) R.string.state_expanded else R.string.state_collapsed),
+                    getString(if (isOpen) R.string.common_expanded else R.string.common_collapsed),
                 )
             }
             describe()
@@ -1297,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
                 showDetailsMessage(waiting, clear = false)
                 delay(1_000)
             }
-            showDetailsMessage(app.getString(R.string.msg_force_capture_started), clear = false)
+            showDetailsMessage(app.getString(R.string.common_screenshot_uploading), clear = false)
             // The native call waits for the batch to land, so its message
             // reports what actually happened rather than assuming an upload.
             val reply = withDeadline(FORCE_CAPTURE_DEADLINE_MS) {
@@ -1309,7 +1309,7 @@ class MainActivity : AppCompatActivity() {
             val message = reply.body?.takeIf { reply.kind == "Captured" }?.optString("message").orEmpty()
             if (message.isBlank()) {
                 val error = reply.errorMessage ?: app.getString(R.string.msg_unexpected_reply, reply.kind)
-                showDetailsMessage(app.getString(R.string.msg_force_capture_failed, error), clear = true)
+                showDetailsMessage(app.getString(R.string.common_test_screenshot_failed, error), clear = true)
             } else {
                 showDetailsMessage(message, clear = true)
             }
@@ -1323,7 +1323,7 @@ class MainActivity : AppCompatActivity() {
         content.removeAllViews()
 
         val (messageLayout, message) = outlinedField(
-            getString(R.string.report_bug_what_happened),
+            getString(R.string.common_what_happened),
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
             EditorInfo.IME_FLAG_NO_ENTER_ACTION,
             null,
@@ -1346,7 +1346,7 @@ class MainActivity : AppCompatActivity() {
         email.doAfterTextChanged { reportEmailDraft = it?.toString().orEmpty() }
 
         val logs = MaterialCheckBox(this).apply {
-            text = getString(R.string.report_bug_attach_logs)
+            text = getString(R.string.common_attach_logs)
             isChecked = reportLogsDraft
             setOnCheckedChangeListener { _, checked -> reportLogsDraft = checked }
             layoutParams = LinearLayout.LayoutParams(
@@ -1357,7 +1357,7 @@ class MainActivity : AppCompatActivity() {
             visibility = if (Session.reportError == null) View.GONE else View.VISIBLE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }.topMargin(8) as TextView
-        val send = filledButton(getString(R.string.btn_send_report)) {}
+        val send = filledButton(getString(R.string.common_send_report)) {}
         send.isEnabled = !Session.sendingReport
 
         fun submit(body: String, contactEmail: String) {
@@ -1379,7 +1379,7 @@ class MainActivity : AppCompatActivity() {
             if (Session.sendingReport) return@setOnClickListener
             val body = message.text?.toString()?.trim().orEmpty()
             if (body.isEmpty()) {
-                Session.reportError = getString(R.string.report_bug_message_required)
+                Session.reportError = getString(R.string.common_describe_issue_required)
                 error.text = Session.reportError
                 error.visibility = View.VISIBLE
                 return@setOnClickListener
@@ -1392,12 +1392,12 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             MaterialAlertDialogBuilder(this)
-                .setMessage(R.string.dialog_report_no_email_message)
-                .setPositiveButton(R.string.btn_add_email) { _, _ ->
+                .setMessage(R.string.common_report_no_email)
+                .setPositiveButton(R.string.common_add_email) { _, _ ->
                     email.requestFocus()
                     WindowCompat.getInsetsController(window, email).show(WindowInsetsCompat.Type.ime())
                 }
-                .setNegativeButton(R.string.btn_send_anyway) { _, _ ->
+                .setNegativeButton(R.string.common_send_anyway) { _, _ ->
                     if (!Session.sendingReport) submit(body, contactEmail)
                 }
                 .show()
@@ -1406,7 +1406,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(messageLayout)
         content.addView(emailLayout)
         content.addView(logs)
-        content.addView(text(getString(R.string.report_bug_attach_logs_caption), 13f, R.color.ink_3).apply {
+        content.addView(text(getString(R.string.common_logs_explainer), 13f, R.color.ink_3).apply {
             setPadding(dp(12), 0, 0, 0)
         })
         content.addView(error)
@@ -1425,7 +1425,7 @@ class MainActivity : AppCompatActivity() {
     private fun showReportSentDialog() {
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.dialog_report_sent_title))
-            .setMessage(getString(R.string.dialog_report_sent_message))
+            .setMessage(getString(R.string.common_report_sent_thanks))
             .setPositiveButton(getString(R.string.btn_done), null)
             .show()
     }

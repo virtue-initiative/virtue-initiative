@@ -153,9 +153,9 @@ function load() {
   for (const [lang, flat] of strings) {
     const file = `text/strings/${lang}.json`;
     for (const [key, value] of Object.entries(flat)) {
-      if (!/^((web|api|donate|apple|windows|rust)\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
+      if (!/^((common|web|api|donate|apple|windows|rust)\.[a-z0-9_.]+|android\.[a-z][a-z0-9_]*)$/.test(key))
         problems.push(
-          `${file}: bad key ${key}. Use web.<page>.<name>, api.<area>.<name>, donate.<area>.<name>, apple.<area>.<name>, rust.<area>.<name>, windows.<area>.<name> or android.<name>.`,
+          `${file}: bad key ${key}. Use common.<name>, web.<page>.<name>, api.<area>.<name>, donate.<area>.<name>, apple.<area>.<name>, rust.<area>.<name>, windows.<area>.<name> or android.<name>.`,
         );
       if (typeof value !== 'string') continue;
       if (/[{}]/.test(value.replace(PLACEHOLDER, '')))
@@ -194,8 +194,8 @@ function load() {
   return { tables, en };
 }
 
-const under = (table: Record<string, Entry>, prefix: string) =>
-  Object.entries(table).filter(([key]) => key.startsWith(prefix));
+const under = (table: Record<string, Entry>, ...prefixes: string[]) =>
+  Object.entries(table).filter(([key]) => prefixes.some((prefix) => key.startsWith(prefix)));
 
 const union = (names: string[]) => names.map((name) => `'${name}'`).join(' | ');
 
@@ -209,7 +209,8 @@ function namesType(type: string, entries: [string, string[]][]) {
 
 // The web app, the emails, the Apple apps and the Windows app have no language switch yet, so they get English only.
 function tsModule(en: Record<string, Entry>, prefix: string): string {
-  const entries = under(en, prefix);
+  // Only the web app shows the strings it shares with the client apps.
+  const entries = under(en, prefix, ...(prefix === 'web.' ? ['common.'] : []));
   const params = entries.map(([key, entry]): [string, string[]] => [
     key,
     typeof entry === 'string'
@@ -287,7 +288,7 @@ export function tx<K extends keyof Tags & TextKey, T>(
 
 // Swift and C# look strings up by key. A plural is stored as its two English forms.
 const flatEntries = (en: Record<string, Entry>, prefix: string): [string, string][] =>
-  under(en, prefix).flatMap(([key, entry]): [string, string][] =>
+  under(en, prefix, 'common.').flatMap(([key, entry]): [string, string][] =>
     typeof entry === 'string'
       ? [[key, entry]]
       : [
@@ -384,8 +385,8 @@ function checkKeys(en: Record<string, Entry>) {
 // Rust gets a constant for a plain string and a function for one with placeholders, so a
 // wrong key or a missing value does not compile.
 function rustModule(en: Record<string, Entry>): string {
-  const items = under(en, 'rust.').map(([key, entry]) => {
-    const name = key.slice('rust.'.length).replace(/\./g, '_');
+  const items = under(en, 'rust.', 'common.').map(([key, entry]) => {
+    const name = key.replace(/^rust\./, '').replace(/\./g, '_');
     const plural = typeof entry !== 'string';
     const params = plural ? [...new Set(['count', ...paramsOf(entry)])] : paramsOf(entry);
     if (!params.length)
@@ -432,9 +433,9 @@ function androidXml(
   table: Record<string, Entry>,
   en: Record<string, Entry>,
 ): string {
-  const lines = under(table, 'android.').map(([key, entry]) => {
+  const lines = under(table, 'android.', 'common.').map(([key, entry]) => {
     const order = paramsOf(en[key] ?? entry);
-    const name = key.slice('android.'.length);
+    const name = key.replace(/^android\./, '').replace(/\./g, '_');
     if (typeof entry === 'string')
       return `    <string name="${name}">${androidValue(entry, order)}</string>\n`;
     const items = Object.entries(entry).map(
@@ -456,8 +457,8 @@ const { tables, en } = load();
 const handWritten = join(ROOT, RES, 'values/strings.xml');
 if (existsSync(handWritten)) {
   const xml = readFileSync(handWritten, 'utf8');
-  for (const [key] of under(en, 'android.')) {
-    if (xml.includes(`name="${key.slice('android.'.length)}"`))
+  for (const [key] of under(en, 'android.', 'common.')) {
+    if (xml.includes(`name="${key.replace(/^android\./, '').replace(/\./g, '_')}"`))
       problems.push(`${RES}/values/strings.xml still declares ${key}. Delete it there.`);
   }
 }
@@ -479,7 +480,7 @@ const outputs = new Map<string, string>([
   [RUST_OUT, rustModule(en)],
 ]);
 for (const [lang, table] of tables) {
-  if (under(table, 'android.').length)
+  if (under(table, 'android.', 'common.').length)
     outputs.set(`${RES}/${valuesDir(lang)}/${ANDROID_FILE}`, androidXml(lang, table, en));
 }
 // Generated Android files for a language that has no strings any more.

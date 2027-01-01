@@ -79,7 +79,7 @@ export function Settings() {
     }
   }, [dnsOn]);
 
-  if (!user) return <p class="hint-text">{t('web.settings.loading')}</p>;
+  if (!user) return <p class="hint-text">{t('common.loading')}</p>;
 
   const normalizedEmail = email.trim().toLowerCase();
   const trimmedName = name.trim();
@@ -107,7 +107,7 @@ export function Settings() {
         .updateSettings(patch)
         .then(() => setSettingsShowSaved(true))
         .catch((err: unknown) => {
-          setSettingsStatus(describeError(err, t('web.settings.save_failed')));
+          setSettingsStatus(describeError(err, t('web.common.save_failed')));
         }),
     );
   }
@@ -176,7 +176,7 @@ export function Settings() {
         .updateSettings({ dns_filter_domain: pendingDnsDomain.current })
         .then(() => setDnsShowSaved(true))
         .catch((err: unknown) => {
-          setDnsError(describeError(err, t('web.settings.save_failed')) ?? undefined);
+          setDnsError(describeError(err, t('web.common.save_failed')) ?? undefined);
         }),
     );
   }
@@ -227,7 +227,7 @@ export function Settings() {
     setPasswordChanged(false);
     const problem =
       newPassword !== confirmPassword
-        ? t('web.settings.passwords_mismatch')
+        ? t('web.common.passwords_mismatch')
         : newPassword === currentPassword
           ? t('web.settings.password_same_as_current')
           : passwordLengthError(newPassword);
@@ -318,8 +318,8 @@ export function Settings() {
             >
               <option value="none">{t('web.settings.frequency_none')}</option>
               <option value="alerts-only">{t('web.settings.frequency_alerts_only')}</option>
-              <option value="daily">{t('web.settings.frequency_daily')}</option>
-              <option value="weekly">{t('web.settings.frequency_weekly')}</option>
+              <option value="daily">{t('web.common.frequency_daily')}</option>
+              <option value="weekly">{t('web.common.frequency_weekly')}</option>
             </Select>
           </Field>
           {settingsStatus && <Alert variant="error">{settingsStatus}</Alert>}
@@ -329,17 +329,17 @@ export function Settings() {
             disabled={!api || settingsSaving || !hasSettingsChanges}
           >
             {settingsSaving
-              ? t('web.settings.profile_saving')
+              ? t('web.common.saving')
               : settingsShowSaved
-                ? t('web.settings.profile_saved')
-                : t('web.settings.profile_save')}
+                ? t('web.common.saved')
+                : t('web.common.save')}
           </Button>
         </form>
       </Card>
 
       <Card class="settings-section">
         <form class="settings-form" onSubmit={saveEmail}>
-          <Field label={t('web.settings.email_label')}>
+          <Field label={t('common.email')}>
             <Input
               type="email"
               value={email}
@@ -347,14 +347,14 @@ export function Settings() {
                 setEmail((e.target as HTMLInputElement).value);
                 setEmailStatus(null);
               }}
-              placeholder={t('web.settings.email_placeholder')}
+              placeholder={t('web.common.email_placeholder')}
               autoComplete="email"
               required
             />
           </Field>
           {hasEmailChanged && (
             <PasswordField
-              label={t('web.settings.email_current_password')}
+              label={t('web.common.current_password')}
               id="email-current-password"
               name="email-current-password"
               value={emailPassword}
@@ -392,7 +392,7 @@ export function Settings() {
               type="button"
               onClick={() => emailChangeDialogRef.current?.close()}
             >
-              {t('web.settings.email_confirm_ok')}
+              {t('web.common.got_it')}
             </Button>
           </DialogActions>
         </Dialog>
@@ -405,7 +405,7 @@ export function Settings() {
           {/* Lets password managers attach the new password to the right account. */}
           <input type="email" value={user.email} autoComplete="username" readOnly hidden />
           <PasswordField
-            label={t('web.settings.password_current')}
+            label={t('web.common.current_password')}
             id="current-password"
             name="current-password"
             value={currentPassword}
@@ -415,7 +415,7 @@ export function Settings() {
             disabled={passwordSaving}
           />
           <PasswordField
-            label={t('web.settings.password_new')}
+            label={t('web.common.new_password')}
             id="new-password"
             name="new-password"
             value={newPassword}
@@ -423,7 +423,7 @@ export function Settings() {
             autoComplete="new-password"
             required
             disabled={passwordSaving}
-            helpText={t('web.settings.password_help', { min_length: MIN_PASSWORD_LENGTH })}
+            helpText={t('web.common.password_min_length', { count: MIN_PASSWORD_LENGTH })}
             error={
               newPassword.length > 0 && newPassword.length < MIN_PASSWORD_LENGTH
                 ? (passwordLengthError(newPassword) ?? undefined)
@@ -469,7 +469,7 @@ export function Settings() {
           />
           {dnsOffSaved && (
             <p class="hint-text" role="status">
-              {t('web.settings.dns_off_saved')}{' '}
+              {t('web.common.saved')}{' '}
             </p>
           )}
           {dnsOffError && <Alert variant="error">{dnsOffError}</Alert>}
@@ -506,10 +506,10 @@ export function Settings() {
               disabled={!api || dnsSaving || !hasDnsDomainChange}
             >
               {dnsSaving
-                ? t('web.settings.dns_saving')
+                ? t('web.common.saving')
                 : dnsShowSaved
-                  ? t('web.settings.dns_saved')
-                  : t('web.settings.dns_save')}
+                  ? t('web.common.saved')
+                  : t('web.common.save')}
             </Button>
           </form>
         )}
@@ -523,10 +523,10 @@ export function Settings() {
               autoFocus
               onClick={() => dnsOffDialogRef.current?.close()}
             >
-              {t('web.settings.dns_keep_on')}
+              {t('web.common.keep_it_on')}
             </Button>
             <Button variant="danger" type="button" onClick={confirmDnsOff}>
-              {t('web.settings.dns_turn_off')}{' '}
+              {t('web.common.turn_off')}{' '}
             </Button>
           </DialogActions>
         </Dialog>
@@ -541,7 +541,7 @@ export function Settings() {
               autoFocus
               onClick={() => dnsChangeDialogRef.current?.close()}
             >
-              {t('web.settings.dns_change_cancel')}
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="button" onClick={confirmDnsChange}>
               {t('web.settings.dns_change_confirm')}
@@ -564,7 +564,7 @@ export function Settings() {
           onClick={openDeleteDialog}
           disabled={deleteAccountPending}
         >
-          {t('web.settings.delete_open')}
+          {t('web.common.delete_account')}
         </Button>
       </Card>
 
@@ -598,7 +598,7 @@ export function Settings() {
             onClick={closeDeleteDialog}
             disabled={deleteAccountPending}
           >
-            {t('web.settings.delete_cancel')}
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -606,9 +606,7 @@ export function Settings() {
             onClick={deleteAccountConfirmed}
             disabled={!deleteConfirmationMatches || deleteAccountPending}
           >
-            {deleteAccountPending
-              ? t('web.settings.delete_deleting')
-              : t('web.settings.delete_confirm')}
+            {deleteAccountPending ? t('web.common.deleting') : t('web.common.delete_account')}
           </Button>
         </DialogActions>
       </Dialog>

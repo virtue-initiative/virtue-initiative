@@ -81,28 +81,28 @@ struct ContentView: View {
         .onChange(of: coordinator.loggedIn) { loggedIn in
             if !loggedIn { path = [] }
         }
-        .alert(VText.t("apple.ios.report_sent"), isPresented: $showReportSent) {
-            Button(VText.t("apple.ios.ok")) {}
+        .alert(VText.t("apple.kit.report_sent"), isPresented: $showReportSent) {
+            Button(VText.t("common.ok")) {}
         } message: {
-            Text(VText.t("apple.ios.report_sent_thanks"))
+            Text(VText.t("common.report_sent_thanks"))
         }
-        .alert(VText.t("apple.ios.pause_confirm_title"), isPresented: $showPauseConfirmation) {
-            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
+        .alert(VText.t("common.pause_confirm_title"), isPresented: $showPauseConfirmation) {
+            Button(VText.t("common.cancel"), role: .cancel) {}
             Button(VText.t("apple.ios.pause_monitoring"), role: .destructive) {
                 Haptics.tap()
                 coordinator.toggleMonitoring()
             }
         } message: {
-            Text(VText.t("apple.ios.pause_confirm_message"))
+            Text(VText.t("common.pause_confirm_message"))
         }
-        .alert(VText.t("apple.ios.sign_out_confirm_title"), isPresented: $showLogoutConfirmation) {
-            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
-            Button(VText.t("apple.ios.sign_out"), role: .destructive) {
+        .alert(VText.t("common.sign_out_confirm_title"), isPresented: $showLogoutConfirmation) {
+            Button(VText.t("common.cancel"), role: .cancel) {}
+            Button(VText.t("apple.kit.sign_out"), role: .destructive) {
                 coordinator.logout()
             }
         } message: {
             Text(
-                VText.t("apple.ios.sign_out_confirm_message")
+                VText.t("common.sign_out_confirm_message")
             )
         }
     }
@@ -161,7 +161,7 @@ private struct HomeView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel(VText.t("apple.ios.menu"))
+            .accessibilityLabel(VText.t("common.menu"))
         }
     }
 
@@ -192,11 +192,11 @@ private struct SignInForm: View {
                 .font(.largeTitle.weight(.bold))
                 .foregroundStyle(VirtueBrand.text)
                 .accessibilityAddTraits(.isHeader)
-            Text(VText.t("apple.ios.sign_in_intro"))
+            Text(VText.t("common.sign_in_intro"))
                 .foregroundStyle(VirtueBrand.textMuted)
 
             VStack(spacing: 12) {
-                TextField(VText.t("apple.ios.email"), text: $coordinator.email)
+                TextField(VText.t("common.email"), text: $coordinator.email)
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -212,11 +212,11 @@ private struct SignInForm: View {
                 HStack(spacing: 8) {
                     Group {
                         if isPasswordVisible {
-                            TextField(VText.t("apple.ios.password"), text: $coordinator.password)
+                            TextField(VText.t("common.password"), text: $coordinator.password)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                         } else {
-                            SecureField(VText.t("apple.ios.password"), text: $coordinator.password)
+                            SecureField(VText.t("common.password"), text: $coordinator.password)
                         }
                     }
                     .textContentType(.password)
@@ -235,13 +235,13 @@ private struct SignInForm: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(
                         isPasswordVisible
-                            ? VText.t("apple.ios.hide_password")
-                            : VText.t("apple.ios.show_password"))
+                            ? VText.t("common.hide_password")
+                            : VText.t("common.show_password"))
                 }
                 .fieldStyle(trailingPadding: 0)
 
                 TextField(
-                    VText.t("apple.ios.device_name_placeholder", ["name": UIDevice.current.name]),
+                    VText.t("common.device_name_default", ["name": UIDevice.current.name]),
                     text: $coordinator.deviceName
                 )
                 .autocorrectionDisabled()
@@ -255,7 +255,7 @@ private struct SignInForm: View {
                 // Advanced so most users never see it.
                 DisclosureGroup(isExpanded: $coordinator.advancedExpanded) {
                     TextField(
-                        VText.t("apple.ios.custom_server_url"), text: $coordinator.serverAddress
+                        VText.t("common.custom_server_url"), text: $coordinator.serverAddress
                     )
                     .textContentType(.URL)
                     .keyboardType(.URL)
@@ -267,7 +267,7 @@ private struct SignInForm: View {
                     .fieldStyle()
                     .padding(.top, 8)
                 } label: {
-                    Text(VText.t("apple.ios.advanced"))
+                    Text(VText.t("common.advanced"))
                         .font(.subheadline)
                 }
                 .disclosureGroupStyle(AccordionStyle())
@@ -304,7 +304,7 @@ private struct SignInForm: View {
         // user activity, so every sign-in asks first. Keep the description in
         // step with WhatVirtueMonitorsView.
         .alert(VText.t("apple.ios.consent_title"), isPresented: $showSignInConsent) {
-            Button(VText.t("apple.ios.cancel"), role: .cancel) {}
+            Button(VText.t("common.cancel"), role: .cancel) {}
             Button(VText.t("apple.ios.agree_and_sign_in")) {
                 coordinator.login()
             }
@@ -354,10 +354,10 @@ private struct StatusFocus: View {
     /// no partners.
     private var partnersTitle: String {
         guard let count = coordinator.coreStatus?.partnerCount else {
-            return VText.t("apple.ios.manage_partners")
+            return VText.t("apple.kit.manage_partners")
         }
         return count > 0
-            ? VText.t("apple.ios.add_more_partners") : VText.t("apple.ios.add_partners")
+            ? VText.t("apple.kit.add_more_partners") : VText.t("apple.kit.add_partners")
     }
 
     var body: some View {
@@ -388,7 +388,7 @@ private struct StatusFocus: View {
 
             VStack(spacing: 10) {
                 if paused {
-                    Button(VText.t("apple.ios.resume_monitoring")) {
+                    Button(VText.t("apple.kit.resume_monitoring")) {
                         Haptics.tap()
                         coordinator.toggleMonitoring()
                     }
@@ -400,7 +400,7 @@ private struct StatusFocus: View {
                     .buttonStyle(IOSButtonStyle(prominent: true, fullWidth: true))
                     if needsAttention {
                         NavigationLink(
-                            VText.t("apple.ios.report_an_issue"), value: Route.reportIssue
+                            VText.t("apple.kit.report_an_issue"), value: Route.reportIssue
                         )
                         .buttonStyle(IOSButtonStyle(fullWidth: true))
                     }
@@ -433,10 +433,10 @@ private struct StatusFocus: View {
 
     private var sentence: String {
         if paused {
-            return VText.t("apple.ios.sentence_paused")
+            return VText.t("common.sentence_stopped_until_resume")
         }
         if needsAttention {
-            return VText.t("apple.ios.sentence_captures_failed")
+            return VText.t("common.sentence_captures_failed")
         }
         if coordinator.monitoringState == .waiting {
             return VText.t("apple.ios.sentence_getting_ready")
@@ -480,15 +480,15 @@ private struct MenuView: View {
         List {
             Section {
                 NavigationLink(VText.t("apple.ios.setup_steps"), value: Route.setupSteps)
-                NavigationLink(VText.t("apple.ios.status_details"), value: Route.statusDetails)
+                NavigationLink(VText.t("apple.kit.status_details"), value: Route.statusDetails)
                 NavigationLink(
-                    VText.t("apple.ios.what_virtue_monitors"), value: Route.whatVirtueMonitors)
+                    VText.t("apple.kit.what_virtue_monitors"), value: Route.whatVirtueMonitors)
             }
             .listRowBackground(VirtueBrand.surface)
 
             Section {
-                NavigationLink(VText.t("apple.ios.report_an_issue"), value: Route.reportIssue)
-                NavigationLink(VText.t("apple.ios.licenses"), value: Route.licenses)
+                NavigationLink(VText.t("apple.kit.report_an_issue"), value: Route.reportIssue)
+                NavigationLink(VText.t("common.licenses"), value: Route.licenses)
                 if coordinator.loggedIn {
                     // App Review 5.1.1(v) requires account deletion in any app that
                     // offers sign-up. It lives on the web Settings page (API-021),
@@ -501,7 +501,7 @@ private struct MenuView: View {
                     .foregroundStyle(VirtueBrand.bad)
                     Button(
                         coordinator.isSigningOut
-                            ? VText.t("apple.ios.signing_out") : VText.t("apple.ios.sign_out"),
+                            ? VText.t("apple.kit.signing_out") : VText.t("apple.kit.sign_out"),
                         role: .destructive,
                         action: onSignOut
                     )
@@ -512,7 +512,7 @@ private struct MenuView: View {
             .listRowBackground(VirtueBrand.surface)
 
             Section {
-                Text(VText.t("apple.ios.build", ["build_label": VirtueShared.buildLabel]))
+                Text(VText.t("common.build_label", ["build_label": VirtueShared.buildLabel]))
                     .font(.footnote)
                     .foregroundStyle(VirtueBrand.textMuted)
                     .frame(maxWidth: .infinity)
@@ -522,7 +522,7 @@ private struct MenuView: View {
         .foregroundStyle(VirtueBrand.text)
         .scrollContentBackground(.hidden)
         .background(VirtueBrand.bg)
-        .navigationTitle(VText.t("apple.ios.menu"))
+        .navigationTitle(VText.t("common.menu"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -539,7 +539,7 @@ private struct WhatVirtueMonitorsView: View {
                 .foregroundStyle(VirtueBrand.text)
                 .fixedSize(horizontal: false, vertical: true)
                 Link(
-                    VText.t("apple.ios.learn_more"),
+                    VText.t("common.learn_more"),
                     destination: URL(
                         string: "https://virtueinitiative.org/help/what-virtue-monitors/ios")!
                 )
@@ -550,7 +550,7 @@ private struct WhatVirtueMonitorsView: View {
             .padding(20)
         }
         .background(VirtueBrand.bg)
-        .navigationTitle(VText.t("apple.ios.what_virtue_monitors"))
+        .navigationTitle(VText.t("apple.kit.what_virtue_monitors"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -564,7 +564,7 @@ private struct LicensesView: View {
     var body: some View {
         NoticesTextView(text: notices)
             .background(VirtueBrand.bg)
-            .navigationTitle(VText.t("apple.ios.licenses"))
+            .navigationTitle(VText.t("common.licenses"))
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -590,7 +590,7 @@ private struct StatusDetailsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(VirtueBrand.bg)
-        .navigationTitle(VText.t("apple.ios.status_details"))
+        .navigationTitle(VText.t("apple.kit.status_details"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -613,32 +613,32 @@ private struct StatusDetailsView: View {
     }
 
     private var accountSection: some View {
-        Section(VText.t("apple.ios.account")) {
+        Section(VText.t("common.account")) {
             if coordinator.loggedIn {
                 DetailRow(
                     kind: .good,
-                    label: VText.t("apple.ios.signed_in"),
-                    value: status?.accountEmail ?? VText.t("apple.ios.yes"),
+                    label: VText.t("common.signed_in"),
+                    value: status?.accountEmail ?? VText.t("common.yes"),
                     hint: VText.t(
                         "apple.ios.device_hint",
                         ["name": status?.deviceName ?? UIDevice.current.name])
                 )
             } else {
                 DetailRow(
-                    kind: .neutral, label: VText.t("apple.ios.signed_in"),
-                    value: VText.t("apple.ios.no"))
+                    kind: .neutral, label: VText.t("common.signed_in"),
+                    value: VText.t("common.no"))
             }
             if let count = status?.partnerCount {
                 DetailRow(
                     kind: count > 0 ? .good : .warn,
-                    label: VText.t("apple.ios.partners"),
+                    label: VText.t("common.partners"),
                     value: "\(count)",
                     hint: count == 0 ? VText.t("apple.ios.nobody_receiving") : nil
                 )
             } else {
                 DetailRow(
-                    kind: .neutral, label: VText.t("apple.ios.partners"),
-                    value: VText.t("apple.ios.unknown"))
+                    kind: .neutral, label: VText.t("common.partners"),
+                    value: VText.t("common.unknown"))
             }
         }
     }
@@ -649,7 +649,7 @@ private struct StatusDetailsView: View {
                 DetailRow(
                     kind: .good,
                     label: VText.t("apple.ios.safari_extension"),
-                    value: VText.t("apple.ios.on"),
+                    value: VText.t("common.on"),
                     hint: setup.lastMessageAt.map {
                         VText.t("apple.ios.last_heard", ["time": relativeTime($0)])
                     }
@@ -658,7 +658,7 @@ private struct StatusDetailsView: View {
                 DetailRow(
                     kind: setup.reportedOff ? .bad : .warn,
                     label: VText.t("apple.ios.safari_extension"),
-                    value: VText.t("apple.ios.off"),
+                    value: VText.t("common.off"),
                     hint: VText.t("apple.ios.turn_on_in_settings")
                 )
             }
@@ -699,7 +699,7 @@ private struct StatusDetailsView: View {
             if let ms = status?.lastScreenshotAtMs {
                 DetailRow(
                     kind: .good,
-                    label: VText.t("apple.ios.last_screenshot"),
+                    label: VText.t("common.last_screenshot"),
                     value: coordinator.formatStatusTimestamp(ms),
                     hint: coordinator.safariLastPageHost.map {
                         VText.t("apple.ios.last_page", ["host": $0])
@@ -707,26 +707,26 @@ private struct StatusDetailsView: View {
                 )
             } else if status == nil {
                 DetailRow(
-                    kind: .neutral, label: VText.t("apple.ios.last_screenshot"),
-                    value: VText.t("apple.ios.unknown"))
+                    kind: .neutral, label: VText.t("common.last_screenshot"),
+                    value: VText.t("common.unknown"))
             } else {
                 DetailRow(
                     kind: .warn,
-                    label: VText.t("apple.ios.last_screenshot"),
-                    value: VText.t("apple.ios.none_yet"),
+                    label: VText.t("common.last_screenshot"),
+                    value: VText.t("common.none_yet"),
                     hint: VText.t("apple.ios.open_page_hint")
                 )
             }
             if status == nil {
                 DetailRow(
-                    kind: .neutral, label: VText.t("apple.ios.waiting_to_upload"),
-                    value: VText.t("apple.ios.unknown"))
+                    kind: .neutral, label: VText.t("common.waiting_to_upload"),
+                    value: VText.t("common.unknown"))
             } else {
                 DetailRow(
                     kind: pending == 0 ? .good : .warn,
-                    label: VText.t("apple.ios.waiting_to_upload"),
+                    label: VText.t("common.waiting_to_upload"),
                     value: pending == 0
-                        ? VText.t("apple.ios.none")
+                        ? VText.t("common.none")
                         : VText.t("apple.ios.pending_screenshots", ["count": pending]),
                     hint: status?.lastBatchAtMs.map {
                         VText.t(
@@ -739,25 +739,25 @@ private struct StatusDetailsView: View {
     }
 
     private var problemsSection: some View {
-        Section(VText.t("apple.ios.problems")) {
+        Section(VText.t("common.problems")) {
             if status == nil {
                 DetailRow(
-                    kind: .neutral, label: VText.t("apple.ios.recent_problems"),
-                    value: VText.t("apple.ios.unknown"))
+                    kind: .neutral, label: VText.t("common.recent_problems"),
+                    value: VText.t("common.unknown"))
             } else if let error = status?.recentErrors?.first {
                 let fresh = Date().timeIntervalSince1970 * 1000 - Double(error.atMs) < 86_400_000
                 DetailRow(
                     kind: fresh ? .warn : .neutral,
                     // The warn dot's usual "Not yet" fits a setup step, not an error.
-                    kindLabel: fresh ? VText.t("apple.ios.warning") : nil,
-                    label: VText.t("apple.ios.recent_problems"),
+                    kindLabel: fresh ? VText.t("common.warning") : nil,
+                    label: VText.t("common.recent_problems"),
                     value: error.message,
                     hint: "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
                 )
             } else {
                 DetailRow(
-                    kind: .good, label: VText.t("apple.ios.recent_problems"),
-                    value: VText.t("apple.ios.none"))
+                    kind: .good, label: VText.t("common.recent_problems"),
+                    value: VText.t("common.none"))
             }
         }
     }
@@ -765,34 +765,34 @@ private struct StatusDetailsView: View {
     private var advancedSection: some View {
         Section {
             DisclosureGroup {
-                DetailRow(label: VText.t("apple.ios.device_id"), value: coordinator.deviceId)
+                DetailRow(label: VText.t("common.device_id"), value: coordinator.deviceId)
                 DetailRow(
-                    label: VText.t("apple.ios.api_url"),
+                    label: VText.t("common.api_url"),
                     value: status?.apiBaseUrl ?? coordinator.currentApiBaseUrl)
                 DetailRow(
-                    label: VText.t("apple.ios.capture_interval"),
+                    label: VText.t("common.capture_interval"),
                     value: status?.captureIntervalSeconds.map { "\($0)s" }
                         ?? "\(VirtueShared.defaultCaptureIntervalSeconds)s"
                 )
                 DetailRow(
-                    label: VText.t("apple.ios.batch_window"),
+                    label: VText.t("common.batch_window"),
                     value: status?.batchWindowSeconds.map { "\($0)s" }
                         ?? "\(VirtueShared.defaultBatchWindowSeconds)s"
                 )
-                DetailRow(label: VText.t("apple.ios.build_row"), value: VirtueShared.buildLabel)
+                DetailRow(label: VText.t("common.build_row"), value: VirtueShared.buildLabel)
                 DetailRow(
-                    label: VText.t("apple.ios.waiting_in_batch"),
+                    label: VText.t("common.waiting_in_batch"),
                     value: "\(status?.pendingBatchCount ?? 0)")
                 DetailRow(
-                    label: VText.t("apple.ios.pending_requests"),
+                    label: VText.t("common.pending_requests"),
                     value: "\(coordinator.pendingRequestCount)")
-                DetailRow(label: VText.t("apple.ios.last_loop"), value: coordinator.lastCoreLoop)
+                DetailRow(label: VText.t("common.last_loop"), value: coordinator.lastCoreLoop)
                 DetailRow(
-                    label: VText.t("apple.ios.last_attempt"),
+                    label: VText.t("common.last_attempt"),
                     value: coordinator.lastCoreScreenshotAttempt)
                 DetailRow(
-                    label: VText.t("apple.ios.last_skip_reason"),
-                    value: status?.lastSkipMessage ?? VText.t("apple.kit.value_none"))
+                    label: VText.t("common.last_skip_reason"),
+                    value: status?.lastSkipMessage ?? VText.t("common.value_none"))
                 DetailRow(
                     label: VText.t("apple.ios.capture_health"),
                     value: coordinator.safariCaptureHealth)
@@ -815,7 +815,7 @@ private struct StatusDetailsView: View {
                 if let errors = status?.recentErrors, !errors.isEmpty {
                     ForEach(Array(errors.enumerated()), id: \.offset) { _, error in
                         DetailRow(
-                            label: VText.t("apple.ios.recent_error"),
+                            label: VText.t("common.recent_error"),
                             value: error.message,
                             hint:
                                 "\(coordinator.formatStatusTimestamp(error.atMs)) · \(error.context)"
@@ -823,8 +823,8 @@ private struct StatusDetailsView: View {
                     }
                 } else {
                     DetailRow(
-                        label: VText.t("apple.ios.recent_errors"),
-                        value: VText.t("apple.kit.value_none"))
+                        label: VText.t("common.recent_errors"),
+                        value: VText.t("common.value_none"))
                 }
 
                 Button(
@@ -842,7 +842,7 @@ private struct StatusDetailsView: View {
                 .font(.footnote)
                 .foregroundStyle(VirtueBrand.textMuted)
             } label: {
-                Text(VText.t("apple.ios.advanced"))
+                Text(VText.t("common.advanced"))
                     .font(.subheadline)
             }
             .disclosureGroupStyle(AccordionStyle())
@@ -921,10 +921,10 @@ enum StatusKind {
 
     var accessibilityLabel: String {
         switch self {
-        case .good: return VText.t("apple.ios.status_working")
-        case .warn: return VText.t("apple.ios.status_not_yet")
-        case .bad: return VText.t("apple.ios.status_needs_attention")
-        case .neutral: return VText.t("apple.ios.status_not_applicable")
+        case .good: return VText.t("apple.kit.status_working")
+        case .warn: return VText.t("apple.kit.status_not_yet")
+        case .bad: return VText.t("apple.kit.status_needs_attention")
+        case .neutral: return VText.t("common.not_applicable")
         }
     }
 }
@@ -932,13 +932,13 @@ enum StatusKind {
 extension MonitoringState {
     var headline: String {
         switch self {
-        case .signedOut: return VText.t("apple.ios.headline_signed_out")
-        case .paused: return VText.t("apple.ios.headline_paused")
+        case .signedOut: return VText.t("common.headline_signed_out")
+        case .paused: return VText.t("common.headline_paused")
         case .needsSetup: return VText.t("apple.ios.setup_not_finished")
         case .needsPermission: return VText.t("apple.ios.safari_permission_needed")
-        case .needsAttention: return VText.t("apple.ios.headline_needs_attention")
-        case .active: return VText.t("apple.ios.headline_active")
-        case .waiting: return VText.t("apple.ios.headline_waiting")
+        case .needsAttention: return VText.t("common.headline_needs_attention")
+        case .active: return VText.t("common.headline_active")
+        case .waiting: return VText.t("common.headline_waiting")
         }
     }
 
@@ -954,16 +954,16 @@ extension MonitoringState {
     var summarySentence: String {
         switch self {
         case .signedOut:
-            return VText.t("apple.ios.sign_in_intro")
+            return VText.t("common.sign_in_intro")
         case .paused:
-            return VText.t("apple.ios.sentence_paused")
+            return VText.t("common.sentence_stopped_until_resume")
         case .needsSetup:
             return VText.t("apple.ios.summary_needs_setup")
         case .needsPermission:
             return
                 VText.t("apple.ios.summary_needs_permission")
         case .needsAttention:
-            return VText.t("apple.ios.sentence_captures_failed")
+            return VText.t("common.sentence_captures_failed")
         case .active:
             return VText.t("apple.ios.summary_active")
         case .waiting:

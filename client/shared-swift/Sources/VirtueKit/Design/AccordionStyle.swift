@@ -31,7 +31,7 @@ public struct AccordionStyle: DisclosureGroupStyle {
             .pointingHandCursor()
             .accessibilityValue(
                 configuration.isExpanded
-                    ? VText.t("apple.kit.expanded") : VText.t("apple.kit.collapsed")
+                    ? VText.t("common.expanded") : VText.t("common.collapsed")
             )
             .accessibilityHint(
                 configuration.isExpanded

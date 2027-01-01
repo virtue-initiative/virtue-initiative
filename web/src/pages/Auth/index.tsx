@@ -204,7 +204,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           throw new Error(t('web.reset.token_invalid_or_expired'));
         }
         if (password !== confirm) {
-          throw new Error(t('web.auth.reset_passwords_mismatch'));
+          throw new Error(t('web.common.passwords_mismatch'));
         }
         const lengthError = passwordLengthError(password);
         if (lengthError) {
@@ -283,14 +283,14 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         )}
 
         <form class="auth-form" method="post" onSubmit={handleSubmit}>
-          <Field label={t('web.auth.email_label')} id="email">
+          <Field label={t('common.email')} id="email">
             <Input
               id="email"
               name="email"
               type="email"
               value={email}
               onInput={(e) => setEmail((e.target as HTMLInputElement).value)}
-              placeholder={t('web.auth.email_placeholder')}
+              placeholder={t('web.common.email_placeholder')}
               autoComplete={authMode === 'login' ? 'email' : 'username'}
               required
               readOnly={authMode === 'reset' || authMode === 'finish-signup'}
@@ -316,10 +316,10 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
             <PasswordField
               label={
                 authMode === 'reset'
-                  ? t('web.reset.password_label')
+                  ? t('web.common.new_password')
                   : authMode === 'finish-signup'
                     ? t('web.auth.new_password_label')
-                    : t('web.login.password_label')
+                    : t('common.password')
               }
               id="password"
               name="password"
@@ -341,7 +341,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               helpText={
                 isNewPassword
                   ? authMode === 'reset'
-                    ? t('web.reset.password_help', { count: MIN_PASSWORD_LENGTH })
+                    ? t('web.common.password_min_length', { count: MIN_PASSWORD_LENGTH })
                     : t('web.auth.password_help', { count: MIN_PASSWORD_LENGTH })
                   : undefined
               }
@@ -450,14 +450,14 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           >
             {loading
               ? authMode === 'login'
-                ? t('web.login.please_wait')
+                ? t('web.common.please_wait')
                 : authMode === 'signup'
-                  ? t('web.auth.signup_please_wait')
+                  ? t('web.common.please_wait')
                   : authMode === 'finish-signup'
                     ? t('web.auth.please_wait')
                     : authMode === 'forgot'
-                      ? t('web.forgot.please_wait')
-                      : t('web.reset.please_wait')
+                      ? t('web.common.please_wait')
+                      : t('web.common.please_wait')
               : authMode === 'login'
                 ? t('web.login.submit')
                 : authMode === 'signup'
@@ -496,7 +496,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
               type="button"
               onClick={() => signupVerificationDialogRef.current?.close()}
             >
-              {t('web.auth.signup_dialog_close')}
+              {t('web.common.got_it')}
             </Button>
           </DialogActions>
         </Dialog>

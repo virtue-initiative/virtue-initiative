@@ -333,13 +333,13 @@ const LOG_KIND_TABLE: Record<
   lifecycle_alert_other: {
     category: t('web.logs.category_lifecycle_alert'),
     icon: ExclamationTriangleIcon,
-    message: (d) => t('web.logs.message_lifecycle_alert', { device: d }),
+    message: (d) => t('web.common.alert_on_device', { device: d }),
   },
   alert: {
     category: t('web.logs.category_alert'),
     icon: BellAlertIcon,
     message: (d, data) =>
-      (data.message as string | undefined) ?? t('web.logs.message_alert', { device: d }),
+      (data.message as string | undefined) ?? t('web.common.alert_on_device', { device: d }),
   },
   capture_failed: {
     category: t('web.logs.category_capture_failed'),
@@ -519,7 +519,7 @@ export function EventImage({
         <img
           class="logs-thumb-image"
           src={imgSrc}
-          alt={t('web.logs.screenshot_alt')}
+          alt={t('web.common.screenshot_alt')}
           loading="lazy"
         />
       </button>
@@ -697,7 +697,7 @@ export function LogDetailDialog({
         </div>
         <div class="logs-detail-media">
           {imgSrc ? (
-            <img class="logs-detail-image" src={imgSrc} alt={t('web.logs.dialog_screenshot_alt')} />
+            <img class="logs-detail-image" src={imgSrc} alt={t('web.common.screenshot_alt')} />
           ) : (
             /* A log with no picture gets an enlarged echo of its gallery tile,
                so the media area holds the same object you clicked. */
@@ -718,7 +718,7 @@ export function LogDetailDialog({
           </Button>
         )}
         <Button variant="ghost" href={getLogHelpUrl(item)} target="_blank" rel="noreferrer">
-          {t('web.logs.learn_more')}
+          {t('common.learn_more')}
         </Button>
       </div>
 

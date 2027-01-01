@@ -56,7 +56,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     /// <summary>The countdown line for <paramref name="seconds"/> left (CLIENT-008).</summary>
     public static string TestScreenshotWaitingMessage(int seconds) =>
-        VText.T("windows.test_screenshot_waiting", ("count", seconds));
+        VText.T("common.countdown", ("count", seconds));
 
     /// <param name="delay">Waits out a delay; tests pass one that doesn't really wait.</param>
     public SessionViewModel(
@@ -136,17 +136,17 @@ public sealed class SessionViewModel : INotifyPropertyChanged
 
     public string BuildLabelText =>
         string.IsNullOrWhiteSpace(_windowsPackageVersion)
-            ? VText.T("windows.build", ("build_label", BuildLabel))
+            ? VText.T("common.build_label", ("build_label", BuildLabel))
             : VText.T("windows.build_with_windows_package", ("build_label", BuildLabel), ("package", _windowsPackageVersion));
 
     public string WindowsPackageVersion => _windowsPackageVersion;
 
-    public string LoggedInText => !HasLoadedStatus ? VText.T("windows.loading") : (LoggedIn ? VText.T("windows.yes") : VText.T("windows.no"));
+    public string LoggedInText => !HasLoadedStatus ? VText.T("common.loading") : (LoggedIn ? VText.T("common.yes") : VText.T("common.no"));
 
     public string AccountSummary => !HasLoadedStatus
-        ? VText.T("windows.loading")
+        ? VText.T("common.loading")
         : !LoggedIn ? VText.T("windows.not_signed_in")
-        : (string.IsNullOrWhiteSpace(AccountEmail) ? VText.T("windows.signed_in") : AccountEmail);
+        : (string.IsNullOrWhiteSpace(AccountEmail) ? VText.T("common.signed_in") : AccountEmail);
 
     public string EmailInput
     {
@@ -245,13 +245,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     public string Headline =>
         Phase switch
         {
-            MonitorPhase.Loading => VText.T("windows.loading"),
-            MonitorPhase.SignedOut => VText.T("windows.headline_signed_out"),
-            MonitorPhase.Paused => VText.T("windows.headline_paused"),
-            MonitorPhase.Stopped => VText.T("windows.headline_stopped"),
-            MonitorPhase.NeedsAttention => VText.T("windows.headline_needs_attention"),
-            MonitorPhase.Active => VText.T("windows.headline_active"),
-            _ => VText.T("windows.headline_waiting"),
+            MonitorPhase.Loading => VText.T("common.loading"),
+            MonitorPhase.SignedOut => VText.T("common.headline_signed_out"),
+            MonitorPhase.Paused => VText.T("common.headline_paused"),
+            MonitorPhase.Stopped => VText.T("common.headline_stopped"),
+            MonitorPhase.NeedsAttention => VText.T("common.headline_needs_attention"),
+            MonitorPhase.Active => VText.T("common.headline_active"),
+            _ => VText.T("common.headline_waiting"),
         };
 
     /// <summary>The one sentence under <see cref="Headline"/> (CLIENT-027).</summary>
@@ -264,8 +264,8 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 ? VText.T("windows.sentence_stopped")
                 : WithTerminalPunctuation(MonitorError!.Trim()),
             MonitorPhase.Paused => MonitorStatus?.MonitoringStoppedAtMs is long since
-                ? VText.T("windows.sentence_paused_since", ("time", FormatShortTime(since)))
-                : VText.T("windows.sentence_paused"),
+                ? VText.T("common.sentence_paused_since", ("time", FormatShortTime(since)))
+                : VText.T("common.sentence_paused"),
             MonitorPhase.NeedsAttention => VText.T("windows.sentence_captures_failed"),
             MonitorPhase.Active => VText.T("windows.sentence_active", ("time", FormatShortTime(LastScreenshotAtMs!.Value))),
             _ => VText.T("windows.sentence_getting_ready"),
@@ -517,13 +517,13 @@ public sealed class SessionViewModel : INotifyPropertyChanged
     {
         if (string.IsNullOrWhiteSpace(EmailInput))
         {
-            ErrorText = VText.T("windows.email_required");
+            ErrorText = VText.T("common.email_required");
             return;
         }
 
         if (string.IsNullOrEmpty(PasswordInput))
         {
-            ErrorText = VText.T("windows.password_required");
+            ErrorText = VText.T("common.password_required");
             return;
         }
 
@@ -546,7 +546,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             }
 
             await RefreshInternalAsync();
-        }, VText.T("windows.signing_in"));
+        }, VText.T("common.signing_in"));
     }
 
     public async Task LogoutAsync()
@@ -555,7 +555,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
         {
             await Task.Run(() => _interopClient.Logout());
             await RefreshInternalAsync();
-        }, VText.T("windows.signing_out"));
+        }, VText.T("common.signing_out"));
     }
 
     /// <summary>
@@ -576,7 +576,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
                 await _delay(TimeSpan.FromSeconds(1));
             }
 
-            TransitionMessage = VText.T("windows.screenshot_uploading");
+            TransitionMessage = VText.T("common.screenshot_uploading");
             try
             {
                 result = await Task.Run(() => _interopClient.ForceScreenshotAndUpload());
@@ -584,7 +584,7 @@ public sealed class SessionViewModel : INotifyPropertyChanged
             catch (Exception ex)
             {
                 // CLIENT-008: RunBusyAsync shows this message as the error.
-                throw new InvalidOperationException(VText.T("windows.test_failed", ("error", ex.Message)), ex);
+                throw new InvalidOperationException(VText.T("common.test_screenshot_failed", ("error", ex.Message)), ex);
             }
             await RefreshInternalAsync();
         });

@@ -8,7 +8,7 @@ const HIBP_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
 export function passwordLengthError(password: string): string | null {
   return password.length >= MIN_PASSWORD_LENGTH
     ? null
-    : t('web.password.too_short', { length: MIN_PASSWORD_LENGTH });
+    : t('web.common.password_min_length', { count: MIN_PASSWORD_LENGTH });
 }
 
 async function sha1Hex(value: string): Promise<string> {

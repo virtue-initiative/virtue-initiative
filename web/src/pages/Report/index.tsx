@@ -126,7 +126,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
 
   const title =
     !isOwn && !partnersLoaded
-      ? t('web.report.title_loading')
+      ? t('common.loading')
       : isOwn
         ? t('web.report.title_mine')
         : t('web.report.title_theirs', { name: fullName });

@@ -16,25 +16,25 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.logging_in"),
             "Logging In…")
         XCTAssertEqual(
-            VText.t("apple.mac.advanced"),
+            VText.t("common.advanced"),
             "Advanced")
         XCTAssertEqual(
-            VText.t("apple.mac.custom_server_url"),
+            VText.t("common.custom_server_url"),
             "Custom server URL")
         XCTAssertEqual(
-            VText.t("apple.mac.device_name_placeholder"),
+            VText.t("common.device_name_default"),
             "Device name (default \"{name}\")")
         XCTAssertEqual(
-            VText.t("apple.mac.show_password"),
+            VText.t("common.show_password"),
             "Show password")
         XCTAssertEqual(
-            VText.t("apple.mac.hide_password"),
+            VText.t("common.hide_password"),
             "Hide password")
         XCTAssertEqual(
-            VText.t("apple.mac.password"),
+            VText.t("common.password"),
             "Password")
         XCTAssertEqual(
-            VText.t("apple.mac.email"),
+            VText.t("common.email"),
             "Email")
         XCTAssertEqual(
             VText.t("apple.mac.log_in_intro"),
@@ -43,11 +43,11 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.log_in_heading"),
             "Log in")
         XCTAssertEqual(
-            VText.t("apple.mac.password_required"),
-            "Password is required")
+            VText.t("common.password_required"),
+            "Password is required.")
         XCTAssertEqual(
-            VText.t("apple.mac.email_required"),
-            "Email is required")
+            VText.t("common.email_required"),
+            "Email is required.")
         XCTAssertEqual(
             VText.t("apple.ios.consent_message"),
             "After you sign in and turn on the Safari extension, Virtue takes a screenshot of the web page you are viewing in Safari about every 5 minutes. Screenshots are blurred, text is blacked out, and they are encrypted before upload. The accountability partners you invite can view them. Your partners may be alerted if you pause monitoring or sign out."
@@ -56,7 +56,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.agree_and_sign_in"),
             "Agree and Sign In")
         XCTAssertEqual(
-            VText.t("apple.ios.cancel"),
+            VText.t("common.cancel"),
             "Cancel")
         XCTAssertEqual(
             VText.t("apple.ios.consent_title"),
@@ -71,19 +71,19 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.signing_in"),
             "Signing In…")
         XCTAssertEqual(
-            VText.t("apple.ios.custom_server_url"),
+            VText.t("common.custom_server_url"),
             "Custom server URL")
         XCTAssertEqual(
-            VText.t("apple.ios.device_name_placeholder"),
+            VText.t("common.device_name_default"),
             "Device name (default \"{name}\")")
         XCTAssertEqual(
-            VText.t("apple.ios.show_password"),
+            VText.t("common.show_password"),
             "Show password")
         XCTAssertEqual(
-            VText.t("apple.ios.hide_password"),
+            VText.t("common.hide_password"),
             "Hide password")
         XCTAssertEqual(
-            VText.t("apple.ios.password"),
+            VText.t("common.password"),
             "Password")
         XCTAssertEqual(
             VText.t("apple.ios.sign_in_heading"),
@@ -93,20 +93,20 @@ final class VTextTests: XCTestCase {
     // CLIENT-005: the wording this section covers.
     func testCLIENT005Wording() {
         XCTAssertEqual(
-            VText.t("apple.mac.sign_out"),
+            VText.t("apple.kit.sign_out"),
             "Sign Out")
         XCTAssertEqual(
-            VText.t("apple.mac.signing_out"),
+            VText.t("apple.kit.signing_out"),
             "Signing Out…")
         XCTAssertEqual(
-            VText.t("apple.mac.sign_out_confirm_message"),
+            VText.t("common.sign_out_confirm_message"),
             "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
         )
         XCTAssertEqual(
-            VText.t("apple.mac.cancel"),
+            VText.t("common.cancel"),
             "Cancel")
         XCTAssertEqual(
-            VText.t("apple.mac.sign_out_confirm_title"),
+            VText.t("common.sign_out_confirm_title"),
             "Sign out?")
         XCTAssertEqual(
             VText.t("apple.mac.stop_confirm_message"),
@@ -119,45 +119,45 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.stop_confirm_title"),
             "Stop monitoring and quit?")
         XCTAssertEqual(
-            VText.t("apple.mac.report_sent_thanks"),
+            VText.t("common.report_sent_thanks"),
             "Thanks, your report was sent to the Virtue Initiative team.")
         XCTAssertEqual(
-            VText.t("apple.mac.ok"),
+            VText.t("common.ok"),
             "OK")
         XCTAssertEqual(
-            VText.t("apple.mac.report_sent"),
+            VText.t("apple.kit.report_sent"),
             "Report Sent")
         XCTAssertEqual(
-            VText.t("apple.ios.sign_out"),
+            VText.t("apple.kit.sign_out"),
             "Sign Out")
         XCTAssertEqual(
-            VText.t("apple.ios.signing_out"),
+            VText.t("apple.kit.signing_out"),
             "Signing Out…")
         XCTAssertEqual(
-            VText.t("apple.ios.sign_out_confirm_message"),
+            VText.t("common.sign_out_confirm_message"),
             "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again."
         )
         XCTAssertEqual(
-            VText.t("apple.ios.sign_out_confirm_title"),
+            VText.t("common.sign_out_confirm_title"),
             "Sign out?")
     }
 
     // CLIENT-006: the wording this section covers.
     func testCLIENT006Wording() {
         XCTAssertEqual(
-            VText.t("apple.mac.status_not_applicable"),
+            VText.t("common.not_applicable"),
             "Not applicable")
         XCTAssertEqual(
-            VText.t("apple.mac.status_needs_attention"),
+            VText.t("apple.kit.status_needs_attention"),
             "Needs attention")
         XCTAssertEqual(
-            VText.t("apple.mac.status_not_yet"),
+            VText.t("apple.kit.status_not_yet"),
             "Not yet")
         XCTAssertEqual(
-            VText.t("apple.mac.status_working"),
+            VText.t("apple.kit.status_working"),
             "Working")
         XCTAssertEqual(
-            VText.t("apple.mac.learn_more"),
+            VText.t("common.learn_more"),
             "Learn more")
         XCTAssertEqual(
             VText.t("apple.mac.monitoring_explainer"),
@@ -173,52 +173,52 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.sentence_last_screenshot"),
             " Last screenshot at {time}.")
         XCTAssertEqual(
-            VText.t("apple.mac.sentence_captures_failed"),
+            VText.t("common.sentence_captures_failed"),
             "Recent screenshot captures failed.")
         XCTAssertEqual(
-            VText.t("apple.mac.sentence_paused_since"),
+            VText.t("common.sentence_paused_since"),
             "Monitoring has been paused on this device since {time}.")
         XCTAssertEqual(
-            VText.t("apple.mac.sentence_paused"),
+            VText.t("common.sentence_paused"),
             "Monitoring is paused on this device.")
         XCTAssertEqual(
             VText.t("apple.mac.stop_and_quit_amp"),
             "Stop Monitoring & Quit")
         XCTAssertEqual(
-            VText.t("apple.mac.report_an_issue"),
+            VText.t("apple.kit.report_an_issue"),
             "Report an Issue")
         XCTAssertEqual(
-            VText.t("apple.mac.resume_monitoring"),
+            VText.t("apple.kit.resume_monitoring"),
             "Resume Monitoring")
         XCTAssertEqual(
             VText.t("apple.mac.relaunch"),
             "Relaunch Virtue")
         XCTAssertEqual(
-            VText.t("apple.mac.add_partners"),
+            VText.t("apple.kit.add_partners"),
             "Add Partners")
         XCTAssertEqual(
-            VText.t("apple.mac.add_more_partners"),
+            VText.t("apple.kit.add_more_partners"),
             "Add More Partners")
         XCTAssertEqual(
-            VText.t("apple.mac.manage_partners"),
+            VText.t("apple.kit.manage_partners"),
             "Manage Partners")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_waiting"),
+            VText.t("common.headline_waiting"),
             "Waiting for the first screenshot")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_active"),
+            VText.t("common.headline_active"),
             "Monitoring active")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_needs_attention"),
+            VText.t("common.headline_needs_attention"),
             "Monitoring needs attention")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_paused"),
+            VText.t("common.headline_paused"),
             "Monitoring paused")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_stopped"),
+            VText.t("common.headline_stopped"),
             "Monitoring stopped")
         XCTAssertEqual(
-            VText.t("apple.mac.headline_signed_out"),
+            VText.t("common.headline_signed_out"),
             "Signed out")
         XCTAssertEqual(
             VText.t("apple.mac.headline_screen_recording_off"),
@@ -239,31 +239,31 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.close_window"),
             "Close Window")
         XCTAssertEqual(
-            VText.t("apple.mac.build"),
+            VText.t("common.build_label"),
             "Build {build_label}")
         XCTAssertEqual(
             VText.t("apple.mac.check_for_updates"),
             "Check for Updates")
         XCTAssertEqual(
-            VText.t("apple.mac.licenses"),
+            VText.t("common.licenses"),
             "Licenses")
         XCTAssertEqual(
-            VText.t("apple.mac.what_virtue_monitors"),
+            VText.t("apple.kit.what_virtue_monitors"),
             "What Virtue Monitors")
         XCTAssertEqual(
-            VText.t("apple.mac.status_details"),
+            VText.t("apple.kit.status_details"),
             "Status Details")
         XCTAssertEqual(
-            VText.t("apple.mac.screenshot_uploading"),
+            VText.t("common.screenshot_uploading"),
             "Screenshot uploading…")
         XCTAssertEqual(
             VText.t("apple.mac.test_screenshot"),
             "Test Screenshot")
         XCTAssertEqual(
-            VText.t("apple.mac.back"),
+            VText.t("common.back"),
             "Back")
         XCTAssertEqual(
-            VText.t("apple.mac.menu"),
+            VText.t("common.menu"),
             "Menu")
         XCTAssertEqual(
             VText.t("apple.mac.daemon_stopped_unexpectedly"),
@@ -273,7 +273,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.daemon_start_failed"),
             "Failed to start background service: {error}")
         XCTAssertEqual(
-            VText.t("apple.mac.core_init_failed"),
+            VText.t("apple.kit.core_init_failed"),
             "Core initialization failed: {error}")
         XCTAssertEqual(
             VText.t("apple.ios.state_unknown"),
@@ -303,7 +303,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.ready_in_safari"),
             "Ready in Safari")
         XCTAssertEqual(
-            VText.t("apple.ios.stopped"),
+            VText.t("common.stopped"),
             "Stopped")
         XCTAssertEqual(
             VText.t("apple.ios.stopped_with_error"),
@@ -342,7 +342,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.core_ready"),
             "Core ready")
         XCTAssertEqual(
-            VText.t("apple.ios.core_init_failed"),
+            VText.t("apple.kit.core_init_failed"),
             "Core initialization failed: {error}")
         XCTAssertEqual(
             VText.t("apple.ios.directory_setup_failed"),
@@ -366,28 +366,28 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.resume_failed"),
             "Resume request failed: {error}")
         XCTAssertEqual(
-            VText.t("apple.ios.signed_out"),
+            VText.t("common.headline_signed_out"),
             "Signed out")
         XCTAssertEqual(
             VText.t("apple.ios.logout_warning"),
             "Logout warning: {error}")
         XCTAssertEqual(
-            VText.t("apple.ios.signing_out_status"),
-            "Signing out...")
+            VText.t("common.signing_out"),
+            "Signing out…")
         XCTAssertEqual(
             VText.t("apple.ios.signed_in_enable_extension"),
             "Signed in. Enable Virtue Safari extension in Safari settings.")
         XCTAssertEqual(
-            VText.t("apple.ios.signing_in_status"),
-            "Signing in...")
+            VText.t("common.signing_in"),
+            "Signing in…")
         XCTAssertEqual(
-            VText.t("apple.ios.password_required"),
-            "Password is required")
+            VText.t("common.password_required"),
+            "Password is required.")
         XCTAssertEqual(
-            VText.t("apple.ios.email_required"),
-            "Email is required")
+            VText.t("common.email_required"),
+            "Email is required.")
         XCTAssertEqual(
-            VText.t("apple.ios.unknown"),
+            VText.t("common.unknown"),
             "Unknown")
         XCTAssertEqual(
             VText.t("apple.ios.not_initialized"),
@@ -403,7 +403,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.summary_active"),
             "The Safari extension is on. Virtue takes screenshots as you browse in Safari.")
         XCTAssertEqual(
-            VText.t("apple.ios.sentence_captures_failed"),
+            VText.t("common.sentence_captures_failed"),
             "Recent screenshot captures failed.")
         XCTAssertEqual(
             VText.t("apple.ios.summary_needs_permission"),
@@ -413,56 +413,56 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.summary_needs_setup"),
             "Virtue is not monitoring yet. Finish the Safari setup steps.")
         XCTAssertEqual(
-            VText.t("apple.ios.sentence_paused"),
+            VText.t("common.sentence_stopped_until_resume"),
             "Monitoring is stopped on this device until you resume it.")
         XCTAssertEqual(
-            VText.t("apple.ios.sign_in_intro"),
+            VText.t("common.sign_in_intro"),
             "Sign in to register this device and start monitoring.")
         XCTAssertEqual(
-            VText.t("apple.ios.headline_waiting"),
+            VText.t("common.headline_waiting"),
             "Waiting for the first screenshot")
         XCTAssertEqual(
-            VText.t("apple.ios.headline_active"),
+            VText.t("common.headline_active"),
             "Monitoring active")
         XCTAssertEqual(
-            VText.t("apple.ios.headline_needs_attention"),
+            VText.t("common.headline_needs_attention"),
             "Monitoring needs attention")
         XCTAssertEqual(
-            VText.t("apple.ios.headline_paused"),
+            VText.t("common.headline_paused"),
             "Monitoring paused")
         XCTAssertEqual(
-            VText.t("apple.ios.headline_signed_out"),
+            VText.t("common.headline_signed_out"),
             "Signed out")
         XCTAssertEqual(
-            VText.t("apple.ios.status_not_applicable"),
+            VText.t("common.not_applicable"),
             "Not applicable")
         XCTAssertEqual(
-            VText.t("apple.ios.status_needs_attention"),
+            VText.t("apple.kit.status_needs_attention"),
             "Needs attention")
         XCTAssertEqual(
-            VText.t("apple.ios.status_not_yet"),
+            VText.t("apple.kit.status_not_yet"),
             "Not yet")
         XCTAssertEqual(
-            VText.t("apple.ios.status_working"),
+            VText.t("apple.kit.status_working"),
             "Working")
         XCTAssertEqual(
-            VText.t("apple.ios.licenses"),
+            VText.t("common.licenses"),
             "Licenses")
         XCTAssertEqual(
-            VText.t("apple.ios.what_virtue_monitors"),
+            VText.t("apple.kit.what_virtue_monitors"),
             "What Virtue Monitors")
         XCTAssertEqual(
-            VText.t("apple.ios.learn_more"),
+            VText.t("common.learn_more"),
             "Learn more")
         XCTAssertEqual(
             VText.t("apple.ios.monitoring_explainer"),
             "Virtue only captures Safari. It takes a screenshot of the web page you are viewing about every 5 minutes, blurred and with text blacked out."
         )
         XCTAssertEqual(
-            VText.t("apple.ios.menu"),
+            VText.t("common.menu"),
             "Menu")
         XCTAssertEqual(
-            VText.t("apple.ios.build"),
+            VText.t("common.build_label"),
             "Build {build_label}")
         XCTAssertEqual(
             VText.t("apple.ios.delete_account"),
@@ -490,16 +490,16 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.pause_monitoring"),
             "Pause Monitoring")
         XCTAssertEqual(
-            VText.t("apple.ios.resume_monitoring"),
+            VText.t("apple.kit.resume_monitoring"),
             "Resume Monitoring")
         XCTAssertEqual(
-            VText.t("apple.ios.add_partners"),
+            VText.t("apple.kit.add_partners"),
             "Add Partners")
         XCTAssertEqual(
-            VText.t("apple.ios.add_more_partners"),
+            VText.t("apple.kit.add_more_partners"),
             "Add More Partners")
         XCTAssertEqual(
-            VText.t("apple.ios.manage_partners"),
+            VText.t("apple.kit.manage_partners"),
             "Manage Partners")
         XCTAssertEqual(
             VText.t("apple.ios.app_name"),
@@ -515,10 +515,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.unreachable"),
             "Unreachable (busy)")
         XCTAssertEqual(
-            VText.t("apple.mac.stopped"),
+            VText.t("common.stopped"),
             "Stopped")
         XCTAssertEqual(
-            VText.t("apple.mac.running"),
+            VText.t("common.running"),
             "Running")
         XCTAssertEqual(
             VText.t("apple.mac.logs"),
@@ -527,43 +527,43 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.service_message"),
             "Service message")
         XCTAssertEqual(
-            VText.t("apple.mac.recent_errors"),
+            VText.t("common.recent_errors"),
             "Recent errors")
         XCTAssertEqual(
-            VText.t("apple.mac.last_skip_reason"),
+            VText.t("common.last_skip_reason"),
             "Last skip reason")
         XCTAssertEqual(
-            VText.t("apple.mac.last_screenshot"),
+            VText.t("common.last_screenshot"),
             "Last screenshot")
         XCTAssertEqual(
-            VText.t("apple.mac.last_attempt"),
+            VText.t("common.last_attempt"),
             "Last attempt")
         XCTAssertEqual(
-            VText.t("apple.mac.last_loop"),
+            VText.t("common.last_loop"),
             "Last loop")
         XCTAssertEqual(
-            VText.t("apple.mac.pending_requests"),
+            VText.t("common.pending_requests"),
             "Pending requests")
         XCTAssertEqual(
-            VText.t("apple.mac.waiting_in_batch"),
+            VText.t("common.waiting_in_batch"),
             "Waiting in batch")
         XCTAssertEqual(
             VText.t("apple.mac.background_service_state"),
             "Background service state")
         XCTAssertEqual(
-            VText.t("apple.mac.build_row"),
+            VText.t("common.build_row"),
             "Build")
         XCTAssertEqual(
-            VText.t("apple.mac.batch_window"),
+            VText.t("common.batch_window"),
             "Batch window")
         XCTAssertEqual(
-            VText.t("apple.mac.capture_interval"),
+            VText.t("common.capture_interval"),
             "Capture interval")
         XCTAssertEqual(
-            VText.t("apple.mac.api_url"),
+            VText.t("common.api_url"),
             "API URL")
         XCTAssertEqual(
-            VText.t("apple.mac.device_id"),
+            VText.t("common.device_id"),
             "Device ID")
         XCTAssertEqual(
             VText.t("apple.mac.last_upload"),
@@ -572,49 +572,49 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.opens_at_login"),
             "Opens at login")
         XCTAssertEqual(
-            VText.t("apple.mac.device_name"),
+            VText.t("common.device_name"),
             "Device name")
         XCTAssertEqual(
             VText.t("apple.mac.reveal_logs"),
             "Reveal Logs")
         XCTAssertEqual(
-            VText.t("apple.mac.none"),
+            VText.t("common.none"),
             "None")
         XCTAssertEqual(
-            VText.t("apple.mac.recent_problems"),
+            VText.t("common.recent_problems"),
             "Recent problems")
         XCTAssertEqual(
-            VText.t("apple.mac.unknown"),
+            VText.t("common.unknown"),
             "Unknown")
         XCTAssertEqual(
-            VText.t("apple.mac.problems"),
+            VText.t("common.problems"),
             "Problems")
         XCTAssertEqual(
-            VText.t("apple.mac.no"),
+            VText.t("common.no"),
             "No")
         XCTAssertEqual(
             VText.t("apple.mac.logged_in"),
             "Logged in")
         XCTAssertEqual(
-            VText.t("apple.mac.partners"),
+            VText.t("common.partners"),
             "Partners")
         XCTAssertEqual(
-            VText.t("apple.mac.add_partner_hint"),
+            VText.t("common.add_partner_hint"),
             "Add a partner on the Virtue website so someone receives your reports.")
         XCTAssertEqual(
-            VText.t("apple.mac.yes"),
+            VText.t("common.yes"),
             "Yes")
         XCTAssertEqual(
-            VText.t("apple.mac.account"),
+            VText.t("common.account"),
             "Account")
         XCTAssertEqual(
-            VText.t("apple.mac.waiting_to_upload"),
+            VText.t("common.waiting_to_upload"),
             "Waiting to upload")
         XCTAssertEqual(
-            VText.t("apple.mac.first_one_soon"),
+            VText.t("common.first_one_soon"),
             "The first one is taken within a few minutes.")
         XCTAssertEqual(
-            VText.t("apple.mac.none_yet"),
+            VText.t("common.none_yet"),
             "None yet")
         XCTAssertEqual(
             VText.t("apple.mac.screenshots"),
@@ -638,10 +638,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.summary_waiting_daemon"),
             "Waiting for the background service to start.")
         XCTAssertEqual(
-            VText.t("apple.mac.summary_waiting_first"),
+            VText.t("common.sentence_waiting"),
             "Waiting for the first screenshot.")
         XCTAssertEqual(
-            VText.t("apple.mac.summary_working"),
+            VText.t("common.sentence_working"),
             "Everything is working. Screenshots are being taken and uploaded.")
         XCTAssertEqual(
             VText.t("apple.mac.summary_paused"),
@@ -656,7 +656,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.summary_allow_screen_recording"),
             "Allow Screen Recording to start monitoring.")
         XCTAssertEqual(
-            VText.t("apple.ios.advanced"),
+            VText.t("common.advanced"),
             "Advanced")
         XCTAssertEqual(
             VText.t("apple.ios.capture_next_explainer"),
@@ -669,10 +669,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.waiting_for_safari"),
             "Waiting for Safari…")
         XCTAssertEqual(
-            VText.t("apple.ios.recent_errors"),
+            VText.t("common.recent_errors"),
             "Recent errors")
         XCTAssertEqual(
-            VText.t("apple.ios.recent_error"),
+            VText.t("common.recent_error"),
             "Recent error")
         XCTAssertEqual(
             VText.t("apple.ios.status_row"),
@@ -699,61 +699,61 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.capture_health"),
             "Capture health")
         XCTAssertEqual(
-            VText.t("apple.ios.last_skip_reason"),
+            VText.t("common.last_skip_reason"),
             "Last skip reason")
         XCTAssertEqual(
-            VText.t("apple.ios.last_attempt"),
+            VText.t("common.last_attempt"),
             "Last attempt")
         XCTAssertEqual(
-            VText.t("apple.ios.last_loop"),
+            VText.t("common.last_loop"),
             "Last loop")
         XCTAssertEqual(
-            VText.t("apple.ios.pending_requests"),
+            VText.t("common.pending_requests"),
             "Pending requests")
         XCTAssertEqual(
-            VText.t("apple.ios.waiting_in_batch"),
+            VText.t("common.waiting_in_batch"),
             "Waiting in batch")
         XCTAssertEqual(
-            VText.t("apple.ios.build_row"),
+            VText.t("common.build_row"),
             "Build")
         XCTAssertEqual(
-            VText.t("apple.ios.batch_window"),
+            VText.t("common.batch_window"),
             "Batch window")
         XCTAssertEqual(
-            VText.t("apple.ios.capture_interval"),
+            VText.t("common.capture_interval"),
             "Capture interval")
         XCTAssertEqual(
-            VText.t("apple.ios.api_url"),
+            VText.t("common.api_url"),
             "API URL")
         XCTAssertEqual(
-            VText.t("apple.ios.device_id"),
+            VText.t("common.device_id"),
             "Device ID")
         XCTAssertEqual(
-            VText.t("apple.ios.none"),
+            VText.t("common.none"),
             "None")
         XCTAssertEqual(
-            VText.t("apple.ios.recent_problems"),
+            VText.t("common.recent_problems"),
             "Recent problems")
         XCTAssertEqual(
-            VText.t("apple.ios.warning"),
+            VText.t("common.warning"),
             "Warning")
         XCTAssertEqual(
-            VText.t("apple.ios.problems"),
+            VText.t("common.problems"),
             "Problems")
         XCTAssertEqual(
             VText.t("apple.ios.last_upload"),
             "Last upload: {time}")
         XCTAssertEqual(
-            VText.t("apple.ios.waiting_to_upload"),
+            VText.t("common.waiting_to_upload"),
             "Waiting to upload")
         XCTAssertEqual(
             VText.t("apple.ios.open_page_hint"),
             "Open a web page in Safari to take the first one.")
         XCTAssertEqual(
-            VText.t("apple.ios.none_yet"),
+            VText.t("common.none_yet"),
             "None yet")
         XCTAssertEqual(
-            VText.t("apple.ios.last_screenshot"),
+            VText.t("common.last_screenshot"),
             "Last screenshot")
         XCTAssertEqual(
             VText.t("apple.ios.last_page"),
@@ -786,40 +786,40 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.turn_on_in_settings"),
             "Turn it on in Settings.")
         XCTAssertEqual(
-            VText.t("apple.ios.off"),
+            VText.t("common.off"),
             "Off")
         XCTAssertEqual(
             VText.t("apple.ios.safari_extension"),
             "Safari extension")
         XCTAssertEqual(
-            VText.t("apple.ios.on"),
+            VText.t("common.on"),
             "On")
         XCTAssertEqual(
             VText.t("apple.ios.safari_section"),
             "Safari")
         XCTAssertEqual(
-            VText.t("apple.ios.partners"),
+            VText.t("common.partners"),
             "Partners")
         XCTAssertEqual(
             VText.t("apple.ios.nobody_receiving"),
             "Nobody is receiving your reports yet.")
         XCTAssertEqual(
-            VText.t("apple.ios.no"),
+            VText.t("common.no"),
             "No")
         XCTAssertEqual(
-            VText.t("apple.ios.signed_in"),
+            VText.t("common.signed_in"),
             "Signed in")
         XCTAssertEqual(
             VText.t("apple.ios.device_hint"),
             "Device: {name}")
         XCTAssertEqual(
-            VText.t("apple.ios.yes"),
+            VText.t("common.yes"),
             "Yes")
         XCTAssertEqual(
-            VText.t("apple.ios.account"),
+            VText.t("common.account"),
             "Account")
         XCTAssertEqual(
-            VText.t("apple.ios.status_details"),
+            VText.t("apple.kit.status_details"),
             "Status Details")
         XCTAssertEqual(
             VText.t("apple.ios.pending_screenshots", ["count": 1]),
@@ -832,13 +832,13 @@ final class VTextTests: XCTestCase {
     // CLIENT-008: the wording this section covers.
     func testCLIENT008Wording() {
         XCTAssertEqual(
-            VText.t("apple.mac.test_screenshot_failed"),
+            VText.t("common.test_screenshot_failed"),
             "Test screenshot failed: {error}")
         XCTAssertEqual(
-            VText.t("apple.mac.test_screenshot_waiting", ["count": 1]),
+            VText.t("common.countdown", ["count": 1]),
             "Taking screenshot in 1 second…")
         XCTAssertEqual(
-            VText.t("apple.mac.test_screenshot_waiting", ["count": 2]),
+            VText.t("common.countdown", ["count": 2]),
             "Taking screenshot in 2 seconds…")
     }
 
@@ -857,58 +857,58 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.not_running_nothing_monitored"),
             "The background service is not running, so nothing is being monitored. {error}")
         XCTAssertEqual(
-            VText.t("apple.mac.could_not_stop"),
+            VText.t("common.could_not_stop"),
             "Could not stop monitoring")
         XCTAssertEqual(
-            VText.t("apple.ios.pause_confirm_message"),
+            VText.t("common.pause_confirm_message"),
             "This will stop monitoring on this device. People monitoring you may be alerted.")
         XCTAssertEqual(
-            VText.t("apple.ios.pause_confirm_title"),
+            VText.t("common.pause_confirm_title"),
             "Pause monitoring?")
     }
 
     // CLIENT-015: the wording this section covers.
     func testCLIENT015Wording() {
         XCTAssertEqual(
-            VText.t("apple.kit.something_went_wrong"),
+            VText.t("common.something_went_wrong"),
             "Something went wrong in Virtue. Try again, and report an issue if it keeps happening.")
     }
 
     // CLIENT-016: the wording this section covers.
     func testCLIENT016Wording() {
         XCTAssertEqual(
-            VText.t("apple.mac.describe_the_issue"),
+            VText.t("common.describe_issue_required"),
             "Please describe the issue.")
         XCTAssertEqual(
-            VText.t("apple.mac.off"),
+            VText.t("common.off"),
             "Off")
         XCTAssertEqual(
-            VText.t("apple.mac.on"),
+            VText.t("common.on"),
             "On")
         XCTAssertEqual(
-            VText.t("apple.mac.send_anyway"),
+            VText.t("apple.kit.send_anyway"),
             "Send Anyway")
         XCTAssertEqual(
-            VText.t("apple.mac.add_email"),
+            VText.t("apple.kit.add_email"),
             "Add Email")
         XCTAssertEqual(
-            VText.t("apple.mac.no_email_warning"),
+            VText.t("common.report_no_email"),
             "We can't reply to you without your email address.")
         XCTAssertEqual(
-            VText.t("apple.mac.send_report"),
+            VText.t("apple.kit.send_report"),
             "Send Report")
         XCTAssertEqual(
-            VText.t("apple.mac.sending"),
+            VText.t("common.sending"),
             "Sending…")
         XCTAssertEqual(
             VText.t("apple.mac.logs_explainer"),
             "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included."
         )
         XCTAssertEqual(
-            VText.t("apple.mac.attach_logs"),
+            VText.t("common.attach_logs"),
             "Attach logs from the last two days")
         XCTAssertEqual(
-            VText.t("apple.mac.contact_email"),
+            VText.t("common.contact_email_optional"),
             "Contact email (optional)")
         XCTAssertEqual(
             VText.t("apple.mac.describe_what_happened_label"),
@@ -917,53 +917,53 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.describe_what_happened_prompt"),
             "Describe what happened.")
         XCTAssertEqual(
-            VText.t("apple.ios.please_describe"),
+            VText.t("common.describe_issue_required"),
             "Please describe the issue.")
         XCTAssertEqual(
-            VText.t("apple.ios.send_anyway"),
+            VText.t("apple.kit.send_anyway"),
             "Send Anyway")
         XCTAssertEqual(
-            VText.t("apple.ios.add_email"),
+            VText.t("apple.kit.add_email"),
             "Add Email")
         XCTAssertEqual(
-            VText.t("apple.ios.no_email_warning"),
+            VText.t("common.report_no_email"),
             "We can't reply to you without your email address.")
         XCTAssertEqual(
-            VText.t("apple.ios.report_an_issue"),
+            VText.t("apple.kit.report_an_issue"),
             "Report an Issue")
         XCTAssertEqual(
-            VText.t("apple.ios.send_report"),
+            VText.t("apple.kit.send_report"),
             "Send Report")
         XCTAssertEqual(
-            VText.t("apple.ios.sending"),
+            VText.t("common.sending"),
             "Sending…")
         XCTAssertEqual(
-            VText.t("apple.ios.logs_explainer"),
+            VText.t("common.logs_explainer"),
             "Includes timestamps, monitoring status, and error messages. No screenshots or window titles are included. Known tokens are redacted automatically."
         )
         XCTAssertEqual(
-            VText.t("apple.ios.attach_logs"),
+            VText.t("common.attach_logs"),
             "Attach logs from the last two days")
         XCTAssertEqual(
-            VText.t("apple.ios.contact_email"),
+            VText.t("common.contact_email_optional"),
             "Contact email (optional)")
         XCTAssertEqual(
-            VText.t("apple.ios.email"),
+            VText.t("common.email"),
             "Email")
         XCTAssertEqual(
-            VText.t("apple.ios.what_happened"),
+            VText.t("common.what_happened"),
             "What happened?")
         XCTAssertEqual(
-            VText.t("apple.ios.describe_the_issue"),
+            VText.t("common.describe_issue"),
             "Describe the issue")
         XCTAssertEqual(
-            VText.t("apple.ios.report_sent_thanks"),
+            VText.t("common.report_sent_thanks"),
             "Thanks, your report was sent to the Virtue Initiative team.")
         XCTAssertEqual(
-            VText.t("apple.ios.ok"),
+            VText.t("common.ok"),
             "OK")
         XCTAssertEqual(
-            VText.t("apple.ios.report_sent"),
+            VText.t("apple.kit.report_sent"),
             "Report Sent")
     }
 
@@ -1036,7 +1036,7 @@ final class VTextTests: XCTestCase {
             VText.t("apple.mac.updated_title"),
             "Virtue updated")
         XCTAssertEqual(
-            VText.t("apple.mac.checking_for_updates"),
+            VText.t("common.checking_for_updates"),
             "Checking for updates…")
     }
 
@@ -1171,10 +1171,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.step_enter_credentials"),
             "Enter your Virtue email and password on the home screen, then tap Sign In.")
         XCTAssertEqual(
-            VText.t("apple.ios.next"),
+            VText.t("common.next"),
             "Next")
         XCTAssertEqual(
-            VText.t("apple.ios.back"),
+            VText.t("common.back"),
             "Back")
         XCTAssertEqual(
             VText.t("apple.ios.step_of"),
@@ -1192,10 +1192,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.ios.collapses_step"),
             "Collapses the step")
         XCTAssertEqual(
-            VText.t("apple.ios.collapsed"),
+            VText.t("common.collapsed"),
             "Collapsed")
         XCTAssertEqual(
-            VText.t("apple.ios.expanded"),
+            VText.t("common.expanded"),
             "Expanded")
         XCTAssertEqual(
             VText.t("apple.ios.setup_steps"),
@@ -1264,10 +1264,10 @@ final class VTextTests: XCTestCase {
             VText.t("apple.kit.collapses_section"),
             "Collapses the section")
         XCTAssertEqual(
-            VText.t("apple.kit.collapsed"),
+            VText.t("common.collapsed"),
             "Collapsed")
         XCTAssertEqual(
-            VText.t("apple.kit.expanded"),
+            VText.t("common.expanded"),
             "Expanded")
     }
 }

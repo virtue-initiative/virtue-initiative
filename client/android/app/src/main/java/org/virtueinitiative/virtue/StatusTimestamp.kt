@@ -18,25 +18,25 @@ object StatusTimestamp {
      */
     fun age(res: Resources, ms: Long, nowMs: Long): String {
         val deltaMs = nowMs - ms
-        if (deltaMs < 0) return res.getString(R.string.age_future)
+        if (deltaMs < 0) return res.getString(R.string.common_age_future)
         val secs = deltaMs / 1000
-        if (secs < 60) return res.getString(R.string.age_seconds, secs.toString())
-        if (secs < 3600) return res.getString(R.string.age_minutes, (secs / 60).toString())
+        if (secs < 60) return res.getString(R.string.common_age_seconds, secs.toString())
+        if (secs < 3600) return res.getString(R.string.common_age_minutes, (secs / 60).toString())
         if (secs < 86_400) {
             val hours = (secs / 3600).toString()
             val minutes = secs % 3600 / 60
-            return if (minutes == 0L) res.getString(R.string.age_hours, hours)
-            else res.getString(R.string.age_hours_minutes, hours, minutes.toString())
+            return if (minutes == 0L) res.getString(R.string.common_age_hours, hours)
+            else res.getString(R.string.common_age_hours_minutes, hours, minutes.toString())
         }
         val days = (secs / 86_400).toString()
         val hours = secs % 86_400 / 3600
-        return if (hours == 0L) res.getString(R.string.age_days, days)
-        else res.getString(R.string.age_days_hours, days, hours.toString())
+        return if (hours == 0L) res.getString(R.string.common_age_days, days)
+        else res.getString(R.string.common_age_days_hours, days, hours.toString())
     }
 
     /** `2026-11-11 19:32:05 (5m ago)`, or `<none>` for an absent value (zero or less). */
     fun full(res: Resources, ms: Long, nowMs: Long = System.currentTimeMillis()): String {
-        if (ms <= 0L) return res.getString(R.string.value_none)
+        if (ms <= 0L) return res.getString(R.string.common_value_none)
         val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(ms))
         return "$stamp (${age(res, ms, nowMs)})"
     }
