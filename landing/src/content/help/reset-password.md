@@ -15,7 +15,7 @@ because a reset makes your older activity unreadable.
    least 12 characters.
 3. Click **Change password**.
 
-Your logs stay readable, your devices stay signed in, and any other browsers you were signed in
+Your activity stays readable, your devices stay signed in, and any other browsers you were signed in
 on are signed out.
 
 ## Reset a forgotten password

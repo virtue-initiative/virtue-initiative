@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/preact';
+import { render, screen, waitFor } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
@@ -7,6 +7,7 @@ import { server } from '../../mocks/server';
 import { TEST_LOCKED_PASSWORD, TEST_USER } from '../../mocks/fixtures';
 import { renderWithClient, makeFakeSession } from '../../test-utils';
 import { decryptForOwnKey, encryptForPublicKey, generateUserKeyPair } from '../../utils/api/crypto';
+import { CheckIcon } from '../../components/icons';
 import { Passwords } from './index';
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
@@ -27,13 +28,13 @@ describe('Passwords — list (WEB-054)', () => {
     });
   });
 
-  it('shows "No locked passwords" once loaded with an empty list', async () => {
+  it('shows "You have no locked passwords" once loaded with an empty list', async () => {
     server.use(http.get(`${BASE}/locked-password`, () => HttpResponse.json([])));
 
     renderWithClient(<Passwords />);
 
     await waitFor(() => {
-      expect(screen.getByText('No locked passwords')).toBeInTheDocument();
+      expect(screen.getByText('You have no locked passwords')).toBeInTheDocument();
     });
   });
 
@@ -174,7 +175,7 @@ describe('Passwords — suites (WEB-055, WEB-056)', () => {
 });
 
 describe('Passwords — reveal (WEB-056)', () => {
-  it('warns before the first reveal, then decrypts and displays the value', async () => {
+  it('warns before the first reveal, then decrypts, displays and copies the value (WEB-056)', async () => {
     const { publicKey, privateKeyHandle } = await generateUserKeyPair();
     const wrapped = await encryptForPublicKey(publicKey, textEncoder.encode('hunter2'));
 
@@ -210,6 +211,11 @@ describe('Passwords — reveal (WEB-056)', () => {
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('hunter2');
     });
+
+    // The copy button shows a check mark (WEB-056).
+    const path = () => screen.getByRole('button', { name: /copy to clipboard/i }).innerHTML;
+    const { container } = render(<CheckIcon />);
+    await waitFor(() => expect(path()).toBe(container.innerHTML));
   });
 
   it('reveals an already-accessed entry without a warning dialog', async () => {
@@ -314,5 +320,47 @@ describe('Passwords — delete, restore, permanent delete (WEB-057, WEB-020)', (
     await waitFor(() => {
       expect(permanentlyDeletedId).toBe(TEST_LOCKED_PASSWORD.id);
     });
+  });
+});
+
+describe('Passwords — exact wording (WEB-054, WEB-055, WEB-056, WEB-057)', () => {
+  it('shows the page intro, empty state and create dialog text as written', async () => {
+    server.use(http.get(`${BASE}/locked-password`, () => HttpResponse.json([])));
+    const user = userEvent.setup();
+    renderWithClient(<Passwords />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add password' }));
+
+    expect(
+      screen.getByText(
+        'This is a place to store secrets or passwords that you do not want to access, but might need to access in an emergency, such as a screen time password. You can reveal them at any time, but your partners will receive an email. Your partners can not see the secret themselves.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('You have no locked passwords')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add a locked password' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Add a secret that you do not want to access, like a Screen Time passcode. Revealing it will notify your partners.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'Screen Time passcode');
+    expect(screen.getByText('Secret value')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('shows the reveal and delete confirmation text as written', async () => {
+    const user = userEvent.setup();
+    renderWithClient(<Passwords />);
+
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    expect(
+      screen.getByRole('heading', { name: `Delete "${TEST_LOCKED_PASSWORD.label}"?` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'It will be moved to Recently deleted for 7 days, where you can restore it or delete it permanently.',
+      ),
+    ).toBeInTheDocument();
   });
 });

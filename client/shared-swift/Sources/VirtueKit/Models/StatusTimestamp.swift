@@ -8,29 +8,29 @@ public enum StatusTimestamp {
     /// a second unit of zero, or `in the future`.
     public static func age(ofMs timestampMs: Int64, nowMs: Int64) -> String {
         let deltaMs = nowMs - timestampMs
-        guard deltaMs >= 0 else { return "in the future" }
+        guard deltaMs >= 0 else { return VText.t("common.age_future") }
         let secs = deltaMs / 1000
-        let major: String
-        let minor: Int64
-        let minorUnit: String
         switch secs {
-        case ..<60: return "\(secs)s ago"
-        case ..<3600: return "\(secs / 60)m ago"
+        case ..<60: return VText.t("common.age_seconds", ["seconds": secs])
+        case ..<3600: return VText.t("common.age_minutes", ["minutes": secs / 60])
         case ..<86_400:
-            major = "\(secs / 3600)h"
-            minor = secs % 3600 / 60
-            minorUnit = "m"
+            let hours = secs / 3600
+            let minutes = secs % 3600 / 60
+            return minutes == 0
+                ? VText.t("common.age_hours", ["hours": hours])
+                : VText.t("common.age_hours_minutes", ["hours": hours, "minutes": minutes])
         default:
-            major = "\(secs / 86_400)d"
-            minor = secs % 86_400 / 3600
-            minorUnit = "h"
+            let days = secs / 86_400
+            let hours = secs % 86_400 / 3600
+            return hours == 0
+                ? VText.t("common.age_days", ["days": days])
+                : VText.t("common.age_days_hours", ["days": days, "hours": hours])
         }
-        return minor == 0 ? "\(major) ago" : "\(major) \(minor)\(minorUnit) ago"
     }
 
     /// `2026-11-11 19:32:05 (5m ago)`, or `<none>` for an absent value.
     public static func full(_ timestampMs: Int64?, now: Date = Date()) -> String {
-        guard let timestampMs else { return "<none>" }
+        guard let timestampMs else { return VText.t("common.value_none") }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"

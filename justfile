@@ -37,6 +37,19 @@ dev-donate domain="":
 check *args:
     bun scripts/check-changed.ts {{args}}
 
+# --- text ------------------------------------------------------------------
+
+# Write the web and Android files generated from text/ (docs/text.md).
+[group('text')]
+text:
+    bun scripts/text.ts
+
+# Check the strings in text/ and test the generator.
+[group('text')]
+text-check:
+    bun scripts/text.ts --check
+    bun test ./scripts/text.test.ts
+
 # End-to-end stories on fake operating systems, with the real api and web app (TESTING.md).
 [group('dev')]
 e2e-fake:

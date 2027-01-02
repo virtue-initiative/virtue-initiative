@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-const WARNING: &str = "We can't reply to you without your email address.";
+const WARNING: &str = "We won't be able to reply to you without your email address.";
 
 fn report_issue(name: &str, args: &[&str], answers: &str) -> String {
     let root = std::env::temp_dir().join(format!("vri-{name}-{}", std::process::id()));

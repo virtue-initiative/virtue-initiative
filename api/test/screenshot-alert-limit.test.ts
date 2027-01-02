@@ -133,7 +133,7 @@ describe('the limit on screenshot alert emails (API-038)', () => {
 
     const [screenshot, other] = await alerts();
     const note =
-      'You get at most one email about screenshots from this device every 10 minutes. The logs may show more.';
+      'You get at most one email about screenshots from this device every 10 minutes. There may be more in the activity.';
     expect(screenshot?.text).toContain(note);
     expect(screenshot?.html).toContain(note);
     expect(other?.text).not.toContain('at most one email');

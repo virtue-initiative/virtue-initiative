@@ -80,15 +80,15 @@ class ScreenStory {
         ReflectionHelpers.callInstanceMethod<Unit>(service, "onServiceConnected")
         controller.restart().start().resume()
 
-        type(screen, app.getString(R.string.email_hint), email)
-        type(screen, app.getString(R.string.password_hint), password)
-        type(screen, app.getString(R.string.device_name_hint_default, androidDeviceName()), deviceName)
-        click(screen, R.string.details_advanced)
-        type(screen, app.getString(R.string.custom_server_hint), server)
+        type(screen, app.getString(R.string.common_email), email)
+        type(screen, app.getString(R.string.common_password), password)
+        type(screen, app.getString(R.string.common_device_name_default, androidDeviceName()), deviceName)
+        click(screen, R.string.common_advanced)
+        type(screen, app.getString(R.string.common_custom_server_url), server)
         click(screen, R.string.btn_sign_in)
 
         // "Monitoring active" needs a screenshot the core took through the service.
-        see(screen, R.string.status_monitoring)
+        see(screen, R.string.common_headline_active)
 
         // Two captures in a row: Android refuses the second, and the service
         // waits and takes it again. A busy machine can take longer than the
@@ -104,10 +104,10 @@ class ScreenStory {
 
         click(screen, R.string.btn_pause_monitoring)
         val dialog = { ShadowDialog.getLatestDialog()!!.window!!.decorView }
-        see(dialog, R.string.dialog_pause_title)
+        see(dialog, R.string.common_pause_confirm_title)
         click(dialog, R.string.dialog_pause_confirm)
 
-        see(screen, R.string.status_paused)
+        see(screen, R.string.common_headline_paused)
         // The process ends with this test, so the alert has to be out first.
         waitFor("the upload of the stop") {
             val status = NativeBridge.status()

@@ -78,7 +78,7 @@ describe('Report an issue (WEB-064)', () => {
     await user.type(screen.getByPlaceholderText('you@example.com'), 'me@elsewhere.org');
     await user.click(send());
 
-    expect(await screen.findByText(/Thanks for the report/)).toBeInTheDocument();
+    expect(await screen.findByText(/Thanks for submitting the report/)).toBeInTheDocument();
     expect(dialog).not.toHaveAttribute('open');
     expect(reports).toEqual([
       {
@@ -97,7 +97,7 @@ describe('Report an issue (WEB-064)', () => {
     await user.type(description(), 'Something broke');
     await user.click(send());
 
-    await screen.findByText(/Thanks for the report/);
+    await screen.findByText(/Thanks for submitting the report/);
     expect(reports[0].page).toBe(`${window.location.origin}/logs`);
     window.history.replaceState({}, '', '/');
   });
@@ -108,7 +108,7 @@ describe('Report an issue (WEB-064)', () => {
     await user.type(description(), 'Something broke');
     await user.click(send());
 
-    await screen.findByText(/Thanks for the report/);
+    await screen.findByText(/Thanks for submitting the report/);
     expect(reports).toHaveLength(1);
     expect(reports[0].contact_email).toBeUndefined();
   });
@@ -129,7 +129,7 @@ describe('Report an issue (WEB-064)', () => {
     await waitFor(() => expect(send()).toHaveTextContent('Sending…'));
     expect(send()).toBeDisabled();
     finish();
-    await screen.findByText(/Thanks for the report/);
+    await screen.findByText(/Thanks for submitting the report/);
   });
 
   it('keeps the dialog open with what was typed, and shows the error, when sending fails (WEB-064, WEB-010)', async () => {
@@ -141,6 +141,6 @@ describe('Report an issue (WEB-064)', () => {
     expect(await screen.findByText('Too many reports')).toBeInTheDocument();
     expect(dialog).toHaveAttribute('open');
     expect(description()).toHaveValue('Something broke');
-    expect(screen.queryByText(/Thanks for the report/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Thanks for submitting the report/)).not.toBeInTheDocument();
   });
 });

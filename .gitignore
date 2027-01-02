@@ -13,3 +13,12 @@ mutants.out/
 mutants.out.old/
 /web/reports/
 /web/.stryker-tmp/
+
+# Written from text/ by scripts/text.ts, which the web and Android builds run (docs/text.md).
+/web/src/generated/
+/api/src/generated/
+/api-donate/src/generated/
+/client/android/app/src/main/res/values*/strings_generated.xml
+client/shared-swift/Sources/VirtueKit/Generated/
+client/core/src/generated/
+client/windows/Virtue.WindowsApp.Core/Generated/

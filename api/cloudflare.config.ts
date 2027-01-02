@@ -1,5 +1,14 @@
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { bindings, defineConfig, triggers } from 'cf/config';
 import { CRONS } from './src/crons.ts';
+
+// src/generated/ is not committed. Writing it here covers dev, deploy and the tests, which
+// all load this file first (docs/text.md).
+execFileSync('bun', [resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/text.ts')], {
+  stdio: 'inherit',
+});
 
 // Select a deployment with `--mode prod` or `--mode staging`. Local dev, tests and
 // seeding use staging's bindings. `--mode launch` is staging too, under its own name so

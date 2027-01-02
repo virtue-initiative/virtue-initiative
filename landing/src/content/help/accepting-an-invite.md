@@ -14,9 +14,17 @@ When someone invites you to be their partner, Virtue sends you an email with a l
 4. If this is your first partner, choose how often you want summary emails, **Daily** or
    **Weekly**, then click **Done**.
 
+:::release{version="0.1.11"}
+The person who invited you now appears on your **Partners** page under **You monitor**. Click
+**View activity** on their card, or pick their name under **Activity** in the sidebar, to see their
+activity. You can see what they upload from now on, not anything from before you accepted.
+:::
+
+:::until{version="0.1.11"}
 The person who invited you now appears on your **Partners** page under **You monitor**. Click
 **View logs** on their card, or pick their name under **Logs** in the sidebar, to see their
 activity. You can see what they upload from now on, not anything from before you accepted.
+:::
 
 ## If the invite does not work
 

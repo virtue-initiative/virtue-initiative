@@ -24,8 +24,7 @@ class LicensesScreenTest {
             ),
             ids,
         )
-        val strings = File("src/main/res/values/strings.xml").readText()
-        assertTrue(strings.contains("""<string name="menu_licenses">Licenses</string>"""))
+        assertEquals("Licenses", stringResources()["common_licenses"])
     }
 
     // CLIENT-030: Licenses shows the whole notices file. The list splits it into

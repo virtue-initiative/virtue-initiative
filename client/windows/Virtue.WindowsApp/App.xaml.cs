@@ -4,6 +4,7 @@ using Microsoft.Windows.AppLifecycle;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using WinRT;
+using Virtue.WindowsApp.Core;
 using Virtue.WindowsApp.Core.Tray;
 using Virtue.WindowsApp.Core.Interop;
 using Virtue.WindowsApp.Core.ViewModels;
@@ -101,7 +102,7 @@ public partial class App : Application
             _trayController.SessionLogoffObserved += (_, _) => HandleSessionLogoff();
             _trayController.SystemShutdownObserved += (_, _) => HandleSystemShutdown();
             _trayController.Initialize();
-            _trayController.UpdateToolTip("Virtue: starting");
+            _trayController.UpdateToolTip(VText.T("windows.tray_starting"));
             LogStartup("Tray controller initialized.");
 
             await InitializeViewModelAsync(_viewModel);
@@ -118,10 +119,10 @@ public partial class App : Application
             _updateManager.UpdateCheckFailed += (_, reason) =>
             {
                 LogStartup($"Store update check/download failed: {reason}");
-                SetUpdateCheckStatus("Update check failed.");
+                SetUpdateCheckStatus(VText.T("windows.update_check_failed"));
             };
             _updateManager.CheckCompleted += (_, foundUpdate) =>
-                SetUpdateCheckStatus(foundUpdate ? "Update found; downloading..." : "No updates found.");
+                SetUpdateCheckStatus(foundUpdate ? VText.T("windows.update_found") : VText.T("windows.no_updates"));
             _updateManager.Log += (_, message) => LogStartup(message);
             _updateManager.Start();
 
@@ -397,17 +398,17 @@ public partial class App : Application
         try
         {
             // CLIENT-008: wait so the user can bring up the screen they want captured.
-            _trayController?.ShowBalloonTip("Virtue", SessionViewModel.TestScreenshotWaitingMessage((int)SessionViewModel.TestScreenshotDelay.TotalSeconds));
+            _trayController?.ShowBalloonTip(VText.T("windows.app_name"), SessionViewModel.TestScreenshotWaitingMessage((int)SessionViewModel.TestScreenshotDelay.TotalSeconds));
             await Task.Delay(SessionViewModel.TestScreenshotDelay);
             // Returns once the batch has landed (or the wait gave up), so the
             // balloon reports what happened instead of assuming success.
             var result = await Task.Run(() => new RustInteropClient().ForceScreenshotAndUpload());
-            _trayController?.ShowBalloonTip("Virtue", result.Message);
+            _trayController?.ShowBalloonTip(VText.T("windows.app_name"), result.Message);
         }
         catch (InvalidOperationException ex)
         {
             LogStartup($"Force capture failed: {ex}");
-            _trayController?.ShowBalloonTip("Virtue", $"Test screenshot failed: {ex.Message}");
+            _trayController?.ShowBalloonTip(VText.T("windows.app_name"), VText.T("common.test_screenshot_failed", ("error", ex.Message)));
         }
         finally
         {
@@ -430,7 +431,7 @@ public partial class App : Application
         {
             if (_updateManager is null)
             {
-                SetUpdateCheckStatus("Update checks are unavailable.");
+                SetUpdateCheckStatus(VText.T("windows.update_unavailable"));
                 return;
             }
 
@@ -438,11 +439,11 @@ public partial class App : Application
             // would otherwise leave "Checking for updates..." up forever.
             if (_updateManager.IsUpdateStaged)
             {
-                SetUpdateCheckStatus("Update already downloaded.");
+                SetUpdateCheckStatus(VText.T("windows.update_already_downloaded"));
                 return;
             }
 
-            SetUpdateCheckStatus("Checking for updates...", checking: true);
+            SetUpdateCheckStatus(VText.T("common.checking_for_updates"), checking: true);
             _updateManager.RequestCheckNow();
         };
         window.Activate();
@@ -653,7 +654,7 @@ public partial class App : Application
     {
         _updateStagedAtUtc = DateTimeOffset.UtcNow;
         _ = _dispatcherQueue?.TryEnqueue(() => _viewModel?.NotifyUpdateStaged());
-        SetUpdateCheckStatus("Update downloaded.");
+        SetUpdateCheckStatus(VText.T("windows.update_downloaded"));
         LogStartup("Store update staged.");
 
         EvaluateUpdateRestart();
@@ -872,7 +873,7 @@ public partial class App : Application
             RelaunchWindowFlag.TryConsume(RelaunchWindowFlag.FlagPath);
             UpdateRelaunchTask.Cancel();
             _ = _dispatcherQueue?.TryEnqueue(() => _viewModel?.NotifyUpdateUnstaged());
-            SetUpdateCheckStatus("Update install did not complete; it will be retried.");
+            SetUpdateCheckStatus(VText.T("windows.update_install_retry"));
         }
         finally
         {

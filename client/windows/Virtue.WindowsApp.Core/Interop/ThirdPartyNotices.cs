@@ -10,8 +10,8 @@ public static class ThirdPartyNotices
 {
     public const string FileName = "THIRD_PARTY_NOTICES.txt";
 
-    public const string MissingText =
-        "The license notices are missing from this install. Reinstall Virtue to get them back.";
+    public static readonly string MissingText =
+        VText.T("windows.notices_missing");
 
     /// <summary>
     /// The text in blocks of at most <paramref name="linesPerBlock"/> lines. One

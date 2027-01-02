@@ -3,6 +3,7 @@ import { api as rawApi, PartnerInviteValidation } from '../../utils/api/api';
 import { describeError, useAPIContext } from '../../utils/api';
 import { Alert, Button, Card, SegmentedControl } from '@virtueinitiative/shared-web';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { t, tx } from '../../generated/text';
 import '../../styles/email-link.css';
 
 function navigate(path: string) {
@@ -12,8 +13,8 @@ function navigate(path: string) {
 }
 
 const FREQUENCY_SEGMENTS = [
-  { label: 'Daily', value: 'daily' },
-  { label: 'Weekly', value: 'weekly' },
+  { label: t('web.common.frequency_daily'), value: 'daily' },
+  { label: t('web.common.frequency_weekly'), value: 'weekly' },
 ];
 
 type InviteState =
@@ -22,7 +23,7 @@ type InviteState =
   | { status: 'error'; message: string | null };
 
 export function InviteAccept() {
-  useDocumentTitle('Accept invite');
+  useDocumentTitle(t('web.invite.document_title'));
   const apiClient = useAPIContext();
   const [state, setState] = useState<InviteState>({ status: 'loading' });
   const [frequency, setFrequency] = useState<'daily' | 'weekly'>('weekly');
@@ -33,7 +34,7 @@ export function InviteAccept() {
     if (typeof window === 'undefined' || !apiClient) return;
     const token = new URLSearchParams(window.location.search).get('partner_token');
     if (!token) {
-      setState({ status: 'error', message: 'Missing invite token.' });
+      setState({ status: 'error', message: t('web.invite.missing_token') });
       return;
     }
 
@@ -63,7 +64,7 @@ export function InviteAccept() {
       .catch((err: unknown) => {
         setState({
           status: 'error',
-          message: describeError(err, 'Failed to accept invite.'),
+          message: describeError(err, t('web.invite.accept_error_fallback')),
         });
       });
   }, [apiClient]);
@@ -76,7 +77,7 @@ export function InviteAccept() {
       await apiClient.updateSettings({ settings: { email_frequency: frequency } });
       navigate('/');
     } catch (err) {
-      setSaveError(describeError(err, 'Failed to save your email preference.'));
+      setSaveError(describeError(err, t('web.invite.save_error_fallback')));
     } finally {
       setSaving(false);
     }
@@ -85,20 +86,20 @@ export function InviteAccept() {
   return (
     <div class="email-link-page">
       <Card class="email-link-card">
-        {state.status === 'loading' && <p>Processing invite…</p>}
+        {state.status === 'loading' && <p>{t('web.invite.loading')}</p>}
         {state.status === 'success' && (
           <>
-            <h2>Invite accepted</h2>
+            <h2>{t('web.invite.success_heading')}</h2>
             <p>
-              Invite from <strong>{state.ownerName ?? state.ownerEmail}</strong> accepted. You can
-              now view their monitoring data.
+              {tx(
+                'web.invite.accepted',
+                { owner: (words) => <strong>{words}</strong> },
+                { owner: state.ownerName ?? state.ownerEmail },
+              )}
             </p>
             {state.askFrequency ? (
               <>
-                <p>
-                  Summary emails list what happened on the devices you watch, so you can catch up
-                  without opening the app. Choose how often you want them.
-                </p>
+                <p>{t('web.invite.frequency_intro')}</p>
                 {saveError && <Alert variant="error">{saveError}</Alert>}
                 <SegmentedControl
                   class="email-link-frequency"
@@ -108,35 +109,37 @@ export function InviteAccept() {
                   onChange={(value) => setFrequency(value as 'daily' | 'weekly')}
                 />
                 <Button variant="primary" type="button" onClick={saveFrequency} disabled={saving}>
-                  Done
+                  {t('web.invite.frequency_done')}
                 </Button>
                 <p>
-                  You can change this any time, or turn off emails, in your{' '}
-                  <a
-                    href="/settings"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      navigate('/settings');
-                    }}
-                  >
-                    email settings
-                  </a>
-                  .
+                  {tx('web.invite.frequency_change', {
+                    settings: (words) => (
+                      <a
+                        href="/settings"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('/settings');
+                        }}
+                      >
+                        {words}
+                      </a>
+                    ),
+                  })}
                 </p>
               </>
             ) : (
               <Button variant="primary" type="button" onClick={() => navigate('/')}>
-                Back to dashboard
+                {t('web.common.back_to_dashboard')}
               </Button>
             )}
           </>
         )}
         {state.status === 'error' && (
           <>
-            <h2>Invite error</h2>
+            <h2>{t('web.invite.error_heading')}</h2>
             {state.message && <p>{state.message}</p>}
             <Button variant="primary" type="button" onClick={() => navigate('/')}>
-              Back to dashboard
+              {t('web.common.back_to_dashboard')}
             </Button>
           </>
         )}

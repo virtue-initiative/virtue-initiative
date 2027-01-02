@@ -25,9 +25,9 @@ import com.google.android.material.button.MaterialButton
  */
 enum class Tone(@ColorRes val color: Int, val label: Int) {
     GOOD(R.color.good, R.string.tone_good),
-    WARN(R.color.ochre, R.string.tone_warn),
+    WARN(R.color.ochre, R.string.common_warning),
     BAD(R.color.bad, R.string.tone_bad),
-    NEUTRAL(R.color.ink_4, R.string.tone_neutral),
+    NEUTRAL(R.color.ink_4, R.string.common_not_applicable),
 }
 
 /** One row of Status Details: dot, label, value and an optional hint. */

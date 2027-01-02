@@ -1,3 +1,4 @@
+use crate::text;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -318,7 +319,7 @@ impl ApiTransport for HttpApiClient {
             )),
             _ => Err(CoreError::with_message(
                 ErrorCode::ServerNotFound,
-                format!("No Virtue server found at {url}."),
+                text::core_no_server_at(url),
             )),
         }
     }
@@ -612,7 +613,7 @@ pub fn normalize_server_address(address: &str) -> CoreResult<String> {
     if trimmed.is_empty() {
         return Err(CoreError::with_message(
             ErrorCode::InvalidServerAddress,
-            "Enter a server address.",
+            text::CORE_ENTER_SERVER_ADDRESS,
         ));
     }
     let url = if trimmed.contains("://") {

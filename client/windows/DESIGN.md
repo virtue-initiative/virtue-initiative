@@ -128,7 +128,7 @@ slice and tracks its own next-check time, rather than sleeping one long delay, s
 sentinel below and the manual re-check are picked up promptly and all staging stays on one
 thread. The window menu's **Check for Updates** item calls `RequestCheckNow()`, which releases
 a semaphore that slice waits on — short-circuiting the cadence is its _only_ effect. Feedback
-appears at the bottom of the menu via `SessionViewModel.UpdateCheckStatusText` ("Checking for updates..." →
+appears at the bottom of the menu via `SessionViewModel.UpdateCheckStatusText` ("Checking for updates…" →
 "No updates found." / "Update found; downloading..." / "Update check failed."); see the status-line
 rules below.
 
@@ -211,7 +211,7 @@ The status line at the bottom of the window menu reports every terminal outcome 
 "Update found; downloading...", "Update downloaded.", "Update check failed.", "Update install did
 not complete; it will be retried." — and the menu item short-circuits to "Update already downloaded."
 when one is staged, since the check loop skips checks entirely in that state and the line would
-otherwise sit on "Checking for updates..." forever. Nothing sets it back to empty: a blank line
+otherwise sit on "Checking for updates…" forever. Nothing sets it back to empty: a blank line
 after a click is indistinguishable from a hang.
 
 There is deliberately **no tray "Restart to Update" item**. With the window closed —

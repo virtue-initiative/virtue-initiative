@@ -1,6 +1,7 @@
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow};
+use virtue_core::text;
 use virtue_core::{CoreError, CoreResult, LifecycleHooks, Screenshot, ScreenshotHooks};
 
 #[derive(Clone, Copy, Debug)]
@@ -39,32 +40,26 @@ pub fn probe_backend() -> CaptureProbe {
         Some(CaptureBackend::Wayland) => match capture_wayland() {
             Ok(_) => CaptureProbe {
                 captured_ok: true,
-                guidance: "Wayland capture probe succeeded using grim.".to_string(),
+                guidance: text::LINUX_WAYLAND_OK.to_string(),
             },
             Err(err) => CaptureProbe {
                 captured_ok: false,
-                guidance: format!(
-                    "Wayland detected but unattended capture failed: {}\nBest path: use an X11 session for headless capture reliability, or run a compositor that permits grim screencopy (for example sway/wlroots with correct permissions).",
-                    err
-                ),
+                guidance: text::linux_wayland_failed(err),
             },
         },
         Some(CaptureBackend::X11) => match capture_x11() {
             Ok(_) => CaptureProbe {
                 captured_ok: true,
-                guidance: "X11 capture probe succeeded.".to_string(),
+                guidance: text::LINUX_X11_OK.to_string(),
             },
             Err(err) => CaptureProbe {
                 captured_ok: false,
-                guidance: format!(
-                    "X11 detected but capture failed: {}\nInstall one of these tools: ImageMagick (`import`) or `maim`, then rerun `virtue login`.",
-                    err
-                ),
+                guidance: text::linux_x11_failed(err),
             },
         },
         None => CaptureProbe {
             captured_ok: false,
-            guidance: "No graphical session detected. Run `virtue login` from a terminal inside your desktop session so capture permissions can be tested.".to_string(),
+            guidance: text::LINUX_NO_SESSION.to_string(),
         },
     }
 }

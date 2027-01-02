@@ -224,6 +224,7 @@ fi
 #    VIRTUE_MAC_RUST_PREBUILT tells that script the .a it needs was already
 #    built above, so it just picks it up instead of invoking cargo again.
 export VIRTUE_MAC_RUST_PREBUILT=1
+"${CLIENT_ROOT}/scripts/generate-text.sh"
 (
   cd "$MAC_ROOT"
   XCODEBUILD_ARGS=(

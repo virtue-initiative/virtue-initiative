@@ -5,7 +5,7 @@ topic: activity
 order: 2
 ---
 
-Every screenshot in your log feed is automatically scored for concern by an
+Every screenshot in your activity feed is automatically scored for concern by an
 on-device classifier. This is not a person's judgment. It is an automated
 estimate meant to help you find the entries most worth a closer look. A high
 risk alert does not prove guilt. Remember, the goal of the app is not to bring
@@ -37,7 +37,7 @@ screen.
 
 :::release{version="0.1.11"}
 Each partner gets at most one email about a screenshot in the Alert range per
-device every 10 minutes. The logs still show every screenshot. Emails about
+device every 10 minutes. The activity page still shows every screenshot. Emails about
 anything else, such as stopping the app, are not limited.
 
 After a screenshot in the Alert range, the app takes screenshots about once a minute

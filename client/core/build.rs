@@ -25,6 +25,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../version.properties");
     println!("cargo:rerun-if-changed=../../.git/HEAD");
 
+    write_text();
     assert_model_resolved();
     write_state_key_blobs();
 
@@ -39,6 +40,31 @@ fn main() {
 
     let batch_window_seconds = batch_window_seconds();
     println!("cargo:rustc-env=VIRTUE_DEFAULT_BATCH_WINDOW_SECONDS={batch_window_seconds}");
+}
+
+/// Writes `src/generated/text.rs` from `text/` (docs/text.md). The `.deb` build container and
+/// the Windows build VM get only `client/`, so their scripts write it beforehand.
+fn write_text() {
+    let script = "../../scripts/text.ts";
+    let out = "src/generated/text.rs";
+    println!("cargo:rerun-if-changed={out}");
+    if !PathBuf::from(script).exists() {
+        return;
+    }
+    println!("cargo:rerun-if-changed={script}");
+    println!("cargo:rerun-if-changed=../../text/strings/en.json");
+    // Gradle and Xcode run cargo with a short PATH.
+    let mut paths: Vec<PathBuf> =
+        env::var_os("PATH").map_or_else(Vec::new, |p| env::split_paths(&p).collect());
+    paths.extend(home_dir().map(|home| home.join(".bun/bin")));
+    paths.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    let status = Command::new("bun")
+        .arg(script)
+        .env("PATH", env::join_paths(paths).expect("PATH"))
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("bun is needed to write the app text (docs/text.md)");
+    assert!(status.success(), "scripts/text.ts failed");
 }
 
 /// CORE-034: writes `$OUT_DIR/state_key.rs` (`KEY_A`, `KEY_B`) from `VIRTUE_STATE_KEY`.

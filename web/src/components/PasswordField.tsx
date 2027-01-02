@@ -3,6 +3,7 @@ import { JSX } from 'preact';
 import { Alert, Field, Input } from '@virtueinitiative/shared-web';
 import { EyeIcon, EyeSlashIcon } from './icons';
 import './password-field.css';
+import { t, tx } from '../generated/text';
 
 type PasswordFieldProps = Omit<JSX.IntrinsicElements['input'], 'type' | 'id' | 'size'> & {
   label: string;
@@ -22,7 +23,7 @@ export function PasswordField({ label, id, error, helpText, ...inputProps }: Pas
           type="button"
           class="password-field-toggle"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? 'Hide password' : 'Show password'}
+          aria-label={visible ? t('common.hide_password') : t('common.show_password')}
           aria-pressed={visible}
         >
           {visible ? <EyeSlashIcon /> : <EyeIcon />}
@@ -44,17 +45,22 @@ export function PwnedPasswordWarning({
   if (!count) return null;
   return (
     <Alert variant="warning" class={className}>
-      This password has appeared in {count.toLocaleString()} known data breaches. Choose a different
-      one. Read more at{' '}
-      <a
-        class={linkClass}
-        href="https://haveibeenpwned.com/Passwords"
-        target="_blank"
-        rel="noreferrer"
-      >
-        haveibeenpwned.com
-      </a>
-      .
+      {tx(
+        'web.password.breached',
+        {
+          hibp: (words) => (
+            <a
+              class={linkClass}
+              href="https://haveibeenpwned.com/Passwords"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {words}
+            </a>
+          ),
+        },
+        { breaches: count.toLocaleString() },
+      )}
     </Alert>
   );
 }

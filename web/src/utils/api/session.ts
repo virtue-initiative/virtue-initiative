@@ -1,3 +1,4 @@
+import { t } from '../../generated/text';
 import { api, setUnauthorizedHandler, type KeySuite, type User } from './api';
 import { cacheClient } from '../cache/client';
 import {
@@ -312,8 +313,7 @@ export class Session {
   }
 }
 
-const KEY_MISMATCH =
-  "Your encryption key doesn't match your account. Your password was not changed.";
+const KEY_MISMATCH = t('web.password.key_mismatch');
 
 async function checkedPrivateKey(
   raw: Uint8Array<ArrayBuffer>,

@@ -137,8 +137,8 @@ class ScreenshotService : Service() {
         val tap = PendingIntent.getActivity(this, 1996, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_virtue)
-            .setContentTitle(notice.title)
-            .setContentText(notice.text)
+            .setContentTitle(getString(notice.title))
+            .setContentText(getString(notice.text))
             .setContentIntent(tap)
             .setOngoing(true)
             // Android 12+ otherwise holds a new service's notification back for
@@ -172,8 +172,8 @@ class ScreenshotService : Service() {
 
         internal fun createNotificationChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-            val channel = NotificationChannel(CHANNEL_ID, "Virtue monitoring", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Background screenshot accountability monitoring"
+            val channel = NotificationChannel(CHANNEL_ID, context.getString(R.string.notice_channel_name), NotificationManager.IMPORTANCE_LOW)
+            channel.description = context.getString(R.string.notice_channel_description)
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 

@@ -27,7 +27,7 @@ export const helpTopics = [
   {
     id: 'activity',
     label: 'Reviewing activity',
-    blurb: 'Log types, concern scores and device status.',
+    blurb: 'Activity types, concern scores and device status.',
   },
   {
     id: 'monitoring',

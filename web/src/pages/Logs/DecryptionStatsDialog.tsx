@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 import { Alert, Dialog, DialogHeader } from '@virtueinitiative/shared-web';
+import { t } from '../../generated/text';
 import { cacheClient, type DecryptionStats } from '../../utils/cache/client';
 import { InfoIcon } from '../../components/icons';
 import { ClearCacheButton } from '../../components/ClearCacheButton';
@@ -22,7 +23,7 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
       <h3 class="logs-stats-section-title">{title}</h3>
       <dl class="logs-stats-rows">
         <div class="logs-stats-row">
-          <dt>Batches decrypted</dt>
+          <dt>{t('web.logs.stats_decrypted')}</dt>
           <dd>
             {stats.decryptedBatches} / {stats.totalBatches}
           </dd>
@@ -31,7 +32,7 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
           <details class="logs-stats-failures-details">
             <summary class="logs-stats-row">
               <span class="logs-stats-row-start">
-                <dt>Batches that failed to decrypt</dt>
+                <dt>{t('web.common.failed_batches')}</dt>
                 <span class="logs-stats-toggle" aria-hidden="true" />
               </span>
               <dd>{stats.failedBatches}</dd>
@@ -49,7 +50,7 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Why?
+                      {t('web.logs.stats_why')}
                     </a>
                   </li>
                 ))}
@@ -58,16 +59,16 @@ function StatsSection({ title, stats }: { title: string; stats: DecryptionStats 
           </details>
         ) : (
           <div class="logs-stats-row">
-            <dt>Batches that failed to decrypt</dt>
+            <dt>{t('web.common.failed_batches')}</dt>
             <dd>{stats.failedBatches}</dd>
           </div>
         )}
         <div class="logs-stats-row">
-          <dt>Total events</dt>
+          <dt>{t('web.logs.stats_total_events')}</dt>
           <dd>{stats.totalEvents}</dd>
         </div>
         <div class="logs-stats-row">
-          <dt>Total screenshots</dt>
+          <dt>{t('web.logs.stats_total_screenshots')}</dt>
           <dd>{stats.totalScreenshots}</dd>
         </div>
       </dl>
@@ -109,20 +110,20 @@ export function DecryptionStatsButton({
 
   return (
     <>
-      <button type="button" class="logs-stats-trigger" aria-label="Decryption stats" onClick={open}>
+      <button type="button" class="logs-stats-trigger" aria-label={t('web.logs.stats_trigger_label')} onClick={open}>
         <InfoIcon />
       </button>
       <Dialog dialogRef={dialogRef} class="logs-stats-dialog">
-        <DialogHeader>Decryption stats</DialogHeader>
+        <DialogHeader>{t('web.logs.stats_heading')}</DialogHeader>
         {loading ? (
-          <p class="logs-stats-loading">Loading…</p>
+          <p class="logs-stats-loading">{t('common.loading')}</p>
         ) : (
           <>
-            <StatsSection title="All time, all devices" stats={globalStats} />
-            <StatsSection title="Current filter" stats={filteredStats} />
+            <StatsSection title={t('web.logs.stats_all_time')} stats={globalStats} />
+            <StatsSection title={t('web.logs.stats_current_filter')} stats={filteredStats} />
             <div class="logs-stats-footer">
               <p class="logs-stats-footer-hint">
-                Clear the cache to decrypt these logs again from scratch.
+                {t('web.common.cache_hint')}
               </p>
               <ClearCacheButton />
             </div>

@@ -31,6 +31,8 @@ jobs:
         client/mac/**
         client/shared-swift/**
         client/about.toml
+        text/**
+        scripts/text.ts
         scripts/notices.ts
         THIRD_PARTY_NOTICES.md
         .github/workflows/client-macos.yml
@@ -57,6 +59,12 @@ jobs:
 
       - name: Restore LFS objects
         uses: ./.github/actions/lfs-cache
+
+      # The Rust core compiles text generated from text/ (docs/text.md).
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -122,6 +130,11 @@ jobs:
         run: cargo test ${{ steps.profile.outputs.cargo_release_flag }} --target aarch64-apple-darwin -p virtue-text-detection
         working-directory: client
 
+      # The Swift code uses text generated from text/ (docs/text.md).
+      - name: Write app text
+        run: ./scripts/generate-text.sh
+        working-directory: client
+
       - name: Swift tests (VirtueKit)
         run: swift test
         working-directory: client/shared-swift
@@ -131,11 +144,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       # The app build writes the third party notices with Bun and cargo-about
       # (CLIENT-038). Pinned like client-linux.yml's.

@@ -61,7 +61,7 @@ function slow(path: string, body: unknown) {
 /** Waits out the app-level "Loading…" splash, which also reads "Loading…". */
 async function pageLoading() {
   await waitFor(() => expect(document.querySelector('.splash')).toBeNull());
-  return screen.getAllByText('Loading…')[0];
+  return screen.getAllByText(/^Loading( your \w+)?…$/)[0];
 }
 
 async function answerCache(logs: FeedLog[]) {
@@ -84,7 +84,7 @@ describe.each([
     page: 'Passwords',
     render: () => renderWithClient(<Passwords />),
     path: '/locked-password',
-    empty: { body: [], message: 'No locked passwords' },
+    empty: { body: [], message: 'You have no locked passwords' },
     content: { body: [TEST_LOCKED_PASSWORD], text: TEST_LOCKED_PASSWORD.label },
   },
   {
@@ -104,7 +104,7 @@ describe.each([
 
     release();
     expect(await screen.findByText(empty.message)).toBeInTheDocument();
-    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading( your \w+)?…$/)).not.toBeInTheDocument();
   });
 
   it('shows "Loading…" and no empty message while loading, then the content (WEB-009)', async () => {
@@ -116,7 +116,7 @@ describe.each([
 
     release();
     expect((await screen.findAllByText(content.text)).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading( your \w+)?…$/)).not.toBeInTheDocument();
     expect(screen.queryByText(empty.message)).not.toBeInTheDocument();
   });
 });
@@ -139,7 +139,7 @@ describe('Settings (WEB-009, WEB-058)', () => {
 
     release();
     expect(await screen.findByRole('button', { name: 'Delete account' })).toBeInTheDocument();
-    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Loading( your \w+)?…$/)).not.toBeInTheDocument();
   });
 });
 
@@ -154,27 +154,27 @@ describe('Logs (WEB-009, WEB-040)', () => {
   });
 
   it.each(['/logs', '/logs/list'])(
-    'at %s, does not say "No logs found." while the first sync is running, and does once it finishes empty (WEB-009)',
+    'at %s, does not say "No activity found." while the first sync is running, and does once it finishes empty (WEB-009)',
     async (path) => {
       window.history.replaceState({}, '', path);
       renderWithClient(<Logs />);
 
-      expect(await screen.findByText('Syncing logs…')).toBeInTheDocument();
-      expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+      expect(await screen.findByText('Syncing activity…')).toBeInTheDocument();
+      expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
 
       await answerCache([]);
-      expect(await screen.findByText('No logs found.')).toBeInTheDocument();
-      expect(screen.getByText('Logs synced')).toBeInTheDocument();
+      expect(await screen.findByText('No activity found.')).toBeInTheDocument();
+      expect(screen.getByText('Activity synced')).toBeInTheDocument();
     },
   );
 
   it('shows no empty message once logs arrive (WEB-009)', async () => {
     renderWithClient(<Logs />);
-    await screen.findByText('Syncing logs…');
+    await screen.findByText('Syncing activity…');
     await answerCache([event()]);
 
-    expect(await screen.findByText('Logs synced')).toBeInTheDocument();
-    expect(screen.queryByText('No logs found.')).not.toBeInTheDocument();
+    expect(await screen.findByText('Activity synced')).toBeInTheDocument();
+    expect(screen.queryByText('No activity found.')).not.toBeInTheDocument();
   });
 });
 
@@ -182,12 +182,14 @@ describe('Report (WEB-009, WEB-046)', () => {
   it('says it is syncing, and neither "No screen activity" nor the all-clear, until the logs are in (WEB-009)', async () => {
     renderWithClient(<Report />);
 
-    expect(await screen.findByText('Syncing logs.')).toBeInTheDocument();
-    expect(screen.queryByText(/No screen activity was recorded/)).not.toBeInTheDocument();
+    expect(await screen.findByText('Syncing activity.')).toBeInTheDocument();
+    expect(screen.getAllByText('Loading report…')).toHaveLength(2);
+    expect(screen.queryByText(/being monitored/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no screen activity recorded/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing concerning was flagged/)).not.toBeInTheDocument();
 
     await answerCache([]);
-    expect(await screen.findByText(/No screen activity was recorded/)).toBeInTheDocument();
-    expect(screen.queryByText('Syncing logs.')).not.toBeInTheDocument();
+    expect(await screen.findByText(/no screen activity recorded/)).toBeInTheDocument();
+    expect(screen.queryByText('Syncing activity.')).not.toBeInTheDocument();
   });
 });

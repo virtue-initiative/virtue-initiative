@@ -11,6 +11,7 @@
     "build": "echo 'No build step needed for Cloudflare Workers -- included in deploy'",
     "test": "vitest run",
     "test:watch": "vitest",
+    "pretypecheck": "bun ../scripts/text.ts",
     "typecheck": "tsc -p tsconfig.lint.json --noEmit",
     "format:check": "prettier --check .",
     "format": "prettier --write .",

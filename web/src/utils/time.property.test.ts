@@ -18,7 +18,7 @@ afterEach(() => vi.useRealTimers());
 const UNIT_RANK = { now: 0, m: 1, h: 2, d: 3, w: 4, y: 5 } as const;
 
 function parse(text: string) {
-  const match = /^(?:(now)|(\d+)([mhdwy]) ago)$/.exec(text);
+  const match = /^(?:(Now)|(\d+)([mhdwy]) ago)$/.exec(text);
   if (!match) return null;
   return match[1]
     ? { unit: 'now' as const, amount: 0 }
@@ -29,7 +29,7 @@ function parse(text: string) {
 const ageArb = fc.integer({ min: 0, max: 50 * 365 * 86_400 });
 
 describe('formatCompactRelativeTimestamp (WEB-023)', () => {
-  it('reads "now" under a minute and otherwise "<n><unit> ago" in the largest whole unit', () => {
+  it('reads "Now" under a minute and otherwise "<n><unit> ago" in the largest whole unit', () => {
     fc.assert(
       fc.property(ageArb, (seconds) => {
         const parsed = parse(formatCompactRelativeTimestamp(NOW - seconds * SECOND));
@@ -58,10 +58,10 @@ describe('formatCompactRelativeTimestamp (WEB-023)', () => {
     );
   });
 
-  it('reads "now" for a time in the future', () => {
+  it('reads "Now" for a time in the future', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 10 * 365 * 86_400 }), (seconds) => {
-        expect(formatCompactRelativeTimestamp(NOW + seconds * SECOND)).toBe('now');
+        expect(formatCompactRelativeTimestamp(NOW + seconds * SECOND)).toBe('Now');
       }),
     );
   });

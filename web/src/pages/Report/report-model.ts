@@ -1,5 +1,8 @@
+import { formatDuration } from '../../utils/time';
+import { getLogMessage } from '../Logs/shared';
 import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import type { FeedLog } from '../Logs/types';
+import { t } from '../../generated/text';
 
 export type ReportPeriod = 'day' | 'week';
 
@@ -118,17 +121,6 @@ export function buildReport(logs: FeedLog[], window: ReportWindow): Report {
   return report;
 }
 
-function dnsDomainLabel(data: Record<string, unknown>): string {
-  return typeof data.domain === 'string' && data.domain ? ` ${data.domain}` : '';
-}
-
-function minutesLabel(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
-  const hours = Math.round(minutes / 6) / 10;
-  return `${hours} hour${hours === 1 ? '' : 's'}`;
-}
-
 /**
  * Plain-language context for a flagged alert: what it means and why a partner
  * might want to ask about it. `allLogs` lets a "monitoring stopped" alert say
@@ -139,7 +131,10 @@ function minutesLabel(ms: number): string {
 export function explainAlert(
   log: FeedLog,
   allLogs: FeedLog[],
-  { periodEnded = false }: { periodEnded?: boolean } = {},
+  {
+    periodEnded = false,
+    deviceName = log.device_id.slice(0, 8),
+  }: { periodEnded?: boolean; deviceName?: string } = {},
 ): string {
   const data = log.data ?? {};
   switch (log.type) {
@@ -148,34 +143,28 @@ export function explainAlert(
         .filter((l) => l.type === 'user_start' && l.device_id === log.device_id && l.ts > log.ts)
         .sort((a, b) => a.ts - b.ts)[0];
       if (resumed) {
-        return `Monitoring was turned off, then turned back on ${minutesLabel(resumed.ts - log.ts)} later. Nothing was recorded in between.`;
+        return t('web.report.explain_off_resumed', {
+          duration: formatDuration(resumed.ts - log.ts),
+        });
       }
-      return periodEnded
-        ? 'Monitoring was turned off and was not turned back on before the end of this report. Nothing was recorded on this device after that.'
-        : 'Monitoring was turned off and has not been turned back on yet. Nothing is being recorded on this device.';
+      return periodEnded ? t('web.report.explain_off_ended') : t('web.report.explain_off_ongoing');
     }
-    case 'repeated_restarts': {
-      const count = typeof data.count === 'number' ? data.count : null;
-      const window = typeof data.window_ms === 'number' ? data.window_ms : null;
-      const what = count ? `restarted ${count} times` : 'restarted several times';
-      const within = window ? ` within ${minutesLabel(window)}` : '';
-      return `The monitoring app ${what}${within}. A crash loop can cause this, but so can someone trying to stop it.`;
-    }
+    case 'repeated_restarts':
+      return t('web.report.explain_restarts');
     case 'screenshot_missed':
-      return 'Scheduled screenshots were taken late or not at all while the device was awake. The monitoring app may have been stopped, killed or frozen, or the device may have been too busy to run it on time.';
+      return t('web.report.explain_screenshot_missed');
     case 'capture_failed':
-      return 'The device failed to take several screenshots in a row. This often follows a permissions or settings change.';
+      return t('web.report.explain_capture_failed');
     case 'protected_screen':
-      return 'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.';
+      return t('web.report.explain_protected_screen');
     case 'dns_filter_inactive':
-      return `The device resolved its DNS check domain${dnsDomainLabel(data)} normally, so its DNS filter is not blocking it. The filter may be turned off or bypassed.`;
     case 'dns_filter_check_removed':
-      return `The DNS check domain${dnsDomainLabel(data)} was removed from this device, so its DNS filter is no longer checked.`;
+      return getLogMessage(log, deviceName);
     case 'alert':
       return typeof data.message === 'string' && data.message
         ? data.message
-        : 'The monitoring app raised an alert on this device.';
+        : t('web.common.no_description');
     default:
-      return 'This activity was flagged as unusual for this device.';
+      return t('web.common.no_description');
   }
 }

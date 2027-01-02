@@ -214,7 +214,7 @@ describe('Notification scheduler (API-057)', () => {
     expect(digestDelivery?.text).toContain('High risk alerts and screenshots: 1');
     // Batches count as logs, so only the device without any is reported missing.
     expect(digestDelivery?.text).not.toContain('Digest Device: no logs');
-    expect(digestDelivery?.text).toContain('Silent Device: no logs yesterday');
+    expect(digestDelivery?.text).toContain('Silent Device: no activity yesterday');
     expect(digestDelivery?.text).toContain(`${env.APP_URL}/settings`);
     // Links to the report for the covered day in the recipient's timezone
     // (06:05 America/New_York on Jan 6 covers Jan 5).
@@ -697,7 +697,7 @@ describe('Notification scheduler missing days (API-057)', () => {
     const digest = (await listEmailDeliveries()).find(
       (delivery) => delivery.kind === 'weekly_digest',
     );
-    expect(digest?.text).toContain('Laptop: no logs on 2026-10-28\n');
+    expect(digest?.text).toContain('Laptop: no activity on 2026-10-28\n');
   });
 });
 

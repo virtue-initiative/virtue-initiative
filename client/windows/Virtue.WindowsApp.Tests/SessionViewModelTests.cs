@@ -16,8 +16,8 @@ public sealed class SessionViewModelTests
 
         Assert.False(viewModel.HasLoadedStatus);
         Assert.Equal("loading", viewModel.MonitorState);
-        Assert.Equal("Loading...", viewModel.LoggedInText);
-        Assert.Equal("Loading...", viewModel.AccountSummary);
+        Assert.Equal("Loading…", viewModel.LoggedInText);
+        Assert.Equal("Loading…", viewModel.AccountSummary);
         Assert.Equal("Virtue: loading status", viewModel.TrayTooltip);
     }
 
@@ -81,9 +81,9 @@ public sealed class SessionViewModelTests
 
         var changed = new List<string?>();
         viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-        viewModel.ReportUpdateCheck("No updates found.", checking: false);
+        viewModel.ReportUpdateCheck("No updates were found.", checking: false);
 
-        Assert.Equal("No updates found.", viewModel.UpdateCheckStatusText);
+        Assert.Equal("No updates were found.", viewModel.UpdateCheckStatusText);
         Assert.Contains(nameof(SessionViewModel.UpdateCheckStatusText), changed);
     }
 
@@ -95,11 +95,11 @@ public sealed class SessionViewModelTests
         var reports = 0;
         viewModel.UpdateCheckReported += (_, _) => reports++;
 
-        viewModel.ReportUpdateCheck("Checking for updates...", checking: true);
+        viewModel.ReportUpdateCheck("Checking for updates…", checking: true);
         Assert.True(viewModel.IsCheckingForUpdates);
 
-        viewModel.ReportUpdateCheck("Update already downloaded.", checking: false);
-        viewModel.ReportUpdateCheck("Update already downloaded.", checking: false);
+        viewModel.ReportUpdateCheck("The update is already downloaded.", checking: false);
+        viewModel.ReportUpdateCheck("The update is already downloaded.", checking: false);
 
         Assert.False(viewModel.IsCheckingForUpdates);
         Assert.Equal(3, reports);
@@ -433,7 +433,7 @@ public sealed class SessionViewModelTests
     // CLIENT-004: a failed sign-in shows the core's message as it is, with no prefix, and
     // never its details.
     [Theory]
-    [InlineData("invalid_credentials", "Wrong email or password.")]
+    [InlineData("invalid_credentials", "The email or password you entered was incorrect.")]
     [InlineData("invalid_credentials", "Wrong email or password. Check them and try again.")]
     [InlineData("email_unverified", "Please verify your email before signing in.")]
     [InlineData("cannot_reach_server", "Can't reach Virtue. Check your internet connection and try again.")]
@@ -682,9 +682,9 @@ public sealed class SessionViewModelTests
     [InlineData(true, "error", 123L, "upload failed", "needs_attention", "Monitoring stopped", "upload failed.")]
     [InlineData(true, "error", null, null, "waiting", "Monitoring stopped", "Monitoring is stopped on this device.")]
     [InlineData(true, "stopped", 123L, null, "active", "Monitoring stopped", "Monitoring is stopped on this device.")]
-    [InlineData(true, "running", 123L, null, "needs_attention", "Monitoring needs attention", "Recent screenshot captures failed.")]
-    [InlineData(true, "running", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
-    [InlineData(true, "starting", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot is taken within a few minutes.")]
+    [InlineData(true, "running", 123L, null, "needs_attention", "Monitoring needs attention", "Recent screenshot captures have failed.")]
+    [InlineData(true, "running", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot will be taken within a few minutes.")]
+    [InlineData(true, "starting", null, null, "waiting", "Waiting for the first screenshot", "Virtue is getting ready. The first screenshot will be taken within a few minutes.")]
     public async Task RefreshAsync_HeadlineAndSentenceFollowTheCoreHeadline(
         bool loggedIn, string monitorState, long? lastScreenshotAtMs, string? lastError, string coreHeadline, string expectedHeadline, string expectedSentence)
     {
@@ -717,7 +717,7 @@ public sealed class SessionViewModelTests
 
         Assert.Equal("Monitoring active", viewModel.Headline);
         Assert.Equal(
-            $"Virtue is capturing every screen. Last screenshot at {SessionViewModel.FormatShortTime(lastScreenshotAtMs)}.",
+            $"Virtue is capturing all screens. The last screenshot was at {SessionViewModel.FormatShortTime(lastScreenshotAtMs)}.",
             viewModel.StatusSentence);
     }
 
@@ -744,7 +744,7 @@ public sealed class SessionViewModelTests
     {
         var viewModel = new SessionViewModel(new FakeRustInteropClient(), "0.0.5.1234");
 
-        Assert.Equal("Loading...", viewModel.Headline);
+        Assert.Equal("Loading…", viewModel.Headline);
         Assert.Equal("Checking your sign-in status...", viewModel.StatusSentence);
     }
 
@@ -968,11 +968,11 @@ public sealed class SessionViewModelTests
 
         var expected = Enumerable.Range(1, 10).Reverse()
             .Select(left => (TimeSpan.FromSeconds(1),
-                (string?)(left == 1 ? "Taking screenshot in 1 second..." : $"Taking screenshot in {left} seconds..."),
+                (string?)(left == 1 ? "Taking screenshot in 1 second…" : $"Taking screenshot in {left} seconds…"),
                 false))
             .ToList();
         Assert.Equal(expected, waits);
-        Assert.Equal("Screenshot uploading...", viewModel.TransitionMessage);
+        Assert.Equal("Screenshot uploading…", viewModel.TransitionMessage);
         Assert.True(viewModel.IsBusy);
 
         fakeClient.ForceScreenshotAndUploadGate.Set();
@@ -1283,7 +1283,7 @@ public sealed class SessionViewModelTests
         public Exception? ForceScreenshotAndUploadError { get; set; }
 
         public ForceCapturePayload ForceScreenshotAndUploadResult { get; set; } =
-            new("uploaded", "Screenshot uploaded. Check the web logs page to view it.");
+            new("uploaded", "Screenshot uploaded. Check the web Activity page to view it.");
 
         /// <summary>When set, the call blocks until the test sets it.</summary>
         public ManualResetEventSlim? ForceScreenshotAndUploadGate { get; set; }

@@ -40,6 +40,7 @@ import { fillNewsletterLocation, requestLocation } from '../lib/newsletter';
 import { unverifiedLoginResponse } from '../lib/email-verification';
 import { apiError, deviceNotFound } from '../lib/errors';
 import { cleanDeviceName } from '../../../shared-web/text';
+import { t } from '../generated/text';
 
 const deviceOnly = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -196,7 +197,7 @@ deviceOnly.post('/device', validateZ('json', registerDeviceSchema), async (c) =>
   if (result.status === 'invalid') {
     return apiError(c, {
       code: 'invalid_credentials',
-      error: 'Wrong email or password.',
+      error: t('api.error.device_invalid_credentials'),
       status: 401,
     });
   }

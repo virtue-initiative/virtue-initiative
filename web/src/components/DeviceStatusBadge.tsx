@@ -1,5 +1,6 @@
 import { Badge } from '@virtueinitiative/shared-web';
 import type { Device } from '../utils/api';
+import { t } from '../generated/text';
 import {
   deviceStatusHelpUrl,
   deviceStatusLabel,
@@ -27,7 +28,7 @@ export function DeviceStatusBadge({
       href={deviceStatusHelpUrl(status)}
       target="_blank"
       rel="noreferrer"
-      title={`What does "${label}" mean?`}
+      title={t('web.devices.status_help_title', { status: label })}
     >
       <Badge variant={deviceStatusVariant(status)}>{label}</Badge>
     </a>

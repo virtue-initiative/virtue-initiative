@@ -14,6 +14,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
+using Virtue.WindowsApp.Core;
 using Virtue.WindowsApp.Core.Infrastructure;
 using Virtue.WindowsApp.Core.Interop;
 using Virtue.WindowsApp.Core.ViewModels;
@@ -37,8 +38,8 @@ public sealed partial class MainWindow : Window
 
     // Short summary; the full list is on the linked help page. Keep both in step
     // with what the monitor actually does (core SPEC CORE-003, CORE-004).
-    private const string MonitoringSummary =
-        "Virtue takes a screenshot of every screen about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners.";
+    private static readonly string MonitoringSummary =
+        VText.T("windows.monitoring_explainer");
     private const string MonitoringHelpUrl = "https://virtueinitiative.org/help/what-virtue-monitors/windows";
 
     // Brand tokens (shared-web tokens.css) plus the redesign's status colors.
@@ -109,14 +110,14 @@ public sealed partial class MainWindow : Window
     // Title bar.
     private readonly Grid _dragRegion = new();
     private readonly HyperlinkButton _brandLink = new();
-    private readonly Button _backButton = CreateIconButton("\uE72B", "Back", 36, 32);
+    private readonly Button _backButton = CreateIconButton("\uE72B", VText.T("common.back"), 36, 32);
     private readonly StackPanel _backTitle = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly TextBlock _screenTitle = new();
 
     // Content shared by every screen.
     private readonly Grid _screenHost = new();
     private readonly InfoBar _updateInfoBar = new();
-    private readonly Button _restartNowButton = new() { Content = "Restart now to update" };
+    private readonly Button _restartNowButton = new() { Content = VText.T("windows.restart_to_update") };
     private readonly Border _toast = new();
     private readonly TextBlock _toastText = new();
 
@@ -129,9 +130,9 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _headline = new();
     private readonly TextBlock _sentence = new();
     private readonly Button _partnersButton = CreatePrimaryButton(string.Empty);
-    private readonly Button _reportFromHomeButton = CreatePrimaryButton("Report an issue");
-    private readonly Button _stopButton = CreateSecondaryButton("Stop monitoring");
-    private readonly Button _resumeButton = CreatePrimaryButton("Resume monitoring");
+    private readonly Button _reportFromHomeButton = CreatePrimaryButton(VText.T("common.report_an_issue"));
+    private readonly Button _stopButton = CreateSecondaryButton(VText.T("windows.stop_monitoring"));
+    private readonly Button _resumeButton = CreatePrimaryButton(VText.T("common.resume_monitoring"));
     private readonly InfoBar _homeError = CreateErrorBar();
     private readonly Border _announcementHost = new();
     private AnnouncementPayload? _shownAnnouncement;
@@ -147,7 +148,7 @@ public sealed partial class MainWindow : Window
     private readonly AccordionButton _signInAdvancedToggle = new();
     private readonly FontIcon _signInAdvancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
     private HyperlinkButton? _signUpLink;
-    private readonly Button _signInButton = CreatePrimaryButton("Sign in");
+    private readonly Button _signInButton = CreatePrimaryButton(VText.T("windows.sign_in_button"));
     private string? _ringKey;
 
     // Sub-screens. Status Details is built once and updated in place, so the
@@ -166,7 +167,7 @@ public sealed partial class MainWindow : Window
     private readonly RowGroup _advancedGroup = new();
     private readonly AccordionButton _advancedToggle = new();
     private readonly FontIcon _advancedChevron = new() { FontSize = 11, Foreground = TextMutedBrush };
-    private readonly Button _openLogFolderButton = CreateSecondaryButton("Open log folder");
+    private readonly Button _openLogFolderButton = CreateSecondaryButton(VText.T("windows.open_log_folder"));
     private readonly ScrollViewer _monitorsView = new();
     private readonly ScrollViewer _reportView = new();
     private readonly Grid _licensesView = new();
@@ -176,12 +177,12 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _reportEmailBox = new();
     private readonly CheckBox _reportLogsCheckBox = new();
     private readonly InfoBar _reportError = CreateErrorBar();
-    private readonly Button _sendReportButton = CreatePrimaryButton("Send report");
+    private readonly Button _sendReportButton = CreatePrimaryButton(VText.T("common.send_report"));
 
     public MainWindow(SessionViewModel viewModel)
     {
         ViewModel = viewModel;
-        Title = "Virtue";
+        Title = VText.T("windows.app_name");
 
         _emailInput = new SyncedInput(
             () => ViewModel.EmailInput,
@@ -289,7 +290,7 @@ public sealed partial class MainWindow : Window
         root.Children.Add(body);
 
         _restartNowButton.Click += (_, _) => CloseNowAndUpdateRequested?.Invoke(this, EventArgs.Empty);
-        _updateInfoBar.Title = "Update ready";
+        _updateInfoBar.Title = VText.T("windows.update_ready");
         _updateInfoBar.Severity = InfoBarSeverity.Informational;
         _updateInfoBar.IsClosable = false;
         _updateInfoBar.ActionButton = _restartNowButton;
@@ -343,7 +344,7 @@ public sealed partial class MainWindow : Window
         brand.Children.Add(CreateLogo(20));
         brand.Children.Add(new TextBlock
         {
-            Text = "Virtue Initiative",
+            Text = VText.T("windows.brand_name"),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextBrush,
@@ -356,7 +357,7 @@ public sealed partial class MainWindow : Window
         _brandLink.VerticalAlignment = VerticalAlignment.Center;
         _brandLink.Resources["HyperlinkButtonBackgroundPointerOver"] = BgSubtleBrush;
         _brandLink.Resources["HyperlinkButtonBackgroundPressed"] = BorderBrushToken;
-        AutomationProperties.SetName(_brandLink, "Virtue Initiative website");
+        AutomationProperties.SetName(_brandLink, VText.T("windows.website_link_name"));
         ToolTipService.SetToolTip(_brandLink, "virtueinitiative.org");
 
         _backButton.Click += (_, _) => Navigate(Screen.Home);
@@ -410,8 +411,8 @@ public sealed partial class MainWindow : Window
         StyleIconButton(_menuButton, 40, 36);
         _menuButton.HorizontalAlignment = HorizontalAlignment.Right;
         _menuButton.Margin = new Thickness(0, 10, 14, 0);
-        AutomationProperties.SetName(_menuButton, "Menu");
-        ToolTipService.SetToolTip(_menuButton, "Menu");
+        AutomationProperties.SetName(_menuButton, VText.T("common.menu"));
+        ToolTipService.SetToolTip(_menuButton, VText.T("common.menu"));
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         menu.MenuFlyoutPresenterStyle = CreateMenuPresenterStyle();
         menu.Opening += (_, _) => FillMenu(menu);
@@ -440,36 +441,36 @@ public sealed partial class MainWindow : Window
 
         _signInPanel.Children.Add(new TextBlock
         {
-            Text = "Sign in",
+            Text = VText.T("windows.sign_in_heading"),
             FontSize = 28,
             FontWeight = FontWeights.SemiBold,
             Foreground = TextBrush,
         });
         _signInPanel.Children.Add(new TextBlock
         {
-            Text = "Sign in to start monitoring on this device.",
+            Text = VText.T("windows.sign_in_intro"),
             FontSize = 14,
             Foreground = TextMutedBrush,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, -4, 0, 4),
         });
 
-        _emailTextBox.PlaceholderText = "Email";
+        _emailTextBox.PlaceholderText = VText.T("common.email");
         _emailTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.EmailSmtpAddress) } };
         _emailTextBox.TextChanged += (_, _) =>
         {
             _emailInput.BoxChanged();
             ClearStaleError();
         };
-        AutomationProperties.SetName(_emailTextBox, "Email");
+        AutomationProperties.SetName(_emailTextBox, VText.T("common.email"));
         StyleInput(_emailTextBox);
         _signInPanel.Children.Add(_emailTextBox);
 
         _signInPanel.Children.Add(BuildPasswordField());
 
-        _deviceNameTextBox.PlaceholderText = $"Device name (default \"{Environment.MachineName}\")";
+        _deviceNameTextBox.PlaceholderText = VText.T("common.device_name_default", ("name", Environment.MachineName));
         _deviceNameTextBox.TextChanged += (_, _) => _deviceNameInput.BoxChanged();
-        AutomationProperties.SetName(_deviceNameTextBox, "Device name");
+        AutomationProperties.SetName(_deviceNameTextBox, VText.T("common.device_name"));
         StyleInput(_deviceNameTextBox);
         _signInPanel.Children.Add(_deviceNameTextBox);
 
@@ -477,23 +478,23 @@ public sealed partial class MainWindow : Window
         // only change by signing out first. It sits under Advanced so most
         // users never see it.
         var advancedLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        advancedLabel.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
+        advancedLabel.Children.Add(new TextBlock { Text = VText.T("common.advanced"), FontSize = 14, Foreground = TextMutedBrush });
         advancedLabel.Children.Add(_signInAdvancedChevron);
-        AutomationProperties.SetName(_signInAdvancedToggle, "Advanced");
+        AutomationProperties.SetName(_signInAdvancedToggle, VText.T("common.advanced"));
         _signInAdvancedToggle.Content = advancedLabel;
         _signInAdvancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_signInAdvancedToggle);
         _signInAdvancedToggle.Click += (_, _) => ViewModel.AdvancedExpanded = !ViewModel.AdvancedExpanded;
         _signInPanel.Children.Add(_signInAdvancedToggle);
 
-        _serverAddressTextBox.PlaceholderText = "Custom server URL";
+        _serverAddressTextBox.PlaceholderText = VText.T("common.custom_server_url");
         _serverAddressTextBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.Url) } };
         _serverAddressTextBox.TextChanged += (_, _) =>
         {
             _serverAddressInput.BoxChanged();
             ClearStaleError();
         };
-        AutomationProperties.SetName(_serverAddressTextBox, "Custom server URL");
+        AutomationProperties.SetName(_serverAddressTextBox, VText.T("common.custom_server_url"));
         StyleInput(_serverAddressTextBox);
         _signInPanel.Children.Add(_serverAddressTextBox);
 
@@ -516,7 +517,7 @@ public sealed partial class MainWindow : Window
         // CLIENT-004: the error sits directly below the button, as plain red text.
         _signInPanel.Children.Add(_signInError);
 
-        var signUpLink = CreateLink("Don't have an account? Sign up", SignUpNavigateUrl);
+        var signUpLink = CreateLink(VText.T("windows.sign_up_link"), SignUpNavigateUrl);
         signUpLink.HorizontalAlignment = HorizontalAlignment.Center;
         _signUpLink = signUpLink;
         _signInPanel.Children.Add(signUpLink);
@@ -531,14 +532,14 @@ public sealed partial class MainWindow : Window
     private UIElement BuildPasswordField()
     {
         var field = new Grid();
-        _passwordBox.PlaceholderText = "Password";
+        _passwordBox.PlaceholderText = VText.T("common.password");
         _passwordBox.PasswordRevealMode = PasswordRevealMode.Hidden;
         _passwordBox.PasswordChanged += (_, _) =>
         {
             _passwordInput.BoxChanged();
             ClearStaleError();
         };
-        AutomationProperties.SetName(_passwordBox, "Password");
+        AutomationProperties.SetName(_passwordBox, VText.T("common.password"));
         StyleInput(_passwordBox);
         _passwordBox.Padding = new Thickness(10, 6, 44, 6);
         field.Children.Add(_passwordBox);
@@ -550,14 +551,14 @@ public sealed partial class MainWindow : Window
         revealButton.VerticalAlignment = VerticalAlignment.Center;
         revealButton.Margin = new Thickness(0, 0, 4, 0);
         revealButton.IsTabStop = true;
-        AutomationProperties.SetName(revealButton, "Show password");
-        ToolTipService.SetToolTip(revealButton, "Show password");
+        AutomationProperties.SetName(revealButton, VText.T("common.show_password"));
+        ToolTipService.SetToolTip(revealButton, VText.T("common.show_password"));
         revealButton.Click += (_, _) =>
         {
             var reveal = _passwordBox.PasswordRevealMode != PasswordRevealMode.Visible;
             _passwordBox.PasswordRevealMode = reveal ? PasswordRevealMode.Visible : PasswordRevealMode.Hidden;
             revealIcon.Glyph = reveal ? "" : "";
-            var label = reveal ? "Hide password" : "Show password";
+            var label = reveal ? VText.T("common.hide_password") : VText.T("common.show_password");
             AutomationProperties.SetName(revealButton, label);
             ToolTipService.SetToolTip(revealButton, label);
         };
@@ -636,30 +637,30 @@ public sealed partial class MainWindow : Window
         menu.Items.Clear();
         if (ViewModel.LoggedIn)
         {
-            var test = CreateMenuItem("Test screenshot", "");
+            var test = CreateMenuItem(VText.T("windows.test_screenshot"), "");
             test.IsEnabled = !ViewModel.IsBusy;
             test.Click += async (_, _) => await ForceCaptureAsync();
             menu.Items.Add(test);
             menu.Items.Add(new MenuFlyoutSeparator());
         }
 
-        var details = CreateMenuItem("Status details", "");
+        var details = CreateMenuItem(VText.T("common.status_details"), "");
         details.Click += (_, _) => Navigate(Screen.Details);
         menu.Items.Add(details);
 
-        var monitors = CreateMenuItem("What Virtue monitors", "");
+        var monitors = CreateMenuItem(VText.T("common.what_virtue_monitors"), "");
         monitors.Click += (_, _) => Navigate(Screen.Monitors);
         menu.Items.Add(monitors);
 
-        var report = CreateMenuItem("Report an issue", "");
+        var report = CreateMenuItem(VText.T("common.report_an_issue"), "");
         report.Click += (_, _) => Navigate(Screen.Report);
         menu.Items.Add(report);
 
-        var licenses = CreateMenuItem("Licenses", "\uE7C3");
+        var licenses = CreateMenuItem(VText.T("common.licenses"), "\uE7C3");
         licenses.Click += (_, _) => Navigate(Screen.Licenses);
         menu.Items.Add(licenses);
 
-        var updates = CreateMenuItem("Check for updates", "");
+        var updates = CreateMenuItem(VText.T("windows.check_for_updates"), "");
         updates.Click += (_, _) =>
         {
             _watchingUpdateCheck = true;
@@ -670,7 +671,7 @@ public sealed partial class MainWindow : Window
         if (ViewModel.LoggedIn)
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            var signOut = CreateMenuItem("Sign out", "");
+            var signOut = CreateMenuItem(VText.T("common.sign_out"), "");
             signOut.Foreground = BadBrush;
             signOut.Resources["MenuFlyoutItemForeground"] = BadBrush;
             signOut.Resources["MenuFlyoutItemForegroundPointerOver"] = BadBrush;
@@ -709,7 +710,7 @@ public sealed partial class MainWindow : Window
             Foreground = TextBrush,
             LineHeight = 21,
         });
-        card.Children.Add(CreateLink("Learn more", MonitoringHelpUrl));
+        card.Children.Add(CreateLink(VText.T("common.learn_more"), MonitoringHelpUrl));
 
         _monitorsView.Content = CreateColumn(CreateCard(card));
         _monitorsView.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -733,7 +734,7 @@ public sealed partial class MainWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Padding = new Thickness(0, 0, 12, 0),
         };
-        AutomationProperties.SetName(scroll, "Licenses");
+        AutomationProperties.SetName(scroll, VText.T("common.licenses"));
         _licensesView.Children.Add(new Border
         {
             Child = scroll,
@@ -751,29 +752,28 @@ public sealed partial class MainWindow : Window
     {
         var column = new StackPanel { Spacing = 12 };
 
-        _reportMessageBox.PlaceholderText = "Describe the issue";
+        _reportMessageBox.PlaceholderText = VText.T("common.describe_issue");
         _reportMessageBox.AcceptsReturn = true;
         _reportMessageBox.TextWrapping = TextWrapping.Wrap;
         _reportMessageBox.Height = 140;
-        AutomationProperties.SetName(_reportMessageBox, "Describe the issue");
+        AutomationProperties.SetName(_reportMessageBox, VText.T("common.describe_issue"));
         StyleInput(_reportMessageBox);
         column.Children.Add(_reportMessageBox);
 
-        _reportEmailBox.PlaceholderText = "Contact email (optional)";
+        _reportEmailBox.PlaceholderText = VText.T("common.contact_email_optional");
         _reportEmailBox.InputScope = new InputScope { Names = { new InputScopeName(InputScopeNameValue.EmailSmtpAddress) } };
-        AutomationProperties.SetName(_reportEmailBox, "Contact email (optional)");
+        AutomationProperties.SetName(_reportEmailBox, VText.T("common.contact_email_optional"));
         StyleInput(_reportEmailBox);
         column.Children.Add(_reportEmailBox);
 
-        _reportLogsCheckBox.Content = "Include the last two days of diagnostic logs";
+        _reportLogsCheckBox.Content = VText.T("windows.include_logs");
         _reportLogsCheckBox.IsChecked = true;
         StyleCheckBox(_reportLogsCheckBox);
         var logs = new StackPanel { Spacing = 0 };
         logs.Children.Add(_reportLogsCheckBox);
         logs.Children.Add(new TextBlock
         {
-            Text = "Includes timestamps, monitoring status, and error messages from the last two days. " +
-                   "No screenshots or window titles are included. Known tokens are redacted automatically.",
+            Text = VText.T("windows.report_logs_note"),
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,
             Foreground = TextMutedBrush,
@@ -803,9 +803,9 @@ public sealed partial class MainWindow : Window
         _detailsContent.Children.Add(_detailsError);
         _detailsContent.Children.Add(BuildDetailsSummary());
 
-        _sections.Add(CreateSection("Screenshots", _screenshotsGroup));
-        _sections.Add(CreateSection("Account", _accountGroup));
-        _sections.Add(CreateSection("Problems", _problemsGroup));
+        _sections.Add(CreateSection(VText.T("windows.screenshots"), _screenshotsGroup));
+        _sections.Add(CreateSection(VText.T("common.account"), _accountGroup));
+        _sections.Add(CreateSection(VText.T("common.problems"), _problemsGroup));
         foreach (var section in _sections)
         {
             _sectionsGrid.Children.Add(section);
@@ -814,9 +814,9 @@ public sealed partial class MainWindow : Window
 
         var advanced = new StackPanel { Spacing = 8 };
         var toggleContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        toggleContent.Children.Add(new TextBlock { Text = "Advanced", FontSize = 14, Foreground = TextMutedBrush });
+        toggleContent.Children.Add(new TextBlock { Text = VText.T("common.advanced"), FontSize = 14, Foreground = TextMutedBrush });
         toggleContent.Children.Add(_advancedChevron);
-        AutomationProperties.SetName(_advancedToggle, "Advanced");
+        AutomationProperties.SetName(_advancedToggle, VText.T("common.advanced"));
         _advancedToggle.Content = toggleContent;
         _advancedToggle.Padding = new Thickness(4, 6, 6, 6);
         StyleQuietButton(_advancedToggle);
@@ -903,10 +903,10 @@ public sealed partial class MainWindow : Window
         _backTitle.Visibility = VisibleIf(screen != Screen.Home);
         _screenTitle.Text = screen switch
         {
-            Screen.Details => "Status details",
-            Screen.Monitors => "What Virtue monitors",
-            Screen.Report => "Report an issue",
-            Screen.Licenses => "Licenses",
+            Screen.Details => VText.T("common.status_details"),
+            Screen.Monitors => VText.T("common.what_virtue_monitors"),
+            Screen.Report => VText.T("common.report_an_issue"),
+            Screen.Licenses => VText.T("common.licenses"),
             _ => string.Empty,
         };
 
@@ -1067,10 +1067,10 @@ public sealed partial class MainWindow : Window
         // A closed InfoBar still takes its margin.
         _updateInfoBar.Visibility = VisibleIf(ViewModel.UpdateReady);
         _updateInfoBar.Message = ViewModel.UpdateInstalling
-            ? "Installing the update. Virtue will close and restart itself within a minute."
+            ? VText.T("windows.installing_update")
             : ViewModel.UpdateCountdownText is { } countdown
-                ? $"Virtue will restart to update in {countdown}."
-                : "An update is ready and will install soon.";
+                ? VText.T("windows.restart_in", ("countdown", countdown))
+                : VText.T("windows.update_ready_soon");
         _restartNowButton.IsEnabled = !ViewModel.UpdateInstalling;
 
         var signedOut = ViewModel.HasLoadedStatus && !ViewModel.LoggedIn;
@@ -1085,9 +1085,9 @@ public sealed partial class MainWindow : Window
         var partnerCount = ViewModel.MonitorStatus?.PartnerCount;
         _partnersButton.Content = partnerCount switch
         {
-            null => "Manage partners",
-            0 => "Add partners",
-            _ => "Add more partners",
+            null => VText.T("windows.manage_partners"),
+            0 => VText.T("common.add_partners"),
+            _ => VText.T("common.add_more_partners"),
         };
         var paused = ViewModel.Phase is MonitorPhase.Paused;
         var needsAttention = ViewModel.Phase is MonitorPhase.NeedsAttention or MonitorPhase.Stopped or MonitorPhase.Paused;
@@ -1115,9 +1115,9 @@ public sealed partial class MainWindow : Window
         _passwordBox.IsEnabled = !busy;
         _deviceNameTextBox.IsEnabled = !busy;
         _signInButton.IsEnabled = !busy;
-        _signInButton.Content = busy && ViewModel.TransitionMessage == "Signing in..." ? "Signing in..." : "Sign in";
+        _signInButton.Content = busy && ViewModel.TransitionMessage == VText.T("common.signing_in") ? VText.T("common.signing_in") : VText.T("windows.sign_in_button");
         _sendReportButton.IsEnabled = !busy;
-        _sendReportButton.Content = busy && ViewModel.TransitionMessage == "Sending report..." ? "Sending..." : "Send report";
+        _sendReportButton.Content = busy && ViewModel.TransitionMessage == VText.T("windows.sending_report") ? VText.T("common.sending") : VText.T("common.send_report");
 
         var error = _errorScreen == _screen ? ViewModel.ErrorText : null;
         SetSignInError(_screen == Screen.Home && signedOut ? error : null);
@@ -1127,7 +1127,7 @@ public sealed partial class MainWindow : Window
 
         // The sign-in and report buttons already say what they are doing.
         var transition = ViewModel.TransitionMessage;
-        var toast = transition is not null && transition != "Signing in..." && transition != "Sending report..."
+        var toast = transition is not null && transition != VText.T("common.signing_in") && transition != VText.T("windows.sending_report")
             ? transition
             : _updateNotice;
         _toastText.Text = toast ?? string.Empty;
@@ -1261,8 +1261,8 @@ public sealed partial class MainWindow : Window
     private string DetailsSentence() =>
         ViewModel.Phase switch
         {
-            MonitorPhase.Waiting => "Waiting for the first screenshot.",
-            MonitorPhase.Active => "Everything is working. Screenshots are being taken and uploaded.",
+            MonitorPhase.Waiting => VText.T("common.sentence_waiting"),
+            MonitorPhase.Active => VText.T("common.sentence_working"),
             _ => ViewModel.StatusSentence,
         };
 
@@ -1273,25 +1273,25 @@ public sealed partial class MainWindow : Window
         var rows = new List<RowSpec>();
         if (ViewModel.LastScreenshotAtMs is long last)
         {
-            rows.Add(new RowSpec(StatusKind.Good, "Last screenshot", StatusTimestamp.Short(last)));
+            rows.Add(new RowSpec(StatusKind.Good, VText.T("common.last_screenshot"), StatusTimestamp.Short(last)));
         }
         else if (signedIn)
         {
-            rows.Add(new RowSpec(StatusKind.Warn, "Last screenshot", "None yet", "The first one is taken within a few minutes."));
+            rows.Add(new RowSpec(StatusKind.Warn, VText.T("common.last_screenshot"), VText.T("common.none_yet"), VText.T("common.first_one_soon")));
         }
         else
         {
-            rows.Add(new RowSpec(StatusKind.Neutral, "Last screenshot", "None"));
+            rows.Add(new RowSpec(StatusKind.Neutral, VText.T("common.last_screenshot"), VText.T("common.none")));
         }
 
         if (status is null)
         {
-            rows.Add(new RowSpec(StatusKind.Neutral, "Waiting to upload", "Unknown"));
+            rows.Add(new RowSpec(StatusKind.Neutral, VText.T("common.waiting_to_upload"), VText.T("common.unknown")));
         }
         else
         {
             var waiting = status.PendingBatchCount;
-            rows.Add(new RowSpec(signedIn ? StatusKind.Good : StatusKind.Neutral, "Waiting to upload", waiting.ToString()));
+            rows.Add(new RowSpec(signedIn ? StatusKind.Good : StatusKind.Neutral, VText.T("common.waiting_to_upload"), waiting.ToString()));
         }
 
         return rows;
@@ -1302,18 +1302,18 @@ public sealed partial class MainWindow : Window
         var rows = new List<RowSpec>();
         if (ViewModel.LoggedIn)
         {
-            rows.Add(new RowSpec(StatusKind.Good, "Signed in", string.IsNullOrWhiteSpace(ViewModel.AccountEmail) ? "Yes" : ViewModel.AccountEmail));
+            rows.Add(new RowSpec(StatusKind.Good, VText.T("common.signed_in"), string.IsNullOrWhiteSpace(ViewModel.AccountEmail) ? VText.T("common.yes") : ViewModel.AccountEmail));
             var count = ViewModel.MonitorStatus?.PartnerCount;
             rows.Add(count switch
             {
-                null => new RowSpec(StatusKind.Neutral, "Partners", "Unknown"),
-                0 => new RowSpec(StatusKind.Warn, "Partners", "0", "Add a partner on the Virtue website so someone receives your reports."),
-                _ => new RowSpec(StatusKind.Good, "Partners", count.Value.ToString()),
+                null => new RowSpec(StatusKind.Neutral, VText.T("common.partners"), VText.T("common.unknown")),
+                0 => new RowSpec(StatusKind.Warn, VText.T("common.partners"), "0", VText.T("common.add_partner_hint")),
+                _ => new RowSpec(StatusKind.Good, VText.T("common.partners"), count.Value.ToString()),
             });
         }
         else
         {
-            rows.Add(new RowSpec(StatusKind.Neutral, "Signed in", ViewModel.HasLoadedStatus ? "No" : "Loading..."));
+            rows.Add(new RowSpec(StatusKind.Neutral, VText.T("common.signed_in"), ViewModel.HasLoadedStatus ? VText.T("common.no") : VText.T("common.loading")));
         }
 
         return rows;
@@ -1324,7 +1324,7 @@ public sealed partial class MainWindow : Window
         var status = ViewModel.MonitorStatus;
         if (ViewModel.Phase == MonitorPhase.Stopped && !string.IsNullOrWhiteSpace(ViewModel.MonitorError))
         {
-            return new RowSpec(StatusKind.Bad, "Last problem", "Monitoring could not start", ViewModel.StatusSentence);
+            return new RowSpec(StatusKind.Bad, VText.T("windows.last_problem"), VText.T("windows.could_not_start"), ViewModel.StatusSentence);
         }
 
         if (status?.RecentErrors is { Count: > 0 } errors)
@@ -1333,12 +1333,12 @@ public sealed partial class MainWindow : Window
             // day and as neutral after that.
             var newest = errors.OrderByDescending(e => e.AtMs).First();
             var recent = DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeMilliseconds(newest.AtMs) < TimeSpan.FromDays(1);
-            return new RowSpec(recent ? StatusKind.Warn : StatusKind.Neutral, "Last problem", StatusTimestamp.Short(newest.AtMs), newest.Message);
+            return new RowSpec(recent ? StatusKind.Warn : StatusKind.Neutral, VText.T("windows.last_problem"), StatusTimestamp.Short(newest.AtMs), newest.Message);
         }
 
         return status is null
-            ? new RowSpec(StatusKind.Neutral, "Recent problems", "Unknown")
-            : new RowSpec(StatusKind.Good, "Recent problems", "None");
+            ? new RowSpec(StatusKind.Neutral, VText.T("common.recent_problems"), VText.T("common.unknown"))
+            : new RowSpec(StatusKind.Good, VText.T("common.recent_problems"), VText.T("common.none"));
     }
 
     private List<(string Label, string Value)> AdvancedRows()
@@ -1346,25 +1346,25 @@ public sealed partial class MainWindow : Window
         var status = ViewModel.MonitorStatus;
         var rows = new List<(string Label, string Value)>
         {
-            ("Device name", DisplayOrPlaceholder(status?.DeviceName)),
-            ("Device ID", DisplayOrPlaceholder(ViewModel.DeviceId)),
-            ("API URL", string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? "<unknown>" : status!.ApiBaseUrl!),
-            ("Capture interval", status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : "<unknown>"),
-            ("Batch window", status?.BatchWindowSeconds is long batch ? $"{batch}s" : "<unknown>"),
-            ("Last upload", FormatTimestamp(status?.LastBatchAtMs)),
-            ("Waiting in batch", (status?.PendingBatchCount ?? 0).ToString()),
-            ("Pending requests", ViewModel.PendingRequestCount.ToString()),
-            ("Monitor state", ViewModel.MonitorStateDisplay),
-            ("Last loop", FormatTimestamp(status?.LastLoopAtMs)),
-            ("Last attempt", FormatTimestamp(status?.LastScreenshotAttemptAtMs)),
-            ("Last screenshot", FormatTimestamp(ViewModel.LastScreenshotAtMs)),
-            ("Last skip reason", string.IsNullOrEmpty(status?.LastSkipReason) ? "<none>" : status.LastSkipReason),
+            (VText.T("common.device_name"), DisplayOrPlaceholder(status?.DeviceName)),
+            (VText.T("common.device_id"), DisplayOrPlaceholder(ViewModel.DeviceId)),
+            (VText.T("common.api_url"), string.IsNullOrWhiteSpace(status?.ApiBaseUrl) ? VText.T("common.value_unknown") : status!.ApiBaseUrl!),
+            (VText.T("common.capture_interval"), status?.CaptureIntervalSeconds is long capture ? $"{capture}s" : VText.T("common.value_unknown")),
+            (VText.T("common.batch_window"), status?.BatchWindowSeconds is long batch ? $"{batch}s" : VText.T("common.value_unknown")),
+            (VText.T("windows.last_upload"), FormatTimestamp(status?.LastBatchAtMs)),
+            (VText.T("common.waiting_in_batch"), (status?.PendingBatchCount ?? 0).ToString()),
+            (VText.T("common.pending_requests"), ViewModel.PendingRequestCount.ToString()),
+            (VText.T("common.monitor_state"), ViewModel.MonitorStateDisplay),
+            (VText.T("common.last_loop"), FormatTimestamp(status?.LastLoopAtMs)),
+            (VText.T("common.last_attempt"), FormatTimestamp(status?.LastScreenshotAttemptAtMs)),
+            (VText.T("common.last_screenshot"), FormatTimestamp(ViewModel.LastScreenshotAtMs)),
+            (VText.T("common.last_skip_reason"), string.IsNullOrEmpty(status?.LastSkipReason) ? VText.T("common.value_none") : status.LastSkipReason),
         };
 
         var errors = status?.RecentErrors;
         if (errors is null || errors.Count == 0)
         {
-            rows.Add(("Recent errors", "<none>"));
+            rows.Add((VText.T("common.recent_errors"), VText.T("common.value_none")));
         }
         else
         {
@@ -1374,10 +1374,10 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        rows.Add(("Build", string.IsNullOrWhiteSpace(ViewModel.WindowsPackageVersion)
+        rows.Add((VText.T("common.build_row"), string.IsNullOrWhiteSpace(ViewModel.WindowsPackageVersion)
             ? ViewModel.BuildLabel
-            : $"{ViewModel.BuildLabel} | Windows package {ViewModel.WindowsPackageVersion}"));
-        rows.Add(("Logs", DisplayOrPlaceholder(status?.LogDirectory)));
+            : VText.T("windows.build_with_package", ("build_label", ViewModel.BuildLabel), ("package", ViewModel.WindowsPackageVersion))));
+        rows.Add((VText.T("windows.logs"), DisplayOrPlaceholder(status?.LogDirectory)));
         return rows;
     }
 
@@ -1390,7 +1390,7 @@ public sealed partial class MainWindow : Window
         {
             // The interop call waited for the batch, so `result.Message` says
             // what really happened: uploaded, gated, or still in flight.
-            await ShowMessageAsync(result.Outcome == "uploaded" ? "Screenshot uploaded" : "Test screenshot", result.Message);
+            await ShowMessageAsync(result.Outcome == "uploaded" ? VText.T("windows.screenshot_uploaded") : VText.T("windows.test_screenshot"), result.Message);
         }
     }
 
@@ -1399,7 +1399,7 @@ public sealed partial class MainWindow : Window
         var message = _reportMessageBox.Text.Trim();
         if (string.IsNullOrEmpty(message))
         {
-            _reportValidationError = "Please describe the issue.";
+            _reportValidationError = VText.T("common.describe_issue_required");
             SyncFromViewModel();
             _reportMessageBox.Focus(FocusState.Programmatic);
             return;
@@ -1425,7 +1425,7 @@ public sealed partial class MainWindow : Window
         }
 
         _reportDraftOpen = false;
-        await ShowMessageAsync("Report sent", "Thanks, your report was sent to the Virtue Initiative team.");
+        await ShowMessageAsync(VText.T("windows.report_sent"), VText.T("windows.report_sent_thanks"));
         // Only leave the form; the user may have moved on while it sent.
         if (_screen == Screen.Report)
         {
@@ -1438,9 +1438,9 @@ public sealed partial class MainWindow : Window
     {
         var dialog = new ContentDialog
         {
-            Content = new TextBlock { Text = "We can't reply to you without your email address.", TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
-            PrimaryButtonText = "Add email",
-            SecondaryButtonText = "Send anyway",
+            Content = new TextBlock { Text = VText.T("common.report_no_email"), TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
+            PrimaryButtonText = VText.T("common.add_email"),
+            SecondaryButtonText = VText.T("common.send_anyway"),
             DefaultButton = ContentDialogButton.Primary,
         };
         ApplyDialogTheme(dialog, (AccentBrush, AccentHoverBrush, AccentPressedBrush));
@@ -1450,10 +1450,10 @@ public sealed partial class MainWindow : Window
     public async Task<bool> ShowStopMonitoringConfirmationAsync()
     {
         return await ConfirmAsync(
-            "Stop monitoring and close Virtue?",
-            "This will stop monitoring on this device and close the main window and tray app.",
-            "People monitoring you may be alerted.",
-            "Stop monitoring");
+            VText.T("windows.exit_confirm_title"),
+            VText.T("windows.exit_confirm_message"),
+            VText.T("windows.may_be_alerted"),
+            VText.T("windows.stop_monitoring"));
     }
 
     /// <summary>
@@ -1463,19 +1463,19 @@ public sealed partial class MainWindow : Window
     public async Task<bool> ShowExitAnywayConfirmationAsync(string? error)
     {
         return await ConfirmAsync(
-            "Could not stop monitoring",
-            $"Monitoring is not running, so nothing is being monitored. {error}".TrimEnd(),
-            "Exiting now records no stop.",
-            "Exit anyway");
+            VText.T("common.could_not_stop"),
+            VText.T("windows.not_running", ("error", error)).TrimEnd(),
+            VText.T("windows.exit_records_no_stop"),
+            VText.T("windows.exit_anyway"));
     }
 
     private async Task<bool> ShowLogoutConfirmationAsync()
     {
         return await ConfirmAsync(
-            "Sign out of Virtue?",
-            "Signing out will deactivate this device and stop monitoring. Signing back in restores this device.",
-            "Anyone monitoring you may be alerted, and alerted again when you sign back in.",
-            "Sign out");
+            VText.T("windows.sign_out_confirm_title"),
+            VText.T("windows.sign_out_confirm_message"),
+            VText.T("windows.may_be_alerted_again"),
+            VText.T("common.sign_out"));
     }
 
     /// <summary>
@@ -1493,7 +1493,7 @@ public sealed partial class MainWindow : Window
             Title = title,
             Content = content,
             PrimaryButtonText = action,
-            CloseButtonText = "Cancel",
+            CloseButtonText = VText.T("common.cancel"),
             DefaultButton = ContentDialogButton.None,
         };
         // With no default button the dialog focuses its first button, the red
@@ -1511,7 +1511,7 @@ public sealed partial class MainWindow : Window
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = TextBrush, MaxWidth = 380 },
-            CloseButtonText = "Close",
+            CloseButtonText = VText.T("common.close"),
             DefaultButton = ContentDialogButton.Close,
         };
         ApplyDialogTheme(dialog, (AccentBrush, AccentHoverBrush, AccentPressedBrush));
@@ -1775,10 +1775,10 @@ public sealed partial class MainWindow : Window
         dot.Fill = KindBrush(kind);
         AutomationProperties.SetName(dot, kind switch
         {
-            StatusKind.Good => "Working",
-            StatusKind.Warn => "Waiting",
-            StatusKind.Bad => "Needs attention",
-            _ => "Not applicable",
+            StatusKind.Good => VText.T("windows.status_working"),
+            StatusKind.Warn => VText.T("windows.status_waiting"),
+            StatusKind.Bad => VText.T("windows.status_needs_attention"),
+            _ => VText.T("common.not_applicable"),
         });
     }
 
@@ -2205,7 +2205,7 @@ public sealed partial class MainWindow : Window
     }
 
     private static string DisplayOrPlaceholder(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? "<none>" : value;
+        string.IsNullOrWhiteSpace(value) ? VText.T("common.value_none") : value;
 
     /// <summary>Local time with a relative age (CLIENT-007).</summary>
     private static string FormatTimestamp(long? value) => StatusTimestamp.Full(value);

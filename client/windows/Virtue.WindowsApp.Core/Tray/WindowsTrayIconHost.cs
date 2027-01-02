@@ -38,7 +38,7 @@ public sealed class WindowsTrayIconHost : ITrayIconHost
     private bool _initialized;
     private bool _iconAdded;
     private uint _taskbarCreatedMessage;
-    private string _toolTip = "Virtue";
+    private string _toolTip = VText.T("windows.app_name");
     // Test Screenshot needs an active (logged-in) monitoring session, so it starts
     // unavailable and is hidden from the menu entirely (rather than shown-but-disabled)
     // until the app calls SetForceCaptureAvailable.
@@ -114,14 +114,14 @@ public sealed class WindowsTrayIconHost : ITrayIconHost
         var oldMenuHandle = _menuHandle;
 
         _menuHandle = CreatePopupMenu();
-        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayOpen, "Open");
+        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayOpen, VText.T("windows.tray_open"));
         if (_forceCaptureAvailable)
         {
-            _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayForceCapture, "Test screenshot");
+            _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayForceCapture, VText.T("windows.test_screenshot"));
         }
 
-        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayReportBug, "Report an issue");
-        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayExit, "Exit");
+        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayReportBug, VText.T("common.report_an_issue"));
+        _ = AppendMenu(_menuHandle, MfString, (UIntPtr)IdTrayExit, VText.T("windows.tray_exit"));
 
         if (oldMenuHandle != IntPtr.Zero)
         {
@@ -131,7 +131,7 @@ public sealed class WindowsTrayIconHost : ITrayIconHost
 
     public void UpdateToolTip(string toolTip)
     {
-        _toolTip = string.IsNullOrWhiteSpace(toolTip) ? "Virtue" : toolTip.Trim();
+        _toolTip = string.IsNullOrWhiteSpace(toolTip) ? VText.T("windows.app_name") : toolTip.Trim();
         if (_iconAdded)
         {
             AddOrUpdateIcon(NimModify);

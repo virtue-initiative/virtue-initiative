@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportBugButton } from './ReportBugButton';
 
-const WARNING = "We can't reply to you without your email address.";
+const WARNING = "We won't be able to reply to you without your email address.";
 const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(null));
 
 beforeEach(() => {

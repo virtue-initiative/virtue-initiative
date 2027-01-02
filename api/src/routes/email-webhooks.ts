@@ -14,6 +14,7 @@ import { NEWSLETTER_SES_CONFIG_SET, unsubscribeNewsletterEmails } from '../lib/n
 import { isSnsUrl, parseTopicArnAllowlist, snsMessageSchema, verifySnsSignature } from '../lib/sns';
 import { Env, Variables } from '../types/bindings';
 import { apiError, invalidRequest } from '../lib/errors';
+import { t } from '../generated/text';
 
 const emailWebhooks = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -69,14 +70,14 @@ emailWebhooks.post('/email/sns', async (c) => {
   if (!parseTopicArnAllowlist(c.env.SNS_TOPIC_ARNS).includes(body.TopicArn)) {
     return apiError(c, {
       code: 'invalid_sns_topic',
-      error: 'The SNS topic is not allowed. Check the server configuration.',
+      error: t('api.error.sns_topic_not_allowed'),
       status: 403,
     });
   }
   if (!(await verifySnsSignature(body))) {
     return apiError(c, {
       code: 'invalid_sns_signature',
-      error: 'The SNS signature is not valid. Check the message and try again.',
+      error: t('api.error.sns_signature_invalid'),
       status: 403,
     });
   }
@@ -85,7 +86,7 @@ emailWebhooks.post('/email/sns', async (c) => {
     if (!body.SubscribeURL || !isSnsUrl(body.SubscribeURL)) {
       return apiError(c, {
         code: 'invalid_subscribe_url',
-        error: 'The subscription URL is not valid. Check the message and try again.',
+        error: t('api.error.sns_subscription_url_invalid'),
         status: 403,
       });
     }

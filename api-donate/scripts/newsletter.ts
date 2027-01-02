@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { marked } from 'marked';
+import { t, tx } from '../src/generated/text';
 import { d1, fail, parseEnv, sqlString } from './d1';
 
 const USAGE = `Usage:
@@ -105,7 +106,8 @@ interface Issue {
  * sign-off. The blog page shows only the byline, so a signature is for the email alone.
  */
 function signOff(meta: Record<string, string>): string {
-  const signature = meta.signature ?? (meta.author ? `Thanks for reading,\\n${meta.author}` : '');
+  const signature =
+    meta.signature ?? (meta.author ? `${t('donate.newsletter.thanks')}\\n${meta.author}` : '');
   // Two trailing spaces make each line start a new line in the same paragraph.
   return signature ? `\n\n${signature.split('\\n').join('  \n')}` : '';
 }
@@ -180,9 +182,15 @@ function renderHtml(body: string, unsubscribeUrl: string, postUrl?: string): str
 ${body}
 <hr style="border:none;border-top:1px solid #e3e3df;margin:28px 0 16px;">
 <div style="font-size:13px;color:#6b6b66;">
-${postUrl ? `<p style="margin:0 0 8px;">You can also <a href="${postUrl}" style="color:#6b6b66;">read this on our blog</a>.</p>\n` : ''}<p style="margin:0 0 8px;">You got this email because you subscribed to Virtue Initiative project updates.</p>
+${
+  postUrl
+    ? `<p style="margin:0 0 8px;">${tx('donate.newsletter.blog_line', {
+        blog: (words) => `<a href="${postUrl}" style="color:#6b6b66;">${words}</a>`,
+      }).join('')}</p>\n`
+    : ''
+}<p style="margin:0 0 8px;">${t('donate.newsletter.why')}</p>
 <p style="margin:0 0 8px;">${POSTAL_ADDRESS}</p>
-<p style="margin:0;"><a href="${unsubscribeUrl}" style="color:#6b6b66;">Unsubscribe</a></p>
+<p style="margin:0;"><a href="${unsubscribeUrl}" style="color:#6b6b66;">${t('donate.newsletter.unsubscribe')}</a></p>
 </div>
 </div>
 </body>
@@ -202,8 +210,8 @@ function renderTextBody(markdown: string, baseUrl: string): string {
 }
 
 function renderText(body: string, unsubscribeUrl: string, postUrl?: string): string {
-  const post = postUrl ? `You can also read this on our blog: ${postUrl}\n` : '';
-  return `${body}\n\n--\n${post}You got this email because you subscribed to Virtue Initiative project updates.\n${POSTAL_ADDRESS}\nUnsubscribe: ${unsubscribeUrl}\n`;
+  const post = postUrl ? `${t('donate.newsletter.blog_text', { url: postUrl })}\n` : '';
+  return `${body}\n\n--\n${post}${t('donate.newsletter.why')}\n${POSTAL_ADDRESS}\n${t('donate.newsletter.unsubscribe_text', { url: unsubscribeUrl })}\n`;
 }
 
 async function send() {

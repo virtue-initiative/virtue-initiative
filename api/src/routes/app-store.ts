@@ -4,6 +4,7 @@ import { IOS_BUNDLE_ID, notificationBodySchema, verifyAppStoreJws } from '../lib
 import { listLiveDeviceIdsByAppTransactionId } from '../lib/db';
 import { Env, Variables } from '../types/bindings';
 import { logOutDevice } from './device-only';
+import { t } from '../generated/text';
 
 const appStore = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -24,7 +25,13 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 appStore.post('/app-store/notifications', async (c) => {
   const parsed = notificationBodySchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
-    return c.json({ error: 'Invalid request data', details: z.treeifyError(parsed.error) }, 400);
+    return c.json(
+      {
+        error: t('api.error.app_store_invalid_request_data'),
+        details: z.treeifyError(parsed.error),
+      },
+      400,
+    );
   }
 
   // A deployed Worker pins Apple's root even if the test override is set.
@@ -32,7 +39,7 @@ appStore.post('/app-store/notifications', async (c) => {
   const rootSha256 = (isLocal && c.env.APP_STORE_ROOT_SHA256) || undefined;
   const payload = await verifyAppStoreJws(parsed.data.signedPayload, rootSha256);
   if (!payload) {
-    return c.json({ error: 'Invalid App Store signature' }, 403);
+    return c.json({ error: t('api.error.app_store_signature_invalid') }, 403);
   }
 
   if (payload.notificationType !== 'RESCIND_CONSENT') {
@@ -68,7 +75,7 @@ appStore.post('/app-store/notifications', async (c) => {
 
   const appTransaction = await verifyAppStoreJws(appData.signedAppTransactionInfo, rootSha256);
   if (!appTransaction) {
-    return c.json({ error: 'Invalid App Store signature' }, 403);
+    return c.json({ error: t('api.error.app_store_signature_invalid') }, 403);
   }
   if (
     appTransaction.bundleId !== IOS_BUNDLE_ID ||

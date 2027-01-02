@@ -15,6 +15,7 @@ import { DevicesIcon, PartnersIcon, LogsIcon, LockIcon, ReportIcon, SettingsIcon
 import { sendToast } from '../utils/toast';
 import { LANDING_URL } from '../utils/landing-url';
 import { ReportBugDialog } from './ReportBugDialog';
+import { t } from '../generated/text';
 
 // Matches the max-width breakpoint in sidebar.css where the sidebar becomes a drawer.
 const MOBILE_QUERY = '(max-width: 720px)';
@@ -274,7 +275,7 @@ export function Sidebar() {
     setDrawerOpen(false);
   };
 
-  const userLabel = user?.name || user?.email || 'Account';
+  const userLabel = user?.name || user?.email || t('web.sidebar.account');
 
   return (
     <>
@@ -283,7 +284,7 @@ export function Sidebar() {
           ref={mobileToggleRef}
           class="sidebar-mobile-toggle"
           type="button"
-          aria-label="Open navigation menu"
+          aria-label={t('web.sidebar.open_menu')}
           aria-expanded={mobileOpen}
           aria-controls="app-sidebar"
           onClick={() => setMobileOpen(true)}
@@ -291,14 +292,14 @@ export function Sidebar() {
           <MenuIcon />
         </button>
         <a href="/" class="sidebar-mobile-brand">
-          The Virtue Initiative
+          {t('web.sidebar.brand_mobile')}
         </a>
       </div>
 
       <button
         class={`app-drawer-backdrop sidebar-backdrop${mobileOpen ? ' is-open' : ''}`}
         type="button"
-        aria-label="Close navigation menu"
+        aria-label={t('web.common.close_navigation_menu')}
         aria-hidden="true"
         tabIndex={-1}
         onClick={closeMobile}
@@ -307,20 +308,20 @@ export function Sidebar() {
       <aside id="app-sidebar" class={`app-sidebar${mobileOpen ? ' is-open' : ''}`}>
         <div class="sidebar-brand-row">
           <a href="/" class="sidebar-brand" onClick={closeMobile}>
-            The Virtue Initiative
+            {t('web.sidebar.brand')}
           </a>
           <button
             ref={mobileCloseRef}
             class="app-drawer-close sidebar-mobile-close"
             type="button"
-            aria-label="Close navigation menu"
+            aria-label={t('web.common.close_navigation_menu')}
             onClick={closeMobile}
           >
             <CloseIcon />
           </button>
         </div>
 
-        <nav class="sidebar-nav" aria-label="Primary">
+        <nav class="sidebar-nav" aria-label={t('web.sidebar.nav_label')}>
           <NavLink
             href="/"
             active={currentPath === '/'}
@@ -333,7 +334,7 @@ export function Sidebar() {
               void api.refreshDevices();
             }}
           >
-            Devices
+            {t('web.sidebar.devices')}
           </NavLink>
           <NavLink
             href="/partners"
@@ -347,7 +348,7 @@ export function Sidebar() {
               void api.refreshDevices();
             }}
           >
-            Partners
+            {t('web.sidebar.partners')}
           </NavLink>
           <NavLink
             href="/passwords"
@@ -356,7 +357,7 @@ export function Sidebar() {
             count={activePasswordCount}
             onNavigate={closeMobile}
           >
-            Passwords
+            {t('web.sidebar.passwords')}
           </NavLink>
 
           <div class="sidebar-nav-group">
@@ -364,7 +365,7 @@ export function Sidebar() {
               <span class="sidebar-nav-icon">
                 <ReportIcon />
               </span>
-              <span class="sidebar-nav-label">Reports</span>
+              <span class="sidebar-nav-label">{t('web.sidebar.reports')}</span>
             </a>
             <div class="sidebar-nav-sublist">
               <NavLink
@@ -372,7 +373,7 @@ export function Sidebar() {
                 active={onReport && !activeReportUserId}
                 onNavigate={closeMobile}
               >
-                My report
+                {t('web.sidebar.my_report')}
               </NavLink>
               {acceptedWatchings.map((partner) => (
                 <NavLink
@@ -381,7 +382,9 @@ export function Sidebar() {
                   active={onReport && activeReportUserId === partner.user.id}
                   onNavigate={closeMobile}
                 >
-                  {(partner.user.name ?? partner.user.email) + "'s report"}
+                  {t('web.sidebar.partner_report', {
+                    name: partner.user.name ?? partner.user.email,
+                  })}
                 </NavLink>
               ))}
             </div>
@@ -392,11 +395,11 @@ export function Sidebar() {
               <span class="sidebar-nav-icon">
                 <LogsIcon />
               </span>
-              <span class="sidebar-nav-label">Logs</span>
+              <span class="sidebar-nav-label">{t('web.sidebar.logs')}</span>
             </a>
             <div class="sidebar-nav-sublist">
               <NavLink href="/logs" active={onLogs && !activeUserId} onNavigate={closeMobile}>
-                My logs
+                {t('web.sidebar.my_logs')}
               </NavLink>
               {acceptedWatchings.map((partner) => (
                 <NavLink
@@ -405,7 +408,9 @@ export function Sidebar() {
                   active={onLogs && activeUserId === partner.user.id}
                   onNavigate={closeMobile}
                 >
-                  {(partner.user.name ?? partner.user.email) + "'s logs"}
+                  {t('web.sidebar.partner_logs', {
+                    name: partner.user.name ?? partner.user.email,
+                  })}
                 </NavLink>
               ))}
             </div>
@@ -421,7 +426,7 @@ export function Sidebar() {
                 icon={<SettingsIcon />}
                 onNavigate={closeAll}
               >
-                Settings
+                {t('web.sidebar.settings')}
               </NavLink>
               <a
                 href={HELP_URL}
@@ -433,7 +438,7 @@ export function Sidebar() {
                 <span class="sidebar-nav-icon">
                   <HelpIcon />
                 </span>
-                <span class="sidebar-nav-label">Help</span>
+                <span class="sidebar-nav-label">{t('web.sidebar.help')}</span>
               </a>
               <button
                 class="sidebar-nav-link"
@@ -446,7 +451,7 @@ export function Sidebar() {
                 <span class="sidebar-nav-icon">
                   <BugIcon />
                 </span>
-                <span class="sidebar-nav-label">Report an issue</span>
+                <span class="sidebar-nav-label">{t('common.report_an_issue')}</span>
               </button>
               <button
                 class="sidebar-nav-link sidebar-logout"
@@ -459,7 +464,7 @@ export function Sidebar() {
                 <span class="sidebar-nav-icon">
                   <LogoutIcon />
                 </span>
-                <span class="sidebar-nav-label">Log out</span>
+                <span class="sidebar-nav-label">{t('web.sidebar.log_out')}</span>
               </button>
             </div>
           </div>

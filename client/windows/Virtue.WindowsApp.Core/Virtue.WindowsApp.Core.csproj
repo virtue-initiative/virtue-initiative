@@ -5,4 +5,14 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <!-- The app text, written from text/ (docs/text.md). The build VM gets only client/, so
+       remote-windows-build.sh writes it on Linux. Without bun, an existing file is used. -->
+  <Target Name="VirtueText" BeforeTargets="CoreCompile">
+    <Exec Command="bun scripts/text.ts" WorkingDirectory="$(MSBuildThisFileDirectory)..\..\.." ContinueOnError="true" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\scripts\text.ts')" />
+    <ItemGroup>
+      <Compile Remove="Generated\VText.cs" />
+      <Compile Include="Generated\VText.cs" />
+    </ItemGroup>
+  </Target>
 </Project>

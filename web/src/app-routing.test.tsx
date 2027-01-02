@@ -68,15 +68,15 @@ const h1 = (name: string | RegExp) => screen.findByRole('heading', { level: 1, n
 describe('Pages and navigation (WEB-002)', () => {
   const watchedId = TEST_WATCHING.user.id;
   const PAGES: [string, string][] = [
-    ['/', 'Devices'],
+    ['/', 'Your devices'],
     ['/partners', 'Partners'],
     ['/passwords', 'Passwords'],
     ['/report', 'My report'],
     [`/report/${watchedId}`, "Bob's report"],
-    ['/logs', 'My logs'],
-    ['/logs/list', 'My logs'],
-    [`/logs/${watchedId}`, "Bob's logs"],
-    [`/logs/${watchedId}/list`, "Bob's logs"],
+    ['/logs', 'My activity'],
+    ['/logs/list', 'My activity'],
+    [`/logs/${watchedId}`, "Bob's activity"],
+    [`/logs/${watchedId}/list`, "Bob's activity"],
     ['/settings', 'Settings'],
     ['/admin', 'Admin'],
   ];
@@ -114,7 +114,7 @@ describe('Pages and navigation (WEB-002)', () => {
       saveSession();
       visit(path);
       render(<App />);
-      expect(await h1(/logs$/)).toBeInTheDocument();
+      expect(await h1(/activity$/)).toBeInTheDocument();
       // The gallery is the view the alias selects.
       expect(screen.getByRole('link', { name: 'Gallery' })).toHaveClass('is-active');
     },
@@ -274,7 +274,7 @@ describe('Signed-out access (WEB-005)', () => {
       saveSession();
       visit(path);
       render(<App />);
-      expect(await h1('Devices')).toBeInTheDocument();
+      expect(await h1('Your devices')).toBeInTheDocument();
       expect(location()).toBe('/');
     },
   );
@@ -308,8 +308,8 @@ describe('Logging in and returning (WEB-005)', () => {
     await screen.findByRole('heading', { name: 'The Virtue Initiative' });
     expect(document.title).toBe('Log In to Virtue - The Virtue Initiative');
     await logIn();
-    expect(await h1('Devices')).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe('Devices - The Virtue Initiative'));
+    expect(await h1('Your devices')).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Your devices - The Virtue Initiative'));
   });
 
   it.each([
@@ -344,7 +344,7 @@ describe('Logging in and returning (WEB-005)', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'The Virtue Initiative' });
     await logIn();
-    expect(await h1("Bob's logs")).toBeInTheDocument();
+    expect(await h1("Bob's activity")).toBeInTheDocument();
     expect(location()).toBe(`/logs/${TEST_WATCHING.user.id}?range=week`);
   });
 
@@ -354,7 +354,7 @@ describe('Logging in and returning (WEB-005)', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'The Virtue Initiative' });
     await logIn();
-    expect(await h1('Devices')).toBeInTheDocument();
+    expect(await h1('Your devices')).toBeInTheDocument();
     expect(location()).toBe('/');
   });
 
@@ -501,7 +501,7 @@ describe('Messages across a reload (WEB-008)', () => {
     leaveMessage('Password reset successfully.');
     visit('/');
     render(<App />);
-    await h1('Devices');
+    await h1('Your devices');
     expect(await screen.findByText('Password reset successfully.')).toBeInTheDocument();
   });
 
@@ -551,7 +551,7 @@ describe('API version (WEB-025)', () => {
       const user = userEvent.setup();
       visit('/');
       render(<App />);
-      await h1('Devices');
+      await h1('Your devices');
       for (const heading of ['Partners', 'Passwords']) {
         await user.click(
           within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {

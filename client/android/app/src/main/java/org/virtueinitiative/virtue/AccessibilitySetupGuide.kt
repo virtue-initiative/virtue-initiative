@@ -331,7 +331,7 @@ object AccessibilitySetupGuide {
                 Step(
                     title = context.getString(R.string.a11y_step_toggle_title),
                     body = join(
-                        html(context.getString(R.string.a11y_step_open_body, section, serviceLabel, sectionAside)),
+                        html(context.getString(R.string.a11y_step_open_body, section, sectionAside, serviceLabel)),
                         html(context.getString(R.string.a11y_step_toggle_body, toggleLabel)),
                         allowBody,
                         backBody,
@@ -352,13 +352,13 @@ object AccessibilitySetupGuide {
             else R.string.a11y_warning_restricted
         )
         val warningButton = context.getString(
-            if (sdk >= 36) R.string.a11y_warning_button_close else R.string.a11y_warning_button_ok
+            if (sdk >= 36) R.string.common_close else R.string.common_ok
         )
 
         return listOf(
             Step(
                 title = context.getString(R.string.a11y_step_open_title),
-                body = html(context.getString(R.string.a11y_step_open_body_restricted, section, serviceLabel, sectionAside)),
+                body = html(context.getString(R.string.a11y_step_open_body_restricted, section, sectionAside, serviceLabel)),
                 images = listOf(listImage()),
                 action = Action.ACCESSIBILITY_SETTINGS,
             ),

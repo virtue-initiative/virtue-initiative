@@ -1,5 +1,7 @@
 /// <reference lib="webworker" />
 // The worker has its own global scope, so it needs the polyfill too.
+import { genericError } from '../errors';
+import { t } from '../../generated/text';
 import '../uint8array-base64';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
@@ -418,7 +420,7 @@ function sqlGetDecryptionStats(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       callback: (row: any) =>
         failureReasons.push({
-          error: (row.error as string | null) ?? 'Unknown error',
+          error: (row.error as string | null) ?? genericError('LOG'),
           count: row.c as number,
         }),
     },

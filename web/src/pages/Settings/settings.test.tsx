@@ -7,6 +7,7 @@ import { server } from '../../mocks/server';
 import { TEST_USER } from '../../mocks/fixtures';
 import { makeFakeSession, renderWithClient } from '../../test-utils';
 import { Settings } from './index';
+import { MIN_PASSWORD_LENGTH } from '../../utils/password-policy';
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
 
@@ -75,7 +76,11 @@ describe('Settings — save name (WEB-059)', () => {
   });
 });
 
-describe('Settings — change email (WEB-060)', () => {
+// Sending the form runs the real Argon2id, which takes seconds on a busy machine, so these wait
+// longer than the default 1s for what it leads to.
+const SLOW = { timeout: 20_000 };
+
+describe('Settings — change email (WEB-060)', { timeout: 30_000 }, () => {
   async function typeNewEmail() {
     const user = userEvent.setup();
     renderWithClient(<Settings />);
@@ -106,8 +111,9 @@ describe('Settings — change email (WEB-060)', () => {
     );
     const { user, verify } = await typeNewEmail();
     await user.click(verify);
-    expect(await screen.findByText(/We sent a verification link to/)).toBeInTheDocument();
-    await waitFor(() => expect(body.email).toBe('new@example.com'));
+    await waitFor(() => expect(body.email).toBe('new@example.com'), SLOW);
+    // The dialog's words are in the page before it opens. The new address is not.
+    expect(await screen.findByText('new@example.com', { selector: 'strong' })).toBeInTheDocument();
     expect(Uint8Array.fromBase64(body.current_password_auth as string)).toHaveLength(32);
     expect(JSON.stringify(body)).not.toContain('my password');
   });
@@ -121,7 +127,7 @@ describe('Settings — change email (WEB-060)', () => {
     );
     const { user, field, verify } = await typeNewEmail();
     await user.click(verify);
-    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(await screen.findByText(error, {}, SLOW)).toBeInTheDocument();
     expect(field).toHaveValue('new@example.com');
   });
 });
@@ -347,9 +353,11 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await screen.findByDisplayValue('block.example.net')).toBeInTheDocument();
     expect(await checkSwitch()).toBeChecked();
     expect(screen.getByText(/add a domain to your dns filter's block list/i)).toBeInTheDocument();
-    expect(screen.getByText(/all your devices check that it stays blocked/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/in your logs and reports, but they are not emailed/i),
+      screen.getByText(/all your devices will check that it stays blocked/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/in your activity and reports, but they are not emailed/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/alerts your partners/i)).not.toBeInTheDocument();
     expect(saveDomain()).toBeDisabled();
@@ -566,8 +574,10 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(
       screen.getByText(/add the new domain to your dns filter\'s block list first/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/can see that in your logs and reports\./i)).toBeInTheDocument();
-    expect(screen.getByText(/your partners are emailed about the change/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/will be able to see that in your activity and reports\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/your partners will be emailed about the change/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel', hidden: false })).toHaveAttribute(
       'autofocus',
     );
@@ -646,5 +656,38 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await checkSwitch()).not.toBeChecked();
     expect(screen.queryByRole('heading', { name: offTitle })).not.toBeInTheDocument();
     expect(bodies).toHaveLength(0);
+  });
+});
+
+describe('Settings — exact wording (WEB-059)', () => {
+  it('shows the page headings, labels and hints in their exact words', async () => {
+    renderWithClient(<Settings />);
+    await screen.findByDisplayValue(TEST_USER.name!);
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alerts only' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Password' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'DNS filter check' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Local cache' })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your existing logs will stay readable after you change your password. Other browsers signed in to your account will be logged out. Your devices will stay signed in and keep monitoring.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Add a domain to your DNS filter's block list, then enter it here. All your devices will check that it stays blocked. If it stops being blocked, your partners can see that in your activity and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your activity is decrypted and stored on this device so it loads quickly. Clear the cache if activity is missing or fails to load. The app will download and decrypt it again the next time you open your activity.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This permanently deletes your account, devices, partner relationships, sessions, and stored activity. This cannot be undone.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(`Use at least ${MIN_PASSWORD_LENGTH} characters.`)).toBeInTheDocument();
   });
 });

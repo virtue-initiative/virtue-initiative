@@ -13,10 +13,10 @@ describe('Sidebar (WEB-003)', () => {
     renderWithClient(<Sidebar />);
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: /^devices/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^your devices/i })).toBeInTheDocument();
     });
     expect(screen.getByRole('link', { name: /^partners/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /my logs/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /my activity/i })).toBeInTheDocument();
     // Settings and Log out are in the user account popup; verify the trigger button exists
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /test user/i })).toBeInTheDocument();
@@ -28,11 +28,13 @@ describe('Sidebar (WEB-003)', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole('link', { name: new RegExp(`${TEST_WATCHING.user.name}'s logs`, 'i') }),
+        screen.getByRole('link', {
+          name: new RegExp(`${TEST_WATCHING.user.name}'s activity`, 'i'),
+        }),
       ).toBeInTheDocument();
     });
     expect(
-      screen.getByRole('link', { name: new RegExp(`${TEST_WATCHING.user.name}'s logs`, 'i') }),
+      screen.getByRole('link', { name: new RegExp(`${TEST_WATCHING.user.name}'s activity`, 'i') }),
     ).toHaveAttribute('href', `/logs/${TEST_WATCHING.user.id}`);
   });
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { t, tx } from '../../generated/text';
 import { User, useUser, useAPIContext, describeError } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
 import { SettingsIcon } from '../../components/icons';
@@ -78,7 +79,7 @@ export function Settings() {
     }
   }, [dnsOn]);
 
-  if (!user) return <p class="hint-text">Loading…</p>;
+  if (!user) return <p class="hint-text">{t('common.loading')}</p>;
 
   const normalizedEmail = email.trim().toLowerCase();
   const trimmedName = name.trim();
@@ -106,7 +107,7 @@ export function Settings() {
         .updateSettings(patch)
         .then(() => setSettingsShowSaved(true))
         .catch((err: unknown) => {
-          setSettingsStatus(describeError(err, 'Failed to save'));
+          setSettingsStatus(describeError(err, t('web.common.save_failed')));
         }),
     );
   }
@@ -144,7 +145,7 @@ export function Settings() {
         .catch((err: unknown) => {
           setDnsOn(true);
           setDnsDomain(saved);
-          setDnsOffError(describeError(err, 'Failed to turn off the DNS filter check.'));
+          setDnsOffError(describeError(err, t('web.settings.dns_off_failed')));
         }),
     );
   }
@@ -156,7 +157,7 @@ export function Settings() {
     if (!api || !hasDnsDomainChange) return;
     const parsed = dnsFilterDomainSchema.safeParse(dnsDomain);
     if (!parsed.success) {
-      setDnsError(parsed.error.issues[0]?.message ?? 'Enter a domain such as example.net.');
+      setDnsError(parsed.error.issues[0]?.message ?? t('web.settings.dns_domain_invalid'));
       return;
     }
     setDnsError(undefined);
@@ -175,7 +176,7 @@ export function Settings() {
         .updateSettings({ dns_filter_domain: pendingDnsDomain.current })
         .then(() => setDnsShowSaved(true))
         .catch((err: unknown) => {
-          setDnsError(describeError(err, 'Failed to save') ?? undefined);
+          setDnsError(describeError(err, t('web.common.save_failed')) ?? undefined);
         }),
     );
   }
@@ -196,7 +197,7 @@ export function Settings() {
           setEmailPassword('');
           if (result.email_bounced) {
             setEmailStatus(
-              `Email to ${result.pending_email ?? normalizedEmail} bounced, so we did not send a verification link. Use a different email address.`,
+              t('web.settings.email_bounced', { email: result.pending_email ?? normalizedEmail }),
             );
           } else if (result.email_verification_required) {
             setEmailChangeVerificationTarget(result.pending_email ?? normalizedEmail);
@@ -206,7 +207,7 @@ export function Settings() {
           }
         })
         .catch((err: unknown) => {
-          setEmailStatus(describeError(err, 'Failed to update email'));
+          setEmailStatus(describeError(err, t('web.settings.email_update_failed')));
         }),
     );
   }
@@ -226,9 +227,9 @@ export function Settings() {
     setPasswordChanged(false);
     const problem =
       newPassword !== confirmPassword
-        ? 'Passwords do not match.'
+        ? t('web.common.passwords_mismatch')
         : newPassword === currentPassword
-          ? 'Choose a new password that is different from your current one.'
+          ? t('web.settings.password_same_as_current')
           : passwordLengthError(newPassword);
     if (problem) {
       setPasswordStatus(problem);
@@ -244,7 +245,7 @@ export function Settings() {
           setPasswordChanged(true);
         })
         .catch((err: unknown) => {
-          setPasswordStatus(describeError(err, 'Failed to change password'));
+          setPasswordStatus(describeError(err, t('web.settings.password_change_failed')));
         }),
     );
   }
@@ -272,25 +273,25 @@ export function Settings() {
           if (typeof window !== 'undefined') {
             window.sessionStorage.setItem(
               'virtue_global_link_message',
-              JSON.stringify({ message: 'Your account has been deleted.', isError: false }),
+              JSON.stringify({ message: t('web.settings.account_deleted'), isError: false }),
             );
           }
           deleteDialogRef.current?.close();
           await api.logout();
         })
         .catch((err: unknown) => {
-          setDeleteAccountStatus(describeError(err, 'Failed to delete account'));
+          setDeleteAccountStatus(describeError(err, t('web.settings.account_delete_failed')));
         }),
     );
   }
 
   return (
     <div class="settings-page">
-      <PageHeading icon={<SettingsIcon />}>Settings</PageHeading>
+      <PageHeading icon={<SettingsIcon />}>{t('web.settings.heading')}</PageHeading>
 
       <Card class="settings-section">
         <form class="settings-form" onSubmit={saveSettings}>
-          <Field label="Display name">
+          <Field label={t('web.settings.name_label')}>
             <Input
               type="text"
               value={name}
@@ -299,11 +300,11 @@ export function Settings() {
                 setSettingsStatus(null);
                 setSettingsShowSaved(false);
               }}
-              placeholder="Your name"
+              placeholder={t('web.settings.name_placeholder')}
               autoComplete="name"
             />
           </Field>
-          <Field label="Email frequency">
+          <Field label={t('web.settings.frequency_label')}>
             <Select
               value={emailFrequency}
               onChange={(e) => {
@@ -315,10 +316,10 @@ export function Settings() {
               }}
               disabled={settingsSaving}
             >
-              <option value="none">None</option>
-              <option value="alerts-only">Alerts only</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
+              <option value="none">{t('web.settings.frequency_none')}</option>
+              <option value="alerts-only">{t('web.settings.frequency_alerts_only')}</option>
+              <option value="daily">{t('web.common.frequency_daily')}</option>
+              <option value="weekly">{t('web.common.frequency_weekly')}</option>
             </Select>
           </Field>
           {settingsStatus && <Alert variant="error">{settingsStatus}</Alert>}
@@ -327,14 +328,18 @@ export function Settings() {
             type="submit"
             disabled={!api || settingsSaving || !hasSettingsChanges}
           >
-            {settingsSaving ? 'Saving…' : settingsShowSaved ? 'Saved' : 'Save'}
+            {settingsSaving
+              ? t('web.common.saving')
+              : settingsShowSaved
+                ? t('web.common.saved')
+                : t('web.common.save')}
           </Button>
         </form>
       </Card>
 
       <Card class="settings-section">
         <form class="settings-form" onSubmit={saveEmail}>
-          <Field label="Email">
+          <Field label={t('common.email')}>
             <Input
               type="email"
               value={email}
@@ -342,14 +347,14 @@ export function Settings() {
                 setEmail((e.target as HTMLInputElement).value);
                 setEmailStatus(null);
               }}
-              placeholder="you@example.com"
+              placeholder={t('web.common.email_placeholder')}
               autoComplete="email"
               required
             />
           </Field>
           {hasEmailChanged && (
             <PasswordField
-              label="Current password"
+              label={t('web.common.current_password')}
               id="email-current-password"
               name="email-current-password"
               value={emailPassword}
@@ -368,16 +373,18 @@ export function Settings() {
             type="submit"
             disabled={!api || emailSaving || !hasEmailChanged || !emailPassword}
           >
-            {emailSaving ? 'Sending verification email…' : 'Verify'}
+            {emailSaving ? t('web.settings.email_sending') : t('web.settings.email_verify')}
           </Button>
         </form>
 
         <Dialog dialogRef={emailChangeDialogRef} class="settings-dialog">
-          <DialogHeader>Confirm your new email</DialogHeader>
+          <DialogHeader>{t('web.settings.email_confirm_title')}</DialogHeader>
           <p class="invite-desc">
-            We sent a verification link to{' '}
-            <strong>{emailChangeVerificationTarget || 'your new email'}</strong>. Your account email
-            will change after you confirm that link.
+            {tx(
+              'web.settings.email_confirm_body',
+              { email: (words) => <strong>{words}</strong> },
+              { email: emailChangeVerificationTarget || t('web.settings.email_confirm_fallback') },
+            )}
           </p>
           <DialogActions>
             <Button
@@ -385,23 +392,20 @@ export function Settings() {
               type="button"
               onClick={() => emailChangeDialogRef.current?.close()}
             >
-              Got it
+              {t('web.common.got_it')}
             </Button>
           </DialogActions>
         </Dialog>
       </Card>
 
       <Card class="settings-section">
-        <h2>Password</h2>
-        <p class="hint-text settings-section-hint">
-          Your existing logs stay readable after you change your password. Other browsers signed in
-          to your account are logged out. Your devices stay signed in and keep monitoring.
-        </p>
+        <h2>{t('web.settings.password_heading')}</h2>
+        <p class="hint-text settings-section-hint">{t('web.settings.password_hint')}</p>
         <form class="settings-form" onSubmit={changePassword}>
           {/* Lets password managers attach the new password to the right account. */}
           <input type="email" value={user.email} autoComplete="username" readOnly hidden />
           <PasswordField
-            label="Current password"
+            label={t('web.common.current_password')}
             id="current-password"
             name="current-password"
             value={currentPassword}
@@ -411,7 +415,7 @@ export function Settings() {
             disabled={passwordSaving}
           />
           <PasswordField
-            label="New password"
+            label={t('web.common.new_password')}
             id="new-password"
             name="new-password"
             value={newPassword}
@@ -419,7 +423,7 @@ export function Settings() {
             autoComplete="new-password"
             required
             disabled={passwordSaving}
-            helpText={`Use at least ${MIN_PASSWORD_LENGTH} characters.`}
+            helpText={t('web.common.password_min_length', { count: MIN_PASSWORD_LENGTH })}
             error={
               newPassword.length > 0 && newPassword.length < MIN_PASSWORD_LENGTH
                 ? (passwordLengthError(newPassword) ?? undefined)
@@ -428,7 +432,7 @@ export function Settings() {
           />
           <PwnedPasswordWarning count={pwnedCount} />
           <PasswordField
-            label="Confirm new password"
+            label={t('web.settings.password_confirm')}
             id="confirm-new-password"
             name="confirm-new-password"
             value={confirmPassword}
@@ -438,7 +442,7 @@ export function Settings() {
             disabled={passwordSaving}
           />
           {passwordStatus && <Alert variant="error">{passwordStatus}</Alert>}
-          {passwordChanged && <Alert variant="success">Your password was changed.</Alert>}
+          {passwordChanged && <Alert variant="success">{t('web.settings.password_changed')}</Alert>}
           <Button
             variant="primary"
             type="submit"
@@ -446,36 +450,37 @@ export function Settings() {
               !api || passwordSaving || !currentPassword || !newPassword || !confirmPassword
             }
           >
-            {passwordSaving ? 'Changing password…' : 'Change password'}
+            {passwordSaving
+              ? t('web.settings.password_changing')
+              : t('web.settings.password_change')}
           </Button>
         </form>
       </Card>
 
       <Card class="settings-section">
-        <h2>DNS filter check</h2>
-        <p class="hint-text settings-section-hint">
-          Add a domain to your DNS filter's block list, then enter it here. All your devices check
-          that it stays blocked. If it stops being blocked, your partners can see that in your logs
-          and reports, but they are not emailed about it. They are emailed when you change the
-          domain or turn the check off, for all devices or for one.
-        </p>
+        <h2>{t('web.settings.dns_heading')}</h2>
+        <p class="hint-text settings-section-hint">{t('web.settings.dns_hint')}</p>
         <div class="settings-form">
           <Switch
-            label="Check my DNS filter"
+            label={t('web.settings.dns_toggle')}
             checked={dnsOn}
             onChange={toggleDnsCheck}
             disabled={!api || dnsSaving}
           />
           {dnsOffSaved && (
             <p class="hint-text" role="status">
-              Saved
+              {t('web.common.saved')}{' '}
             </p>
           )}
           {dnsOffError && <Alert variant="error">{dnsOffError}</Alert>}
         </div>
         {dnsOn && (
           <form class="settings-form" onSubmit={saveDnsDomain}>
-            <Field label="DNS check domain" id="dns-check-domain" error={dnsError}>
+            <Field
+              label={t('web.settings.dns_domain_label')}
+              id="dns-check-domain"
+              error={dnsError}
+            >
               <Input
                 id="dns-check-domain"
                 type="text"
@@ -483,7 +488,7 @@ export function Settings() {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellcheck={false}
-                placeholder="example.net"
+                placeholder={t('web.settings.dns_domain_placeholder')}
                 value={dnsDomain}
                 error={!!dnsError}
                 aria-invalid={dnsError ? true : undefined}
@@ -500,16 +505,17 @@ export function Settings() {
               type="submit"
               disabled={!api || dnsSaving || !hasDnsDomainChange}
             >
-              {dnsSaving ? 'Saving…' : dnsShowSaved ? 'Saved' : 'Save'}
+              {dnsSaving
+                ? t('web.common.saving')
+                : dnsShowSaved
+                  ? t('web.common.saved')
+                  : t('web.common.save')}
             </Button>
           </form>
         )}
         <Dialog dialogRef={dnsOffDialogRef} class="settings-dialog">
-          <DialogHeader>Turn off the DNS filter check?</DialogHeader>
-          <p class="invite-desc">
-            This check is here to protect you. If you turn it off, your partners are notified. Talk
-            with them first if you can.
-          </p>
+          <DialogHeader>{t('web.settings.dns_off_title')}</DialogHeader>
+          <p class="invite-desc">{t('web.settings.dns_off_body')}</p>
           <DialogActions>
             <Button
               variant="ghost"
@@ -517,21 +523,17 @@ export function Settings() {
               autoFocus
               onClick={() => dnsOffDialogRef.current?.close()}
             >
-              Keep it on
+              {t('web.common.keep_it_on')}
             </Button>
             <Button variant="danger" type="button" onClick={confirmDnsOff}>
-              Turn off
+              {t('web.common.turn_off')}{' '}
             </Button>
           </DialogActions>
         </Dialog>
 
         <Dialog dialogRef={dnsChangeDialogRef} class="settings-dialog">
-          <DialogHeader>Change the DNS check domain?</DialogHeader>
-          <p class="invite-desc">
-            Add the new domain to your DNS filter's block list first. If it is not blocked, your
-            devices report the filter as off. Your partners can see that in your logs and reports.
-            Your partners are emailed about the change.
-          </p>
+          <DialogHeader>{t('web.settings.dns_change_title')}</DialogHeader>
+          <p class="invite-desc">{t('web.settings.dns_change_body')}</p>
           <DialogActions>
             <Button
               variant="ghost"
@@ -539,47 +541,43 @@ export function Settings() {
               autoFocus
               onClick={() => dnsChangeDialogRef.current?.close()}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="button" onClick={confirmDnsChange}>
-              Change domain
+              {t('web.settings.dns_change_confirm')}
             </Button>
           </DialogActions>
         </Dialog>
       </Card>
 
       <Card class="settings-section">
-        <h2>Local cache</h2>
-        <p class="hint-text settings-section-hint">
-          Your logs are decrypted and stored on this device so they load quickly. Clear the cache if
-          logs are missing or fail to load. The app downloads and decrypts them again the next time
-          you open your logs.
-        </p>
+        <h2>{t('web.settings.cache_heading')}</h2>
+        <p class="hint-text settings-section-hint">{t('web.common.cache_hint')}</p>
         <ClearCacheButton />
       </Card>
 
       <Card class="settings-section settings-danger-zone">
-        <p class="hint-text settings-section-hint">
-          This permanently deletes your account, devices, partner relationships, sessions, and
-          stored logs. This cannot be undone.
-        </p>
+        <p class="hint-text settings-section-hint">{t('web.settings.delete_warning')}</p>
         <Button
           variant="danger"
           type="button"
           onClick={openDeleteDialog}
           disabled={deleteAccountPending}
         >
-          Delete account
+          {t('web.common.delete_account')}
         </Button>
       </Card>
 
       <Dialog dialogRef={deleteDialogRef} class="settings-dialog" busy={deleteAccountPending}>
-        <DialogHeader>Delete account</DialogHeader>
+        <DialogHeader>{t('web.settings.delete_title')}</DialogHeader>
         <p class="invite-desc">
-          This permanently removes your account and all associated data. Your partners will be told
-          that you deleted it. Type <strong>{user.email}</strong> to confirm.
+          {tx(
+            'web.settings.delete_body',
+            { email: (words) => <strong>{words}</strong> },
+            { email: user.email },
+          )}
         </p>
-        <Field label="Confirm your email">
+        <Field label={t('web.settings.delete_confirm_field')}>
           <Input
             type="email"
             value={deleteConfirmEmail}
@@ -600,7 +598,7 @@ export function Settings() {
             onClick={closeDeleteDialog}
             disabled={deleteAccountPending}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             variant="danger"
@@ -608,7 +606,7 @@ export function Settings() {
             onClick={deleteAccountConfirmed}
             disabled={!deleteConfirmationMatches || deleteAccountPending}
           >
-            {deleteAccountPending ? 'Deleting…' : 'Delete account'}
+            {deleteAccountPending ? t('web.common.deleting') : t('web.common.delete_account')}
           </Button>
         </DialogActions>
       </Dialog>

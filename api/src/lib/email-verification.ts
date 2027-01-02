@@ -5,6 +5,7 @@ import { EMAIL_VERIFICATION_TTL_MS } from './email-domain';
 import { HELP_EMAIL, renderEmailVerificationTemplate } from './email/templates';
 import { apiError } from './errors';
 import { Env, Variables } from '../types/bindings';
+import { t } from '../generated/text';
 
 export async function sendVerificationEmail(
   c: Context<{ Bindings: Env; Variables: Variables }>,
@@ -49,13 +50,13 @@ export async function unverifiedLoginResponse(
   if (sent.bounce_id) {
     return apiError(c, {
       code: 'email_bounced',
-      error: `Email to your address bounced, so we could not send a verification email. Email ${HELP_EMAIL} for help.`,
+      error: t('api.error.email_bounced_verification', { email: HELP_EMAIL }),
       status: 403,
     });
   }
   return apiError(c, {
     code: 'email_unverified',
-    error: 'Please verify your email before logging in. A verification email has been sent.',
+    error: t('api.error.email_unverified'),
     status: 403,
   });
 }

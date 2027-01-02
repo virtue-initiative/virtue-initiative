@@ -1,15 +1,25 @@
 package org.virtueinitiative.virtue
 
+import android.app.Application
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 // CLIENT-007: timestamps show local time and a relative age that reads Ns, Nm,
 // Nh Mm or Nd Nh ago, and absent values show <none>.
+@RunWith(RobolectricTestRunner::class)
+// A plain Application, so the test does not load the native library.
+@Config(sdk = [35], application = Application::class)
 class StatusTimestampTest {
+    private val res get() = RuntimeEnvironment.getApplication().resources
+
     private val second = 1000L
     private val minute = 60 * second
     private val hour = 60 * minute
@@ -32,7 +42,7 @@ class StatusTimestampTest {
             40 * day + 10 * hour to "40d 10h ago",
         )
         for ((deltaMs, expected) in cases) {
-            assertEquals("$deltaMs ms", expected, StatusTimestamp.age(now - deltaMs, now))
+            assertEquals("$deltaMs ms", expected, StatusTimestamp.age(res, now - deltaMs, now))
         }
     }
 
@@ -40,17 +50,17 @@ class StatusTimestampTest {
     fun fullTimestampIsLocalTimeFollowedByTheAge() {
         val then = now - 5 * minute
         val local = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(then))
-        assertEquals("$local (5m ago)", StatusTimestamp.full(then, now))
+        assertEquals("$local (5m ago)", StatusTimestamp.full(res, then, now))
     }
 
     @Test
     fun shortTimestampEndsWithTheAge() {
         val then = now - 4 * hour - 54 * minute
-        assertTrue(StatusTimestamp.short(then, now).endsWith(" (4h 54m ago)"))
+        assertTrue(StatusTimestamp.short(res, then, now).endsWith(" (4h 54m ago)"))
     }
 
     @Test
     fun absentTimestampShowsNone() {
-        assertEquals("<none>", StatusTimestamp.full(0, now))
+        assertEquals("<none>", StatusTimestamp.full(res, 0, now))
     }
 }

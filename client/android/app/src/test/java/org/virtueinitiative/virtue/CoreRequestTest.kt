@@ -6,11 +6,21 @@ import org.json.JSONTokener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 // CORE-031: the requests the app builds and the replies it reads match the
 // shared examples in client/core/vectors/requests.json.
 class CoreRequestTest {
+    private val failedSentence =
+        "Something went wrong in Virtue. Try again, and report an issue if it keeps happening."
+
+    // The app reads the sentence from its resources at startup.
+    @Before
+    fun loadFailedMessage() {
+        CoreReply.failedMessage = stringResources().getValue("common_something_went_wrong")
+    }
+
     private val vectors = JSONObject(File("../../core/vectors/requests.json").readText())
 
     private fun example(group: String, name: String): Any = vectors.getJSONObject(group).get(name)
@@ -89,7 +99,7 @@ class CoreRequestTest {
 
         assertEquals("Sign in failed. Server error.", reply("error").errorMessage)
         assertEquals("not_running", reply("error_not_running").body?.getString("code"))
-        assertEquals(CoreReply.FAILED_MESSAGE, CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
+        assertEquals(failedSentence, CoreReply.parse("""{"Error":{"code":"failed","message":""}}""").errorMessage)
     }
 
     // CLIENT-015: a reply the app cannot read is a `failed` error with CORE-032's sentence,
@@ -99,7 +109,7 @@ class CoreRequestTest {
         val reply = CoreReply.unreadable(IllegalStateException("not a reply: <html>"))
         assertEquals("Error", reply.kind)
         assertEquals("failed", reply.body?.getString("code"))
-        assertEquals(CoreReply.FAILED_MESSAGE, reply.errorMessage)
+        assertEquals(failedSentence, reply.errorMessage)
         assertTrue(reply.body!!.getString("details").contains("not a reply: <html>"))
     }
 }

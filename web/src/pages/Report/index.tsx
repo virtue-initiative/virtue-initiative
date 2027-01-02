@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SegmentedControl } from '@virtueinitiative/shared-web';
-import { describeRiskLevel, getRiskLevel } from '@virtueinitiative/shared-web/risk';
+import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LogQueryResult, useAPIContext, useDevices, usePartners } from '../../utils/api';
 import { PageHeading } from '../../components/PageHeading';
+import { t, tx } from '../../generated/text';
 import { ReportIcon } from '../../components/icons';
 import { useUrlState } from '../../hooks/useUrlState';
 import {
   ConcernBadge,
+  describeConcern,
   EventImage,
   FeedLog,
   getLogCategory,
@@ -29,8 +31,8 @@ import '../Logs/style.css';
 import './style.css';
 
 const PERIOD_SEGMENTS = [
-  { label: 'Daily', value: 'day' },
-  { label: 'Weekly', value: 'week' },
+  { label: t('web.report.period_daily'), value: 'day' },
+  { label: t('web.report.period_weekly'), value: 'week' },
 ];
 
 function ordinal(n: number): string {
@@ -53,23 +55,25 @@ function shortDate(date: string): string {
   });
 }
 
-function plural(n: number, noun: string): string {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`;
-}
-
-/** "3 high risk alerts and 5 high risk screenshots", leaving out zero counts. */
-function describeCounts(level: string, alerts: number, screenshots: number): string | null {
-  const parts = [
-    alerts > 0 && plural(alerts, `${level} risk alert`),
-    screenshots > 0 && plural(screenshots, `${level} risk screenshot`),
-  ].filter(Boolean);
-  return parts.length ? parts.join(' and ') : null;
+/** "There were 3 high risk alerts and 1 high risk screenshot today.", leaving out zero counts. */
+function describeHigh(alerts: number, screenshots: number, when: string): string {
+  if (!alerts && !screenshots) return t('web.report.high_none', { when });
+  const alertCount = t('web.report.high_alert_count', { count: alerts });
+  const screenshotCount = t('web.report.high_screenshot_count', { count: screenshots });
+  const found =
+    alerts && screenshots
+      ? t('web.report.high_both', { alerts: alertCount, screenshots: screenshotCount })
+      : alerts
+        ? alertCount
+        : screenshotCount;
+  // The verb agrees with the count that comes first.
+  return t('web.report.high_found', { count: alerts || screenshots, found, when });
 }
 
 function RiskBadge({ log }: { log: FeedLog }) {
   const level = getRiskLevel(log.risk);
   if (level === 'low') return null;
-  return <ConcernBadge level={level} title={describeRiskLevel(log.risk) ?? undefined} />;
+  return <ConcernBadge level={level} title={describeConcern(log.risk) ?? undefined} />;
 }
 
 export function Report({ userId: routeUserId }: { userId?: string }) {
@@ -121,30 +125,30 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const deviceName = (id: string) => devices.find((d) => d.id === id)?.name ?? `${id.slice(0, 8)}…`;
 
   const title =
-    !isOwn && !partnersLoaded ? 'Loading…' : isOwn ? 'My report' : `${fullName}'s report`;
+    !result.complete || (!isOwn && !partnersLoaded)
+      ? t('web.report.loading')
+      : isOwn
+        ? t('web.report.title_mine')
+        : t('web.report.title_theirs', { name: fullName });
   const isCurrent = date === today;
   const when =
     period === 'week'
       ? isCurrent
-        ? 'this week'
-        : 'that week'
+        ? t('web.report.when_this_week')
+        : t('web.report.when_that_week')
       : isCurrent
-        ? 'today'
+        ? t('web.report.when_today')
         : date === shiftDateString(today, -1)
-          ? 'yesterday'
-          : `on ${shortDate(date)}`;
+          ? t('web.report.when_yesterday')
+          : t('web.report.when_date', { date: shortDate(date) });
   const heading =
     period === 'week'
-      ? `Activity report for the week of ${longDate(range.firstDate)}`
-      : `${longDate(date)} activity report`;
+      ? t('web.report.heading_week', { date: longDate(range.firstDate) })
+      : t('web.report.heading_day', { date: longDate(date) });
 
-  const highCounts = describeCounts(
-    'high',
-    report.high.alerts.length,
-    report.high.screenshots.length,
-  );
+  const highCount = report.high.alerts.length + report.high.screenshots.length;
   const mediumTotal = report.medium.alerts.length + report.medium.screenshots.length;
-  const nothingFlagged = !highCounts && mediumTotal === 0;
+  const nothingFlagged = highCount === 0 && mediumTotal === 0;
   const loading = !result.complete;
   // No screenshots at all (not even unchanged-screen skips): there's nothing to
   // report on, which isn't the same as a clean report.
@@ -152,16 +156,25 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   // A finished window's logs stop at its end, so later events aren't in view.
   const periodEnded = range.end < Date.now();
 
+  const deviceCount = monitoredDevices.length;
   const deviceSentence = isOwn
-    ? `You have ${monitoredDevices.length ? plural(monitoredDevices.length, 'device') : 'no devices'} being monitored.`
-    : `${firstName} has ${monitoredDevices.length ? plural(monitoredDevices.length, 'device') : 'no devices'} being monitored.`;
-  const highSentence = highCounts
-    ? `There ${/^1 /.test(highCounts) ? 'was' : 'were'} ${highCounts} ${when}.`
-    : `There were no high risk alerts or screenshots ${when}.`;
+    ? deviceCount
+      ? t('web.report.your_devices', { count: deviceCount })
+      : t('web.report.your_devices_none')
+    : deviceCount
+      ? t('web.report.their_devices', { count: deviceCount, name: firstName })
+      : t('web.report.their_devices_none', { name: firstName });
+  const highSentence = describeHigh(
+    report.high.alerts.length,
+    report.high.screenshots.length,
+    when,
+  );
   const mediumSentence =
     mediumTotal === 0
-      ? 'There were no medium risk alerts or screenshots.'
-      : `There ${mediumTotal === 1 ? 'was' : 'were'}${highCounts ? ' also' : ''} ${mediumTotal} medium risk ${mediumTotal === 1 ? 'alert or screenshot' : 'alerts and screenshots'}.`;
+      ? t('web.report.no_medium')
+      : highCount
+        ? t('web.report.medium_also', { count: mediumTotal })
+        : t('web.report.medium_found', { count: mediumTotal });
 
   const timeLabel = (ts: number) =>
     new Date(ts).toLocaleString(
@@ -174,7 +187,9 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const open = (list: FeedLog[], index: number) => setSelected({ list, index });
 
   const dateLabel =
-    period === 'week' ? `${shortDate(range.firstDate)} to ${shortDate(date)}` : shortDate(date);
+    period === 'week'
+      ? t('web.report.date_range', { first: shortDate(range.firstDate), last: shortDate(date) })
+      : shortDate(date);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const openDatePicker = () => {
     const input = dateInputRef.current;
@@ -205,7 +220,10 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
               <RiskBadge log={log} />
             </span>
             <span class="report-alert-card-body">
-              {explainAlert(log, result.logs, { periodEnded })}
+              {explainAlert(log, result.logs, {
+                periodEnded,
+                deviceName: deviceName(log.device_id),
+              })}
             </span>
             <span class="report-meta">
               {deviceName(log.device_id)} · {timeLabel(log.ts)}
@@ -240,10 +258,8 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   if (!isOwn && partnersLoaded && !partner) {
     return (
       <div class="dashboard report-page">
-        <PageHeading icon={<ReportIcon />}>Report</PageHeading>
-        <p class="report-lede">
-          This report isn't available. You can only see reports for people you monitor.
-        </p>
+        <PageHeading icon={<ReportIcon />}>{t('web.report.heading')}</PageHeading>
+        <p class="report-lede">{t('web.report.unavailable')}</p>
       </div>
     );
   }
@@ -262,7 +278,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <button
             type="button"
             class="report-row-nav-button"
-            aria-label={period === 'week' ? 'Previous week' : 'Previous day'}
+            aria-label={period === 'week' ? t('web.report.prev_week') : t('web.report.prev_day')}
             onClick={() => setDate(shiftDateString(date, period === 'week' ? -7 : -1))}
           >
             <ChevronLeftIcon />
@@ -271,7 +287,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
             <button
               type="button"
               class="report-date-button"
-              aria-label={`Choose a date (showing ${dateLabel})`}
+              aria-label={t('web.report.date_button', { date: dateLabel })}
               onClick={openDatePicker}
             >
               {dateLabel}
@@ -295,7 +311,7 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
           <button
             type="button"
             class="report-row-nav-button"
-            aria-label={period === 'week' ? 'Next week' : 'Next day'}
+            aria-label={period === 'week' ? t('web.report.next_week') : t('web.report.next_day')}
             disabled={isCurrent}
             onClick={() => {
               const next = shiftDateString(date, period === 'week' ? 7 : 1);
@@ -308,86 +324,90 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
       </div>
 
       <article class="report">
-        <h2 class="report-title">{heading}</h2>
-
-        {isCurrent && (
-          <p class="report-syncing">
-            Note: {period === 'week' ? "this week's" : "today's"} report is incomplete. If your
-            partner reached out about something, it is likely about{' '}
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setDate(shiftDateString(date, period === 'week' ? -7 : -1));
-              }}
-            >
-              {period === 'week' ? "last week's" : "yesterday's"} report
-            </a>
-            .
-          </p>
-        )}
-
-        {loading && (
-          <p class="report-syncing" role="status">
-            {result.total > 0
-              ? `Syncing logs (${result.processed} of ${result.total} blocks). Counts may still go up.`
-              : 'Syncing logs.'}
-          </p>
-        )}
-
-        <p class="report-lede">
-          {devicesLoaded && deviceSentence} {!nothingFlagged && highSentence}
-        </p>
-
-        {alertRow('High risk alerts', report.high.alerts)}
-        {screenshotRow('High risk screenshots', report.high.screenshots)}
-
-        {!nothingFlagged && <p class="report-lede">{mediumSentence}</p>}
-
-        {alertRow('Medium risk alerts', report.medium.alerts)}
-        {screenshotRow('Medium risk screenshots', report.medium.screenshots)}
-
-        {noData && !loading && (
-          <div class="report-no-data">
-            <p>
-              No screen activity was recorded {when}. Devices don't send anything while they're off,
-              asleep, locked or not being used, so this is often expected.
+        {loading ? (
+          <div role="status">
+            <h2 class="report-title">{t('web.report.loading')}</h2>
+            <p class="report-syncing">
+              {result.total > 0
+                ? t('web.report.syncing_progress', {
+                    percent: new Intl.NumberFormat('en', {
+                      style: 'percent',
+                      maximumFractionDigits: 0,
+                    }).format(result.processed / result.total),
+                  })
+                : t('web.report.syncing')}
             </p>
-            {!isOwn && (
-              <p>
-                If you know {firstName} was using a device during this time, reach out and ask them
-                about it.
+          </div>
+        ) : (
+          <>
+            <h2 class="report-title">{heading}</h2>
+
+            {isOwn && isCurrent && (
+              <p class="report-syncing">
+                {tx(
+                  period === 'week' ? 'web.report.incomplete_week' : 'web.report.incomplete_day',
+                  {
+                    link: (words) => (
+                      <a
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setDate(shiftDateString(date, period === 'week' ? -7 : -1));
+                        }}
+                      >
+                        {words}
+                      </a>
+                    ),
+                  },
+                )}
               </p>
             )}
-          </div>
-        )}
 
-        {nothingFlagged && !noData && !loading && (
-          <div class="report-all-clear">
-            <p>
-              Nothing concerning was flagged {when}.{' '}
-              {report.screenshotCount > 0 &&
-                `${plural(report.screenshotCount, 'screenshot')} ${report.screenshotCount === 1 ? 'was' : 'were'} captured, and none of them looked risky.`}{' '}
-              {report.protectedCount > 0 &&
-                `An app blocked ${plural(report.protectedCount, 'screenshot')}.`}
+            <p class="report-lede">
+              {devicesLoaded && deviceSentence} {!nothingFlagged && highSentence}
             </p>
-            {!isOwn && <p>Consider sending {firstName} a note of encouragement.</p>}
-          </div>
-        )}
 
-        {!nothingFlagged && (
-          <p class="report-closing">
-            {isOwn
-              ? 'Your accountability partners see this same report. If something here needs explaining, it can help to reach out to them first.'
-              : `If any of this activity looks questionable, reach out to ${firstName} and talk with them about it. Remember, the goal isn't to cause shame. It's to build them up and encourage them to avoid the things they've said they don't want to do.`}
-          </p>
-        )}
+            {alertRow(t('web.report.high_alerts'), report.high.alerts)}
+            {screenshotRow(t('web.report.high_screenshots'), report.high.screenshots)}
 
-        <p class="report-footer">
-          <a href={`${routeUserId ? `/logs/${routeUserId}` : '/logs'}?range=${period}`}>
-            See every log in the Logs tab.
-          </a>
-        </p>
+            {!nothingFlagged && <p class="report-lede">{mediumSentence}</p>}
+
+            {alertRow(t('web.report.medium_alerts'), report.medium.alerts)}
+            {screenshotRow(t('web.report.medium_screenshots'), report.medium.screenshots)}
+
+            {noData && (
+              <div class="report-no-data">
+                <p>{t('web.report.no_data', { when })}</p>
+              </div>
+            )}
+
+            {nothingFlagged && !noData && (
+              <div class="report-all-clear">
+                <p>
+                  {t('web.report.nothing_flagged', { when })}{' '}
+                  {report.screenshotCount > 0 &&
+                    t('web.report.captured', { count: report.screenshotCount })}{' '}
+                  {report.protectedCount > 0 &&
+                    t('web.report.blocked', { count: report.protectedCount })}
+                </p>
+              </div>
+            )}
+
+            {!nothingFlagged && (
+              <p class="report-closing">
+                {isOwn
+                  ? t('web.report.partners_see')
+                  : t('web.report.closing_theirs', { name: firstName })}
+              </p>
+            )}
+
+            <p class="report-footer">
+              <a href={`${routeUserId ? `/logs/${routeUserId}` : '/logs'}?range=${period}`}>
+                {t('web.report.see_logs')}
+              </a>
+            </p>
+          </>
+        )}
       </article>
 
       {selected && (

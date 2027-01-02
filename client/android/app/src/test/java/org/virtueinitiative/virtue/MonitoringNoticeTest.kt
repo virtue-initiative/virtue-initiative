@@ -1,5 +1,6 @@
 package org.virtueinitiative.virtue
 
+import androidx.annotation.StringRes
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,14 +11,20 @@ import org.junit.Test
 class MonitoringNoticeTest {
     private val pkg = "org.virtueinitiative.virtue"
     private val cls = "org.virtueinitiative.virtue.VirtueAccessibilityService"
+    private val strings = stringResources()
+
+    private fun assertNotice(expected: String, @StringRes id: Int) {
+        val name = R.string::class.java.fields.first { it.getInt(null) == id }.name
+        assertEquals(expected, strings[name])
+    }
 
     // CLIENT-030: the notification says monitoring stopped, and how to fix it, while Accessibility is off.
     @Test
     fun noticeFollowsAccessibility() {
-        assertEquals("Monitoring active", MonitoringNotice.text(true, disclosureAccepted = true).text)
+        assertNotice("Monitoring active", MonitoringNotice.text(true, disclosureAccepted = true).text)
         val off = MonitoringNotice.text(false, disclosureAccepted = true)
-        assertEquals("Monitoring stopped", off.title)
-        assertEquals("Accessibility is off. Tap to turn it on.", off.text)
+        assertNotice("Monitoring stopped", off.title)
+        assertNotice("Accessibility is off. Tap to turn it on.", off.text)
         assertTrue(off.opensAccessibilitySettings)
     }
 
@@ -25,11 +32,11 @@ class MonitoringNoticeTest {
     @Test
     fun noticeSaysPausedWhilePaused() {
         val paused = MonitoringNotice.text(accessibilityConnected = true, disclosureAccepted = true, paused = true)
-        assertEquals("Monitoring paused", paused.text)
+        assertNotice("Monitoring paused", paused.text)
         assertFalse(paused.opensAccessibilitySettings)
         // With Accessibility off, fixing that comes first.
         val off = MonitoringNotice.text(accessibilityConnected = false, disclosureAccepted = true, paused = true)
-        assertEquals("Monitoring stopped", off.title)
+        assertNotice("Monitoring stopped", off.title)
     }
 
     // CLIENT-037: nothing leads to Accessibility settings before the disclosure is accepted.

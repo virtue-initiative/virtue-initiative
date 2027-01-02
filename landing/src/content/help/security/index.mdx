@@ -15,7 +15,7 @@ cryptography that we use.
 
 ## High level overview
 
-The main goal of this project is to send screenshots and logs from client
+The main goal of this project is to send screenshots and activity from client
 devices to partners.
 
 ### Sensitive data
@@ -23,7 +23,7 @@ devices to partners.
 - User email and password
 - User private/public key pairs
 - Low quality screenshot batches
-- Logs
+- Activity
 
 ### Data storage
 
@@ -39,7 +39,7 @@ devices to partners.
 | Batch Key             | Server  | `HPKE(batch_key)`, one copy per reader (see **HPKE**)  | Partners         |
 | Batches               | Server  | `AES-256-GCM(batch_key)`                               | Anyone with UUID |
 | Latest Batch          | Device  | Plaintext                                              | Device           |
-| Decrypted Logs        | Browser | Plaintext, screenshots included, until you sign out    | Browser          |
+| Decrypted Activity    | Browser | Plaintext, screenshots included, until you sign out    | Browser          |
 | Tamper Alerts         | Server  | Plaintext                                              | Partners         |
 | Logs                  | Device  | Plaintext                                              | Device           |
 | Locked Password Value | Server  | `HPKE(value)` (sealed for the owner only)              | Owner            |
@@ -140,8 +140,8 @@ start time
 end time
 upload time
 download url
-number of high-risk logs
-number of medium-risk logs
+number of high-risk entries
+number of medium-risk entries
 encryption keys
   user1: HPKE(encrypted batch key)
   partner1: HPKE(encrypted batch key)
@@ -155,9 +155,9 @@ The batch key is encrypted separately for each reader with their public key (see
 Batches and the batch items are deleted after 30 days.
 
 The risk counts are the most sensitive part of this list. They tell the server
-how many logs in a batch looked concerning, though not what was in them. The
+how many entries in a batch looked concerning, though not what was in them. The
 server uses them for the summary emails it sends to partners. The device also
-sends the total number of logs and screenshots, which the server does not store.
+sends the total number of entries and screenshots, which the server does not store.
 
 When a device raises an alert, it also sends the alert's title and details to the
 server in plaintext next to the batch, because the server emails them to your
@@ -189,7 +189,7 @@ itself.
 
 ### What encryption does not prove
 
-Encryption keeps logs private. It does not prove that they are genuine or
+Encryption keeps activity private. It does not prove that they are genuine or
 complete. HPKE has no signature from the sender, and the public keys that
 devices encrypt to are not secret, so the server, or anyone who has a device's
 login token, could upload a batch that the device never made. The server could
@@ -197,8 +197,8 @@ also leave out a batch, send an old one again, or change the times shown for it.
 Your browser has no way to detect this, so you are trusting the server to pass on
 everything your devices send.
 
-Versions before 0.1.11 sent a hash of each log to the server, which was meant to
-show when a log was deleted from a device before its upload. We removed it, and
+Versions before 0.1.11 sent a hash of each entry to the server, which was meant to
+show when an entry was deleted from a device before its upload. We removed it, and
 nothing checks those hashes now.
 
 ## Known tradeoffs
@@ -225,9 +225,9 @@ nothing checks those hashes now.
   the encrypted connections from devices to our servers are not post-quantum.
 - Metadata about the batches is unencrypted, including the risk counts and the
   text of alerts (see **Batch list**). We consider this acceptable since
-  it is only accessible to the server and the partners. Additionally, because logs are batched, the time resolution is fairly coarse.
+  it is only accessible to the server and the partners. Additionally, because entries are batched, the time resolution is fairly coarse.
 - Whoever controls your email address can reset your password. They cannot read
-  logs uploaded before the reset, but they can read what is uploaded after it.
+  activity uploaded before the reset, but they can read what is uploaded after it.
 - Removing a partner stops new batches from being encrypted for them and stops the
   server from listing the old ones. It cannot take back what they already
   downloaded or what their browser still has stored.

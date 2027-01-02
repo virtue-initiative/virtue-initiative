@@ -32,9 +32,9 @@ describe('formatCompactRelativeTimestamp (WEB-023)', () => {
     expect(formatCompactRelativeTimestamp(0)).toBe('Never');
   });
 
-  it('collapses anything under a minute to "now"', () => {
-    expect(formatCompactRelativeTimestamp(ago(5_000))).toBe('now');
-    expect(formatCompactRelativeTimestamp(Date.now() + 5_000)).toBe('now');
+  it('collapses anything under a minute to "Now"', () => {
+    expect(formatCompactRelativeTimestamp(ago(5_000))).toBe('Now');
+    expect(formatCompactRelativeTimestamp(Date.now() + 5_000)).toBe('Now');
   });
 
   it('steps up through minutes, hours, days, weeks, and years', () => {

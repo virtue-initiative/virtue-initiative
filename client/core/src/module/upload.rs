@@ -1,5 +1,6 @@
 mod batch;
 
+use crate::text;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -83,7 +84,7 @@ fn build_notify_payload(entry: &LogEntry) -> NotifyPayload {
             ts: entry.ts,
             event_type,
             risk: entry.risk.unwrap_or(0.0),
-            title: Some("Protected screen.".to_string()),
+            title: Some(text::CORE_PROTECTED_SCREEN_TITLE.to_string()),
             details: Some(
                 "A web browser blocked screenshots, so this screen could not be captured. \
                  Private browsing does this, and some password and payment screens do too."

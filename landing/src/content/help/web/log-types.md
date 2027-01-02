@@ -1,11 +1,11 @@
 ---
-title: 'Log types'
-description: 'What each entry in your log feed means, and which ones are alerts.'
+title: 'Activity types'
+description: 'What each entry in your activity feed means, and which ones are alerts.'
 topic: activity
 order: 1
 ---
 
-Every entry in your log feed has a **type** and a matching icon. Most entries are
+Every entry in your activity feed has a **type** and a matching icon. Most entries are
 routine activity (screenshots, sign-ins). A few are **alerts** that flag an
 interruption in monitoring. Some of these may call for a follow-up conversation with your partner.
 

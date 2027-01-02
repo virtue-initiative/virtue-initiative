@@ -2,11 +2,16 @@ package org.virtueinitiative.virtue
 
 import android.content.Context
 import android.provider.Settings
+import androidx.annotation.StringRes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the persistent notification says (CLIENT-030). */
-data class NoticeText(val title: String, val text: String, val opensAccessibilitySettings: Boolean)
+data class NoticeText(
+    @StringRes val title: Int,
+    @StringRes val text: Int,
+    val opensAccessibilitySettings: Boolean,
+)
 
 object MonitoringNotice {
     /**
@@ -15,11 +20,11 @@ object MonitoringNotice {
      */
     fun text(accessibilityConnected: Boolean, disclosureAccepted: Boolean, paused: Boolean = false): NoticeText =
         if (accessibilityConnected && paused) {
-            NoticeText("Virtue", "Monitoring paused", false)
+            NoticeText(R.string.notice_title, R.string.common_headline_paused, false)
         } else if (accessibilityConnected) {
-            NoticeText("Virtue", "Monitoring active", false)
+            NoticeText(R.string.notice_title, R.string.common_headline_active, false)
         } else {
-            NoticeText("Monitoring stopped", "Accessibility is off. Tap to turn it on.", disclosureAccepted)
+            NoticeText(R.string.common_headline_stopped, R.string.notice_stopped_text, disclosureAccepted)
         }
 
     /**

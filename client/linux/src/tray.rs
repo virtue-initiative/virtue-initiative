@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use ksni::blocking::TrayMethods;
 
+use virtue_core::text;
 use virtue_core::{ServiceStatus, StatusHeadline};
 
 use crate::config::{self, ClientPaths};
@@ -156,19 +157,22 @@ fn build_tooltip(paths: &ClientPaths) -> String {
 fn tooltip_text(status: Option<&ServiceStatus>, bin: &str) -> String {
     match status.filter(|status| status.headline != StatusHeadline::SignedOut) {
         Some(status) if status.headline == StatusHeadline::Paused => {
-            format!("Monitoring paused. Run '{bin} daemon start' from a terminal to resume.")
+            text::linux_tooltip_paused(bin)
         }
         Some(status) => {
             let pending = status.pending_batch_count;
             let queue = if pending == 0 {
-                "nothing queued".to_string()
+                text::LINUX_TOOLTIP_NOTHING_QUEUED.to_string()
             } else {
-                format!("{pending} waiting to upload")
+                text::linux_tooltip_waiting(pending)
             };
-            let account = status.account_email.as_deref().unwrap_or("signed in");
-            format!("{account} — {queue}. Run '{bin} status' from a terminal for details.")
+            let account = status
+                .account_email
+                .as_deref()
+                .unwrap_or(text::LINUX_TOOLTIP_SIGNED_IN);
+            text::linux_tooltip_status(account, queue, bin)
         }
-        _ => format!("Not signed in. Run '{bin} login' from a terminal."),
+        _ => text::linux_tooltip_signed_out(bin),
     }
 }
 

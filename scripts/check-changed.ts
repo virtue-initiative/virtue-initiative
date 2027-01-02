@@ -59,17 +59,19 @@ const landingEnv = { GITHUB_TOKEN: process.env.GITHUB_TOKEN ?? 'stub' };
 const AREAS: Area[] = [
   {
     name: 'api',
-    matches: under('api/', 'shared-web/'),
+    matches: (f) => under('api/', 'shared-web/', 'text/')(f) || f === 'scripts/text.ts',
     steps: bunChecks('api', ['typecheck', 'test', 'format:check']),
   },
   {
     name: 'api-donate',
-    matches: under('api-donate/'),
+    matches: (f) => under('api-donate/', 'text/')(f) || f === 'scripts/text.ts',
     steps: bunChecks('api-donate', ['typecheck', 'test', 'format:check']),
   },
   {
     name: 'web',
-    matches: (f) => under('web/', 'shared-web/', 'batch-format/')(f) || f === 'theme.json',
+    matches: (f) =>
+      under('web/', 'shared-web/', 'batch-format/', 'text/')(f) ||
+      ['theme.json', 'scripts/text.ts'].includes(f),
     steps: bunChecks('web', webTs),
   },
   {
@@ -86,7 +88,8 @@ const AREAS: Area[] = [
     // Linux CI runs for any Rust change in client/, and it is the baseline for core changes.
     name: 'client-linux',
     matches: (f) =>
-      under('client/linux/', 'client/core/', 'batch-format/')(f) ||
+      under('client/linux/', 'client/core/', 'batch-format/', 'text/')(f) ||
+      f === 'scripts/text.ts' ||
       (f.startsWith('client/') && (f.endsWith('.rs') || f.endsWith('Cargo.toml'))) ||
       [
         'client/Cargo.lock',
@@ -109,12 +112,24 @@ const AREAS: Area[] = [
     name: 'client-mac',
     // The app build writes the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/mac/', 'client/shared-swift/', 'client/core/', 'client/text-detection/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under(
+        'client/mac/',
+        'client/shared-swift/',
+        'client/core/',
+        'client/text-detection/',
+        'text/',
+      )(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-mac --all-targets -- -D warnings' },
       { cwd: 'client', cmd: 'cargo test -p virtue-text-detection' },
+      { cwd: 'client', cmd: './scripts/generate-text.sh' },
       { cwd: 'client/shared-swift', cmd: 'swift test' },
       { cwd: 'client', cmd: './mac/scripts/build-app.sh --arch arm64 --profile debug' },
       { cwd: 'client', cmd: './mac/scripts/check-notices.sh target/macos/Virtue.app' },
@@ -125,8 +140,13 @@ const AREAS: Area[] = [
     name: 'client-windows',
     // The MSIX packages the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/windows/', 'client/core/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under('client/windows/', 'client/core/', 'text/')(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       ...coreRust('cargo'),
       { cwd: 'client', cmd: 'cargo clippy -p virtue-windows --all-targets -- -D warnings' },
@@ -141,8 +161,13 @@ const AREAS: Area[] = [
   {
     name: 'client-ios',
     matches: (f) =>
-      under('client/ios/', 'client/shared-swift/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under('client/ios/', 'client/shared-swift/', 'text/')(f) ||
+      [
+        'scripts/text.ts',
+        'client/about.toml',
+        'scripts/notices.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       {
         cwd: 'client/ios',
@@ -159,8 +184,13 @@ const AREAS: Area[] = [
     name: 'client-android',
     // The build writes the third party notices too (CLIENT-038).
     matches: (f) =>
-      under('client/android/')(f) ||
-      ['client/about.toml', 'scripts/notices.ts', 'THIRD_PARTY_NOTICES.md'].includes(f),
+      under('client/android/', 'text/')(f) ||
+      [
+        'client/about.toml',
+        'scripts/notices.ts',
+        'scripts/text.ts',
+        'THIRD_PARTY_NOTICES.md',
+      ].includes(f),
     steps: [
       {
         cwd: 'client/android',
@@ -191,6 +221,8 @@ const AREAS: Area[] = [
     steps: [
       { cwd: '.', cmd: 'bun scripts/spec-check.ts' },
       { cwd: '.', cmd: 'bun scripts/doc-check.ts' },
+      { cwd: '.', cmd: 'bun scripts/text.ts --check' },
+      { cwd: '.', cmd: 'bun test ./scripts/text.test.ts' },
     ],
   },
 ];

@@ -195,8 +195,15 @@ REMOTE_SCRIPT_NAME="virtue-remote-build-$WORKTREE_KEY.ps1"
 
 if [[ $SKIP_SYNC -eq 0 ]]; then
   ARCHIVE_PATH="$TMP_DIR/$REMOTE_ARCHIVE_NAME"
+  # The VM has no bun, so the app text (docs/text.md) is written here and sent with client/.
+  require_cmd bun
   if [[ -n "$SOURCE_REV" ]]; then
-    git -C "$REPO_ROOT" archive --format=tar.gz -o "$ARCHIVE_PATH" "$SOURCE_REV" client
+    mkdir -p "$TMP_DIR/rev"
+    git -C "$REPO_ROOT" archive "$SOURCE_REV" | tar -x -C "$TMP_DIR/rev"
+    if [[ -f "$TMP_DIR/rev/scripts/text.ts" ]]; then
+      bun "$TMP_DIR/rev/scripts/text.ts"
+    fi
+    tar -C "$TMP_DIR/rev" -czf "$ARCHIVE_PATH" client
   else
     # The archive holds only client/, so the build's compile-time defaults (API URL, capture
     # interval, batch window) would otherwise come from nothing on this machine. Ship them as the
@@ -204,6 +211,7 @@ if [[ $SKIP_SYNC -eq 0 ]]; then
     # this checkout's .env, then the machine-wide file. Its first value for a key wins. An empty
     # file still goes, so one left by an earlier build doesn't linger.
     mkdir -p "$TMP_DIR/env"
+    bun "$REPO_ROOT/scripts/text.ts"
     {
       env | grep -E '^VIRTUE_DEFAULT_[A-Z_]+=' || true
       [[ -f "$REPO_ROOT/.env" ]] && cat "$REPO_ROOT/.env"

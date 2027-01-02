@@ -108,7 +108,7 @@ describe('explainAlert (WEB-048)', () => {
   it('says when monitoring came back on after a stop', () => {
     const stop = log('stop', 'user_stop', 1_000_000, 0.9);
     const start = log('start', 'user_start', 1_000_000 + 25 * 60_000, 0);
-    expect(explainAlert(stop, [stop, start])).toMatch(/turned back on 25 minutes later/);
+    expect(explainAlert(stop, [stop, start])).toMatch(/turned off for 25 minutes/);
   });
 
   it('flags a stop that was never undone', () => {
@@ -124,9 +124,9 @@ describe('explainAlert (WEB-048)', () => {
     expect(text).not.toMatch(/has not been turned back on yet/);
   });
 
-  it('describes repeated restarts with their count and window', () => {
+  it('describes repeated restarts with one plain explanation', () => {
     const restarts = log('r', 'repeated_restarts', 0, 0.9, { count: 4, window_ms: 600_000 });
-    expect(explainAlert(restarts, [])).toMatch(/restarted 4 times within 10 minutes/);
+    expect(explainAlert(restarts, [])).toMatch(/monitoring app restarted several times/);
   });
 
   it('passes an alert message through', () => {

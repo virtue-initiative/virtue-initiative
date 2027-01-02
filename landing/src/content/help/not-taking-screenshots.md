@@ -39,11 +39,21 @@ black area. Older versions of Android send a black picture.
 
 ## Take a test screenshot
 
+:::release{version="0.1.11"}
+On Mac, choose **Test Screenshot** in the app's menu, and on Windows, **Test screenshot**. On
+Android, tap **Take test screenshot** under **Advanced** in **Status details**. On Linux, run `virtue test-screenshot`. Virtue waits 10
+seconds so you can bring up the screen you want, then tells you whether the screenshot was
+uploaded or why it was not. An uploaded test screenshot appears on your **Activity** page in the web
+app.
+:::
+
+:::until{version="0.1.11"}
 On Mac, choose **Test Screenshot** in the app's menu, and on Windows, **Test screenshot**. On
 Android, tap **Take test screenshot** under **Advanced** in **Status details**. On Linux, run `virtue test-screenshot`. Virtue waits 10
 seconds so you can bring up the screen you want, then tells you whether the screenshot was
 uploaded or why it was not. An uploaded test screenshot appears on your **Logs** page in the web
 app.
+:::
 
 On iPhone and iPad, tap **Capture Next Safari Page** under **Advanced** in **Status Details**,
 then open a page in Safari. Virtue captures it and uploads it with your next batch.
