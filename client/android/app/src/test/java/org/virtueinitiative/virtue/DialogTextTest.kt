@@ -29,7 +29,7 @@ class DialogTextTest {
             "common_report_no_email" to "We won't be able to reply to you without your email address.",
             "report_bug_send_failed" to "Failed to send the report.",
             "dialog_report_sent_title" to "Report sent",
-            "common_report_sent_thanks" to "Thanks, your report has been sent to the Virtue Initiative team.",
+            "common_report_sent_thanks" to "Thanks, your report was sent to the Virtue Initiative team.",
         ).forEach { (name, text) -> assertEquals(name, text, strings[name]) }
     }
 }

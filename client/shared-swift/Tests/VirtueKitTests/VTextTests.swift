@@ -120,7 +120,7 @@ final class VTextTests: XCTestCase {
             "Stop monitoring and quit?")
         XCTAssertEqual(
             VText.t("common.report_sent_thanks"),
-            "Thanks, your report has been sent to the Virtue Initiative team.")
+            "Thanks, your report was sent to the Virtue Initiative team.")
         XCTAssertEqual(
             VText.t("common.ok"),
             "OK")
@@ -174,7 +174,7 @@ final class VTextTests: XCTestCase {
             " Last screenshot at {time}.")
         XCTAssertEqual(
             VText.t("common.sentence_captures_failed"),
-            "Recent screenshot captures have failed.")
+            "Recent screenshot captures failed.")
         XCTAssertEqual(
             VText.t("common.sentence_paused_since"),
             "Monitoring has been paused on this device since {time}.")
@@ -404,7 +404,7 @@ final class VTextTests: XCTestCase {
             "The Safari extension is on. Virtue takes screenshots as you browse in Safari.")
         XCTAssertEqual(
             VText.t("common.sentence_captures_failed"),
-            "Recent screenshot captures have failed.")
+            "Recent screenshot captures failed.")
         XCTAssertEqual(
             VText.t("apple.ios.summary_needs_permission"),
             "The Safari extension is missing a permission. Allow it in Settings so Virtue can see every page."
@@ -958,7 +958,7 @@ final class VTextTests: XCTestCase {
             "Describe the issue")
         XCTAssertEqual(
             VText.t("common.report_sent_thanks"),
-            "Thanks, your report has been sent to the Virtue Initiative team.")
+            "Thanks, your report was sent to the Virtue Initiative team.")
         XCTAssertEqual(
             VText.t("common.ok"),
             "OK")
@@ -1012,7 +1012,7 @@ final class VTextTests: XCTestCase {
             "No updates found")
         XCTAssertEqual(
             VText.t("apple.mac.no_updates_status"),
-            "No updates were found.")
+            "No updates found.")
         XCTAssertEqual(
             VText.t("apple.mac.update_found"),
             "Update found; installing…")

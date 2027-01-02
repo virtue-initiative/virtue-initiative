@@ -143,7 +143,7 @@ final class CoreRequestTests: XCTestCase {
                 fromJson: replyJson("error_from_server"))
         else { return XCTFail("error_from_server") }
         XCTAssertEqual(serverCode, "invalid_credentials")
-        XCTAssertEqual(serverText, "The email or password you entered was incorrect.")
+        XCTAssertEqual(serverText, "Wrong email or password.")
         XCTAssertEqual(details, "{\"attempts_left\":4}")
     }
 

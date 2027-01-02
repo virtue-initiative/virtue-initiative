@@ -717,7 +717,7 @@ public sealed class SessionViewModelTests
 
         Assert.Equal("Monitoring active", viewModel.Headline);
         Assert.Equal(
-            $"Virtue is capturing every screen. Last screenshot at {SessionViewModel.FormatShortTime(lastScreenshotAtMs)}.",
+            $"Virtue is capturing all screens. The last screenshot was at {SessionViewModel.FormatShortTime(lastScreenshotAtMs)}.",
             viewModel.StatusSentence);
     }
 

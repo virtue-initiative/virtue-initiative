@@ -1348,7 +1348,7 @@
   "android.a11y_disclosure_not_collected": "~<b>What is not collected.</b> Virtue does not use the permission to record what you type or tap, website addresses, app names or window titles. It never controls your device or changes your settings.",
   "android.a11y_disclosure_turn_off": "~You can turn the permission off at any time in Accessibility settings. Your partners may be alerted when monitoring stops.",
   "android.disclosure_notice_title": "~Virtue has a new check",
-  "android.disclosure_notice_text": "~With each screenshot, Virtue can check whether an app on your screen blocks screenshots. Nothing will change until you agree. Tap to review it.",
+  "android.disclosure_notice_text": "~With each screenshot, Virtue can check whether an app on your screen blocks screenshots. Nothing changes until you agree. Tap to review it.",
   "android.a11y_disclosure_agree": "~Agree",
   "android.a11y_disclosure_decline": "~No thanks",
   "android.a11y_declined_body": "~Virtue can't monitor this device without the Accessibility permission, so nothing is being collected. Review the disclosure again when you're ready.",
