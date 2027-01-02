@@ -11,7 +11,7 @@ export function followOpenDialog(host: HTMLElement): () => void {
       ...open.filter((dialog) => now.includes(dialog)),
       ...now.filter((dialog) => !open.includes(dialog)),
     ];
-    const parent = open.at(-1) ?? document.body;
+    const parent = open[open.length - 1] ?? document.body;
     if (host.parentElement !== parent) parent.appendChild(host);
   }
 
