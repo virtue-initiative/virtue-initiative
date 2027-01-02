@@ -84,6 +84,7 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 - When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
 - When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
 - Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.
+- A toast MUST show above an open dialog, and dismissing it MUST NOT close the dialog. A failed action in a dialog that reports through a toast MUST leave the dialog open with what was typed.
 
 ## WEB-011 Caching and refresh
 
