@@ -81,9 +81,10 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 ### WEB-010 Error messages
 
 - When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. The app MUST NOT match on the text of `error`.
-- When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second toast of its own. A dialog that stays open MUST also show the sentence inside it, because the toast is behind the dialog.
+- When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
 - When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
-- Form errors MUST appear inside the form or dialog they belong to. A failed action in a dialog that stays open MUST show its error inside that dialog. Failures of other single-button actions MUST appear as a toast.
+- Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.
+- A toast MUST show above an open dialog, and dismissing it MUST NOT close the dialog. A failed action in a dialog that reports through a toast MUST leave the dialog open with what was typed.
 
 ## WEB-011 Caching and refresh
 
@@ -252,7 +253,7 @@ Each card MUST show the device's name, status tag (WEB-019), platform, **Last up
 
 ### WEB-037 Rename and delete
 
-**Edit** MUST open a dialog to rename the device (a name is required) (API-030). A failed save MUST show the error inside the dialog and keep it open with what was typed.
+**Edit** MUST open a dialog to rename the device (a name is required) (API-030). A failed save MUST show a toast and keep the dialog open.
 
 **Delete device permanently** MUST ask for confirmation, warning that it permanently removes the device's logs and uploads and that partners will be notified (WEB-020, API-031).
 

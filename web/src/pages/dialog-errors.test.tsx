@@ -1,9 +1,10 @@
 import { screen, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
+import { useToast } from '@virtueinitiative/shared-web';
 import { http, HttpResponse } from 'msw';
 import { CURRENT_API_VERSION } from '@virtueinitiative/shared-web/api-version';
 import type { h } from 'preact';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../mocks/server';
 import { TEST_LOCKED_PASSWORD, TEST_USER } from '../mocks/fixtures';
 import { renderWithClient } from '../test-utils';
@@ -14,6 +15,7 @@ import { Devices } from './Devices';
 import { Partners } from './Partners';
 import { Passwords } from './Passwords';
 import { Settings } from './Settings';
+import { initToast } from '../utils/toast';
 
 const BASE = `http://localhost:8787/${CURRENT_API_VERSION}`;
 const OFFLINE = "Error: Couldn't connect to the network. Try reloading.";
@@ -43,6 +45,15 @@ function ReportIssue() {
     </>
   );
 }
+
+// The app hands its toasts to the request code this way, for the network toast.
+function ToastBridge() {
+  initToast(useToast().push);
+  return null;
+}
+
+// The network toast is not repeated within 3 seconds, so each case gets a later clock.
+let clock = Date.now();
 
 type Case = {
   name: string;
@@ -215,16 +226,31 @@ const cases: Case[] = [
   },
 ];
 
-describe('A failed action in a dialog shows inside it (WEB-010, WEB-037)', () => {
+describe('A failed action in a dialog shows a toast above it (WEB-010, WEB-037)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it.each(cases)('$name (WEB-010)', async ({ page, request, message, before, submit }) => {
     server.use(request);
     await before?.();
     const user = userEvent.setup();
-    renderWithClient(page());
+    vi.spyOn(Date, 'now').mockReturnValue((clock += 10_000));
+    const Page = page;
+    renderWithClient(
+      <>
+        <ToastBridge />
+        <Page />
+      </>,
+    );
 
     const dialog = await submit(user);
 
-    expect(await within(dialog).findByText(message ?? 'No can do.')).toBeInTheDocument();
+    // Only what is inside a modal dialog is on top of it and can be clicked.
+    const toast = await within(dialog).findByText(message ?? 'No can do.');
+    await user.click(
+      within(toast.closest<HTMLElement>('.vi-toast') ?? dialog).getByRole('button', {
+        name: 'Dismiss',
+      }),
+    );
     expect(dialog).toHaveAttribute('open');
   });
 });

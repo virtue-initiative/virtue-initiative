@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { useSingleFlight } from '../../hooks/usePromise';
 import {
   LockedPassword,
-  describeDialogError,
   describeError,
   useAPIContext,
   usePasswords,
@@ -13,7 +12,6 @@ import { PageHeading } from '../../components/PageHeading';
 import { DocumentDuplicateIcon, LockIcon } from '../../components/icons';
 import { PasswordField } from '../../components/PasswordField';
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -83,14 +81,13 @@ function AddPasswordButton() {
   const [label, setLabel] = useState('');
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
   const once = useSingleFlight();
+  const { push: pushToast } = useToast();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   function open() {
     setLabel('');
     setValue('');
-    setError('');
     dialogRef.current?.showModal();
   }
 
@@ -101,7 +98,7 @@ function AddPasswordButton() {
   async function handleSubmit(e: Event) {
     e.preventDefault();
     if (!api || !user?.pub_key) {
-      setError('Your account is not set up for locked passwords yet.');
+      pushToast('Your account is not set up for locked passwords yet.', 'error');
       return;
     }
 
@@ -110,7 +107,6 @@ function AddPasswordButton() {
     const pubKey = user.xwing_pub_key ?? user.pub_key;
     await once(async () => {
       setSaving(true);
-      setError('');
       try {
         const wrapped = await encryptForPublicKey(
           Uint8Array.fromBase64(pubKey),
@@ -119,7 +115,8 @@ function AddPasswordButton() {
         await api.createPassword(label, wrapped.toBase64(), suite);
         close();
       } catch (err) {
-        setError(describeDialogError(err, 'Failed to create locked password'));
+        const message = describeError(err, 'Failed to create locked password');
+        if (message) pushToast(message, 'error');
       } finally {
         setSaving(false);
       }
@@ -158,7 +155,6 @@ function AddPasswordButton() {
             required
             maxLength={150}
           />
-          {error && <Alert variant="error">{error}</Alert>}
           <DialogActions>
             <Button variant="ghost" type="button" onClick={close} disabled={saving}>
               Cancel
@@ -178,7 +174,6 @@ function PasswordCard({ password }: { password: LockedPassword }) {
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
   const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const confirmRevealRef = useRef<HTMLDialogElement>(null);
@@ -230,12 +225,12 @@ function PasswordCard({ password }: { password: LockedPassword }) {
   async function handleDeleteConfirmed() {
     await once(async () => {
       setDeleting(true);
-      setDeleteError('');
       try {
         await api?.removePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        setDeleteError(describeDialogError(err, 'Failed to delete password'));
+        const message = describeError(err, 'Failed to delete password');
+        if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
       }
@@ -279,10 +274,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
         <Button
           variant="danger"
           type="button"
-          onClick={() => {
-            setDeleteError('');
-            deleteDialogRef.current?.showModal();
-          }}
+          onClick={() => deleteDialogRef.current?.showModal()}
           disabled={deleting}
         >
           Delete
@@ -324,7 +316,6 @@ function PasswordCard({ password }: { password: LockedPassword }) {
           It moves to Recently deleted for 7 days, where you can restore it or delete it
           permanently.
         </p>
-        {deleteError && <Alert variant="error">{deleteError}</Alert>}
         <DialogActions>
           <Button
             variant="ghost"
@@ -352,7 +343,6 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
   const api = useAPIContext();
   const [restoring, setRestoring] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
   const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -374,12 +364,12 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
   async function handlePermanentDeleteConfirmed() {
     await once(async () => {
       setDeleting(true);
-      setDeleteError('');
       try {
         await api?.permanentlyDeletePassword(password.id);
         deleteDialogRef.current?.close();
       } catch (err) {
-        setDeleteError(describeDialogError(err, 'Failed to delete password'));
+        const message = describeError(err, 'Failed to delete password');
+        if (message) pushToast(message, 'error');
       } finally {
         setDeleting(false);
       }
@@ -407,10 +397,7 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
         <Button
           variant="danger"
           type="button"
-          onClick={() => {
-            setDeleteError('');
-            deleteDialogRef.current?.showModal();
-          }}
+          onClick={() => deleteDialogRef.current?.showModal()}
           disabled={restoring || deleting}
         >
           Delete permanently
@@ -420,7 +407,6 @@ function DeletedPasswordCard({ password }: { password: LockedPassword }) {
       <Dialog dialogRef={deleteDialogRef} busy={deleting}>
         <DialogHeader>Delete "{password.label}" permanently?</DialogHeader>
         <p class="invite-desc">This can't be undone.</p>
-        {deleteError && <Alert variant="error">{deleteError}</Alert>}
         <DialogActions>
           <Button
             variant="ghost"

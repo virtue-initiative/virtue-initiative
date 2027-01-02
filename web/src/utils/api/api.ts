@@ -118,11 +118,6 @@ export function describeError(err: unknown, fallback: string): string | null {
   return fallback;
 }
 
-/** WEB-010: the sentence to show inside a dialog, which hides the toasts behind it. */
-export function describeDialogError(err: unknown, fallback: string): string {
-  return describeError(err, fallback) ?? NETWORK_ERROR_MESSAGE;
-}
-
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
 

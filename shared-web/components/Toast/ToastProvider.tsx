@@ -1,7 +1,8 @@
-import { ComponentChildren } from 'preact';
-import { useState, useCallback, useRef } from 'preact/hooks';
+import { ComponentChildren, render } from 'preact';
+import { useState, useCallback, useRef, useLayoutEffect } from 'preact/hooks';
 import { ToastContext, ToastItem, ToastVariant } from './useToast';
 import { Toast } from './Toast';
+import { followOpenDialog } from './toast-host';
 import './Toast.css';
 
 export function ToastProvider({ children }: { children: ComponentChildren }) {
@@ -41,14 +42,33 @@ export function ToastProvider({ children }: { children: ComponentChildren }) {
     [dismiss],
   );
 
-  return (
-    <ToastContext.Provider value={{ toasts, push, dismiss }}>
-      {children}
+  // The stack is drawn into its own element, which moves into whatever dialog is open.
+  const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    const host = document.createElement('div');
+    hostRef.current = host;
+    const stop = followOpenDialog(host);
+    return () => {
+      render(null, host);
+      stop();
+      hostRef.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!hostRef.current) return;
+    render(
       <div class="vi-toast-stack" aria-live="polite" aria-atomic="false">
         {toasts.map((toast) => (
           <Toast key={toast.id} toast={toast} onDismiss={dismiss} />
         ))}
-      </div>
-    </ToastContext.Provider>
+      </div>,
+      hostRef.current,
+    );
+  }, [toasts, dismiss]);
+
+  return (
+    <ToastContext.Provider value={{ toasts, push, dismiss }}>{children}</ToastContext.Provider>
   );
 }
