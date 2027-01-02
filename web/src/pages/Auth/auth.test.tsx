@@ -42,7 +42,7 @@ describe('Auth — login (WEB-029)', () => {
     const { container } = renderAuth('login');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The Virtue Initiative');
     expect(container.querySelector('.auth-subtitle')?.textContent).toBe(
-      'Accountability starts here.',
+      'Free accountability for everyone.',
     );
     expect(screen.getAllByRole('button', { name: 'Log in' })).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Sign up' })).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe('Auth — finish signup', () => {
     });
 
     expect(screen.getByPlaceholderText('Choose a password')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Retype your password')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter the same password')).toBeInTheDocument();
 
     window.history.pushState({}, '', '/');
   });
@@ -168,7 +168,7 @@ describe('Auth — finish signup', () => {
 
     await user.click(termsCheckbox());
     await user.type(screen.getByPlaceholderText('Choose a password'), 'short');
-    await user.type(screen.getByPlaceholderText('Retype your password'), 'short');
+    await user.type(screen.getByPlaceholderText('Enter the same password'), 'short');
 
     expect(screen.getAllByText('Use at least 12 characters.').length).toBeGreaterThan(0);
 
@@ -205,7 +205,10 @@ describe('Auth — finish signup', () => {
 
     await user.click(termsCheckbox());
     await user.type(screen.getByPlaceholderText('Choose a password'), 'a-long-enough-password');
-    await user.type(screen.getByPlaceholderText('Retype your password'), 'a-long-enough-password');
+    await user.type(
+      screen.getByPlaceholderText('Enter the same password'),
+      'a-long-enough-password',
+    );
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(signupCalls).toBe(1), { timeout: 10000 });
@@ -245,7 +248,10 @@ describe('Auth — finish signup', () => {
     await user.click(termsCheckbox());
     await user.click(newsletterCheckbox());
     await user.type(screen.getByPlaceholderText('Choose a password'), 'a-long-enough-password');
-    await user.type(screen.getByPlaceholderText('Retype your password'), 'a-long-enough-password');
+    await user.type(
+      screen.getByPlaceholderText('Enter the same password'),
+      'a-long-enough-password',
+    );
     await user.click(screen.getByRole('button', { name: /create account/i }));
 
     await waitFor(() => expect(signupBody.newsletter_opt_in).toBe(true), { timeout: 10000 });
@@ -276,7 +282,7 @@ describe('Auth — finish signup', () => {
 
     await user.click(termsCheckbox());
     await user.type(screen.getByPlaceholderText('Choose a password'), password);
-    await user.type(screen.getByPlaceholderText('Retype your password'), password);
+    await user.type(screen.getByPlaceholderText('Enter the same password'), password);
 
     await waitFor(
       () => {
@@ -335,7 +341,7 @@ describe('Auth — forgot password (WEB-032)', () => {
   it('renders the forgot password hint', () => {
     renderAuth('forgot-password');
     expect(
-      screen.getByText(/enter your email to receive a password reset link/i),
+      screen.getByText(/to reset your password, please enter your email/i),
     ).toBeInTheDocument();
   });
 
@@ -344,12 +350,14 @@ describe('Auth — forgot password (WEB-032)', () => {
     const forgot = renderAuth('forgot-password');
     expect(document.title).toBe('Reset Your Virtue Password - The Virtue Initiative');
     expect(forgot.container.querySelector('.auth-flow-hint')?.textContent).toBe(
-      'Enter your email to receive a password reset link. A reset makes the logs uploaded before it unreadable to you. If you still know your password, log in and change it in Settings instead.',
+      'To reset your password, please enter your email below. If you have an account, you will receive an email with a password reset link.You will lose access to all your previous screenshots. If you know your password and want to change it without losing your old screenshots, log in and change it from the Settings page.',
     );
     await user.type(screen.getByPlaceholderText('you@example.com'), 'test@example.com');
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await user.click(screen.getByRole('button', { name: 'Request password reset' }));
     expect(
-      await screen.findByText('If that email exists, a reset link has been sent.'),
+      await screen.findByText(
+        'Check your email. If an account with that email exists, we will send a link to reset your password.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to log in' })).toBeInTheDocument();
     forgot.unmount();
@@ -358,11 +366,11 @@ describe('Auth — forgot password (WEB-032)', () => {
     const reset = renderAuth('forgot-password');
     await screen.findByDisplayValue('test@example.com');
     expect(reset.container.querySelector('.auth-flow-hint')?.textContent).toBe(
-      'Choose a new password to complete the reset for the account below.',
+      'Choose a new password to finish resetting your password.',
     );
     expect(
       screen.getByText(
-        'Resetting your password will generate a new encryption keypair for this account. Previously uploaded batches will remain inaccessible, and you should sign back in on your Virtue clients so future uploads use the new keys. If you still know your password, log in and change it in Settings instead to keep your existing logs.',
+        'Due to how our security works, when you reset your password you will lose access to any previous screenshots. You will still be able to see new screenshots from this point forward. If you still know your password, we recommend logging in and changing it from the settings page instead.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('New password')).toBeInTheDocument();
@@ -377,11 +385,11 @@ describe('Auth — forgot password (WEB-032)', () => {
     renderAuth('forgot-password');
 
     await user.type(screen.getByPlaceholderText('you@example.com'), 'test@example.com');
-    await user.click(screen.getByRole('button', { name: /send reset link/i }));
+    await user.click(screen.getByRole('button', { name: /request password reset/i }));
 
     await waitFor(() => {
       expect(
-        screen.getByText(/if that email exists, a reset link has been sent/i),
+        screen.getByText(/check your email\. if an account with that email exists/i),
       ).toBeInTheDocument();
     });
   });
@@ -393,7 +401,7 @@ describe('Auth — exact wording of sign-up and finish sign-up (WEB-030, WEB-031
 
     expect(
       screen.getByText(
-        'During sign-up, Virtue creates an end-to-end encryption key for your account. It protects your uploaded activity, screenshots, and blocks so only you and partners you approve can decrypt them.',
+        'When you sign up, we create a secret key for screenshots shared with you, so that only you and your partners can see them.',
         { exact: true },
       ),
     ).toBeInTheDocument();
@@ -405,19 +413,24 @@ describe('Auth — exact wording of sign-up and finish sign-up (WEB-030, WEB-031
     renderAuth('signup');
 
     expect(
-      await screen.findByText('Welcome! Finish creating your account by choosing a password.', {
-        exact: true,
-      }),
+      await screen.findByText(
+        'Your email is confirmed! Please finish setting up your account by choosing a password.',
+        {
+          exact: true,
+        },
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText('Name', { exact: true })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Your name (optional)')).toBeInTheDocument();
     expect(screen.getByText('Choose a password', { exact: true })).toBeInTheDocument();
-    expect(screen.getByText('Use at least 12 characters.', { exact: true })).toBeInTheDocument();
-    expect(screen.getByText('Confirm password', { exact: true })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Retype your password')).toBeInTheDocument();
+    expect(
+      screen.getByText('Minimum length is 12 characters.', { exact: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Confirm your password', { exact: true })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter the same password')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Email me the Virtue Initiative newsletter with project news and updates. This is optional, and you can unsubscribe from any email.',
+        '(Optional) Sign up for the Virtue Initiative newsletter with project news and updates.',
         { exact: true },
       ),
     ).toBeInTheDocument();
@@ -455,7 +468,7 @@ describe('Auth — exact wording of sentences with links and bold (WEB-029, WEB-
     const { container } = renderAuth('signup');
     const sentence = () => container.querySelector('.invite-desc')!;
     expect(sentence().textContent).toBe(
-      'We sent a verification link to your email. Open the link from your email to finish setting up your account.',
+      'A verification link was sent to your email. Click the link in your email to finish setting up your account.',
     );
     await user.type(screen.getByPlaceholderText('you@example.com'), 'new@example.com');
     await user.click(screen.getByRole('button', { name: /send verification email/i }));

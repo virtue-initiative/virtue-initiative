@@ -82,7 +82,8 @@ Every view that loads data MUST distinguish three states: loading ("Loading…")
 
 - When the API returns an error, the app MUST show the server's `error` text as is (API-075), and MUST NOT show its `details`. The app MUST NOT match on the text of `error`.
 - When a request cannot reach the network, the app MUST show one toast, "Error: Couldn't connect to the network. Try reloading.", that stays until dismissed. It MUST NOT show it again within 3 seconds, and the action that failed MUST NOT add a second message of its own.
-- When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save").
+- When an action fails with no message of its own, the app MUST show the action's fallback message (for example "Failed to save device configuration. Try again or contact support."). Each fallback MUST say what failed and end with "Try again or contact support."
+- When the app fails for a reason it cannot name, it MUST show "Something went wrong. Try again or contact support." followed by "Error code: <code>.", with a different code for each place this can happen, so that a support report identifies it.
 - Form errors MUST appear inside the form or dialog they belong to; failures of single-button actions MUST appear as a toast.
 
 ## WEB-011 Caching and refresh
@@ -102,7 +103,7 @@ The user, devices, partners and locked passwords MUST each be fetched once per s
 Decrypted logs are kept in a cache in this browser so that they load quickly. Activity and Report MUST read from it.
 
 - A view MUST first show what is cached, then sync new batches from API-033 and decrypt them, and MUST update as logs arrive (WEB-040).
-- A view MUST NOT ask the server again if the same person's batches were synced within the last minute, unless the user asked for fresh data (Retry, or a new session).
+- A view MUST NOT ask the server again if the same person's batches were synced within the last minute, unless the user asked for fresh data (Try again, or a new session).
 - The cache MUST hold at most 30 days of events, and MUST NOT decrypt batches uploaded more than 30 days ago.
 - Removing an event from the cache MUST remove its screenshot too. A cached screenshot whose event is gone MUST be removed when the cache is opened.
 - A cached event MUST be identified by its batch and its position in that batch. An `id` inside the event MUST be ignored, so that one batch cannot replace an event from another.
@@ -167,7 +168,7 @@ Every password field MUST have a show/hide toggle.
 ### WEB-023 Times
 
 - Times MUST be shown relative to now in prose ("3 hours ago"), and as "Never" when there is no time.
-- Dense rows (a partner's device list) MUST use the compact form: "now" under a minute, then "25m ago", "3h ago", "2d ago", "6w ago", "1y ago".
+- Dense rows (a partner's device list) MUST use the compact form: "Now" under a minute, then "25m ago", "3h ago", "2d ago", "6w ago", "1y ago".
 - Exact dates and times MUST use the browser's locale.
 
 > OPEN: helpers for day headings ("Today", "Yesterday", full date) and YYYY-MM-DD local date keys are tested, but no page uses them — should they be removed or used?
@@ -284,7 +285,8 @@ The line above the entries MUST show one of:
 
 - "Syncing activity…", or "Syncing activity… N/M blocks" once the number of batches to decrypt is known. Entries MUST appear as they are decrypted, without waiting for the sync to end.
 - "Activity synced" when the sync finished.
-- An error, with a **Retry** button that syncs again, when the sync could not finish. The entries already cached MUST stay visible. The error MUST read "Couldn't reach the server. Showing saved activity." for a network failure or timeout, "Another Virtue tab is using saved activity. Close other Virtue tabs, then select Retry." when another tab holds the cache, and "Couldn't sync activity." otherwise.
+
+When the sync could not finish, the line MUST show neither, and a centered notice under the date label MUST say "We couldn't sync your activity" ("We couldn't sync this activity" on a watched person's page), with **More information** and **Try again** buttons. **Try again** syncs again. **More information** MUST show the reason: "The server couldn't be reached. Showing saved activity." for a network failure or timeout, "Another Virtue tab is using saved activity. Close other Virtue tabs, then select Try again." when another tab holds the cache, and otherwise the failure's own message and an error code (WEB-010). The entries already cached MUST stay visible.
 
 ### WEB-041 Log types
 
@@ -308,7 +310,7 @@ Each event MUST be shown with an icon (never emoji text), a category and a messa
 | `dns_filter_check_removed` (`domain`) | DNS Check Removed          | The DNS check domain was removed from D, so its DNS filter is no longer checked                             |
 | `dev`                                 | Developer                  | `title: details`                                                                                            |
 | `heartbeat`                           | Daily Check-in             | an explanation of the daily check-in                                                                        |
-| anything else                         | the type, `_` as spaces    | Event on D                                                                                                  |
+| anything else                         | the type, `_` as spaces    | This activity has no description yet.                                                                       |
 
 The three `dns_filter_*` events come from the DNS filter check (CORE-029); the message MUST name the domain when `data.domain` is present.
 
@@ -332,11 +334,12 @@ In both views a date label MUST show the date and time of the first visible even
 
 ### WEB-044 Log detail dialog
 
-Clicking an event MUST open a dialog showing its icon and category, its message, its date and time, its concern (WEB-024), a link explaining concern scores, and either the screenshot or an enlarged icon.
+Clicking an event MUST open a dialog showing its icon and category, its message, its full date and time in the browser's locale, its concern (WEB-024), a link explaining concern scores, and either the screenshot or an enlarged icon.
 
 - **Previous entry** and **Next entry** buttons, and the left and right arrow keys, MUST step through the events in the current view. At either end the button MUST be disabled but stay in place. The arrow keys MUST NOT step while the user is typing in a field or while **Advanced** is open.
 - Stepping to an event without a screenshot MUST NOT keep showing the previous screenshot.
-- **Advanced** MUST list the event's other data fields, and MUST be hidden when there are none.
+- **Advanced** MUST list the event's other data fields, and MUST be hidden when there are none. The `app` field MUST be labelled "App on screen".
+- When per-image scoring found no separate images on a screenshot (BATCH-003), the dialog MUST say that the whole screen was checked instead.
 
 ## WEB-045 Report
 
@@ -348,21 +351,19 @@ The report summarises flagged activity for one person over one day or week: the 
 - The date MUST default to today. A missing, malformed, nonexistent (such as `2026-02-30`) or future date MUST be treated as today.
 - Previous and next buttons MUST move by a day or a week. **Next** MUST be disabled on the current period. The date button MUST open a date picker that cannot go past today.
 - The heading MUST read "<Month Dayth, Year> activity report" or "Activity report for the week of <Month Dayth, Year>".
-- For the current period the report MUST note that it is incomplete, with a link to the previous period's report.
-- While syncing, it MUST say "Syncing activity." or "Syncing activity (N of M blocks). Counts may still go up."
+- On the user's own report, for the current period the report MUST note that it is incomplete, with a link to the previous period's report. A watched person's report MUST NOT show that note.
+- Until syncing is done, the report MUST NOT be shown. The page heading and the place where the report goes MUST say "Loading report…", and once the amount of work is known the progress MUST be shown as a percentage ("Syncing activity 40%.").
 
 > OPEN: Report ignores sync errors and presents a failed sync as a complete report, unlike Activity (WEB-040) — should it show the same error and Retry?
 
 > OPEN: the cache holds 30 days (WEB-013), so a report for an older date says "No screen activity was recorded" — should older dates be blocked, or say the data is no longer available?
 
-> OPEN: the incomplete-period note says "If your partner reached out about something…" even on a watched person's report — should it be worded for the viewer?
-
 ### WEB-047 Summary
 
 - It MUST say how many devices are being monitored, counting the person's devices that are not deactivated ("You have 2 devices being monitored." or "<First name> has…").
 - It MUST count High and Alert events as "high risk" and Medium events as "medium risk", split into alerts (any flagged event that is not a screenshot) and screenshots, for example "There was 1 high risk alert and 2 high risk screenshots today." and "There was also 1 medium risk alert or screenshot."
-- When nothing was captured, counting screenshots, screenshots skipped because the screen had not changed and protected screens (CORE-038) but not those skipped because it was locked, it MUST say "No screen activity was recorded <when>." and explain that this is often expected. On a watched person's report it MUST suggest reaching out if they were known to be using a device. It MUST NOT show the all-clear in this case.
-- When there was activity but nothing was flagged, it MUST say "Nothing concerning was flagged <when>." with the number of screenshots captured and, when there were any, the number that an app blocked, and on a watched person's report suggest sending a note of encouragement.
+- When nothing was captured, counting screenshots, screenshots skipped because the screen had not changed and protected screens (CORE-038) but not those skipped because it was locked, it MUST say "No screen activity was recorded <when>." and explain that this is often expected. It MUST NOT show the all-clear in this case.
+- When there was activity but nothing was flagged, it MUST say "Nothing concerning was flagged <when>." with the number of screenshots captured and, when there were any, the number that an app blocked.
 - When something was flagged, it MUST end with guidance: for the user's own report, that partners see the same report; for a watched person's, to reach out without shaming.
 - It MUST link to the Activity page for the same person and period length.
 
@@ -375,11 +376,12 @@ Flagged events MUST appear in up to four titled rows, each with a count and hidd
 Each alert card MUST show the category, concern badge, device, time and a plain explanation:
 
 - `user_stop`: how many minutes or hours later monitoring was turned back on on that device; otherwise that it "has not been turned back on yet", or for a finished period that it "was not turned back on before the end of this report".
-- `repeated_restarts`: the restart count and window, noting a crash loop or someone trying to stop it.
+- `repeated_restarts`: that the app restarted several times, noting someone trying to stop it or a problem with the app.
 - `screenshot_missed`, `capture_failed`: what usually causes them.
 - `protected_screen`: that a web browser blocked screenshots, and that private browsing does this and password and payment screens can too.
-- `dns_filter_inactive`, `dns_filter_check_removed`: that the device's DNS filter may be off or no longer checked (CORE-029), naming the domain.
+- `dns_filter_inactive`, `dns_filter_check_removed`: the event's Activity message (WEB-041).
 - `alert`: its message.
+- anything else, and an `alert` with no message: "This activity has no description yet."
 
 Clicking a card or screenshot MUST open the detail dialog (WEB-044), stepping within that row.
 
@@ -432,7 +434,7 @@ Locked passwords (API-043) hold secrets the user should rarely need, such as a S
 Each card MUST show the name, when it was added, and, once revealed, an "Accessed" tag and when.
 
 - The first **Reveal** MUST confirm, saying it permanently flags the password and emails every partner, and that this can't be undone. A password already accessed MUST reveal without asking.
-- The revealed value MUST be shown with a copy button ("Copied to clipboard") and a **Hide** button (API-046). The app MUST decrypt it with the private key for the entry's `suite` (API-043).
+- The revealed value MUST be shown with a copy button ("Copied to clipboard", and a check mark on the button for a moment) and a **Hide** button (API-046). The app MUST decrypt it with the private key for the entry's `suite` (API-043).
 
 ### WEB-057 Delete and restore
 

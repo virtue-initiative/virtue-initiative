@@ -357,7 +357,7 @@ function DeviceCard({
       </Dialog>
 
       <Dialog dialogRef={deleteDialogRef} busy={deleting}>
-        <DialogHeader>{t('web.devices.delete_title')}</DialogHeader>
+        <DialogHeader>{t('web.devices.delete_title', { device_name: device.name })}</DialogHeader>
         <p class="invite-desc">{t('web.devices.delete_desc', { device_name: device.name })}</p>
         <DialogActions>
           <Button
@@ -374,7 +374,9 @@ function DeviceCard({
             onClick={() => handleDeleteConfirmed().catch(() => {})}
             disabled={saving || deleting}
           >
-            {deleting ? t('web.common.deleting') : t('web.devices.delete_confirm')}
+            {deleting
+              ? t('web.common.deleting')
+              : t('web.devices.delete_confirm', { device_name: device.name })}
           </Button>
         </DialogActions>
       </Dialog>

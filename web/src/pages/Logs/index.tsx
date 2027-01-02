@@ -58,7 +58,7 @@ function syncErrorMessage(error: CacheQueryError): string {
     case 'cache-locked':
       return t('web.logs.sync_error_cache_locked');
     default:
-      return t('web.logs.sync_error_generic');
+      return `${error.message} ${t('web.error.code', { code: 'SYNC' })}`;
   }
 }
 
@@ -105,8 +105,9 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
   const activeTargetUserId =
     needsPartnerCheck && (!partnersLoaded || unavailable) ? null : (routeUserId ?? userId);
   const scopeKeyRef = useRef<string | null>(null);
-  // Bumped by the Retry button to re-run the query after a failed sync.
+  // Bumped by the Try again button to re-run the query after a failed sync.
   const [retryCount, setRetryCount] = useState(0);
+  const [showSyncReason, setShowSyncReason] = useState(false);
 
   useEffect(() => {
     if (!api || !activeTargetUserId) {
@@ -357,11 +358,7 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
           </div>
 
           <p class="logs-summary">
-            {logResult.error ? (
-              <span class="logs-sync-error" role="alert" title={logResult.error.message}>
-                {syncErrorMessage(logResult.error)}
-              </span>
-            ) : logsLoading ? (
+            {logResult.error ? null : logsLoading ? (
               logResult.total > 0 ? (
                 t('web.logs.syncing_blocks', { processed: logResult.processed, total: logResult.total })
               ) : (
@@ -369,11 +366,6 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
               )
             ) : (
               t('web.logs.synced')
-            )}
-            {logResult.error && (
-              <Button variant="outline" size="sm" type="button" onClick={retrySync}>
-                {t('web.logs.sync_retry')}
-              </Button>
             )}
             <DecryptionStatsButton
               viewerId={userId ?? ''}
@@ -387,6 +379,33 @@ export function Logs({ userId: routeUserId }: { userId?: string }) {
           <div class="logs-sticky-date" aria-live="polite">
             {visibleDate ?? formatDayLabel(weekEnd)}
           </div>
+
+          {logResult.error && (
+            <div class="logs-sync-error" role="alert">
+              <p class="logs-sync-error-title">
+                {needsPartnerCheck
+                  ? t('web.logs.sync_error_title_theirs')
+                  : t('web.logs.sync_error_title')}
+              </p>
+              {showSyncReason && (
+                <p class="logs-sync-error-reason">{syncErrorMessage(logResult.error)}</p>
+              )}
+              <div class="logs-sync-error-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  aria-expanded={showSyncReason}
+                  onClick={() => setShowSyncReason((shown) => !shown)}
+                >
+                  {t('web.logs.sync_more')}
+                </Button>
+                <Button variant="primary" size="sm" type="button" onClick={retrySync}>
+                  {t('web.logs.sync_retry')}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {isGallery ? (
             <LogsGallery

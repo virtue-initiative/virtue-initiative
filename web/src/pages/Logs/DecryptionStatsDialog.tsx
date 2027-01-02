@@ -123,7 +123,7 @@ export function DecryptionStatsButton({
             <StatsSection title={t('web.logs.stats_current_filter')} stats={filteredStats} />
             <div class="logs-stats-footer">
               <p class="logs-stats-footer-hint">
-                {t('web.logs.stats_clear_hint')}
+                {t('web.common.cache_hint')}
               </p>
               <ClearCacheButton />
             </div>

@@ -1,3 +1,5 @@
+import { formatDuration } from '../../utils/time';
+import { getLogMessage } from '../Logs/shared';
 import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import type { FeedLog } from '../Logs/types';
 import { t } from '../../generated/text';
@@ -119,13 +121,6 @@ export function buildReport(logs: FeedLog[], window: ReportWindow): Report {
   return report;
 }
 
-function minutesLabel(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return t('common.duration_minutes', { count: minutes });
-  const hours = Math.round(minutes / 6) / 10;
-  return t('common.duration_hours', { count: hours });
-}
-
 /**
  * Plain-language context for a flagged alert: what it means and why a partner
  * might want to ask about it. `allLogs` lets a "monitoring stopped" alert say
@@ -136,7 +131,10 @@ function minutesLabel(ms: number): string {
 export function explainAlert(
   log: FeedLog,
   allLogs: FeedLog[],
-  { periodEnded = false }: { periodEnded?: boolean } = {},
+  {
+    periodEnded = false,
+    deviceName = log.device_id.slice(0, 8),
+  }: { periodEnded?: boolean; deviceName?: string } = {},
 ): string {
   const data = log.data ?? {};
   switch (log.type) {
@@ -146,24 +144,13 @@ export function explainAlert(
         .sort((a, b) => a.ts - b.ts)[0];
       if (resumed) {
         return t('web.report.explain_off_resumed', {
-          duration: minutesLabel(resumed.ts - log.ts),
+          duration: formatDuration(resumed.ts - log.ts),
         });
       }
       return periodEnded ? t('web.report.explain_off_ended') : t('web.report.explain_off_ongoing');
     }
-    case 'repeated_restarts': {
-      const count = typeof data.count === 'number' ? data.count : null;
-      const window = typeof data.window_ms === 'number' ? data.window_ms : null;
-      if (!window) {
-        return count
-          ? t('web.report.explain_restarts_count', { times: count })
-          : t('web.report.explain_restarts');
-      }
-      const duration = minutesLabel(window);
-      return count
-        ? t('web.report.explain_restarts_count_within', { times: count, duration })
-        : t('web.report.explain_restarts_within', { duration });
-    }
+    case 'repeated_restarts':
+      return t('web.report.explain_restarts');
     case 'screenshot_missed':
       return t('web.report.explain_screenshot_missed');
     case 'capture_failed':
@@ -171,18 +158,13 @@ export function explainAlert(
     case 'protected_screen':
       return t('web.report.explain_protected_screen');
     case 'dns_filter_inactive':
-      return typeof data.domain === 'string' && data.domain
-        ? t('web.report.explain_dns_off_domain', { domain: data.domain })
-        : t('web.report.explain_dns_off');
     case 'dns_filter_check_removed':
-      return typeof data.domain === 'string' && data.domain
-        ? t('web.report.explain_dns_removed_domain', { domain: data.domain })
-        : t('web.report.explain_dns_removed');
+      return getLogMessage(log, deviceName);
     case 'alert':
       return typeof data.message === 'string' && data.message
         ? data.message
-        : t('web.report.explain_alert');
+        : t('web.common.no_description');
     default:
-      return t('web.report.explain_default');
+      return t('web.common.no_description');
   }
 }

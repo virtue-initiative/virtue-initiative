@@ -20,10 +20,10 @@ describe('Devices — device list (WEB-034)', () => {
     });
   });
 
-  it('shows "Devices" page heading', async () => {
+  it('shows "Your devices" page heading', async () => {
     renderWithClient(<Devices />);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /^devices$/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /^your devices$/i })).toBeInTheDocument();
     });
   });
 
@@ -77,20 +77,20 @@ describe('Devices — device list (WEB-034)', () => {
 
     await screen.findByRole('heading', { name: 'Add your first device', level: 2 });
     expect(container.querySelector('.devices-empty-desc')?.textContent).toBe(
-      'Nothing is being monitored yet. Install Virtue on a phone or computer and sign in with this account to get started.',
+      'Virtue is not monitoring any devices yet. Install the Virtue app on a phone or computer and sign in to get started.',
     );
     expect(container.querySelector('.device-setup-steps')?.textContent).toBe(
-      'Download the app.Choose the installer for the device you want to monitor.' +
-        'Follow the installation instructions.Use the platform-specific setup guide if you need it.' +
-        'Log in on that device.Once the app signs in and uploads, it will show up here. On iPhone and iPad, also turn on the Safari extension.',
+      "Download the app.Download Virtue from our website (Mac, Linux, Android) or from your device's app store (Windows, iOS see note below)." +
+        'Follow the setup instructions.The app guides you through setting it up and you can use the platform-specific setup guide if you need it.' +
+        'Log in on that device.Once the app is set up and signed in, it will show up right here.',
     );
     expect(container.querySelector('.device-setup-note')?.textContent).toBe(
-      'The iPhone and iPad app is in TestFlight, not the App Store. Get it from the download page.',
+      'Neither the iPhone nor iPad app is in the app store yet. Instead, you can join the TestFlight beta from our download page.',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Add device' }));
+    await user.click(screen.getByRole('button', { name: 'Add a device' }));
     const dialog = container.querySelector('.device-setup-dialog') as HTMLElement;
-    expect(within(dialog).getByRole('heading', { name: 'Add device' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Add a device' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Download' })).toBeInTheDocument();
   });
@@ -157,10 +157,10 @@ describe('Devices — Add device dialog (WEB-036)', () => {
     const user = userEvent.setup();
     renderWithClient(<Devices />);
 
-    const addBtn = await screen.findByRole('button', { name: /add device/i });
+    const addBtn = await screen.findByRole('button', { name: /add a device/i });
     await user.click(addBtn);
 
-    expect(screen.getByRole('heading', { name: /add device/i, level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /add a device/i, level: 3 })).toBeInTheDocument();
   });
 });
 
@@ -179,7 +179,7 @@ describe('Devices — Device rename (WEB-037)', () => {
     const user = userEvent.setup();
     renderWithClient(<Devices />);
 
-    const editBtns = await screen.findAllByRole('button', { name: /^edit$/i });
+    const editBtns = await screen.findAllByRole('button', { name: /^configure$/i });
     await user.click(editBtns[0]);
 
     const nameInput = screen.getByDisplayValue('My Laptop');
@@ -207,13 +207,13 @@ describe('Devices — Device delete (WEB-037, WEB-020)', () => {
     const user = userEvent.setup();
     renderWithClient(<Devices />);
 
-    const editBtns = await screen.findAllByRole('button', { name: /^edit$/i });
+    const editBtns = await screen.findAllByRole('button', { name: /^configure$/i });
     await user.click(editBtns[0]);
 
     const deleteDeviceBtns = screen.getAllByRole('button', { name: /delete device/i });
     await user.click(deleteDeviceBtns[0]);
 
-    const confirmBtns = screen.getAllByRole('button', { name: /delete device/i });
+    const confirmBtns = screen.getAllByRole('button', { name: /^delete "/i });
     await user.click(confirmBtns[confirmBtns.length - 1]);
 
     await waitFor(() => {
@@ -232,9 +232,9 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
   }
 
   async function openEditor(user: ReturnType<typeof userEvent.setup>) {
-    const editBtns = await screen.findAllByRole('button', { name: /^edit$/i });
+    const editBtns = await screen.findAllByRole('button', { name: /^configure$/i });
     await user.click(editBtns[0]);
-    return screen.getAllByRole('switch', { name: 'Check the DNS filter on this device' })[0];
+    return screen.getAllByRole('switch', { name: 'Check for the DNS filter on this device' })[0];
   }
 
   function capturePatches() {
@@ -256,8 +256,8 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
       ),
     );
     renderWithClient(<Devices />);
-    expect(await screen.findByText('On')).toBeInTheDocument();
-    expect(screen.getByText('Off')).toBeInTheDocument();
+    expect(await screen.findByText('Enabled')).toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
   });
 
   it('shows "Not set up" on the card when the account has no domain, and "Off" still wins', async () => {
@@ -269,7 +269,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
     );
     renderWithClient(<Devices />);
     expect(await screen.findByText('Not set up')).toBeInTheDocument();
-    expect(screen.getByText('Off')).toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
   });
 
   it('sends dns_filter_disabled when the owner turns the check off, naming the domain in the hint', async () => {
@@ -283,7 +283,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
     expect(
       await screen.findAllByText(/your DNS check domain, block\.example\.net, stays blocked/i),
     ).not.toHaveLength(0);
-    expect(screen.getAllByText(/partners are notified when you turn it off/i)).not.toHaveLength(0);
+    expect(screen.getAllByText(/turning this off notifies your partners/i)).not.toHaveLength(0);
     await user.click(dnsSwitch);
     await user.click(screen.getByRole('button', { name: /save/i }));
     await user.click(await screen.findByRole('button', { name: 'Turn off' }));
@@ -314,7 +314,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
     expect(await screen.findByRole('heading', { name: offTitle })).toBeInTheDocument();
     expect(
       within(screen.getByRole('heading', { name: offTitle }).closest('dialog')!).getByText(
-        /if you turn it off for this device, your partners are notified/i,
+        /your partners will be notified if you turn the DNS check off/i,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Keep it on' })).toHaveAttribute('autofocus');
@@ -333,7 +333,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
     await user.click(await screen.findByRole('button', { name: 'Keep it on' }));
 
     expect(confirmHeading()).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Edit device' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Configure device' })).toBeInTheDocument();
     expect(dnsSwitch).toBeChecked();
     expect(bodies).toHaveLength(0);
   });
@@ -351,7 +351,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
     pressEscape();
 
     await waitFor(() => expect(confirmHeading()).not.toBeInTheDocument());
-    expect(screen.getByRole('heading', { name: 'Edit device' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Configure device' })).toBeInTheDocument();
     expect(dnsSwitch).toBeChecked();
     expect(bodies).toHaveLength(0);
   });
@@ -448,7 +448,7 @@ describe('Devices — DNS filter check (WEB-074, WEB-035)', () => {
 
     expect(await screen.findByText('Add your first device')).toBeInTheDocument();
     expect(screen.queryByText('Bobs PC')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^configure$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });

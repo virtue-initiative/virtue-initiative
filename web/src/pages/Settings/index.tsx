@@ -552,7 +552,7 @@ export function Settings() {
 
       <Card class="settings-section">
         <h2>{t('web.settings.cache_heading')}</h2>
-        <p class="hint-text settings-section-hint">{t('web.settings.cache_hint')}</p>
+        <p class="hint-text settings-section-hint">{t('web.common.cache_hint')}</p>
         <ClearCacheButton />
       </Card>
 

@@ -78,7 +78,7 @@ describe('Invite acceptance (WEB-053)', () => {
         (_, el) =>
           el?.tagName === 'P' &&
           el.textContent ===
-            'Invite from Dana Owner accepted. You can now view their monitoring data.',
+            'Invite from Dana Owner has been accepted. You can now view their monitoring data.',
       ),
     ).toBeInTheDocument();
   });
@@ -91,7 +91,7 @@ describe('Invite acceptance (WEB-053)', () => {
         (_, el) =>
           el?.tagName === 'P' &&
           el.textContent ===
-            'Invite from noname@example.com accepted. You can now view their monitoring data.',
+            'Invite from noname@example.com has been accepted. You can now view their monitoring data.',
       ),
     ).toBeInTheDocument();
   });
@@ -191,7 +191,7 @@ describe('Invite acceptance (WEB-053)', () => {
   );
 
   it.each(['', '?partner_token=', '?token=wrong-name'])(
-    'shows "Missing invite token." for a link without one (%j), and sends nothing (WEB-053)',
+    'shows "The invite token is missing from the URL. Try again or contact support." for a link without one (%j), and sends nothing (WEB-053)',
     async (search) => {
       let sent = false;
       server.use(
@@ -203,7 +203,9 @@ describe('Invite acceptance (WEB-053)', () => {
       openLink(search);
 
       expect(await screen.findByText('Invite error')).toBeInTheDocument();
-      expect(screen.getByText('Missing invite token.')).toBeInTheDocument();
+      expect(
+        screen.getByText('The invite token is missing from the URL. Try again or contact support.'),
+      ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Back to dashboard' })).toBeInTheDocument();
       expect(sent).toBe(false);
     },
@@ -215,7 +217,11 @@ describe('Invite acceptance — exact wording (WEB-053)', () => {
     openLink('');
 
     expect(await screen.findByRole('heading', { name: 'Invite error' })).toBeInTheDocument();
-    expect(screen.getByText('Missing invite token.', { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText('The invite token is missing from the URL. Try again or contact support.', {
+        exact: true,
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to dashboard' })).toBeInTheDocument();
   });
 });

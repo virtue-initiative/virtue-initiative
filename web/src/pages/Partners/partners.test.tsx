@@ -46,8 +46,10 @@ describe('Partners — sections (WEB-049)', () => {
     );
     renderWithClient(<Partners />);
     await waitFor(() => {
-      expect(screen.getByText('No one can monitor you yet.')).toBeInTheDocument();
-      expect(screen.getByText('You cannot monitor anyone yet.')).toBeInTheDocument();
+      expect(
+        screen.getByText('No one is monitoring you yet. Invite a partner to get started.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('You are not monitoring anyone yet.')).toBeInTheDocument();
     });
   });
 });
@@ -129,7 +131,7 @@ describe('Partners — monitored device list (WEB-050)', () => {
     const row = await rowOf(TEST_DEVICES[0].name);
     expect(row).toHaveTextContent('Deactivated');
     // last_batch_at is seconds old in the fixtures, so it renders in the compact form.
-    expect(row).toHaveTextContent('(now)');
+    expect(row).toHaveTextContent('(Now)');
     expect(await rowOf(TEST_DEVICES[1].name)).toHaveTextContent('Online');
 
     // Each status tag links to the section of the help page explaining it.

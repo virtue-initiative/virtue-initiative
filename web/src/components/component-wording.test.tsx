@@ -16,7 +16,7 @@ describe('Sidebar — exact wording (WEB-003)', () => {
     });
 
     for (const label of [
-      'Devices',
+      'Your devices',
       'Partners',
       'Passwords',
       'Reports',
@@ -31,7 +31,7 @@ describe('Sidebar — exact wording (WEB-003)', () => {
     expect(document.querySelectorAll('[aria-label="Close navigation menu"]')).toHaveLength(2);
 
     await user.click(await screen.findByRole('button', { name: new RegExp(TEST_USER.name!) }));
-    for (const label of ['Settings', 'Help', 'Report an issue', 'Log out']) {
+    for (const label of ['Account settings', 'Help', 'Report an issue', 'Log out']) {
       expect(
         screen.getByText(label, { exact: true, selector: '.sidebar-nav-label' }),
       ).toBeInTheDocument();
@@ -49,7 +49,7 @@ describe('Report an issue — exact wording (WEB-064)', () => {
     expect(screen.getByText('Report an issue', { selector: 'dialog *' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'If this is about your monitoring activity or screenshots, report it from the Virtue client app on that device instead — it can attach the relevant logs automatically.',
+        'If this is about your monitoring activity or screenshots, report it from the Virtue client app on that device instead. The device app can attach the relevant logs automatically.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('What went wrong?')).toBeInTheDocument();

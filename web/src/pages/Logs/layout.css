@@ -283,7 +283,30 @@
 }
 
 .logs-sync-error {
-  color: var(--danger);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  text-align: center;
+}
+
+.logs-sync-error p {
+  margin: 0;
+}
+
+.logs-sync-error-title {
+  font-weight: 600;
+}
+
+.logs-sync-error-reason {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.logs-sync-error-actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .logs-stats-trigger {

@@ -1,3 +1,4 @@
+import { genericError } from '../../utils/errors';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   api,
@@ -173,7 +174,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           throw new Error(t('web.auth.signup_token_missing'));
         }
         if (!signupTokenValid) {
-          throw new Error(t('web.auth.signup_token_invalid_or_expired'));
+          throw new Error(t('web.auth.signup_token_invalid'));
         }
         if (password !== confirm) {
           throw new Error(t('web.auth.finish_passwords_mismatch'));
@@ -201,7 +202,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
           throw new Error(t('web.reset.token_missing'));
         }
         if (!resetTokenValid) {
-          throw new Error(t('web.reset.token_invalid_or_expired'));
+          throw new Error(t('web.reset.token_invalid'));
         }
         if (password !== confirm) {
           throw new Error(t('web.common.passwords_mismatch'));
@@ -227,7 +228,7 @@ export function Auth({ mode }: { mode: 'login' | 'signup' | 'forgot-password' })
         navigate('/', true);
       }
     } catch (err: unknown) {
-      setError(describeError(err, t('web.error.generic')));
+      setError(describeError(err, genericError('AUTH')));
     } finally {
       setLoading(false);
       if (authMode === 'signup') {

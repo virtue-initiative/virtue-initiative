@@ -98,7 +98,7 @@ describe('Report', () => {
     expect(screen.getByRole('button', { name: 'Next day' })).toBeDisabled();
     expect(
       await screen.findByText(
-        'Monitoring was turned off and has not been turned back on yet. Nothing is being recorded on this device.',
+        'Monitoring was turned off and has not been turned back on yet. Nothing is currently being recorded on this device.',
       ),
     ).toBeInTheDocument();
     expect(
@@ -106,7 +106,7 @@ describe('Report', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Your accountability partners see this same report. If something here needs explaining, it can help to reach out to them first.',
+        'This report is sent to your accountability partner. If something shows up here, it can help to reach out to them first.',
       ),
     ).toBeInTheDocument();
   });
@@ -143,7 +143,7 @@ describe('Report', () => {
     expect(await screen.findByText('Protected Screen')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'A web browser blocked screenshots, so this screen could not be captured. Private browsing does this, and some password and payment screens do too.',
+        'A web browser prevented a screenshot from being taken. Incognito and private browsing mode block screenshots, as well as some password and payment screens.',
       ),
     ).toBeInTheDocument();
   });
@@ -152,10 +152,18 @@ describe('Report', () => {
     SAMPLE_LOGS = [log('locked', 'screenshot_skipped', 0, { reason: 'locked_or_screensaver' })];
     renderWithClient(<Report userId={TEST_WATCHING.user.id} />);
 
-    expect(await screen.findByText(/no screen activity was recorded today\./i)).toBeInTheDocument();
-    expect(screen.getByText(/was using a device during this time, reach out/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no screen activity recorded today\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/reach out and ask/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/nothing concerning was flagged/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/note of encouragement/i)).not.toBeInTheDocument();
+  });
+
+  it('leaves the incomplete note off a partner report (WEB-046)', async () => {
+    SAMPLE_LOGS = [log('shot', 'screenshot', 0.1)];
+    renderWithClient(<Report userId={TEST_WATCHING.user.id} />);
+
+    await screen.findByRole('heading', { name: `${TEST_WATCHING.user.name}'s report` });
+    expect(screen.queryByText(/report is incomplete/i)).not.toBeInTheDocument();
   });
 
   it('names the watched person on their report (WEB-045)', async () => {

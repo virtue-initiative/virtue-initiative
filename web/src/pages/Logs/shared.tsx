@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DataLog } from '../../utils/api/api';
-import { formatDate, formatTime } from '../../utils/time';
+import { formatFullDateTime } from '../../utils/time';
 import { Button, Dialog, DialogHeader } from '@virtueinitiative/shared-web';
 import { getRiskLevel } from '@virtueinitiative/shared-web/risk';
 import { LANDING_URL } from '../../utils/landing-url';
@@ -68,7 +68,10 @@ export function ConcernBadge({
 function getLogMetadata(log: DataLog) {
   return Object.entries(log.data)
     .filter(([key]) => key !== 'image' && key !== 'images')
-    .map(([key, value]) => [key, formatMetaValue(value)] as [string, string]);
+    .map(
+      ([key, value]) =>
+        [key === 'app' ? t('web.logs.field_app') : key, formatMetaValue(value)] as [string, string],
+    );
 }
 
 function formatMetaValue(value: unknown) {
@@ -112,7 +115,7 @@ function ScoredImages({ images }: { images: ScoredImage[] }) {
       <p class="logs-images-summary">
         {images.length === 0
           ? t('web.logs.images_none')
-          : t('web.logs.images_summary', { found: images.length, checked })}
+          : `${t('web.logs.images_found', { count: images.length })} ${t('web.logs.images_checked', { count: checked })}`}
       </p>
       {images.length > 0 && (
         <div class="logs-images-scroll">
@@ -431,7 +434,7 @@ export function getLogHelpUrl(log: DataLog): string {
 
 export function getLogMessage(log: DataLog, deviceName: string): string {
   const key = getLogCaseKey(log);
-  if (key === 'unknown') return t('web.logs.message_unknown', { device: deviceName });
+  if (key === 'unknown') return t('web.common.no_description');
   return LOG_KIND_TABLE[key].message(deviceName, log.data);
 }
 
@@ -689,10 +692,7 @@ export function LogDetailDialog({
         <div class="logs-detail-summary">
           <p class="logs-detail-message">{getLogMessage(item, deviceName(item.device_id))}</p>
           <p class="logs-detail-time">
-            {t('web.logs.date_at_time', {
-              date: formatDate(item.ts),
-              time: formatTime(item.ts),
-            })}
+            {formatFullDateTime(item.ts)}
           </p>
         </div>
         <div class="logs-detail-media">

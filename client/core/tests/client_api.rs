@@ -403,10 +403,13 @@ fn a_failed_sign_in_replies_with_a_code_and_a_sentence() {
             CoreError::HttpStatus {
                 status: 401,
                 code: Some("invalid_credentials".into()),
-                message: "Wrong email or password.".into(),
+                message: "The email or password you entered was incorrect.".into(),
                 details: None,
             },
-            ("invalid_credentials", "Wrong email or password."),
+            (
+                "invalid_credentials",
+                "The email or password you entered was incorrect.",
+            ),
         ),
         (
             CoreError::http_status(403, "<html>Access denied</html>"),

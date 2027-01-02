@@ -1,3 +1,4 @@
+import { genericError } from '../../utils/errors';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { useSingleFlight } from '../../hooks/usePromise';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../../utils/api';
 import { decryptForOwnKey, encryptForPublicKey } from '../../utils/api/crypto';
 import { PageHeading } from '../../components/PageHeading';
-import { DocumentDuplicateIcon, LockIcon } from '../../components/icons';
+import { CheckIcon, DocumentDuplicateIcon, LockIcon } from '../../components/icons';
 import { PasswordField } from '../../components/PasswordField';
 import {
   Badge,
@@ -96,7 +97,7 @@ function AddPasswordButton() {
   async function handleSubmit(e: Event) {
     e.preventDefault();
     if (!api || !user?.pub_key) {
-      pushToast(t('web.common.passwords_not_set_up'), 'error');
+      pushToast(genericError('PW-SAVE'), 'error');
       return;
     }
 
@@ -169,6 +170,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
   const [revealing, setRevealing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const once = useSingleFlight();
   const { push: pushToast } = useToast();
   const confirmRevealRef = useRef<HTMLDialogElement>(null);
@@ -176,7 +178,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
 
   async function reveal() {
     if (!api?.session.privateKey) {
-      pushToast(t('web.common.passwords_not_set_up'), 'error');
+      pushToast(genericError('PW-OPEN'), 'error');
       return;
     }
 
@@ -186,7 +188,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
       try {
         const { wrapped_value, suite } = await api.revealPassword(password.id);
         const key = suite === 'xwing' ? xwingPrivateKey : privateKey;
-        if (!key) throw new Error(t('web.common.passwords_not_set_up'));
+        if (!key) throw new Error(genericError('PW-KEY'));
         const plainBytes = await decryptForOwnKey(key, Uint8Array.fromBase64(wrapped_value), suite);
         setRevealedValue(textDecoder.decode(plainBytes));
       } catch (err) {
@@ -210,6 +212,8 @@ function PasswordCard({ password }: { password: LockedPassword }) {
     if (revealedValue === null) return;
     try {
       await navigator.clipboard.writeText(revealedValue);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
       pushToast(t('web.passwords.copied'), 'success');
     } catch (err) {
       const message = describeError(err, t('web.passwords.error_copy_failed'));
@@ -257,7 +261,7 @@ function PasswordCard({ password }: { password: LockedPassword }) {
             aria-label={t('web.passwords.copy_label')}
             onClick={() => handleCopy().catch(() => {})}
           >
-            <DocumentDuplicateIcon />
+            {copied ? <CheckIcon /> : <DocumentDuplicateIcon />}
           </IconButton>
         </p>
       )}

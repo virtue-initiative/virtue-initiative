@@ -160,7 +160,7 @@ describe('Logs — filter panel (WEB-039)', () => {
   it('renders the filter toggle button', async () => {
     renderWithClient(<Logs />);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /edit search/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /edit filters/i })).toBeInTheDocument();
     });
   });
 
@@ -168,11 +168,11 @@ describe('Logs — filter panel (WEB-039)', () => {
     const user = userEvent.setup();
     renderWithClient(<Logs />);
 
-    const filterBtn = await screen.findByRole('button', { name: /edit search/i });
+    const filterBtn = await screen.findByRole('button', { name: /edit filters/i });
     await user.click(filterBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/search filters/i)).toBeInTheDocument();
+      expect(screen.getByText(/activity filters/i)).toBeInTheDocument();
     });
   });
 });
@@ -472,9 +472,9 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
         { x: 0, y: 500, width: 300, height: 300, skin: 0, gray: true, nsfw: 0.12, score: 0 },
       ],
     });
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
 
-    expect(screen.getByText('3 found on the screen, 2 checked by the model.')).toBeInTheDocument();
+    expect(screen.getByText('3 images were found on the screen. 2 of them were checked by the model.')).toBeInTheDocument();
     expect(screen.getByText('640×360')).toBeInTheDocument();
     expect(screen.getByText('0.95')).toBeInTheDocument();
     expect(screen.getByText('Skipped')).toBeInTheDocument();
@@ -484,10 +484,21 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
     expect(screen.getByText('0.9')).toBeInTheDocument();
   });
 
+  it('says the whole screen was checked when no separate images were found (WEB-044)', async () => {
+    const user = userEvent.setup();
+    renderScreenshot({ images: [], app: 'Notepad' });
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
+
+    expect(
+      screen.getByText('No separate images were found, so the whole screen was checked.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('App on screen')).toBeInTheDocument();
+  });
+
   it('still shows whole-frame scores from clients without per-image scoring', async () => {
     const user = userEvent.setup();
     renderScreenshot({ skin_detection: 0.42, nsfw_detection: 0.875 });
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
 
     expect(screen.getByText('skin_detection')).toBeInTheDocument();
     expect(screen.getByText('0.42')).toBeInTheDocument();
@@ -499,7 +510,7 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
   it('still opens Advanced for a screenshot with no scores at all', async () => {
     const user = userEvent.setup();
     renderScreenshot({});
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
 
     expect(screen.getByText('content_type')).toBeInTheDocument();
     expect(screen.queryByText('Images')).not.toBeInTheDocument();
@@ -508,7 +519,7 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
   it('ignores an images field that is not a list', async () => {
     const user = userEvent.setup();
     renderScreenshot({ skin_detection: 0.1, images: 'unexpected' });
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
 
     expect(screen.getByText('skin_detection')).toBeInTheDocument();
     expect(screen.queryByText('Images')).not.toBeInTheDocument();
@@ -519,9 +530,9 @@ describe('LogDetailDialog — per-image scoring details (WEB-044)', () => {
     renderScreenshot({
       images: [null, 7, { x: 0, y: 0, width: 50, height: 40, skin: 'bad', nsfw: 0.5 }],
     });
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced details' }));
 
-    expect(screen.getByText('1 found on the screen, 1 checked by the model.')).toBeInTheDocument();
+    expect(screen.getByText('1 image was found on the screen. 1 of them was checked by the model.')).toBeInTheDocument();
     expect(screen.getByText('50×40')).toBeInTheDocument();
   });
 });
@@ -531,28 +542,31 @@ describe('Logs — sync errors (WEB-040)', () => {
     SYNC_ERROR = { kind: 'timeout', message: 'signal timed out' };
     renderWithClient(<Logs />);
 
+    expect(await screen.findByText("We couldn't sync your activity")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'More information' }));
     expect(
-      await screen.findByText("Couldn't reach the server. Showing saved activity."),
+      screen.getByText("The server couldn't be reached. Showing saved activity."),
     ).toBeInTheDocument();
     expect(screen.queryByText('Activity synced')).not.toBeInTheDocument();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
     const callsBefore = cacheQueryCalls.mock.calls.length;
 
     SYNC_ERROR = undefined;
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('Activity synced')).toBeInTheDocument();
     expect(cacheQueryCalls.mock.calls.length).toBeGreaterThan(callsBefore);
-    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('tells the user to close other tabs when another tab holds the cache', async () => {
     SYNC_ERROR = { kind: 'cache-locked', message: 'NoModificationAllowedError' };
     renderWithClient(<Logs />);
 
+    await userEvent.click(await screen.findByRole('button', { name: 'More information' }));
     expect(
       await screen.findByText(
-        'Another Virtue tab is using saved activity. Close other Virtue tabs, then select Retry.',
+        'Another Virtue tab is using saved activity. Close other Virtue tabs, then select Try again.',
       ),
     ).toBeInTheDocument();
   });
@@ -649,7 +663,7 @@ describe('Logs — exact wording (WEB-038, WEB-039, WEB-043)', () => {
     expect(screen.getAllByText('Concern', { exact: true }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Type', { exact: true }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Show skipped screenshots', { exact: true }).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Edit search', { exact: true }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Edit filters', { exact: true }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('List', { exact: true }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Gallery', { exact: true }).length).toBeGreaterThan(0);
     expect(screen.getAllByText('All devices', { exact: true }).length).toBeGreaterThan(0);

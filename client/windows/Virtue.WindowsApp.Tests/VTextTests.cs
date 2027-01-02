@@ -11,7 +11,7 @@ public sealed class VTextTests
     public void CLIENT_004_wording()
     {
         Assert.Equal(
-            "Signing out…",
+            "Signing out...",
             VText.T("common.signing_out"));
         Assert.Equal(
             "Password is required.",
@@ -59,13 +59,13 @@ public sealed class VTextTests
             " (update ready)",
             VText.T("windows.tray_update_ready"));
         Assert.Equal(
-            "Virtue is getting ready. The first screenshot is taken within a few minutes.",
+            "Virtue is getting ready. The first screenshot will be taken within a few minutes.",
             VText.T("windows.sentence_getting_ready"));
         Assert.Equal(
-            "Virtue is capturing every screen. Last screenshot at {time}.",
+            "Virtue is capturing all screens. The last screenshot was at {time}.",
             VText.T("windows.sentence_active"));
         Assert.Equal(
-            "Recent screenshot captures failed.",
+            "Recent screenshot captures have failed.",
             VText.T("windows.sentence_captures_failed"));
         Assert.Equal(
             "Monitoring is paused on this device.",
@@ -203,7 +203,7 @@ public sealed class VTextTests
             "Waiting to upload",
             VText.T("common.waiting_to_upload"));
         Assert.Equal(
-            "The first one is taken within a few minutes.",
+            "The first one will be taken within a few minutes.",
             VText.T("common.first_one_soon"));
         Assert.Equal(
             "None yet",
@@ -272,7 +272,7 @@ public sealed class VTextTests
             "Anyone monitoring you may be alerted, and alerted again when you sign back in.",
             VText.T("windows.may_be_alerted_again"));
         Assert.Equal(
-            "Signing out will deactivate this device and stop monitoring. Signing back in restores this device.",
+            "Signing out will deactivate this device and stop monitoring. Signing back in will restore the device.",
             VText.T("windows.sign_out_confirm_message"));
         Assert.Equal(
             "Sign out of Virtue?",
@@ -281,10 +281,10 @@ public sealed class VTextTests
             "Exit anyway",
             VText.T("windows.exit_anyway"));
         Assert.Equal(
-            "Exiting now records no stop.",
+            "Exiting now will record no stop.",
             VText.T("windows.exit_records_no_stop"));
         Assert.Equal(
-            "Monitoring is not running, so nothing is being monitored. {error}",
+            "Monitoring is not running. {error}",
             VText.T("windows.not_running"));
         Assert.Equal(
             "Could not stop monitoring",
@@ -308,10 +308,10 @@ public sealed class VTextTests
             "Add email",
             VText.T("common.add_email"));
         Assert.Equal(
-            "We can't reply to you without your email address.",
+            "We won't be able to reply to you without your email address.",
             VText.T("common.report_no_email"));
         Assert.Equal(
-            "Thanks, your report was sent to the Virtue Initiative team.",
+            "Thanks, your report has been sent to the Virtue Initiative team.",
             VText.T("windows.report_sent_thanks"));
         Assert.Equal(
             "Report sent",
@@ -383,7 +383,7 @@ public sealed class VTextTests
             "Screenshots",
             VText.T("windows.screenshots"));
         Assert.Equal(
-            "Includes timestamps, monitoring status, and error messages from the last two days. No screenshots or window titles are included. Known tokens are redacted automatically.",
+            "Reports include timestamps, monitoring status, and error messages from the last two days. No screenshots or window titles are included. Known tokens are redacted automatically.",
             VText.T("windows.report_logs_note"));
         Assert.Equal(
             "Include the last two days of diagnostic logs",
@@ -437,13 +437,13 @@ public sealed class VTextTests
             "Virtue Initiative",
             VText.T("windows.brand_name"));
         Assert.Equal(
-            "Update ready",
+            "The update is ready",
             VText.T("windows.update_ready"));
         Assert.Equal(
             "Virtue",
             VText.T("windows.app_name"));
         Assert.Equal(
-            "Open log folder",
+            "Open the log folder",
             VText.T("windows.open_log_folder"));
         Assert.Equal(
             "Resume monitoring",
@@ -455,7 +455,7 @@ public sealed class VTextTests
             "Back",
             VText.T("common.back"));
         Assert.Equal(
-            "Virtue takes a screenshot of every screen about every 5 minutes. Screenshots are blurred, have text blacked out, and can only be seen by you and your partners.",
+            "Virtue takes a screenshot of all screens about every 5 minutes. Screenshots are made smaller, blurred, and have text blacked out. Screenshots are encrypted before they are sent and can only be seen by you and your partners.",
             VText.T("windows.monitoring_explainer"));
         Assert.Equal(
             "Virtue: starting",
@@ -473,7 +473,7 @@ public sealed class VTextTests
     public void CLIENT_029_wording()
     {
         Assert.Equal(
-            "Update install did not complete; it will be retried.",
+            "The update installation did not complete. It will be retried.",
             VText.T("windows.update_install_retry"));
         Assert.Equal(
             "Update downloaded.",
@@ -482,16 +482,16 @@ public sealed class VTextTests
             "Checking for updates…",
             VText.T("common.checking_for_updates"));
         Assert.Equal(
-            "Update already downloaded.",
+            "The update is already downloaded.",
             VText.T("windows.update_already_downloaded"));
         Assert.Equal(
             "Update checks are unavailable.",
             VText.T("windows.update_unavailable"));
         Assert.Equal(
-            "No updates found.",
+            "No updates were found.",
             VText.T("windows.no_updates"));
         Assert.Equal(
-            "Update found; downloading...",
+            "Update found. Downloading...",
             VText.T("windows.update_found"));
         Assert.Equal(
             "Update check failed.",

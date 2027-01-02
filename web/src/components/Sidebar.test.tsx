@@ -13,7 +13,7 @@ describe('Sidebar (WEB-003)', () => {
     renderWithClient(<Sidebar />);
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: /^devices/i })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /^your devices/i })).toBeInTheDocument();
     });
     expect(screen.getByRole('link', { name: /^partners/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /my activity/i })).toBeInTheDocument();

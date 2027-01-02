@@ -59,16 +59,19 @@ describe('Error responses (API-075)', () => {
   });
 
   it.each([
-    ['/login', {}],
-    ['/d/device', { name: 'Laptop', platform: 'linux' }],
-  ])('answers a failed sign-in on %s with invalid_credentials (API-075)', async (path, extra) => {
-    const res = await post(
-      path,
-      JSON.stringify({ email: 'nobody@example.com', password_auth: 'AAAA', ...extra }),
-    );
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual(expected('invalid_credentials', 'Wrong email or password.'));
-  });
+    ['/login', {}, 'The email or password you entered was incorrect.'],
+    ['/d/device', { name: 'Laptop', platform: 'linux' }, 'Wrong email or password.'],
+  ])(
+    'answers a failed sign-in on %s with invalid_credentials (API-075)',
+    async (path, extra, message) => {
+      const res = await post(
+        path,
+        JSON.stringify({ email: 'nobody@example.com', password_auth: 'AAAA', ...extra }),
+      );
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual(expected('invalid_credentials', message));
+    },
+  );
 
   it('builds the unsupported version reply the same way (API-075, API-005)', async () => {
     const res = await SELF.fetch(`${BASE}/v0/user`);

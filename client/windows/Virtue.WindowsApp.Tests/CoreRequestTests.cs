@@ -94,7 +94,7 @@ public sealed class CoreRequestTests
     {
         var reply = Reply("error_from_server");
         var ex = Assert.Throws<CoreErrorException>(() => reply.ThrowIfError());
-        Assert.Equal("Wrong email or password.", ex.Message);
+        Assert.Equal("The email or password you entered was incorrect.", ex.Message);
         Assert.Equal("invalid_credentials", ex.Code);
         Assert.Equal("{\"attempts_left\":4}", ex.Details);
     }

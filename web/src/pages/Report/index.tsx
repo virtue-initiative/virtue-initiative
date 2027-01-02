@@ -125,8 +125,8 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
   const deviceName = (id: string) => devices.find((d) => d.id === id)?.name ?? `${id.slice(0, 8)}…`;
 
   const title =
-    !isOwn && !partnersLoaded
-      ? t('common.loading')
+    !result.complete || (!isOwn && !partnersLoaded)
+      ? t('web.report.loading')
       : isOwn
         ? t('web.report.title_mine')
         : t('web.report.title_theirs', { name: fullName });
@@ -220,7 +220,10 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
               <RiskBadge log={log} />
             </span>
             <span class="report-alert-card-body">
-              {explainAlert(log, result.logs, { periodEnded })}
+              {explainAlert(log, result.logs, {
+                periodEnded,
+                deviceName: deviceName(log.device_id),
+              })}
             </span>
             <span class="report-meta">
               {deviceName(log.device_id)} · {timeLabel(log.ts)}
@@ -321,82 +324,90 @@ export function Report({ userId: routeUserId }: { userId?: string }) {
       </div>
 
       <article class="report">
-        <h2 class="report-title">{heading}</h2>
-
-        {isCurrent && (
-          <p class="report-syncing">
-            {tx(period === 'week' ? 'web.report.incomplete_week' : 'web.report.incomplete_day', {
-              link: (words) => (
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setDate(shiftDateString(date, period === 'week' ? -7 : -1));
-                  }}
-                >
-                  {words}
-                </a>
-              ),
-            })}
-          </p>
-        )}
-
-        {loading && (
-          <p class="report-syncing" role="status">
-            {result.total > 0
-              ? t('web.report.syncing_progress', {
-                  processed: result.processed,
-                  total: result.total,
-                })
-              : t('web.report.syncing')}
-          </p>
-        )}
-
-        <p class="report-lede">
-          {devicesLoaded && deviceSentence} {!nothingFlagged && highSentence}
-        </p>
-
-        {alertRow(t('web.report.high_alerts'), report.high.alerts)}
-        {screenshotRow(t('web.report.high_screenshots'), report.high.screenshots)}
-
-        {!nothingFlagged && <p class="report-lede">{mediumSentence}</p>}
-
-        {alertRow(t('web.report.medium_alerts'), report.medium.alerts)}
-        {screenshotRow(t('web.report.medium_screenshots'), report.medium.screenshots)}
-
-        {noData && !loading && (
-          <div class="report-no-data">
-            <p>{t('web.report.no_data', { when })}</p>
-            {!isOwn && <p>{t('web.report.tip_asked', { name: firstName })}</p>}
-          </div>
-        )}
-
-        {nothingFlagged && !noData && !loading && (
-          <div class="report-all-clear">
-            <p>
-              {t('web.report.nothing_flagged', { when })}{' '}
-              {report.screenshotCount > 0 &&
-                t('web.report.captured', { count: report.screenshotCount })}{' '}
-              {report.protectedCount > 0 &&
-                t('web.report.blocked', { count: report.protectedCount })}
+        {loading ? (
+          <div role="status">
+            <h2 class="report-title">{t('web.report.loading')}</h2>
+            <p class="report-syncing">
+              {result.total > 0
+                ? t('web.report.syncing_progress', {
+                    percent: new Intl.NumberFormat('en', {
+                      style: 'percent',
+                      maximumFractionDigits: 0,
+                    }).format(result.processed / result.total),
+                  })
+                : t('web.report.syncing')}
             </p>
-            {!isOwn && <p>{t('web.report.tip_encourage', { name: firstName })}</p>}
           </div>
-        )}
+        ) : (
+          <>
+            <h2 class="report-title">{heading}</h2>
 
-        {!nothingFlagged && (
-          <p class="report-closing">
-            {isOwn
-              ? t('web.report.partners_see')
-              : t('web.report.closing_theirs', { name: firstName })}
-          </p>
-        )}
+            {isOwn && isCurrent && (
+              <p class="report-syncing">
+                {tx(
+                  period === 'week' ? 'web.report.incomplete_week' : 'web.report.incomplete_day',
+                  {
+                    link: (words) => (
+                      <a
+                        href="#"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setDate(shiftDateString(date, period === 'week' ? -7 : -1));
+                        }}
+                      >
+                        {words}
+                      </a>
+                    ),
+                  },
+                )}
+              </p>
+            )}
 
-        <p class="report-footer">
-          <a href={`${routeUserId ? `/logs/${routeUserId}` : '/logs'}?range=${period}`}>
-            {t('web.report.see_logs')}
-          </a>
-        </p>
+            <p class="report-lede">
+              {devicesLoaded && deviceSentence} {!nothingFlagged && highSentence}
+            </p>
+
+            {alertRow(t('web.report.high_alerts'), report.high.alerts)}
+            {screenshotRow(t('web.report.high_screenshots'), report.high.screenshots)}
+
+            {!nothingFlagged && <p class="report-lede">{mediumSentence}</p>}
+
+            {alertRow(t('web.report.medium_alerts'), report.medium.alerts)}
+            {screenshotRow(t('web.report.medium_screenshots'), report.medium.screenshots)}
+
+            {noData && (
+              <div class="report-no-data">
+                <p>{t('web.report.no_data', { when })}</p>
+              </div>
+            )}
+
+            {nothingFlagged && !noData && (
+              <div class="report-all-clear">
+                <p>
+                  {t('web.report.nothing_flagged', { when })}{' '}
+                  {report.screenshotCount > 0 &&
+                    t('web.report.captured', { count: report.screenshotCount })}{' '}
+                  {report.protectedCount > 0 &&
+                    t('web.report.blocked', { count: report.protectedCount })}
+                </p>
+              </div>
+            )}
+
+            {!nothingFlagged && (
+              <p class="report-closing">
+                {isOwn
+                  ? t('web.report.partners_see')
+                  : t('web.report.closing_theirs', { name: firstName })}
+              </p>
+            )}
+
+            <p class="report-footer">
+              <a href={`${routeUserId ? `/logs/${routeUserId}` : '/logs'}?range=${period}`}>
+                {t('web.report.see_logs')}
+              </a>
+            </p>
+          </>
+        )}
       </article>
 
       {selected && (

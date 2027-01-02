@@ -241,7 +241,8 @@ describe('Auth routes', () => {
     expect(signupRes.status).toBe(400);
     expect(await signupRes.json()).toEqual({
       code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
+      error:
+        'Invalid or expired signup link. Please request a new verification link and try again.',
     });
 
     const consumedToken = await latestEmailToken('signup');
@@ -277,7 +278,8 @@ describe('Auth routes', () => {
     expect(badRes.status).toBe(400);
     expect(await badRes.json()).toEqual({
       code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
+      error:
+        'Invalid or expired signup link. Please request a new verification link and try again.',
     });
 
     const requestRes = await SELF.fetch(`${BASE}/signup-request`, {
@@ -300,7 +302,8 @@ describe('Auth routes', () => {
     expect(claimedRes.status).toBe(400);
     expect(await claimedRes.json()).toEqual({
       code: 'invalid_token',
-      error: 'Invalid or expired verification token. Request a new link and try again.',
+      error:
+        'Invalid or expired signup link. Please request a new verification link and try again.',
     });
   });
 

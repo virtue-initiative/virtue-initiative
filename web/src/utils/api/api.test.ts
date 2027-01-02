@@ -80,7 +80,10 @@ describe('API session end (WEB-006)', () => {
   it('does not end the session on a 401 with another code or none (WEB-006)', async () => {
     const handler = vi.fn();
     setUnauthorizedHandler(handler);
-    await replyWith(401, { code: 'invalid_credentials', error: 'Wrong email or password.' });
+    await replyWith(401, {
+      code: 'invalid_credentials',
+      error: 'The email or password you entered was incorrect.',
+    });
     await replyWith(401, { error: 'Unauthorized' });
     expect(handler).not.toHaveBeenCalled();
   });

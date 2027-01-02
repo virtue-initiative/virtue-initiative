@@ -121,7 +121,7 @@ describe('Concern levels (WEB-024)', () => {
     },
   );
 
-  it('the detail dialog says "Concern unavailable" for an event with no score (WEB-024)', () => {
+  it('the detail dialog says "Concern unknown" for an event with no score (WEB-024)', () => {
     render(
       <LogDetailDialog
         item={event('unscored')}
@@ -130,7 +130,7 @@ describe('Concern levels (WEB-024)', () => {
         viewerId="user-1"
       />,
     );
-    expect(screen.getByText('Concern unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Concern unknown')).toBeInTheDocument();
   });
 
   it('list badges read "⚠ Alert", "⚠ High" and "Med", and Low has none (WEB-024)', async () => {
@@ -187,7 +187,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
 
   async function openStats(global: DecryptionStats, filtered: DecryptionStats = global) {
     STATS = { global, filtered };
-    // First call is "All time, all devices" (no filter), second is "Current filter".
+    // First call is "All devices" (no filter), second is "Current filter".
     getDecryptionStats.mockImplementation(
       (_viewer: string, _target: string, deviceId?: string, start?: number) =>
         Promise.resolve(
@@ -198,7 +198,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
     renderWithClient(<Logs />);
     await screen.findByText('Activity synced');
     await user.click(screen.getByRole('button', { name: 'Decryption stats' }));
-    const heading = await screen.findByText('Decryption stats');
+    const heading = await screen.findByText('Decryption information');
     return { user, dialog: heading.closest('dialog') as HTMLElement };
   }
 
@@ -225,8 +225,8 @@ describe('Decryption stats dialog (WEB-018)', () => {
         totalScreenshots: 8,
       },
     );
-    await waitFor(() => expect(section('All time, all devices')).toBeInTheDocument());
-    const all = within(section('All time, all devices'));
+    await waitFor(() => expect(section('All devices')).toBeInTheDocument());
+    const all = within(section('All devices'));
     expect(all.getByText('Batches decrypted').nextElementSibling).toHaveTextContent('10 / 12');
     expect(all.getByText('Batches that failed to decrypt').nextElementSibling).toHaveTextContent(
       '0',
@@ -262,7 +262,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
       totalEvents: 50,
       totalScreenshots: 5,
     });
-    const all = within(await waitFor(() => section('All time, all devices')));
+    const all = within(await waitFor(() => section('All devices')));
     expect(all.getByText('Batches that failed to decrypt').closest('summary')).toHaveTextContent(
       '5',
     );
@@ -288,7 +288,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
       decryptedBatches: 2,
       totalEvents: 4,
     });
-    await waitFor(() => section('All time, all devices'));
+    await waitFor(() => section('All devices'));
     expect(screen.queryByRole('link', { name: 'Why?' })).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
@@ -296,7 +296,7 @@ describe('Decryption stats dialog (WEB-018)', () => {
   it('offers Clear cache, which clears without asking for confirmation (WEB-018, WEB-013)', async () => {
     resetCache.mockResolvedValue(undefined);
     const { user, dialog } = await openStats(emptyStats);
-    await waitFor(() => section('All time, all devices'));
+    await waitFor(() => section('All devices'));
     const clear = within(dialog).getByRole('button', { name: 'Clear cache' });
     await user.click(clear);
     expect(resetCache).toHaveBeenCalledTimes(1);

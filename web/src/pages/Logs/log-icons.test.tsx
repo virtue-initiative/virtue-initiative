@@ -57,7 +57,7 @@ describe('getLogMessage (WEB-041)', () => {
       'Bob’s PC missed a scheduled screenshot',
     );
     expect(getLogMessage(log('repeated_restarts', { count: 20 }), 'Bob’s PC')).toBe(
-      'Bob’s PC restarted 20 times in a short window',
+      'Bob’s PC restarted 20 times in quick succession',
     );
     expect(
       getLogMessage(
@@ -73,17 +73,17 @@ describe('DNS filter events (WEB-041, CORE-029)', () => {
     [
       'dns_filter_inactive',
       'DNS Filter Off',
-      'Laptop resolved its DNS check domain example.net normally, so the DNS filter is off.',
+      'The DNS filter was turned off. The DNS check domain, example.net, on Laptop was no longer blocked.',
     ],
     [
       'dns_filter_active',
       'DNS Filter On',
-      'Laptop blocked its DNS check domain example.net again, so the DNS filter is on.',
+      'The DNS filter was turned on. The DNS check domain, example.net, on Laptop is now blocked.',
     ],
     [
       'dns_filter_check_removed',
       'DNS Check Removed',
-      'The DNS check domain example.net was removed from Laptop, so its DNS filter is no longer checked.',
+      'The DNS check domain example.net was removed from Laptop, so its DNS filter is no longer being checked.',
     ],
   ])('shows %s as "%s" with a message naming the device and domain', (type, category, message) => {
     const event = log(type, { domain: 'example.net' });
@@ -209,10 +209,10 @@ describe('log wording (WEB-041, text/)', () => {
     expect(getLogMessage(log('user_stop'), 'Laptop')).toBe('Monitoring stopped by user on Laptop');
     expect(getLogMessage(log('user_start'), 'Laptop')).toBe('Monitoring resumed by user on Laptop');
     expect(getLogMessage(log('repeated_restarts', { count: 3 }), 'Laptop')).toBe(
-      'Laptop restarted 3 times in a short window',
+      'Laptop restarted 3 times in quick succession',
     );
     expect(getLogMessage(log('repeated_restarts'), 'Laptop')).toBe(
-      'Laptop restarted repeatedly in a short window',
+      'Laptop restarted repeatedly in quick succession',
     );
     expect(getLogMessage(log('alert'), 'Laptop')).toBe('Alert on Laptop');
     expect(getLogMessage(log('alert', { message: 'Hi' }), 'Laptop')).toBe('Hi');
@@ -230,7 +230,7 @@ describe('log wording (WEB-041, text/)', () => {
     expect(getLogMessage(log('lifecycle', { kind: 'suspend_detected' }), 'Laptop')).toBe(
       'Laptop was asleep for a while',
     );
-    expect(getLogMessage(log('unknown_type'), 'Laptop')).toBe('Event on Laptop');
+    expect(getLogMessage(log('unknown_type'), 'Laptop')).toBe('This activity has no description yet.');
   });
 
   it('keeps the exact concern badge labels', () => {

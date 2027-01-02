@@ -87,18 +87,17 @@ const ACTIONS: Action[] = [
     route: '/device/:id',
     render: () => renderWithClient(<Devices />),
     open: async (user) => {
-      await user.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+      await user.click((await screen.findAllByRole('button', { name: 'Configure' }))[0]);
       await user.click(screen.getByRole('button', { name: 'Delete device permanently' }));
-      return dialogWith(/Delete "My Laptop"\?/);
+      return dialogWith(/My Laptop"\? This will permanently remove/);
     },
     affects: [
-      'My Laptop',
-      /permanently removes its activity and uploads/,
-      /partners will be notified/,
+      /"My Laptop"\? This will permanently remove its activity/,
+      /email will be sent to your partners/,
     ],
-    confirm: 'Delete device',
+    confirm: 'Delete "My Laptop"',
     pending: () => {
-      const dialog = dialogWith(/Delete "My Laptop"\?/);
+      const dialog = dialogWith(/My Laptop"\? This will permanently remove/);
       return { label: button(dialog, 'Deleting…'), disabled: [button(dialog, 'Cancel')] };
     },
     remains: () => screen.queryByText(TEST_DEVICES[0].name),
@@ -168,7 +167,10 @@ const ACTIONS: Action[] = [
       await user.click(button(card, 'Remove'));
       return dialogWith(`Remove ${TEST_WATCHER.user.name}?`);
     },
-    affects: [TEST_WATCHER.user.name!, 'This will cancel the pending partner relationship.'],
+    affects: [
+      TEST_WATCHER.user.name!,
+      'This person will no longer be able to become your partner unless you invite them again.',
+    ],
     confirm: 'Remove partner',
     pending: () => {
       const remove = button(cardOf(TEST_WATCHER.user.name!), 'Removing…');
@@ -191,9 +193,8 @@ const ACTIONS: Action[] = [
     },
     affects: [
       TEST_LOCKED_PASSWORD.label,
-      /permanently flags this password/,
-      /emails every partner/,
-      /can't be undone/,
+      /will mark this password as accessed/,
+      /immediately email your partners/,
     ],
     confirm: 'Reveal anyway',
     pending: () => {
@@ -251,16 +252,16 @@ const ACTIONS: Action[] = [
     render: () => renderWithClient(<Settings />),
     open: async (user) => {
       await user.click(await screen.findByRole('button', { name: 'Delete account' }));
-      return dialogWith(/permanently removes your account and all associated data/);
+      return dialogWith(/permanently remove your account and all associated data/);
     },
-    affects: [TEST_USER.email, /permanently removes your account and all associated data/],
+    affects: [TEST_USER.email, /permanently remove your account and all associated data/],
     confirm: 'Delete account',
     beforeConfirm: async (user, dialog) => {
       expect(button(dialog, 'Delete account')).toBeDisabled();
       await user.type(within(dialog).getByPlaceholderText(TEST_USER.email), TEST_USER.email);
     },
     pending: () => {
-      const dialog = dialogWith(/permanently removes your account and all associated data/);
+      const dialog = dialogWith(/permanently remove your account and all associated data/);
       return { label: button(dialog, 'Deleting…'), disabled: [button(dialog, 'Cancel')] };
     },
     remains: () => screen.queryByRole('heading', { name: 'Settings' }),

@@ -12,7 +12,7 @@ class DialogTextTest {
         val strings = stringResources()
         mapOf(
             "common_sign_out_confirm_title" to "Sign out?",
-            "common_sign_out_confirm_message" to "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in restores this device and alerts them again.",
+            "common_sign_out_confirm_message" to "Signing out will deactivate this device and stop monitoring. Anyone monitoring you may be alerted. Signing back in will restore this device and alert them again.",
             "dialog_sign_out_failed_title" to "Could not sign out",
             "common_pause_confirm_title" to "Pause monitoring?",
             "common_pause_confirm_message" to "This will stop monitoring on this device. People monitoring you may be alerted.",
@@ -26,10 +26,10 @@ class DialogTextTest {
             "dialog_report_bug_title" to "Report an issue",
             "common_describe_issue" to "Describe the issue",
             "common_describe_issue_required" to "Please describe the issue.",
-            "common_report_no_email" to "We can't reply to you without your email address.",
+            "common_report_no_email" to "We won't be able to reply to you without your email address.",
             "report_bug_send_failed" to "Failed to send the report.",
             "dialog_report_sent_title" to "Report sent",
-            "common_report_sent_thanks" to "Thanks, your report was sent to the Virtue Initiative team.",
+            "common_report_sent_thanks" to "Thanks, your report has been sent to the Virtue Initiative team.",
         ).forEach { (name, text) -> assertEquals(name, text, strings[name]) }
     }
 }

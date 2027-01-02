@@ -353,7 +353,9 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(await screen.findByDisplayValue('block.example.net')).toBeInTheDocument();
     expect(await checkSwitch()).toBeChecked();
     expect(screen.getByText(/add a domain to your dns filter's block list/i)).toBeInTheDocument();
-    expect(screen.getByText(/all your devices check that it stays blocked/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/all your devices will check that it stays blocked/i),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/in your activity and reports, but they are not emailed/i),
     ).toBeInTheDocument();
@@ -572,8 +574,10 @@ describe('Settings — DNS check domain (WEB-073)', () => {
     expect(
       screen.getByText(/add the new domain to your dns filter\'s block list first/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/can see that in your activity and reports\./i)).toBeInTheDocument();
-    expect(screen.getByText(/your partners are emailed about the change/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/will be able to see that in your activity and reports\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/your partners will be emailed about the change/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel', hidden: false })).toHaveAttribute(
       'autofocus',
     );
@@ -666,17 +670,17 @@ describe('Settings — exact wording (WEB-059)', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Local cache' })).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Your existing logs stay readable after you change your password. Other browsers signed in to your account are logged out. Your devices stay signed in and keep monitoring.',
+        'Your existing logs will stay readable after you change your password. Other browsers signed in to your account will be logged out. Your devices will stay signed in and keep monitoring.',
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Add a domain to your DNS filter's block list, then enter it here. All your devices check that it stays blocked. If it stops being blocked, your partners can see that in your activity and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off, for all devices or for one.",
+        "Add a domain to your DNS filter's block list, then enter it here. All your devices will check that it stays blocked. If it stops being blocked, your partners can see that in your activity and reports, but they are not emailed about it. They are emailed when you change the domain or turn the check off.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Your activity is decrypted and stored on this device so it loads quickly. Clear the cache if activity is missing or fails to load. The app downloads and decrypts it again the next time you open your activity.',
+        'Your activity is decrypted and stored on this device so it loads quickly. Clear the cache if activity is missing or fails to load. The app will download and decrypt it again the next time you open your activity.',
       ),
     ).toBeInTheDocument();
     expect(
